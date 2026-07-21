@@ -1603,7 +1603,7 @@ defmodule Ash.Filter do
     action = relationship_read_action(relationship, base)
 
     query =
-      relationship.destination
+      base_query
       |> Ash.Query.set_context(relationship.context)
       |> Ash.Query.set_context(source_context)
       |> Ash.Query.sort(relationship.sort, prepend?: true)
