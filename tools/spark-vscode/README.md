@@ -1,0 +1,25 @@
+# Ash Spark syntax highlighting
+
+This local, declarative extension highlights `.spark` files and supplies comment
+toggling, bracket matching, and auto-closing pairs. It contains no executable
+extension code.
+
+Open `ash-spark.code-workspace` in VS Code or Cursor to run the workspace task
+**Ash Spark: Package and install syntax highlighting** and select your editor.
+Use **Ash Spark: Package syntax highlighting** to generate the local VSIX alone.
+The same build works from a terminal in this directory.
+
+```sh
+python3 package_vsix.py
+```
+
+Use **Extensions: Install from VSIX…** in VS Code or Cursor and choose the
+generated file. You can also install it from a terminal:
+
+```sh
+code --install-extension ash-spark-0.1.0.vsix
+cursor --install-extension ash-spark-0.1.0.vsix
+```
+
+Open the Ash repository's `test/spark_file/fixtures/comment_like.spark` to see
+resources, actions, relationship names, and multiline policy expressions.

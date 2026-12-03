@@ -8,35 +8,69 @@ defmodule Ash.SparkFile.Expression do
   import Ash.SparkFile, only: [call: 2, error!: 2, name!: 2]
   alias Ash.SparkFile.Parser
 
-  @operators %{"or" => {1, :or}, "and" => {2, :and}, "==" => {3, :==}, "!=" => {3, :!=}}
+  @operators %{
+    "or" => {1, :or},
+    "||" => {1, :||},
+    "and" => {2, :and},
+    "&&" => {2, :&&},
+    "==" => {3, :==},
+    "!=" => {3, :!=},
+    ">" => {3, :>},
+    "<" => {3, :<},
+    ">=" => {3, :>=},
+    "<=" => {3, :<=},
+    "in" => {3, :in},
+    "<>" => {4, :<>},
+    "+" => {4, :+},
+    "-" => {4, :-},
+    "*" => {5, :*},
+    "/" => {5, :/}
+  }
   @path ~r/\A[A-Za-z_][A-Za-z_0-9]*(?:\.[A-Za-z_][A-Za-z_0-9]*)*\z/
 
   def parse_call!(name, tokens, file, line) do
-    {arguments, rest} = arguments(tokens, file, line)
+    {arguments, rest} = arguments(tokens, ")", file, line)
     {{:call, name, arguments}, rest}
   end
+
+  def emit({:unary, operator, operand}, node), do: call(operator, [emit(operand, node)])
 
   def emit({:operator, operator, left, right}, node) do
     call(operator, [emit(left, node), emit(right, node)])
   end
 
-  def emit({:call, "exists", [{:reference, _} = path, condition]}, node) do
-    call(:exists, [emit(path, node), emit(condition, node)])
+  def emit({:call, name, args}, node) do
+    features = [:exists, :parent, :source, :parent_expr, :if, :cond, :ref, :type]
+    builtins = Enum.map(Ash.Filter.builtin_functions(), & &1.name())
+
+    case Enum.find(features ++ builtins, &(Atom.to_string(&1) == name)) do
+      nil -> error!(node, "unsupported expression call '#{name}'")
+      function -> call(function, Enum.map(args, &emit(&1, node)))
+    end
   end
 
-  def emit({:call, "is_nil", [value]}, node), do: call(:is_nil, [emit(value, node)])
-
-  def emit({:call, name, _}, node), do: error!(node, "unsupported expression call '#{name}'")
-
+  def emit({:list, values}, node), do: Enum.map(values, &emit(&1, node))
   def emit({:literal, value}, _node), do: value
   def emit({:symbol, name}, node), do: name!(node, name)
 
-  def emit({:reference, ["actor", field]}, node) do
-    call(:^, [call(:actor, [name!(node, field)])])
+  def emit({:reference, [scope | path]}, node) when scope in ["actor", "arg", "context"] do
+    case {scope, path} do
+      {"arg", [name]} ->
+        call(:^, [call(:arg, [name!(node, name)])])
+
+      {scope, [_ | _] = path} when scope in ["actor", "context"] ->
+        parts = Enum.map(path, &name!(node, &1))
+        argument = if length(parts) == 1, do: hd(parts), else: parts
+        function = if scope == "actor", do: :actor, else: :context
+        call(:^, [call(function, [argument])])
+
+      _ ->
+        error!(node, "expected a #{scope} reference in the form #{scope}.field")
+    end
   end
 
-  def emit({:reference, ["actor" | _]}, node),
-    do: error!(node, "expected an actor reference in the form actor.field")
+  def emit({:reference, [<<initial, _::binary>> | _] = path}, node) when initial in ?A..?Z,
+    do: Ash.SparkFile.module!(node, Enum.join(path, "."))
 
   def emit({:reference, [field | path]}, node) do
     Enum.reduce(path, {name!(node, field), [], nil}, fn field, parent ->
@@ -44,22 +78,22 @@ defmodule Ash.SparkFile.Expression do
     end)
   end
 
-  defp arguments(tokens, file, line) do
+  defp arguments(tokens, close, file, line) do
     case skip_lines(tokens) do
-      [{")", _} | rest] -> {[], rest}
-      tokens -> argument_list(tokens, file, line, [])
+      [{^close, _} | rest] -> {[], rest}
+      tokens -> argument_list(tokens, close, file, line, [])
     end
   end
 
-  defp argument_list(tokens, file, line, arguments) do
+  defp argument_list(tokens, close, file, line, arguments) do
     {argument, rest} = expression(tokens, file, line, 1)
     arguments = [argument | arguments]
 
     case skip_lines(rest) do
-      [{")", _} | rest] -> {Enum.reverse(arguments), rest}
-      [{",", _} | rest] -> argument_list(rest, file, line, arguments)
-      [{_, location} | _] -> Parser.error!(file, location, "expected ',' or ')'")
-      [] -> Parser.error!(file, line, "unclosed function call")
+      [{^close, _} | rest] -> {Enum.reverse(arguments), rest}
+      [{",", _} | rest] -> argument_list(rest, close, file, line, arguments)
+      [{_, location} | _] -> Parser.error!(file, location, "expected ',' or '#{close}'")
+      [] -> Parser.error!(file, line, "expected '#{close}'")
     end
   end
 
@@ -81,6 +115,11 @@ defmodule Ash.SparkFile.Expression do
 
   defp operators(left, [], _file, _line, _minimum), do: {left, []}
 
+  defp term([{"[", line} | rest], file, _) do
+    {values, rest} = arguments(rest, "]", file, line)
+    {{:list, values}, rest}
+  end
+
   defp term([{"(", line} | rest], file, _) do
     {expression, rest} = expression(rest, file, line, 1)
 
@@ -98,6 +137,19 @@ defmodule Ash.SparkFile.Expression do
     end
   end
 
+  defp term([{"\"" <> _ = string, line} | rest], file, _) do
+    case Jason.decode(string) do
+      {:ok, value} -> {{:literal, value}, rest}
+      {:error, _} -> Parser.error!(file, line, "invalid string")
+    end
+  end
+
+  defp term([{operator, _} | rest], file, line) when operator in ["not", "-"] do
+    {operand, rest} = term(skip_lines(rest), file, line)
+    operator = if operator == "not", do: :not, else: :-
+    {{:unary, operator, operand}, rest}
+  end
+
   defp term([{value, _} | rest], _file, _) when value in ["true", "false", "nil"],
     do: {{:literal, String.to_existing_atom(value)}, rest}
 
@@ -106,21 +158,27 @@ defmodule Ash.SparkFile.Expression do
     parse_call!(name, rest, file, line)
   end
 
-  defp term([{value, line} | rest], file, _) do
+  defp term([{value, line} | rest], file, _) when is_binary(value) do
     case Integer.parse(value) do
       {number, ""} ->
         {{:literal, number}, rest}
 
       _ ->
-        if Regex.match?(@path, value) do
-          {{:reference, String.split(value, ".")}, rest}
-        else
-          Parser.error!(file, line, "expected an expression, got #{inspect(value)}")
+        case Float.parse(value) do
+          {number, ""} ->
+            {{:literal, number}, rest}
+
+          _ ->
+            if Regex.match?(@path, value) do
+              {{:reference, String.split(value, ".")}, rest}
+            else
+              Parser.error!(file, line, "expected an expression, got #{inspect(value)}")
+            end
         end
     end
   end
 
-  defp term([], file, line), do: Parser.error!(file, line, "expected an expression")
+  defp term(_, file, line), do: Parser.error!(file, line, "expected an expression")
 
   defp skip_lines([{:end_line, _} | rest]), do: skip_lines(rest)
   defp skip_lines(tokens), do: tokens

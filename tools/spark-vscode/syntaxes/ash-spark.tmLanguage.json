@@ -1,0 +1,70 @@
+{
+  "name": "Ash Spark",
+  "scopeName": "source.ash-spark",
+  "patterns": [
+    { "match": "#.*$", "name": "comment.line.number-sign.ash-spark" },
+    {
+      "name": "string.quoted.double.ash-spark",
+      "begin": "\"",
+      "end": "\"|$",
+      "patterns": [
+        { "match": "\\\\(?:[\"\\\\/bfnrt]|u[0-9a-fA-F]{4})", "name": "constant.character.escape.ash-spark" }
+      ]
+    },
+    {
+      "match": "\\b(resource|domain|typed_struct|signals|reactor)\\s+([A-Z][A-Za-z_0-9]*(?:\\.[A-Z][A-Za-z_0-9]*)*)\\b",
+      "captures": {
+        "1": { "name": "keyword.declaration.ash-spark" },
+        "2": { "name": "entity.name.type.ash-spark" }
+      }
+    },
+    {
+      "match": "\\b[A-Za-z_][A-Za-z_0-9]*[?!]?(?=\\s*:)",
+      "name": "variable.parameter.option.ash-spark"
+    },
+    {
+      "match": ":[A-Za-z_][A-Za-z_0-9]*[?!]?",
+      "name": "constant.other.symbol.ash-spark"
+    },
+    {
+      "match": "\\b(?:actions|aggregates|attributes|authorization|calculations|changes|code_interface|dsl|ets|execution|field_policies|graphql|identities|mnesia|multitenancy|pipelines|policies|preparations|relationships|resources|signals_in|temporal|use_options|validations)(?=\\s*\\{)",
+      "name": "keyword.control.section.ash-spark"
+    },
+    {
+      "match": "\\b[A-Za-z_][A-Za-z_0-9]*(?=\\s*\\()",
+      "name": "support.function.ash-spark"
+    },
+    {
+      "match": "\\b(?:spark|resource|domain|typed_struct|signals|reactor|storage|belongs_to|has_one|has_many|many_to_many|identity|defaults|accept|accepts|argument|attribute|create|read|update|destroy|action|policy|bypass|policy_group|authorize_if|authorize_unless|forbid_if|forbid_unless|primary|primary_key|required|timestamps|change|validate|prepare|calculate|pagination)\\b",
+      "name": "keyword.control.ash-spark"
+    },
+    {
+      "match": "\\b(?:atom|boolean|date|datetime|decimal|float|integer|string|uuid|uuid_v7)\\b",
+      "name": "storage.type.ash-spark"
+    },
+    {
+      "match": "\\b(?:true|false|nil)\\b",
+      "name": "constant.language.ash-spark"
+    },
+    {
+      "match": "\\b(?:actor|arg|context)(?=\\.)",
+      "name": "variable.language.ash-spark"
+    },
+    {
+      "match": "\\b[A-Z][A-Za-z_0-9]*(?:\\.[A-Z][A-Za-z_0-9]*)*\\b",
+      "name": "support.type.ash-spark"
+    },
+    {
+      "match": "(?<![A-Za-z_0-9])-?[0-9]+(?:\\.[0-9]+)?\\b",
+      "name": "constant.numeric.ash-spark"
+    },
+    {
+      "match": "\\b(?:and|or|not|in)\\b|==|!=|>=|<=|\\+|-|\\*|/|<>|>|<",
+      "name": "keyword.operator.ash-spark"
+    },
+    {
+      "match": "[{}()\\[\\],.;]",
+      "name": "punctuation.separator.ash-spark"
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "name": "ash-spark",
+  "displayName": "Ash Spark",
+  "description": "Syntax highlighting for Ash .spark resources and domains.",
+  "version": "0.1.0",
+  "publisher": "ash-local",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": ["Programming Languages"],
+  "contributes": {
+    "languages": [
+      {
+        "id": "ash-spark",
+        "aliases": ["Ash Spark", "ash-spark"],
+        "extensions": [".spark"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "ash-spark",
+        "scopeName": "source.ash-spark",
+        "path": "./syntaxes/ash-spark.tmLanguage.json"
+      }
+    ]
+  }
+}

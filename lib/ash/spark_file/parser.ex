@@ -10,11 +10,11 @@ defmodule Ash.SparkFile.Parser do
     defstruct [:name, :arguments, :children, :file, :line]
   end
 
-  @word ~r/\A[A-Za-z_][A-Za-z_0-9.]*\z/
-  @argument ~r/\A(?:[A-Za-z_][A-Za-z_0-9.]*|[0-9]+)\z/
+  @word ~r/\A[A-Za-z_][A-Za-z_0-9.]*[?!]?\z/
+  @argument ~r/\A(?:[A-Za-z_][A-Za-z_0-9.]*[?!]?|-?[0-9]+(?:\.[0-9]+)?)\z/
   alias Ash.SparkFile.Expression
 
-  @token ~r/#[^\r\n]*|[ \t]+|[A-Za-z_][A-Za-z_0-9.]*|[0-9]+|==|!=|./u
+  @token ~r/"(?:[^"\\]|\\.)*"|#[^\r\n]*|[ \t]+|[A-Za-z_][A-Za-z_0-9.]*[?!]?|[0-9]+(?:\.[0-9]+)?|==|!=|>=|<=|<>|\|\||&&|./u
 
   def parse!(file, source) do
     tokens =
@@ -63,17 +63,6 @@ defmodule Ash.SparkFile.Parser do
   defp block([{"{", line} | rest], file), do: declarations(rest, file, line, [])
   defp block(rest, _file), do: {nil, rest}
 
-  defp arguments([{name, line}, {"(", _} | rest], file, arguments) do
-    if !Regex.match?(@word, name), do: error!(file, line, "expected a function name")
-    {expression, rest} = Expression.parse_call!(name, rest, file, line)
-    arguments(rest, file, [expression | arguments])
-  end
-
-  defp arguments([{"[", line} | rest], file, arguments) do
-    {list, rest} = list(rest, file, line, [])
-    arguments(rest, file, [list | arguments])
-  end
-
   defp arguments([{",", _} | rest], file, [_ | _] = arguments),
     do: arguments(rest, file, arguments)
 
@@ -83,25 +72,82 @@ defmodule Ash.SparkFile.Parser do
 
   defp arguments([], _file, arguments), do: {Enum.reverse(arguments), []}
 
-  defp arguments([{value, line} | rest], file, arguments) do
-    if !(is_binary(value) and Regex.match?(@argument, value)),
-      do: error!(file, line, "unexpected token #{inspect(value)}")
-
+  defp arguments(tokens, file, arguments) do
+    {value, rest} = value(tokens, file)
     arguments(rest, file, [value | arguments])
   end
 
-  defp list([{"]", _} | rest], _file, _line, []), do: {[], rest}
+  defp value([{key, line}, {":", _} | rest], file) when is_binary(key) do
+    {key, []} = value([{key, line}], file)
+    {value, rest} = value(skip_lines(rest), file)
+    {{:option, key, value}, rest}
+  end
 
-  defp list([{value, line} | rest], file, opening_line, values) do
-    if !(is_binary(value) and Regex.match?(@word, value)),
-      do: error!(file, line, "expected a name in the list")
+  defp value([{name, line}, {"(", _} | rest], file) when is_binary(name) do
+    if !Regex.match?(@word, name), do: error!(file, line, "expected a function name")
+    Expression.parse_call!(name, rest, file, line)
+  end
 
-    case rest do
-      [{"]", _} | rest] -> {Enum.reverse([value | values]), rest}
-      [{",", _} | rest] -> list(rest, file, opening_line, [value | values])
-      _ -> error!(file, line, "expected ',' or ']'")
+  defp value([{"[", line} | rest], file), do: values(rest, "]", file, line)
+
+  defp value([{"(", line} | rest], file) do
+    {values, rest} = values(rest, ")", file, line)
+    {{:tuple, values}, rest}
+  end
+
+  defp value([{"%", line}, {"{", _} | rest], file) do
+    {values, rest} = values(rest, "}", file, line)
+    {{:map, values}, rest}
+  end
+
+  defp value([{"-", line}, {number, _} | rest], file) do
+    if !(is_binary(number) and Regex.match?(~r/\A[0-9]+(?:\.[0-9]+)?\z/, number)),
+      do: error!(file, line, "expected a number after '-'")
+
+    {"-" <> number, rest}
+  end
+
+  defp value([{":", line}, {name, _} | rest], file) do
+    if !(is_binary(name) and Regex.match?(@word, name)),
+      do: error!(file, line, "expected a symbol after ':'")
+
+    {{:symbol, name}, rest}
+  end
+
+  defp value([{"\"" <> _ = string, line} | rest], file) do
+    case Jason.decode(string) do
+      {:ok, value} -> {{:string, value}, rest}
+      {:error, _} -> error!(file, line, "invalid string")
     end
   end
 
-  defp list([], file, line, _values), do: error!(file, line, "unclosed list")
+  defp value([{value, line} | rest], file) do
+    if !(is_binary(value) and Regex.match?(@argument, value)),
+      do: error!(file, line, "unexpected token #{inspect(value)}")
+
+    {value, rest}
+  end
+
+  defp values(tokens, close, file, line) do
+    case skip_lines(tokens) do
+      [{^close, _} | rest] -> {[], rest}
+      tokens -> value_list(tokens, close, file, line, [])
+    end
+  end
+
+  defp value_list([], close, file, line, _values), do: error!(file, line, "expected '#{close}'")
+
+  defp value_list(tokens, close, file, line, values) do
+    {value, rest} = value(tokens, file)
+    values = [value | values]
+
+    case skip_lines(rest) do
+      [{^close, _} | rest] -> {Enum.reverse(values), rest}
+      [{",", _} | rest] -> value_list(skip_lines(rest), close, file, line, values)
+      _ -> error!(file, line, "expected ',' or '#{close}'")
+    end
+  end
+
+  defp skip_lines([{:end_line, _} | rest]), do: skip_lines(rest)
+  defp skip_lines(tokens), do: tokens
 end
