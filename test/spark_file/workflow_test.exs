@@ -20,51 +20,47 @@ defmodule Ash.SparkFile.WorkflowTest do
     resource SparkExamples.Workflow.Article {
         domain SparkExamples.Workflow
         storage ets
-        dsl {
-            attributes {
-                uuid_primary_key id
-                attribute title, string, allow_nil?: false, public?: true
-                attribute state, atom, default: draft
+        attributes {
+            uuid_primary_key id
+            attribute title, string, allow_nil?: false, public?: true
+            attribute state, atom, default: draft
+        }
+        pipelines {
+            pipeline stamp {
+                validate present(title)
+                change set_attribute(state, :published)
             }
-            pipelines {
-                pipeline stamp {
-                    validate present(title)
-                    change set_attribute(state, :published)
-                }
+        }
+        actions {
+            defaults [read]
+            create publish {
+                accept :*
+                pipe_through [stamp]
+                emit SparkExamples.Workflow.Events, published, fields: [article_id: id, title: title]
             }
-            actions {
-                defaults [read]
-                create publish {
-                    accept :*
-                    pipe_through [stamp]
-                    emit SparkExamples.Workflow.Events, published, fields: [article_id: id, title: title]
-                }
-            }
-            pub_sub {
-                module Ash.SparkFile.WorkflowTest.PubSub
-                prefix "posts"
-                publish publish, ["article", :id]
-            }
+        }
+        pub_sub {
+            module Ash.SparkFile.WorkflowTest.PubSub
+            prefix "posts"
+            publish publish, ["article", :id]
         }
     }
     resource SparkExamples.Workflow.Log {
         domain SparkExamples.Workflow
         storage ets
-        dsl {
-            attributes {
-                uuid_primary_key id
-                attribute article_id, uuid, public?: true
-                attribute title, string, public?: true
+        attributes {
+            uuid_primary_key id
+            attribute article_id, uuid, public?: true
+            attribute title, string, public?: true
+        }
+        signals_in {
+            from SparkExamples.Workflow.Events {
+                on published, record
             }
-            signals_in {
-                from SparkExamples.Workflow.Events {
-                    on published, record
-                }
-            }
-            actions {
-                defaults [read, create: :*]
-                create record { accept [:*] }
-            }
+        }
+        actions {
+            defaults [read, create: :*]
+            create record { accept [:*] }
         }
     }
     """

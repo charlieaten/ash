@@ -31,7 +31,14 @@ defmodule Mix.Tasks.Ash.Spark.Generate do
     sources = Enum.map(paths, &{&1, File.read!(&1)})
     sections = Application.get_env(:ash, :spark_file_sections, %{})
     bindings = Application.get_env(:ash, :spark_file_bindings, %{})
-    generated = Ash.SparkFile.compile!(sources, sections: sections, bindings: bindings)
+    extensions = Application.get_env(:ash, :spark_file_extensions, [])
+
+    generated =
+      Ash.SparkFile.compile!(sources,
+        sections: sections,
+        bindings: bindings,
+        extensions: extensions
+      )
 
     case File.read(output) do
       {:ok, ^generated} ->

@@ -28,12 +28,10 @@ defmodule Ash.SparkFile.DeclarationsTest do
     resource SparkExamples.Declarations.Ranked {
         domain SparkExamples.Declarations.Ranking
         storage ets
-        dsl {
-            ranking { threshold 10 }
-            attributes { uuid_primary_key id }
-            actions { defaults [read] }
-            use_options { extensions [Ash.SparkFile.DeclarationsTest.RankingOptions] }
-        }
+        ranking { threshold 10 }
+        attributes { uuid_primary_key id }
+        actions { defaults [read] }
+        use_options { extensions [Ash.SparkFile.DeclarationsTest.RankingOptions] }
     }
     """
 
@@ -51,6 +49,156 @@ defmodule Ash.SparkFile.DeclarationsTest do
 
     assert Spark.Dsl.Extension.get_opt(SparkExamples.Declarations.Ranked, [:ranking], :threshold) ==
              10
+  end
+
+  test "project extensions enable natural sections only for the resources that declare them" do
+    source = """
+    spark 1
+    resource SparkExamples.Declarations.Featured {
+        domain SparkExamples.Declarations.ExtensionDomain
+        storage ets
+        attributes { id uuid primary_key }
+        ranking { threshold 12 }
+        actions { defaults [read] }
+    }
+    resource SparkExamples.Declarations.Unranked {
+        domain SparkExamples.Declarations.ExtensionDomain
+        attributes { id uuid primary_key }
+        actions { defaults [read] }
+    }
+    """
+
+    modules =
+      [{"featured.spark", source}]
+      |> Ash.SparkFile.compile!(extensions: [resource: [RankingOptions]])
+      |> Code.compile_string("generated_featured.ex")
+
+    on_exit(fn ->
+      Enum.each(modules, fn {module, _binary} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    featured = SparkExamples.Declarations.Featured
+    assert Spark.Dsl.Extension.get_opt(featured, [:ranking], :threshold) == 12
+    assert RankingOptions in Spark.extensions(featured)
+    refute RankingOptions in Spark.extensions(SparkExamples.Declarations.Unranked)
+  end
+
+  test "native Ash forms and Spark shorthands can share one resource" do
+    source = """
+    spark 1
+    domain SparkExamples.Declarations.Native {
+        execution { timeout 5000 }
+        resources {
+            resource SparkExamples.Declarations.Native.Post {
+                define publish, action: publish
+            }
+        }
+    }
+    resource SparkExamples.Declarations.Native.Post {
+        domain SparkExamples.Declarations.Native
+        storage ets
+        attributes {
+            id uuid primary_key
+            attribute title, string, public?: true, allow_nil?: false
+            attribute status, string, default: "draft"
+            attribute secret, string, public?: true, default: "internal"
+        }
+        actions {
+            create publish accepts [title] {
+                primary
+                validate present(title)
+                change implementation(stamp)
+            }
+            read list {
+                primary? true
+                pagination { offset? true }
+            }
+        }
+        policies {
+            policy always() { authorize_if always() }
+        }
+        field_policies {
+            field_policy :* { authorize_if always() }
+            field_policy secret { forbid_if always() }
+        }
+        calculations {
+            calculate published, boolean, expr(status == "published")
+        }
+    }
+    """
+
+    modules =
+      [{"native.spark", source}]
+      |> Ash.SparkFile.compile!(bindings: %{"stamp" => Stamp})
+      |> Code.compile_string("generated_native.ex")
+
+    on_exit(fn ->
+      Enum.each(modules, fn {module, _binary} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    domain = SparkExamples.Declarations.Native
+    resource = SparkExamples.Declarations.Native.Post
+
+    assert {:ok, %{status: "published"}} = apply(domain, :publish, [%{title: "Native"}])
+
+    query = Ash.Query.for_read(resource, :list)
+
+    assert %Ash.Page.Offset{results: [%{title: "Native", secret: %Ash.ForbiddenField{}}]} =
+             Ash.read!(query, page: [limit: 1], authorize?: true)
+
+    assert %Ash.Resource.Actions.Read{pagination: %{offset?: true}} =
+             Ash.Resource.Info.action(resource, :list)
+
+    assert Ash.Policy.Authorizer in Ash.Resource.Info.authorizers(resource)
+  end
+
+  test "generated resources can join a domain that is authored in Elixir" do
+    spark = """
+    spark 1
+    resource SparkExamples.Declarations.External.Post {
+        domain SparkExamples.Declarations.External external
+        storage ets
+        attributes {
+            id uuid primary_key
+            attribute title, string, allow_nil?: false
+        }
+        actions { defaults [read, create: [title]] }
+    }
+    """
+
+    existing = """
+    defmodule SparkExamples.Declarations.External do
+      use Ash.Domain, validate_config_inclusion?: false
+
+      resources do
+        resource SparkExamples.Declarations.External.Post do
+          define :add, action: :create
+        end
+      end
+    end
+    """
+
+    generated = Ash.SparkFile.compile!([{"external.spark", spark}])
+    refute generated =~ "defmodule SparkExamples.Declarations.External do"
+
+    modules = Code.compile_string(generated <> "\n" <> existing, "generated_external.ex")
+
+    on_exit(fn ->
+      Enum.each(modules, fn {module, _binary} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    domain = SparkExamples.Declarations.External
+    assert Ash.Resource.Info.domain(SparkExamples.Declarations.External.Post) == domain
+    assert {:ok, %{title: "Shared"}} = apply(domain, :add, [%{title: "Shared"}])
   end
 
   test "data layer sections cannot silently contradict explicit resource storage" do

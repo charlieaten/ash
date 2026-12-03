@@ -31,11 +31,17 @@
       "name": "keyword.control.section.ash-spark"
     },
     {
+      "match": "\\b([a-z_][A-Za-z_0-9]*[?!]?)(?=[ \\t]*\\{)",
+      "captures": {
+        "1": { "name": "entity.name.section.ash-spark" }
+      }
+    },
+    {
       "match": "\\b[A-Za-z_][A-Za-z_0-9]*(?=\\s*\\()",
       "name": "support.function.ash-spark"
     },
     {
-      "match": "\\b(?:spark|resource|domain|typed_struct|signals|reactor|fragment|enum|new_type|for|storage|belongs_to|has_one|has_many|many_to_many|identity|defaults|accept|accepts|argument|attribute|create|read|update|destroy|action|policy|bypass|policy_group|authorize_if|authorize_unless|forbid_if|forbid_unless|primary|primary_key|required|timestamps|change|validate|prepare|calculate|pagination)\\b",
+      "match": "\\b(?:spark|resource|domain|typed_struct|signals|reactor|fragment|enum|new_type|for|external|storage|belongs_to|has_one|has_many|many_to_many|identity|defaults|accept|accepts|argument|attribute|create|read|update|destroy|action|policy|bypass|policy_group|authorize_if|authorize_unless|forbid_if|forbid_unless|primary|primary_key|required|timestamps|change|validate|prepare|calculate|pagination)\\b",
       "name": "keyword.control.ash-spark"
     },
     {

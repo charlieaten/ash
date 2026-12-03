@@ -26,9 +26,9 @@ defmodule Ash.SparkFile.Declarations do
     reactor: Reactor
   }
 
-  def emit(scope, node, bindings, options \\ [])
+  def emit(scope, node, bindings, options \\ [], available \\ [])
 
-  def emit(scope, %Node{arguments: [], children: declarations}, bindings, options)
+  def emit(scope, %Node{arguments: [], children: declarations}, bindings, options, available)
       when is_list(declarations) do
     host = Map.fetch!(@hosts, scope)
     {use_options, sections} = Enum.split_with(declarations, &(&1.name == "use_options"))
@@ -46,13 +46,14 @@ defmodule Ash.SparkFile.Declarations do
       end)
 
     Enum.map_reduce(sections, options, fn declaration, options ->
-      options = enable_section!(scope, host, options, declaration)
+      options = enable_section!(scope, host, options, available, declaration)
       {emit_node(declaration, bindings), options}
     end)
     |> then(fn {body, options} -> {options, body} end)
   end
 
-  def emit(_scope, node, _bindings, _options), do: error!(node, "expected a dsl block")
+  def emit(_scope, node, _bindings, _options, _available),
+    do: error!(node, "expected a dsl block")
 
   def type_options!(%Node{children: children} = declaration, required, keys, bindings) do
     options =
@@ -102,19 +103,36 @@ defmodule Ash.SparkFile.Declarations do
     end
   end
 
-  defp enable_section!(scope, host, options, node) do
+  defp enable_section!(scope, host, options, available, node) do
     extensions = active_extensions(scope, host, options)
 
     if section_available?(extensions, node.name) do
       options
     else
       implicit = Map.get(@implicit_extensions, scope, [])
+      candidates = implicit ++ Enum.map(available, &{&1, :extensions})
 
-      case Enum.find(implicit, fn {extension, _kind} ->
-             section_available?([extension], node.name)
-           end) do
-        {extension, kind} -> put_option!(options, kind, extension, host, node)
-        nil -> error!(node, "unknown #{scope} DSL section or declaration '#{node.name}'")
+      matching =
+        candidates
+        |> Enum.uniq_by(&elem(&1, 0))
+        |> Enum.filter(fn {extension, _kind} ->
+          extension_module?(extension) &&
+            section_available?(
+              Enum.uniq([extension | extension.add_extensions()] ++ extensions),
+              node.name
+            )
+        end)
+
+      case matching do
+        [{extension, kind}] ->
+          put_option!(options, kind, extension, host, node)
+
+        [] ->
+          error!(node, "unknown #{scope} section '#{node.name}'")
+
+        candidates ->
+          names = Enum.map_join(candidates, ", ", fn {extension, _kind} -> inspect(extension) end)
+          error!(node, "ambiguous #{scope} section '#{node.name}'; enabled by #{names}")
       end
     end
   end
