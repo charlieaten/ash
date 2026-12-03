@@ -1,0 +1,163 @@
+# SPDX-FileCopyrightText: 2019 ash contributors <https://github.com/ash-project/ash/graphs/contributors>
+#
+# SPDX-License-Identifier: MIT
+
+defmodule Ash.SparkFileTest do
+  use ExUnit.Case, async: false
+
+  alias Ash.SparkFile
+
+  defmodule SearchExtension do
+    @search %Spark.Dsl.Section{
+      name: :search,
+      schema: [index: [type: :atom, required: true]]
+    }
+
+    use Spark.Dsl.Extension, sections: [@search]
+  end
+
+  @post """
+  spark 1
+
+  resource Ash.SparkFileTest.Blog.Post {
+      domain Ash.SparkFileTest.Blog
+      storage ets
+
+      attributes {
+          id uuid primary_key
+          title string required
+      }
+
+      actions {
+          read list
+          create publish accepts [title]
+      }
+  }
+  """
+
+  test "Ash compiles a generated resource and domain and runs the declared actions" do
+    source = SparkFile.compile!([{"post.spark", @post}])
+    modules = Code.compile_string(source, "generated_blog.ex")
+    on_exit(fn -> unload_modules(modules) end)
+
+    blog = Ash.SparkFileTest.Blog
+    post = Ash.SparkFileTest.Blog.Post
+
+    assert Ash.Domain.Info.resources(blog) == [post]
+
+    assert {:error, %Ash.Error.Invalid{}} =
+             post |> Ash.Changeset.for_create(:publish, %{}) |> Ash.create()
+
+    published = post |> Ash.Changeset.for_create(:publish, %{title: "Hello"}) |> Ash.create!()
+
+    assert is_binary(published.id)
+    assert [%{title: "Hello"}] = post |> Ash.Query.for_read(:list) |> Ash.read!()
+  end
+
+  test "the generated domain collects resources across files and emits GraphQL DSL in both scopes" do
+    domain = """
+    spark 1
+    domain Ash.SparkFileTest.Blog {
+        graphql {
+            queries { list posts, Ash.SparkFileTest.Blog.Post.list }
+        }
+    }
+    """
+
+    author = """
+    spark 1
+    resource Ash.SparkFileTest.Blog.Author {
+        domain Ash.SparkFileTest.Blog
+        attributes { id uuid primary_key }
+        actions { read list }
+        graphql { type Author; queries { list authors, list } }
+    }
+    """
+
+    source =
+      SparkFile.compile!([
+        {"domain.spark", domain},
+        {"post.spark", @post},
+        {"author.spark", author}
+      ])
+
+    assert source =~ "use Ash.Domain, extensions: [AshGraphql.Domain]"
+    assert source =~ "resource(Ash.SparkFileTest.Blog.Post)"
+    assert source =~ "resource(Ash.SparkFileTest.Blog.Author)"
+    assert source =~ "list(Ash.SparkFileTest.Blog.Post, :posts, :list)"
+    assert source =~ "extensions: [AshGraphql.Resource]"
+    assert source =~ "list(:authors, :list)"
+  end
+
+  test "packages can contribute a natural section through a registered emitter" do
+    source = """
+    spark 1
+    domain Ash.SparkFileTest.Search {
+        search { index title }
+    }
+    """
+
+    sections = %{{:domain, "search"} => {__MODULE__, :search_section}}
+    generated = SparkFile.compile!([{"blog.spark", source}], sections: sections)
+
+    assert generated =~ "extensions: [Ash.SparkFileTest.SearchExtension]"
+    assert generated =~ "search do"
+    modules = Code.compile_string(generated, "generated_search.ex")
+    on_exit(fn -> unload_modules(modules) end)
+
+    assert Spark.Dsl.Extension.get_opt(Ash.SparkFileTest.Search, [:search], :index) == :title
+  end
+
+  test "an unknown section reports the originating Spark file and line" do
+    error =
+      assert_raise CompileError, ~r/unknown resource section 'search'/, fn ->
+        SparkFile.compile!([
+          {"bad.spark", "spark 1\nresource Post {\ndomain Blog\nsearch {}\n}"}
+        ])
+      end
+
+    assert error.file == "bad.spark"
+    assert error.line == 4
+  end
+
+  test "the generation task preserves hand-written source files" do
+    dir = Path.join(System.tmp_dir!(), "ash-spark-file-#{System.unique_integer([:positive])}")
+    File.mkdir_p!(dir)
+    on_exit(fn -> File.rm_rf!(dir) end)
+
+    input = Path.join(dir, "post.spark")
+    output = Path.join(dir, "generated.ex")
+    File.write!(input, @post)
+    args = ["--output", output, input]
+
+    assert :ok = Mix.Tasks.Ash.Spark.Generate.run(args)
+    generated = File.read!(output)
+    assert SparkFile.generated?(generated)
+    assert :ok = Mix.Tasks.Ash.Spark.Generate.run(args)
+    assert File.read!(output) == generated
+
+    File.write!(output, "# Written by hand\n")
+
+    assert_raise Mix.Error, ~r/refusing to overwrite non-generated file/, fn ->
+      Mix.Tasks.Ash.Spark.Generate.run(args)
+    end
+
+    assert File.read!(output) == "# Written by hand\n"
+  end
+
+  def search_section(%{children: [%{name: "index", arguments: [field]} = node]}) do
+    {SearchExtension,
+     quote do
+       search do
+         index(unquote(SparkFile.name!(node, field)))
+       end
+     end}
+  end
+
+  defp unload_modules(modules) do
+    Enum.each(modules, fn {module, _binary} ->
+      :code.purge(module)
+      :code.delete(module)
+    end)
+  end
+end
