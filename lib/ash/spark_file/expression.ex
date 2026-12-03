@@ -26,6 +26,7 @@ defmodule Ash.SparkFile.Expression do
     "*" => {5, :*},
     "/" => {5, :/}
   }
+  @name ~r/\A[A-Za-z_][A-Za-z_0-9]*[?!]?\z/
   @path ~r/\A[A-Za-z_][A-Za-z_0-9]*(?:\.[A-Za-z_][A-Za-z_0-9]*)*\z/
 
   def parse_call!(name, tokens, file, line) do
@@ -45,11 +46,14 @@ defmodule Ash.SparkFile.Expression do
 
     case Enum.find(features ++ builtins, &(Atom.to_string(&1) == name)) do
       nil -> error!(node, "unsupported expression call '#{name}'")
-      function -> call(function, Enum.map(args, &emit(&1, node)))
+      function -> call(function, emit_arguments(args, node))
     end
   end
 
   def emit({:list, values}, node), do: Enum.map(values, &emit(&1, node))
+  def emit({:tuple, values}, node), do: {:{}, [], Enum.map(values, &emit(&1, node))}
+  def emit({:map, entries}, node), do: {:%{}, [], Enum.map(entries, &emit(&1, node))}
+  def emit({:option, key, value}, node), do: {String.to_atom(key), emit(value, node)}
   def emit({:literal, value}, _node), do: value
   def emit({:symbol, name}, node), do: name!(node, name)
 
@@ -78,6 +82,19 @@ defmodule Ash.SparkFile.Expression do
     end)
   end
 
+  defp emit_arguments(arguments, node) do
+    {positional, options} =
+      Enum.split_while(arguments, fn value -> !match?({:option, _, _}, value) end)
+
+    positional = Enum.map(positional, &emit(&1, node))
+
+    if options == [] do
+      positional
+    else
+      positional ++ [Enum.map(options, &emit(&1, node))]
+    end
+  end
+
   defp arguments(tokens, close, file, line) do
     case skip_lines(tokens) do
       [{^close, _} | rest] -> {[], rest}
@@ -86,7 +103,7 @@ defmodule Ash.SparkFile.Expression do
   end
 
   defp argument_list(tokens, close, file, line, arguments) do
-    {argument, rest} = expression(tokens, file, line, 1)
+    {argument, rest} = argument(tokens, file, line)
     arguments = [argument | arguments]
 
     case skip_lines(rest) do
@@ -96,6 +113,14 @@ defmodule Ash.SparkFile.Expression do
       [] -> Parser.error!(file, line, "expected '#{close}'")
     end
   end
+
+  defp argument([{key, _}, {":", _} | rest], file, line) when is_binary(key) do
+    if !Regex.match?(@name, key), do: Parser.error!(file, line, "expected an option name")
+    {value, rest} = expression(rest, file, line, 1)
+    {{:option, key, value}, rest}
+  end
+
+  defp argument(tokens, file, line), do: expression(tokens, file, line, 1)
 
   defp expression(tokens, file, line, minimum) do
     {left, rest} = term(skip_lines(tokens), file, line)
@@ -118,6 +143,15 @@ defmodule Ash.SparkFile.Expression do
   defp term([{"[", line} | rest], file, _) do
     {values, rest} = arguments(rest, "]", file, line)
     {{:list, values}, rest}
+  end
+
+  defp term([{"%", line}, {"{", _} | rest], file, _) do
+    {values, rest} = arguments(rest, "}", file, line)
+
+    if !Enum.all?(values, &match?({:option, _, _}, &1)),
+      do: Parser.error!(file, line, "expected named entries in the map")
+
+    {{:map, values}, rest}
   end
 
   defp term([{"(", line} | rest], file, _) do

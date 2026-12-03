@@ -31,6 +31,7 @@ defmodule Ash.SparkFile.DeclarationsTest do
                 defaults [read]
                 create publish {
                     accept [title]
+                    validate present([title, status], at_least: 1)
                     change implementation(stamp)
                 }
             }

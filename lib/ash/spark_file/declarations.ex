@@ -141,7 +141,21 @@ defmodule Ash.SparkFile.Declarations do
   end
 
   defp value!({:call, name, args}, node, bindings) do
-    call(identifier!(node, name), Enum.map(args, &call_arg!(&1, node, bindings)))
+    {positional, options} =
+      Enum.split_while(args, fn value -> !match?({:option, _, _}, value) end)
+
+    positional = Enum.map(positional, &call_arg!(&1, node, bindings))
+
+    options =
+      Enum.map(options, fn
+        {:option, key, value} -> {identifier!(node, key), call_arg!(value, node, bindings)}
+        _ -> error!(node, "expected an option after a named argument")
+      end)
+
+    call(
+      identifier!(node, name),
+      if(options == [], do: positional, else: positional ++ [options])
+    )
   end
 
   defp value!(values, node, bindings) when is_list(values),
@@ -162,6 +176,12 @@ defmodule Ash.SparkFile.Declarations do
 
   defp call_arg!({:list, values}, node, bindings),
     do: Enum.map(values, &call_arg!(&1, node, bindings))
+
+  defp call_arg!({:map, entries}, node, bindings),
+    do: {:%{}, [], Enum.map(entries, &call_arg!(&1, node, bindings))}
+
+  defp call_arg!({:option, name, value}, node, bindings),
+    do: {identifier!(node, name), call_arg!(value, node, bindings)}
 
   defp call_arg!({:literal, literal}, _node, _bindings), do: literal
   defp call_arg!(value, node, bindings), do: value!(value, node, bindings)
