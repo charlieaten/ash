@@ -1,0 +1,127 @@
+# SPDX-FileCopyrightText: 2019 ash contributors <https://github.com/ash-project/ash/graphs/contributors>
+#
+# SPDX-License-Identifier: MIT
+
+defmodule Ash.SparkFile.CommentLikeTest do
+  use ExUnit.Case, async: false
+
+  alias SparkExamples.Accounts.User
+  alias SparkExamples.Groups.{Bite, Group, Membership}
+  alias SparkExamples.Reviews.{Comment, CommentLike}
+
+  setup_all do
+    sources =
+      for name <- ["comment_like.spark", "comment_like_support.spark"] do
+        path = Path.join([__DIR__, "fixtures", name])
+        {path, File.read!(path)}
+      end
+
+    modules =
+      sources
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string("generated_comment_like.ex")
+
+    for domain <- [SparkExamples.Accounts, SparkExamples.Groups, SparkExamples.Reviews] do
+      Ash.DataLayer.Mnesia.start(domain)
+    end
+
+    on_exit(fn ->
+      for resource <- [User, Group, Membership, Bite, Comment, CommentLike] do
+        :mnesia.delete_table(Ash.DataLayer.Mnesia.Info.table(resource))
+      end
+
+      Enum.each(modules, fn {module, _binary} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    :ok
+  end
+
+  setup do
+    group = create!(Group)
+    bite = create!(Bite, %{group_id: group.id})
+    private_comment = create!(Comment, %{bite_id: bite.id})
+    public_comment = create!(Comment)
+    active = create!(User)
+    inactive = create!(User)
+    other = create!(User)
+    outsider = create!(User)
+
+    for {user, status} <- [{active, :active}, {inactive, :inactive}, {other, :active}] do
+      create!(Membership, %{group_id: group.id, user_id: user.id, status: status})
+    end
+
+    other_group = create!(Group)
+    create!(Membership, %{group_id: other_group.id, user_id: outsider.id, status: :active})
+
+    %{
+      active: active,
+      inactive: inactive,
+      other: other,
+      outsider: outsider,
+      private: private_comment,
+      public: public_comment
+    }
+  end
+
+  test "only an active member can like a group comment and the actor owns the like", ctx do
+    assert {:error, %Ash.Error.Forbidden{}} = like(ctx.private, ctx.inactive)
+    assert {:error, %Ash.Error.Forbidden{}} = like(ctx.private, ctx.outsider)
+    assert {:error, _} = like(ctx.private, nil)
+
+    assert {:ok, liked} = like(ctx.private, ctx.active)
+    assert liked.user_id == ctx.active.id
+    assert liked.comment_id == ctx.private.id
+    assert liked.inserted_at
+    assert Ash.Resource.Info.primary_key(CommentLike) == [:user_id, :comment_id]
+    assert {:error, %Ash.Error.Invalid{}} = like(ctx.private, ctx.active)
+  end
+
+  test "reads filter group likes and any signed-in actor can like a public comment", ctx do
+    assert {:error, _} = like(ctx.public, nil)
+    assert {:ok, _} = like(ctx.public, ctx.outsider)
+    assert {:ok, _} = like(ctx.private, ctx.active)
+
+    assert visible_ids(ctx.active) == Enum.sort([ctx.public.id, ctx.private.id])
+    assert visible_ids(ctx.inactive) == [ctx.public.id]
+    assert visible_ids(ctx.outsider) == [ctx.public.id]
+    assert visible_ids(nil) == [ctx.public.id]
+  end
+
+  test "only the owner can destroy a like and group membership is checked again", ctx do
+    assert {:ok, liked} = like(ctx.private, ctx.active)
+
+    assert {:error, %Ash.Error.Forbidden{}} =
+             Ash.destroy(liked, actor: ctx.other, authorize?: true)
+
+    membership =
+      Ash.read!(Membership, authorize?: false)
+      |> Enum.find(&(&1.user_id == ctx.active.id))
+
+    Ash.destroy!(membership |> Ash.Changeset.for_destroy(:destroy), authorize?: false)
+
+    assert {:error, %Ash.Error.Forbidden{}} =
+             Ash.destroy(liked, actor: ctx.active, authorize?: true)
+
+    assert {:ok, public_like} = like(ctx.public, ctx.active)
+    assert :ok = Ash.destroy(public_like, actor: ctx.active, authorize?: true)
+  end
+
+  defp create!(resource, params \\ %{}),
+    do: resource |> Ash.Changeset.for_create(:create, params) |> Ash.create!(authorize?: false)
+
+  defp like(comment, actor) do
+    CommentLike
+    |> Ash.Changeset.for_create(:create, %{comment_id: comment.id}, actor: actor)
+    |> Ash.create(actor: actor, authorize?: true)
+  end
+
+  defp visible_ids(actor) do
+    CommentLike
+    |> Ash.read!(actor: actor, authorize?: true)
+    |> Enum.map(& &1.comment_id)
+    |> Enum.sort()
+  end
+end

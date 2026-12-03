@@ -1,0 +1,50 @@
+spark 1
+
+resource SparkExamples.Accounts.User {
+    domain SparkExamples.Accounts
+    storage mnesia
+    attributes { id uuid primary_key }
+    actions { defaults [read]; create create accepts [] }
+}
+
+resource SparkExamples.Groups.Group {
+    domain SparkExamples.Groups
+    storage mnesia
+    attributes { id uuid primary_key }
+    relationships {
+        has_many memberships SparkExamples.Groups.Membership {
+            destination_attribute group_id
+        }
+    }
+    actions { defaults [read]; create create accepts [] }
+}
+
+resource SparkExamples.Groups.Membership {
+    domain SparkExamples.Groups
+    storage mnesia
+    attributes {
+        id uuid primary_key
+        status atom required
+    }
+    relationships {
+        belongs_to user SparkExamples.Accounts.User required
+        belongs_to group SparkExamples.Groups.Group required
+    }
+    actions { defaults [read, destroy]; create create accepts [user_id, group_id, status] }
+}
+
+resource SparkExamples.Groups.Bite {
+    domain SparkExamples.Groups
+    storage mnesia
+    attributes { id uuid primary_key }
+    relationships { belongs_to group SparkExamples.Groups.Group required }
+    actions { defaults [read]; create create accepts [group_id] }
+}
+
+resource SparkExamples.Reviews.Comment {
+    domain SparkExamples.Reviews
+    storage mnesia
+    attributes { id uuid primary_key }
+    relationships { belongs_to bite SparkExamples.Groups.Bite }
+    actions { defaults [read]; create create accepts [bite_id] }
+}

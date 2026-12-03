@@ -12,7 +12,9 @@ defmodule Ash.SparkFile.Parser do
 
   @word ~r/\A[A-Za-z_][A-Za-z_0-9.]*\z/
   @argument ~r/\A(?:[A-Za-z_][A-Za-z_0-9.]*|[0-9]+)\z/
-  @token ~r/#[^\r\n]*|[ \t]+|[A-Za-z_][A-Za-z_0-9.]*|[0-9]+|./u
+  alias Ash.SparkFile.Expression
+
+  @token ~r/#[^\r\n]*|[ \t]+|[A-Za-z_][A-Za-z_0-9.]*|[0-9]+|==|!=|./u
 
   def parse!(file, source) do
     tokens =
@@ -61,6 +63,12 @@ defmodule Ash.SparkFile.Parser do
   defp block([{"{", line} | rest], file), do: declarations(rest, file, line, [])
   defp block(rest, _file), do: {nil, rest}
 
+  defp arguments([{name, line}, {"(", _} | rest], file, arguments) do
+    if !Regex.match?(@word, name), do: error!(file, line, "expected a function name")
+    {expression, rest} = Expression.parse_call!(name, rest, file, line)
+    arguments(rest, file, [expression | arguments])
+  end
+
   defp arguments([{"[", line} | rest], file, arguments) do
     {list, rest} = list(rest, file, line, [])
     arguments(rest, file, [list | arguments])
@@ -76,7 +84,7 @@ defmodule Ash.SparkFile.Parser do
   defp arguments([], _file, arguments), do: {Enum.reverse(arguments), []}
 
   defp arguments([{value, line} | rest], file, arguments) do
-    if !Regex.match?(@argument, value),
+    if !(is_binary(value) and Regex.match?(@argument, value)),
       do: error!(file, line, "unexpected token #{inspect(value)}")
 
     arguments(rest, file, [value | arguments])
