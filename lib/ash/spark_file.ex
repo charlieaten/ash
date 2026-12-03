@@ -62,6 +62,21 @@ defmodule Ash.SparkFile do
   without a domain. Typed structs, signal modules, and Reactors have top-level
   declarations with the same schema-driven syntax.
 
+  Share declarations through a Spark fragment. Attach the fragment under
+  `dsl { use_options { fragments [MyApp.SharedFields] } }` in a resource.
+
+      fragment MyApp.SharedFields for resource {
+          attributes {
+              attribute status, atom, default: :draft
+          }
+      }
+
+  Expressions support conditional branches such as
+  `expr(cond(points >= 10 => "high", true => "low"))`, template calls such
+  as `ref(:field)`, and conflict references such as `upsert_conflict(:title)`.
+  A backend can bind named code for a lazy value or a fragment through
+  `lazy(implementation(clock))` and `fragment(implementation(format), title)`.
+
   Bind an implementation name to a module or a named callable in the Elixir
   application with `config :ash, :spark_file_bindings, %{"stamp_post" => MyApp.StampPost}`.
   The name can be bound differently in another host. Inline functions and
@@ -99,6 +114,11 @@ defmodule Ash.SparkFile do
     "signals" => {:signals, Ash.Signals},
     "reactor" => {:reactor, Ash.Reactor}
   }
+  @fragment_hosts %{
+    "resource" => {:resource, Ash.Resource},
+    "domain" => {:domain, Ash.Domain},
+    "signals" => {:signals, Ash.Signals}
+  }
   @defaults %{"read" => :read, "destroy" => :destroy}
   @core_sections ~w(domain storage attributes relationships identities actions policies)
 
@@ -133,11 +153,18 @@ defmodule Ash.SparkFile do
     declared_domains = Map.new(domains, &{declaration_module!(&1), &1})
     domain_names = Enum.uniq(Map.keys(memberships) ++ Map.keys(declared_domains))
 
+    {fragments, other} = Enum.split_with(other, &(&1.name == "fragment"))
+
+    {domain_fragments, early_fragments} =
+      Enum.split_with(fragments, &match?(%Node{arguments: [_, _, "domain"]}, &1))
+
     {reactors, supporting} = Enum.split_with(other, &(&1.name == "reactor"))
 
     modules =
-      Enum.map(supporting, &emit_other(&1, bindings)) ++
+      Enum.map(early_fragments, &emit_fragment(&1, bindings)) ++
+        Enum.map(supporting, &emit_other(&1, bindings)) ++
         Enum.map(resources, &emit_resource(&1, sections, bindings)) ++
+        Enum.map(domain_fragments, &emit_fragment(&1, bindings)) ++
         Enum.map(Enum.sort(domain_names), fn name ->
           emit_domain(
             name,
@@ -187,8 +214,25 @@ defmodule Ash.SparkFile do
               is_list(children),
        do: module!(node, name)
 
+  defp declaration_module!(
+         %Node{name: "fragment", arguments: [name, "for", scope], children: children} = node
+       )
+       when is_map_key(@fragment_hosts, scope) and is_list(children),
+       do: module!(node, name)
+
+  defp declaration_module!(%Node{name: "fragment"} = node),
+    do:
+      error!(
+        node,
+        "expected 'fragment ModuleName for resource|domain|signals { ... }'"
+      )
+
   defp declaration_module!(node),
-    do: error!(node, "expected a resource, domain, typed_struct, signals, or reactor block")
+    do:
+      error!(
+        node,
+        "expected a resource, domain, typed_struct, signals, reactor, or fragment block"
+      )
 
   defp domain_for!(resource) do
     case Enum.find(resource.children, &(&1.name == "domain")) do
@@ -208,6 +252,16 @@ defmodule Ash.SparkFile do
            ),
            do: error!(resource, "resource must declare its domain with 'domain ModuleName'")
     end
+  end
+
+  defp emit_fragment(%Node{arguments: [_, _, kind]} = declaration, bindings) do
+    {scope, host} = Map.fetch!(@fragment_hosts, kind)
+    {options, statements} = Declarations.emit(scope, %{declaration | arguments: []}, bindings)
+    options = [of: host] ++ options
+
+    block(:defmodule, [declaration_module!(declaration)], [
+      use(Spark.Dsl.Fragment, options, []) | statements
+    ])
   end
 
   defp emit_other(declaration, bindings) do
@@ -263,7 +317,7 @@ defmodule Ash.SparkFile do
 
         %Node{name: "policies"} = node, {options, declarations} ->
           options = Keyword.put(options, :authorizers, [Ash.Policy.Authorizer])
-          {options, [Policies.emit(node) | declarations]}
+          {options, [Policies.emit(node, bindings) | declarations]}
 
         node, _acc ->
           error!(node, "invalid #{node.name} declaration")

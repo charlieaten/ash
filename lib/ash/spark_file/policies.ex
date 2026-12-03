@@ -20,35 +20,37 @@ defmodule Ash.SparkFile.Policies do
     "relates_to_actor_via" => :relates_to_actor_via
   }
 
-  def emit(%Node{arguments: [], children: policies}) when is_list(policies) do
-    block(:policies, [], Enum.map(policies, &policy!/1))
+  def emit(%Node{arguments: [], children: policies}, bindings) when is_list(policies) do
+    block(:policies, [], Enum.map(policies, &policy!(&1, bindings)))
   end
 
-  def emit(node), do: error!(node, "expected a policies block")
+  def emit(node, _bindings), do: error!(node, "expected a policies block")
 
-  defp policy!(%Node{name: "policy", arguments: [condition], children: checks} = node)
+  defp policy!(%Node{name: "policy", arguments: [condition], children: checks} = node, bindings)
        when is_list(checks) do
-    block(:policy, [check!(condition, node)], Enum.map(checks, &rule!/1))
+    block(:policy, [check!(condition, node, bindings)], Enum.map(checks, &rule!(&1, bindings)))
   end
 
-  defp policy!(node), do: error!(node, "expected a policy with a condition and a block")
+  defp policy!(node, _bindings),
+    do: error!(node, "expected a policy with a condition and a block")
 
-  defp rule!(%Node{name: name, arguments: [check], children: nil} = node)
+  defp rule!(%Node{name: name, arguments: [check], children: nil} = node, bindings)
        when is_map_key(@rules, name) do
-    call(Map.fetch!(@rules, name), [check!(check, node)])
+    call(Map.fetch!(@rules, name), [check!(check, node, bindings)])
   end
 
-  defp rule!(node), do: error!(node, "expected an authorization rule with one check")
+  defp rule!(node, _bindings), do: error!(node, "expected an authorization rule with one check")
 
-  defp check!({:call, "expr", [expression]}, node),
-    do: call(:expr, [Expression.emit(expression, node)])
+  defp check!({:call, "expr", [expression]}, node, bindings),
+    do: call(:expr, [Expression.emit(expression, node, bindings)])
 
-  defp check!({:call, "actor_present", []}, _node), do: call(:actor_present, [])
+  defp check!({:call, "actor_present", []}, _node, _bindings), do: call(:actor_present, [])
 
-  defp check!({:call, name, [{:reference, [argument]}]}, node)
+  defp check!({:call, name, [{:reference, [argument]}]}, node, _bindings)
        when is_map_key(@checks, name) do
     call(Map.fetch!(@checks, name), [name!(node, argument)])
   end
 
-  defp check!(check, node), do: error!(node, "unsupported policy check #{inspect(check)}")
+  defp check!(check, node, _bindings),
+    do: error!(node, "unsupported policy check #{inspect(check)}")
 end

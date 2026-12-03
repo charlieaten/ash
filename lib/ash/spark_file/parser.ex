@@ -14,7 +14,7 @@ defmodule Ash.SparkFile.Parser do
   @argument ~r/\A(?:[A-Za-z_][A-Za-z_0-9.]*[?!]?|-?[0-9]+(?:\.[0-9]+)?)\z/
   alias Ash.SparkFile.Expression
 
-  @token ~r/"(?:[^"\\]|\\.)*"|#[^\r\n]*|[ \t]+|[A-Za-z_][A-Za-z_0-9.]*[?!]?|[0-9]+(?:\.[0-9]+)?|==|!=|>=|<=|<>|\|\||&&|./u
+  @token ~r/"(?:[^"\\]|\\.)*"|#[^\r\n]*|[ \t]+|[A-Za-z_][A-Za-z_0-9.]*(?:[?!](?!=))?|[0-9]+(?:\.[0-9]+)?|=>|==|!=|>=|<=|<>|\|\||&&|./u
 
   def parse!(file, source) do
     tokens =
@@ -77,10 +77,12 @@ defmodule Ash.SparkFile.Parser do
     arguments(rest, file, [value | arguments])
   end
 
-  defp value([{key, line}, {":", _} | rest], file) when is_binary(key) do
+  defp value([{key, line}, {delimiter, _} | rest], file)
+       when is_binary(key) and delimiter in [":", "=>"] do
     {key, []} = value([{key, line}], file)
     {value, rest} = value(skip_lines(rest), file)
-    {{:option, key, value}, rest}
+    entry = if delimiter == "=>", do: :map_entry, else: :option
+    {{entry, key, value}, rest}
   end
 
   defp value([{name, line}, {"(", _} | rest], file) when is_binary(name) do

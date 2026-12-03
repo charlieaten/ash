@@ -1,0 +1,126 @@
+# SPDX-FileCopyrightText: 2019 ash contributors <https://github.com/ash-project/ash/graphs/contributors>
+#
+# SPDX-License-Identifier: MIT
+
+defmodule Ash.SparkFile.ExpressionTest do
+  use ExUnit.Case, async: false
+
+  @source """
+  spark 1
+  resource SparkExamples.Expression.Score {
+      domain SparkExamples.Expression
+      storage ets
+      dsl {
+          relationships {
+              belongs_to parent_score, SparkExamples.Expression.Score, attribute_type: integer
+          }
+          attributes {
+              attribute id, integer, primary_key?: true, allow_nil?: false
+              attribute points, integer, allow_nil?: false
+          }
+          actions {
+              defaults [read]
+              create save {
+                  accept [id, points, parent_score_id]
+                  upsert? true
+                  upsert_fields [points]
+                  upsert_condition expr(points!=upsert_conflict(:points))
+              }
+          }
+          calculations {
+              calculate band, string, expr(cond(
+                  ref(:points) >= 10 => "high",
+                  points not in [0, 1] => "middle",
+                  true => "low"
+              ))
+              calculate adjusted, integer, expr(fragment(implementation(increment), points))
+              calculate threshold, integer, expr(lazy(implementation(threshold)))
+              calculate value_map, map, expr(%{"score" => points, label: band})
+              calculate score_from_map, integer, expr(value_map["score"])
+              calculate scale, integer, expr(points * arg.factor) {
+                  argument factor, integer
+              }
+              calculate doubled, integer, expr(scale(factor: 2))
+              calculate parent_doubled, integer, expr(parent_score.scale(factor: 2))
+          }
+      }
+  }
+  """
+
+  test "generated Ash evaluates conditionals, templates, maps, and named host implementations" do
+    load_score!()
+
+    high = save!(%{id: 1, points: 10})
+    middle = save!(%{id: 2, points: 3, parent_score_id: high.id})
+    low = save!(%{id: 3, points: 1})
+
+    assert [high, middle, low] =
+             Ash.load!([high, middle, low], [
+               :band,
+               :adjusted,
+               :threshold,
+               :value_map,
+               :score_from_map,
+               :doubled,
+               :parent_doubled
+             ])
+
+    assert Enum.map([high, middle, low], & &1.band) == ["high", "middle", "low"]
+    assert high.adjusted == 11
+    assert high.threshold == 10
+    assert high.value_map == %{"score" => 10, label: "high"}
+    assert high.score_from_map == 10
+    assert middle.doubled == 6
+    assert middle.parent_doubled == 20
+  end
+
+  test "ash executes a generated upsert condition against the conflict row" do
+    load_score!()
+
+    assert %{points: 3} = save!(%{id: 4, points: 3})
+    skipped = save!(%{id: 4, points: 3})
+    assert Ash.Resource.get_metadata(skipped, :upsert_skipped)
+    updated = save!(%{id: 4, points: 4})
+    refute Ash.Resource.get_metadata(updated, :upsert_skipped)
+    assert updated.points == 4
+  end
+
+  test "malformed branches report the Spark file" do
+    source = String.replace(@source, "true => \"low\"", "true")
+
+    error =
+      assert_raise CompileError, ~r/expected a cond branch in the form condition => result/, fn ->
+        Ash.SparkFile.compile!([{"score.spark", source}])
+      end
+
+    assert error.file == "score.spark"
+  end
+
+  def increment(number), do: number + 1
+  def threshold, do: 10
+
+  defp load_score! do
+    bindings = %{
+      "increment" => &__MODULE__.increment/1,
+      "threshold" => {__MODULE__, :threshold, []}
+    }
+
+    modules =
+      [{"score.spark", @source}]
+      |> Ash.SparkFile.compile!(bindings: bindings)
+      |> Code.compile_string("generated_score.ex")
+
+    on_exit(fn ->
+      Enum.each(modules, fn {module, _binary} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+  end
+
+  defp save!(params) do
+    SparkExamples.Expression.Score
+    |> Ash.Changeset.for_create(:save, params)
+    |> Ash.create!(return_skipped_upsert?: true)
+  end
+end

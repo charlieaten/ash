@@ -12,7 +12,7 @@
       ]
     },
     {
-      "match": "\\b(resource|domain|typed_struct|signals|reactor)\\s+([A-Z][A-Za-z_0-9]*(?:\\.[A-Z][A-Za-z_0-9]*)*)\\b",
+      "match": "\\b(resource|domain|typed_struct|signals|reactor|fragment)\\s+([A-Z][A-Za-z_0-9]*(?:\\.[A-Z][A-Za-z_0-9]*)*)\\b",
       "captures": {
         "1": { "name": "keyword.declaration.ash-spark" },
         "2": { "name": "entity.name.type.ash-spark" }
@@ -35,7 +35,7 @@
       "name": "support.function.ash-spark"
     },
     {
-      "match": "\\b(?:spark|resource|domain|typed_struct|signals|reactor|storage|belongs_to|has_one|has_many|many_to_many|identity|defaults|accept|accepts|argument|attribute|create|read|update|destroy|action|policy|bypass|policy_group|authorize_if|authorize_unless|forbid_if|forbid_unless|primary|primary_key|required|timestamps|change|validate|prepare|calculate|pagination)\\b",
+      "match": "\\b(?:spark|resource|domain|typed_struct|signals|reactor|fragment|for|storage|belongs_to|has_one|has_many|many_to_many|identity|defaults|accept|accepts|argument|attribute|create|read|update|destroy|action|policy|bypass|policy_group|authorize_if|authorize_unless|forbid_if|forbid_unless|primary|primary_key|required|timestamps|change|validate|prepare|calculate|pagination)\\b",
       "name": "keyword.control.ash-spark"
     },
     {
@@ -59,7 +59,7 @@
       "name": "constant.numeric.ash-spark"
     },
     {
-      "match": "\\b(?:and|or|not|in)\\b|==|!=|>=|<=|\\+|-|\\*|/|<>|>|<",
+      "match": "\\b(?:and|or|not|in)\\b|=>|==|!=|>=|<=|\\+|-|\\*|/|<>|>|<",
       "name": "keyword.operator.ash-spark"
     },
     {

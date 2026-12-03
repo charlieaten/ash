@@ -113,12 +113,12 @@ defmodule Ash.SparkFile.Declarations do
     do: {:{}, [], Enum.map(values, &value!(&1, node, bindings))}
 
   defp value!({:map, entries}, node, bindings),
-    do: {:%{}, [], Enum.map(entries, &pair!(&1, node, bindings))}
+    do: {:%{}, [], Enum.map(entries, &map_entry!(&1, node, bindings))}
 
   defp value!({:option, _, _} = entry, node, bindings), do: pair!(entry, node, bindings)
 
-  defp value!({:call, "expr", [expression]}, node, _bindings),
-    do: call(:expr, [Expression.emit(expression, node)])
+  defp value!({:call, "expr", [expression]}, node, bindings),
+    do: call(:expr, [Expression.emit(expression, node, bindings)])
 
   defp value!({:call, "regex", arguments}, node, _bindings) do
     case arguments do
@@ -133,12 +133,8 @@ defmodule Ash.SparkFile.Declarations do
     end
   end
 
-  defp value!({:call, "implementation", [{:reference, [name]}]}, node, bindings) do
-    case Map.fetch(bindings, name) do
-      {:ok, implementation} -> Macro.escape(implementation)
-      :error -> error!(node, "no implementation bound for '#{name}'")
-    end
-  end
+  defp value!({:call, "implementation", [{:reference, [name]}]}, node, bindings),
+    do: Expression.binding!(name, node, bindings)
 
   defp value!({:call, name, args}, node, bindings) do
     {positional, options} =
@@ -180,11 +176,19 @@ defmodule Ash.SparkFile.Declarations do
   defp call_arg!({:map, entries}, node, bindings),
     do: {:%{}, [], Enum.map(entries, &call_arg!(&1, node, bindings))}
 
+  defp call_arg!({:entry, key, value}, node, bindings),
+    do: {call_arg!(key, node, bindings), call_arg!(value, node, bindings)}
+
   defp call_arg!({:option, name, value}, node, bindings),
     do: {identifier!(node, name), call_arg!(value, node, bindings)}
 
   defp call_arg!({:literal, literal}, _node, _bindings), do: literal
   defp call_arg!(value, node, bindings), do: value!(value, node, bindings)
+
+  defp map_entry!({:map_entry, key, value}, node, bindings),
+    do: {value!(key, node, bindings), value!(value, node, bindings)}
+
+  defp map_entry!(entry, node, bindings), do: pair!(entry, node, bindings)
 
   defp pair!({:option, {:string, key}, value}, node, bindings),
     do: {key, value!(value, node, bindings)}

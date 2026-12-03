@@ -34,64 +34,163 @@ defmodule Ash.SparkFile.Expression do
     {{:call, name, arguments}, rest}
   end
 
-  def emit({:unary, operator, operand}, node), do: call(operator, [emit(operand, node)])
+  @template_calls %{
+    "actor" => {:actor, [1]},
+    "arg" => {:arg, [1]},
+    "atomic_ref" => {:atomic_ref, [1]},
+    "combinations" => {:combinations, [1]},
+    "context" => {:context, [1]},
+    "ref" => {:ref, [1, 2]},
+    "tenant" => {:tenant, [0]}
+  }
+  @call_name ~r/\A[a-z_][A-Za-z_0-9]*[?!]?\z/
 
-  def emit({:operator, operator, left, right}, node) do
-    call(operator, [emit(left, node), emit(right, node)])
+  def emit(expression, node, bindings), do: emit(expression, {node, bindings})
+
+  defp emit({:unary, operator, operand}, context),
+    do: call(operator, [emit(operand, context)])
+
+  defp emit({:operator, operator, left, right}, context) do
+    call(operator, [emit(left, context), emit(right, context)])
   end
 
-  def emit({:call, name, args}, node) do
-    features = [:exists, :parent, :source, :parent_expr, :if, :cond, :ref, :type]
-    builtins = Enum.map(Ash.Filter.builtin_functions(), & &1.name())
+  defp emit({:call, "cond", [_ | _] = branches}, {node, _} = context) do
+    clauses =
+      Enum.map(branches, fn
+        {:entry, condition, result} ->
+          {:->, [], [[emit(condition, context)], emit(result, context)]}
 
-    case Enum.find(features ++ builtins, &(Atom.to_string(&1) == name)) do
-      nil -> error!(node, "unsupported expression call '#{name}'")
-      function -> call(function, emit_arguments(args, node))
+        _ ->
+          error!(node, "expected a cond branch in the form condition => result")
+      end)
+
+    call(:cond, [[do: clauses]])
+  end
+
+  defp emit({:call, "cond", []}, {node, _}), do: error!(node, "expected at least one cond branch")
+
+  defp emit({:call, "implementation", [{:reference, [name]}]}, {node, bindings}) do
+    call(:^, [binding!(name, node, bindings)])
+  end
+
+  defp emit({:call, name, args}, {node, _} = context) when is_map_key(@template_calls, name) do
+    {function, arities} = Map.fetch!(@template_calls, name)
+
+    if length(args) not in arities, do: error!(node, "invalid number of arguments to '#{name}'")
+
+    args = Enum.map(args, &template_value!(&1, context))
+    pinned(function, args)
+  end
+
+  defp emit(
+         {:call, "lazy", [{:call, "implementation", [{:reference, [name]}]}]},
+         {node, bindings}
+       ) do
+    call(:lazy, [binding!(name, node, bindings)])
+  end
+
+  defp emit(
+         {:call, "fragment", [{:call, "implementation", [{:reference, [name]}]} | args]},
+         {node, bindings} = context
+       ) do
+    call(:fragment, [binding!(name, node, bindings) | emit_arguments(args, context)])
+  end
+
+  defp emit({:call, name, args}, {node, _} = context) do
+    {path, [function]} = name |> String.split(".") |> Enum.split(-1)
+
+    if !Enum.all?([function | path], &Regex.match?(@call_name, &1)) do
+      error!(node, "expected an Ash expression or relationship call, got '#{name}'")
+    end
+
+    function = String.to_atom(function)
+    args = emit_arguments(args, context)
+
+    case path do
+      [] -> call(function, args)
+      [_ | _] -> {{:., [], [reference(path, node), function]}, [], args}
     end
   end
 
-  def emit({:list, values}, node), do: Enum.map(values, &emit(&1, node))
-  def emit({:tuple, values}, node), do: {:{}, [], Enum.map(values, &emit(&1, node))}
-  def emit({:map, entries}, node), do: {:%{}, [], Enum.map(entries, &emit(&1, node))}
-  def emit({:option, key, value}, node), do: {String.to_atom(key), emit(value, node)}
-  def emit({:literal, value}, _node), do: value
-  def emit({:symbol, name}, node), do: name!(node, name)
+  defp emit({:list, values}, context), do: Enum.map(values, &emit(&1, context))
+  defp emit({:map, entries}, context), do: {:%{}, [], Enum.map(entries, &emit(&1, context))}
+  defp emit({:option, key, value}, context), do: {String.to_atom(key), emit(value, context)}
+  defp emit({:entry, key, value}, context), do: {emit(key, context), emit(value, context)}
+  defp emit({:literal, value}, _), do: value
+  defp emit({:symbol, name}, {node, _}), do: name!(node, name)
 
-  def emit({:reference, [scope | path]}, node) when scope in ["actor", "arg", "context"] do
+  defp emit({:reference, [scope | path]}, {node, _}) when scope in ["actor", "arg", "context"] do
     case {scope, path} do
       {"arg", [name]} ->
-        call(:^, [call(:arg, [name!(node, name)])])
+        pinned(:arg, [name!(node, name)])
 
       {scope, [_ | _] = path} when scope in ["actor", "context"] ->
         parts = Enum.map(path, &name!(node, &1))
         argument = if length(parts) == 1, do: hd(parts), else: parts
         function = if scope == "actor", do: :actor, else: :context
-        call(:^, [call(function, [argument])])
+        pinned(function, [argument])
 
       _ ->
         error!(node, "expected a #{scope} reference in the form #{scope}.field")
     end
   end
 
-  def emit({:reference, [<<initial, _::binary>> | _] = path}, node) when initial in ?A..?Z,
+  defp emit({:reference, [<<initial, _::binary>> | _] = path}, {node, _}) when initial in ?A..?Z,
     do: Ash.SparkFile.module!(node, Enum.join(path, "."))
 
-  def emit({:reference, [field | path]}, node) do
+  defp emit({:reference, path}, {node, _}), do: reference(path, node)
+
+  defp reference([field | path], node) do
     Enum.reduce(path, {name!(node, field), [], nil}, fn field, parent ->
       {{:., [], [parent, name!(node, field)]}, [no_parens: true], []}
     end)
   end
 
-  defp emit_arguments(arguments, node) do
+  defp pinned(function, arguments),
+    do: call(:^, [{{:., [], [Ash.Expr, function]}, [], arguments}])
+
+  defp template_value!({:symbol, name}, {node, _}), do: name!(node, name)
+
+  defp template_value!({:list, values}, context),
+    do: Enum.map(values, &template_value!(&1, context))
+
+  defp template_value!({:call, "implementation", [{:reference, [name]}]}, {node, bindings}),
+    do: binding!(name, node, bindings)
+
+  defp template_value!(_, {node, _}),
+    do: error!(node, "expected a template symbol, list, or binding")
+
+  defp emit_arguments(arguments, {node, _} = context) do
     {positional, options} =
       Enum.split_while(arguments, fn value -> !match?({:option, _, _}, value) end)
 
-    positional = Enum.map(positional, &emit(&1, node))
+    positional =
+      Enum.map(positional, fn
+        {:entry, _, _} -> error!(node, "'=>' here requires cond(...) or a map")
+        value -> emit(value, context)
+      end)
 
     if options == [] do
       positional
     else
-      positional ++ [Enum.map(options, &emit(&1, node))]
+      options =
+        Enum.map(options, fn
+          {:option, _, _} = entry -> emit(entry, context)
+          _ -> error!(node, "expected a named option")
+        end)
+
+      positional ++ [options]
+    end
+  end
+
+  @doc false
+  def binding!(name, node, bindings) do
+    case Map.fetch(bindings, name) do
+      {:ok, implementation} ->
+        Macro.escape(implementation)
+
+      :error ->
+        error!(node, "no implementation bound for '#{name}'")
     end
   end
 
@@ -120,11 +219,40 @@ defmodule Ash.SparkFile.Expression do
     {{:option, key, value}, rest}
   end
 
-  defp argument(tokens, file, line), do: expression(tokens, file, line, 1)
+  defp argument(tokens, file, line) do
+    {left, rest} = expression(tokens, file, line, 1)
+
+    case rest do
+      [{"=>", _} | rest] ->
+        {right, rest} = expression(rest, file, line, 1)
+        {{:entry, left, right}, rest}
+
+      _ ->
+        {left, rest}
+    end
+  end
 
   defp expression(tokens, file, line, minimum) do
     {left, rest} = term(skip_lines(tokens), file, line)
+    {left, rest} = access(left, rest, file)
     operators(left, skip_lines(rest), file, line, minimum)
+  end
+
+  defp access(left, [{"[", line} | rest], file) do
+    {key, rest} = expression(rest, file, line, 1)
+
+    case rest do
+      [{"]", _} | rest] -> access({:call, "get_path", [left, key]}, rest, file)
+      _ -> Parser.error!(file, line, "expected ']' to close the field access")
+    end
+  end
+
+  defp access(left, rest, _file), do: {left, rest}
+
+  defp operators(left, [{"not", _}, {"in", _} | rest], file, line, minimum)
+       when minimum <= 3 do
+    {right, rest} = expression(rest, file, line, 4)
+    operators({:unary, :not, {:operator, :in, left, right}}, rest, file, line, minimum)
   end
 
   defp operators(left, [{operator, _} | rest] = tokens, file, line, minimum) do
@@ -148,7 +276,7 @@ defmodule Ash.SparkFile.Expression do
   defp term([{"%", line}, {"{", _} | rest], file, _) do
     {values, rest} = arguments(rest, "}", file, line)
 
-    if !Enum.all?(values, &match?({:option, _, _}, &1)),
+    if !Enum.all?(values, &(match?({:option, _, _}, &1) or match?({:entry, _, _}, &1))),
       do: Parser.error!(file, line, "expected named entries in the map")
 
     {{:map, values}, rest}
@@ -180,6 +308,7 @@ defmodule Ash.SparkFile.Expression do
 
   defp term([{operator, _} | rest], file, line) when operator in ["not", "-"] do
     {operand, rest} = term(skip_lines(rest), file, line)
+    {operand, rest} = access(operand, rest, file)
     operator = if operator == "not", do: :not, else: :-
     {{:unary, operator, operand}, rest}
   end
