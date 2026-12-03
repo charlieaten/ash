@@ -77,14 +77,6 @@ defmodule Ash.SparkFile.Parser do
     arguments(rest, file, [value | arguments])
   end
 
-  defp value([{key, line}, {delimiter, _} | rest], file)
-       when is_binary(key) and delimiter in [":", "=>"] do
-    {key, []} = value([{key, line}], file)
-    {value, rest} = value(skip_lines(rest), file)
-    entry = if delimiter == "=>", do: :map_entry, else: :option
-    {{entry, key, value}, rest}
-  end
-
   defp value([{name, line}, {"(", _} | rest], file) when is_binary(name) do
     if !Regex.match?(@word, name), do: error!(file, line, "expected a function name")
     Expression.parse_call!(name, rest, file, line)
@@ -109,11 +101,21 @@ defmodule Ash.SparkFile.Parser do
     {"-" <> number, rest}
   end
 
+  defp value([{":", _}, {"*", _} | rest], _file), do: {{:symbol, "*"}, rest}
+
   defp value([{":", line}, {name, _} | rest], file) do
     if !(is_binary(name) and Regex.match?(@word, name)),
       do: error!(file, line, "expected a symbol after ':'")
 
     {{:symbol, name}, rest}
+  end
+
+  defp value([{key, line}, {delimiter, _} | rest], file)
+       when is_binary(key) and delimiter in [":", "=>"] do
+    {key, []} = value([{key, line}], file)
+    {value, rest} = value(skip_lines(rest), file)
+    entry = if delimiter == "=>", do: :map_entry, else: :option
+    {{entry, key, value}, rest}
   end
 
   defp value([{"\"" <> _ = string, line} | rest], file) do

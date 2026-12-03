@@ -1,0 +1,171 @@
+# SPDX-FileCopyrightText: 2019 ash contributors <https://github.com/ash-project/ash/graphs/contributors>
+#
+# SPDX-License-Identifier: MIT
+
+defmodule Ash.SparkFile.TypesTest do
+  use ExUnit.Case, async: false
+
+  test "declared enums and constrained new types validate inputs through Ash" do
+    source = """
+    spark 1
+    resource SparkExamples.Types.Post {
+        domain SparkExamples.Types
+        storage ets
+        dsl {
+            attributes {
+                uuid_primary_key id
+                attribute status, SparkExamples.Types.Status, default: draft
+                attribute title, SparkExamples.Types.Title, allow_nil?: false
+                attribute tags, (array, string)
+            }
+            actions {
+                defaults [read]
+                create publish { accept [status, title, tags] }
+            }
+        }
+    }
+    enum SparkExamples.Types.Status {
+        values [draft, published: [label: "Published post", description: "Shown publicly"]]
+    }
+    new_type SparkExamples.Types.Title {
+        subtype_of string
+        constraints [min_length: 3, max_length: 50]
+    }
+    """
+
+    modules =
+      [{"types.spark", source}]
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string("generated_types.ex")
+
+    on_exit(fn ->
+      Enum.each(modules, fn {module, _binary} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    enum = SparkExamples.Types.Status
+    assert apply(enum, :values, []) == [:draft, :published]
+
+    assert apply(enum, :details, [:published]) == %{
+             label: "Published post",
+             description: "Shown publicly"
+           }
+
+    resource = SparkExamples.Types.Post
+    cast = fn input -> resource |> Ash.Changeset.for_create(:publish, input) |> Ash.create() end
+
+    assert {:error, %Ash.Error.Invalid{}} = cast.(%{title: "a"})
+    assert {:error, %Ash.Error.Invalid{}} = cast.(%{title: "Hello", status: "mystery"})
+
+    assert {:ok, %{title: "Hello", status: :published, tags: ["news"]}} =
+             cast.(%{title: "Hello", status: "PUBLISHED", tags: ["news"]})
+
+    assert {:ok, %{status: :draft}} = cast.(%{title: "Hello"})
+  end
+
+  test "types declared later can be used in typed structs and new type constraints" do
+    source = """
+    spark 1
+    typed_struct SparkExamples.Types.Envelope {
+        typed_struct {
+            field payload, SparkExamples.Types.Payload, allow_nil?: false
+        }
+    }
+    new_type SparkExamples.Types.Payload {
+        subtype_of union
+        constraints [types: [label: [type: SparkExamples.Types.Label]]]
+    }
+    typed_struct SparkExamples.Types.Label {
+        typed_struct {
+            field title, string, allow_nil?: false
+        }
+    }
+    """
+
+    modules =
+      [{"type_order.spark", source}]
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string("generated_type_order.ex")
+
+    on_exit(fn ->
+      Enum.each(modules, fn {module, _binary} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    envelope = SparkExamples.Types.Envelope
+    payload = %Ash.Union{type: :label, value: %{title: "Hello"}}
+
+    assert %{payload: %Ash.Union{type: :label, value: %{title: "Hello"}}} =
+             apply(envelope, :new!, [%{payload: payload}])
+  end
+
+  test "lazy initialization allows a declarative recursive union" do
+    source = """
+    spark 1
+    typed_struct SparkExamples.Types.Branch {
+        typed_struct {
+            field child, SparkExamples.Types.Tree, allow_nil?: false
+        }
+    }
+    new_type SparkExamples.Types.Tree {
+        subtype_of union
+        lazy_init? true
+        constraints [types: [leaf: [type: integer], branch: [type: SparkExamples.Types.Branch]]]
+    }
+    """
+
+    modules =
+      [{"recursive.spark", source}]
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string("generated_recursive_type.ex")
+
+    on_exit(fn ->
+      Enum.each(modules, fn {module, _binary} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    type = SparkExamples.Types.Tree
+    branch = SparkExamples.Types.Branch
+    leaf = %Ash.Union{type: :leaf, value: 3}
+    constraints = Ash.Type.NewType.constraints(type, [])
+
+    assert constraints[:types][:branch][:type] == branch
+
+    assert Spark.Dsl.Extension.get_entities(branch, [:typed_struct]) |> Enum.map(& &1.type) ==
+             [type]
+
+    assert {:ok, ^leaf} = Ash.Type.cast_input(type, leaf, constraints)
+  end
+
+  test "a cycle between eagerly initialized types reports the participating declarations" do
+    source = """
+    spark 1
+    new_type A { subtype_of B }
+    new_type B { subtype_of A }
+    """
+
+    error =
+      assert_raise CompileError, ~r/cannot order dependent types: A, B/, fn ->
+        Ash.SparkFile.compile!([{"cycle.spark", source}])
+      end
+
+    assert error.file == "cycle.spark"
+    assert error.line == 2
+  end
+
+  test "declarations missing a required type option identify the Spark source" do
+    error =
+      assert_raise CompileError, ~r/new_type requires a 'subtype_of' option/, fn ->
+        Ash.SparkFile.compile!([{"types.spark", "spark 1\nnew_type Missing {}"}])
+      end
+
+    assert error.file == "types.spark"
+    assert error.line == 2
+  end
+end

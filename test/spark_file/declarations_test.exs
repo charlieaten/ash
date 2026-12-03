@@ -13,6 +13,67 @@ defmodule Ash.SparkFile.DeclarationsTest do
     end
   end
 
+  defmodule RankingOptions do
+    @ranking %Spark.Dsl.Section{
+      name: :ranking,
+      schema: [threshold: [type: :non_neg_integer, required: true]]
+    }
+
+    use Spark.Dsl.Extension, sections: [@ranking]
+  end
+
+  test "schema discovery uses explicitly selected extensions before lowering any sections" do
+    source = """
+    spark 1
+    resource SparkExamples.Declarations.Ranked {
+        domain SparkExamples.Declarations.Ranking
+        storage ets
+        dsl {
+            ranking { threshold 10 }
+            attributes { uuid_primary_key id }
+            actions { defaults [read] }
+            use_options { extensions [Ash.SparkFile.DeclarationsTest.RankingOptions] }
+        }
+    }
+    """
+
+    modules =
+      [{"ranking.spark", source}]
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string("generated_ranking.ex")
+
+    on_exit(fn ->
+      Enum.each(modules, fn {module, _binary} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    assert Spark.Dsl.Extension.get_opt(SparkExamples.Declarations.Ranked, [:ranking], :threshold) ==
+             10
+  end
+
+  test "data layer sections cannot silently contradict explicit resource storage" do
+    source = """
+    spark 1
+    resource SparkExamples.Declarations.Conflicting {
+        domain SparkExamples.Declarations
+        storage ets
+        dsl {
+            mnesia { table inconsistent }
+        }
+    }
+    """
+
+    error =
+      assert_raise CompileError, ~r/conflicting data_layer options/, fn ->
+        Ash.SparkFile.compile!([{"conflicting.spark", source}])
+      end
+
+    assert error.file == "conflicting.spark"
+    assert error.line == 6
+  end
+
   test "core sections compile with typed options and named host implementations" do
     source = """
     spark 1

@@ -62,6 +62,25 @@ defmodule Ash.SparkFile do
   without a domain. Typed structs, signal modules, and Reactors have top-level
   declarations with the same schema-driven syntax.
 
+  Declarative Ash types can also be named and reused by multiple resources:
+
+      enum MyApp.Status {
+          values [draft, published: [label: "Published"]]
+      }
+
+      new_type MyApp.Title {
+          subtype_of string
+          constraints [min_length: 3]
+      }
+
+  Resources can use these names as attribute, argument, or calculation types.
+  The generator orders declared types before consumers and supports lazy
+  initialization for recursive new types.
+
+  Inside a `dsl` block, `use_options { extensions [MyApp.Extension] }` makes the
+  declared extension's sections available, including when the options block
+  appears after the section.
+
   Share declarations through a Spark fragment. Attach the fragment under
   `dsl { use_options { fragments [MyApp.SharedFields] } }` in a resource.
 
@@ -114,6 +133,10 @@ defmodule Ash.SparkFile do
     "signals" => {:signals, Ash.Signals},
     "reactor" => {:reactor, Ash.Reactor}
   }
+  @type_declarations %{
+    "enum" => {Ash.Type.Enum, :values, [:values]},
+    "new_type" => {Ash.Type.NewType, :subtype_of, [:subtype_of, :constraints, :lazy_init?]}
+  }
   @fragment_hosts %{
     "resource" => {:resource, Ash.Resource},
     "domain" => {:domain, Ash.Domain},
@@ -158,10 +181,17 @@ defmodule Ash.SparkFile do
     {domain_fragments, early_fragments} =
       Enum.split_with(fragments, &match?(%Node{arguments: [_, _, "domain"]}, &1))
 
+    {types, other} =
+      Enum.split_with(
+        other,
+        &(&1.name == "typed_struct" or is_map_key(@type_declarations, &1.name))
+      )
+
     {reactors, supporting} = Enum.split_with(other, &(&1.name == "reactor"))
 
     modules =
-      Enum.map(early_fragments, &emit_fragment(&1, bindings)) ++
+      emit_types(types, bindings) ++
+        Enum.map(early_fragments, &emit_fragment(&1, bindings)) ++
         Enum.map(supporting, &emit_other(&1, bindings)) ++
         Enum.map(resources, &emit_resource(&1, sections, bindings)) ++
         Enum.map(domain_fragments, &emit_fragment(&1, bindings)) ++
@@ -210,7 +240,8 @@ defmodule Ash.SparkFile do
   def block(name, args, body), do: call(name, args ++ [[do: {:__block__, [], body}]])
 
   defp declaration_module!(%Node{name: kind, arguments: [name], children: children} = node)
-       when (kind in ["resource", "domain"] or is_map_key(@other_declarations, kind)) and
+       when (kind in ["resource", "domain"] or is_map_key(@other_declarations, kind) or
+               is_map_key(@type_declarations, kind)) and
               is_list(children),
        do: module!(node, name)
 
@@ -231,7 +262,7 @@ defmodule Ash.SparkFile do
     do:
       error!(
         node,
-        "expected a resource, domain, typed_struct, signals, reactor, or fragment block"
+        "expected a resource, domain, enum, new_type, typed_struct, signals, reactor, or fragment block"
       )
 
   defp domain_for!(resource) do
@@ -264,6 +295,73 @@ defmodule Ash.SparkFile do
     ])
   end
 
+  defp emit_types(types, bindings) do
+    names = types |> Enum.map(&declaration_module!/1) |> MapSet.new()
+
+    dependencies =
+      Enum.map(types, fn node ->
+        form =
+          if node.name == "typed_struct",
+            do: emit_other(node, bindings),
+            else: emit_type(node, bindings)
+
+        {:defmodule, _, [name, [do: body]]} = form
+
+        {node, form, name, type_dependencies(body, names)}
+      end)
+
+    order_types(dependencies, MapSet.new())
+  end
+
+  defp type_dependencies({:__block__, _, [{:use, _, [Ash.Type.NewType, options]}]}, names) do
+    if options[:lazy_init?] == true,
+      do: MapSet.new(),
+      else: referenced_types(options, names)
+  end
+
+  defp type_dependencies(body, names), do: referenced_types(body, names)
+
+  defp referenced_types(body, names) do
+    {_body, dependencies} =
+      Macro.prewalk(body, MapSet.new(), fn node, dependencies ->
+        if MapSet.member?(names, node),
+          do: {node, MapSet.put(dependencies, node)},
+          else: {node, dependencies}
+      end)
+
+    dependencies
+  end
+
+  defp order_types([], _compiled), do: []
+
+  defp order_types(types, compiled) do
+    {available, pending} =
+      Enum.split_with(types, fn {_node, _form, _name, dependencies} ->
+        MapSet.subset?(dependencies, compiled)
+      end)
+
+    if available == [] do
+      [{node, _, _, _} | _] = pending
+      cycle = Enum.map_join(pending, ", ", fn {_, _, name, _} -> inspect(name) end)
+
+      error!(
+        node,
+        "cannot order dependent types: #{cycle}; check type references or use lazy initialization for recursive new types"
+      )
+    end
+
+    compiled =
+      Enum.reduce(available, compiled, fn {_, _, name, _}, acc -> MapSet.put(acc, name) end)
+
+    Enum.map(available, &elem(&1, 1)) ++ order_types(pending, compiled)
+  end
+
+  defp emit_type(node, bindings) do
+    {module, required, keys} = Map.fetch!(@type_declarations, node.name)
+    options = Declarations.type_options!(node, required, keys, bindings)
+    block(:defmodule, [declaration_module!(node)], [use(module, options, [])])
+  end
+
   defp emit_other(declaration, bindings) do
     {scope, module} = Map.fetch!(@other_declarations, declaration.name)
     scope_block = %{declaration | arguments: []}
@@ -283,7 +381,7 @@ defmodule Ash.SparkFile do
     reject_duplicates!(resource.children, & &1.name, "resource section")
 
     {generic_options, generic, nodes} =
-      generic_declarations(:resource, resource.children, bindings)
+      generic_declarations(:resource, resource.children, bindings, storage_options(resource))
 
     {core, extensions} =
       Enum.split_with(nodes, &(&1.name in @core_sections))
@@ -295,9 +393,8 @@ defmodule Ash.SparkFile do
         %Node{name: "domain"}, acc ->
           acc
 
-        %Node{name: "storage", arguments: [storage], children: nil}, {options, declarations}
-        when is_map_key(@storage, storage) ->
-          {Keyword.put(options, :data_layer, Map.fetch!(@storage, storage)), declarations}
+        %Node{name: "storage"}, acc ->
+          acc
 
         %Node{name: "attributes", arguments: [], children: nodes}, {storage, declarations}
         when is_list(nodes) ->
@@ -323,7 +420,10 @@ defmodule Ash.SparkFile do
           error!(node, "invalid #{node.name} declaration")
       end)
 
-    options = Keyword.merge(generic_options, options)
+    options =
+      Keyword.merge(generic_options, options, fn :authorizers, generic, core ->
+        Enum.uniq(List.wrap(generic) ++ core)
+      end)
 
     resource_use =
       use(Ash.Resource, Keyword.put(options, :domain, domain_for!(resource)), extensions)
@@ -333,13 +433,26 @@ defmodule Ash.SparkFile do
     ])
   end
 
-  defp generic_declarations(scope, nodes, bindings) do
+  defp storage_options(resource) do
+    case Enum.find(resource.children, &(&1.name == "storage")) do
+      nil ->
+        []
+
+      %Node{arguments: [storage], children: nil} when is_map_key(@storage, storage) ->
+        [data_layer: Map.fetch!(@storage, storage)]
+
+      node ->
+        error!(node, "invalid storage declaration")
+    end
+  end
+
+  defp generic_declarations(scope, nodes, bindings, options \\ []) do
     case Enum.split_with(nodes, &(&1.name == "dsl")) do
       {[], nodes} ->
-        {[], [], nodes}
+        {options, [], nodes}
 
       {[dsl], nodes} ->
-        {options, statements} = Declarations.emit(scope, dsl, bindings)
+        {options, statements} = Declarations.emit(scope, dsl, bindings, options)
         {options, statements, nodes}
 
       {[_first, duplicate | _], _nodes} ->

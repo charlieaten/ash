@@ -12,7 +12,7 @@
       ]
     },
     {
-      "match": "\\b(resource|domain|typed_struct|signals|reactor|fragment)\\s+([A-Z][A-Za-z_0-9]*(?:\\.[A-Z][A-Za-z_0-9]*)*)\\b",
+      "match": "\\b(resource|domain|typed_struct|signals|reactor|fragment|enum|new_type)\\s+([A-Z][A-Za-z_0-9]*(?:\\.[A-Z][A-Za-z_0-9]*)*)\\b",
       "captures": {
         "1": { "name": "keyword.declaration.ash-spark" },
         "2": { "name": "entity.name.type.ash-spark" }
@@ -23,11 +23,11 @@
       "name": "variable.parameter.option.ash-spark"
     },
     {
-      "match": ":[A-Za-z_][A-Za-z_0-9]*[?!]?",
+      "match": ":(?:\\*|[A-Za-z_][A-Za-z_0-9]*[?!]?)",
       "name": "constant.other.symbol.ash-spark"
     },
     {
-      "match": "\\b(?:actions|aggregates|attributes|authorization|calculations|changes|code_interface|dsl|ets|execution|field_policies|graphql|identities|mnesia|multitenancy|pipelines|policies|preparations|relationships|resources|signals_in|temporal|use_options|validations)(?=\\s*\\{)",
+      "match": "\\b(?:actions|aggregates|attributes|authorization|calculations|changes|code_interface|dsl|ets|execution|field_policies|graphql|identities|mnesia|multitenancy|pipelines|policies|pub_sub|preparations|relationships|resources|signals_in|temporal|use_options|validations)(?=\\s*\\{)",
       "name": "keyword.control.section.ash-spark"
     },
     {
@@ -35,7 +35,7 @@
       "name": "support.function.ash-spark"
     },
     {
-      "match": "\\b(?:spark|resource|domain|typed_struct|signals|reactor|fragment|for|storage|belongs_to|has_one|has_many|many_to_many|identity|defaults|accept|accepts|argument|attribute|create|read|update|destroy|action|policy|bypass|policy_group|authorize_if|authorize_unless|forbid_if|forbid_unless|primary|primary_key|required|timestamps|change|validate|prepare|calculate|pagination)\\b",
+      "match": "\\b(?:spark|resource|domain|typed_struct|signals|reactor|fragment|enum|new_type|for|storage|belongs_to|has_one|has_many|many_to_many|identity|defaults|accept|accepts|argument|attribute|create|read|update|destroy|action|policy|bypass|policy_group|authorize_if|authorize_unless|forbid_if|forbid_unless|primary|primary_key|required|timestamps|change|validate|prepare|calculate|pagination)\\b",
       "name": "keyword.control.ash-spark"
     },
     {

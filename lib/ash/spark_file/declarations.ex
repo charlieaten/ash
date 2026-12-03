@@ -8,18 +8,14 @@ defmodule Ash.SparkFile.Declarations do
   import Ash.SparkFile, only: [call: 2, error!: 2, module!: 2]
   alias Ash.SparkFile.{Expression, Parser.Node}
 
-  @extensions %{
+  @implicit_extensions %{
     resource: [
-      {Ash.Resource.Dsl, nil},
       {Ash.Policy.Authorizer, :authorizers},
       {Ash.Notifier.PubSub, :notifiers},
       {Ash.DataLayer.Ets, :data_layer},
       {Ash.DataLayer.Mnesia, :data_layer}
     ],
-    domain: [{Ash.Domain.Dsl, nil}, {Ash.Policy.Authorizer, :authorizers}],
-    typed_struct: [{Ash.TypedStruct.Dsl, nil}],
-    signals: [{Ash.Signals.Dsl, nil}],
-    reactor: [{Ash.Reactor, nil}, {Reactor.Dsl, nil}]
+    domain: [{Ash.Policy.Authorizer, :authorizers}]
   }
 
   @hosts %{
@@ -30,26 +26,59 @@ defmodule Ash.SparkFile.Declarations do
     reactor: Reactor
   }
 
-  def emit(scope, %Node{arguments: [], children: declarations}, bindings)
-      when is_list(declarations) do
-    Enum.reduce(declarations, {[], []}, fn
-      %Node{name: "use_options", arguments: [], children: children}, {options, body}
-      when is_list(children) ->
-        {Keyword.merge(options, Enum.map(children, &use_option!(&1, scope, bindings))), body}
+  def emit(scope, node, bindings, options \\ [])
 
-      declaration, {options, body} ->
-        owner = schema_owner!(scope, declaration)
-        {enable_extension(options, owner), [emit_node(declaration, bindings) | body]}
+  def emit(scope, %Node{arguments: [], children: declarations}, bindings, options)
+      when is_list(declarations) do
+    host = Map.fetch!(@hosts, scope)
+    {use_options, sections} = Enum.split_with(declarations, &(&1.name == "use_options"))
+
+    options =
+      Enum.reduce(use_options, options, fn
+        %Node{arguments: [], children: children}, options when is_list(children) ->
+          Enum.reduce(children, options, fn child, options ->
+            {key, value} = use_option!(child, host, bindings)
+            put_option!(options, key, value, host, child)
+          end)
+
+        node, _options ->
+          error!(node, "expected a use_options block")
+      end)
+
+    Enum.map_reduce(sections, options, fn declaration, options ->
+      options = enable_section!(scope, host, options, declaration)
+      {emit_node(declaration, bindings), options}
     end)
-    |> then(fn {options, body} -> {options, Enum.reverse(body)} end)
+    |> then(fn {body, options} -> {options, body} end)
   end
 
-  def emit(_scope, node, _bindings), do: error!(node, "expected a dsl block")
+  def emit(_scope, node, _bindings, _options), do: error!(node, "expected a dsl block")
 
-  defp use_option!(%Node{name: name, arguments: [value], children: nil} = node, scope, bindings) do
+  def type_options!(%Node{children: children} = declaration, required, keys, bindings) do
+    options =
+      Enum.map(children, fn
+        %Node{name: name, arguments: [value], children: nil} = node ->
+          key = identifier!(node, name)
+
+          if key not in keys, do: error!(node, "unknown #{declaration.name} option '#{name}'")
+          {key, value!(value, node, bindings)}
+
+        node ->
+          error!(node, "expected a #{declaration.name} option and one value")
+      end)
+
+    if !Keyword.has_key?(options, required),
+      do: error!(declaration, "#{declaration.name} requires a '#{required}' option")
+
+    if length(Keyword.keys(options)) != length(Enum.uniq(Keyword.keys(options))),
+      do: error!(declaration, "duplicate #{declaration.name} option")
+
+    options
+  end
+
+  defp use_option!(%Node{name: name, arguments: [value], children: nil} = node, host, bindings) do
     name = identifier!(node, name)
-    host = Map.fetch!(@hosts, scope)
-    kinds = host.__info__(:attributes)[:spark_extension_kinds] || []
+    kinds = host.single_extension_kinds() ++ host.many_extension_kinds()
 
     if !(name in [:extensions, :fragments | kinds] or Keyword.has_key?(host.opt_schema(), name)),
       do: error!(node, "unknown Ash use option #{inspect(name)}")
@@ -60,31 +89,89 @@ defmodule Ash.SparkFile.Declarations do
   defp use_option!(node, _scope, _bindings),
     do: error!(node, "expected an Ash use option and one value")
 
-  defp schema_owner!(scope, node) do
-    Enum.find(Map.fetch!(@extensions, scope), fn {extension, _option} ->
+  defp put_option!(options, key, value, host, node) do
+    if key in host.single_extension_kinds() && Keyword.has_key?(options, key) &&
+         options[key] != value do
+      error!(node, "conflicting #{key} options")
+    end
+
+    if key in [:extensions | host.many_extension_kinds()] do
+      Keyword.update(options, key, value, &Enum.uniq(List.wrap(&1) ++ List.wrap(value)))
+    else
+      Keyword.put(options, key, value)
+    end
+  end
+
+  defp enable_section!(scope, host, options, node) do
+    extensions = active_extensions(scope, host, options)
+
+    if section_available?(extensions, node.name) do
+      options
+    else
+      implicit = Map.get(@implicit_extensions, scope, [])
+
+      case Enum.find(implicit, fn {extension, _kind} ->
+             section_available?([extension], node.name)
+           end) do
+        {extension, kind} -> put_option!(options, kind, extension, host, node)
+        nil -> error!(node, "unknown #{scope} DSL section or declaration '#{node.name}'")
+      end
+    end
+  end
+
+  defp active_extensions(scope, host, options) do
+    defaults = host.default_extension_kinds()
+
+    single =
+      for kind <- host.single_extension_kinds() do
+        Keyword.get(options, kind, defaults[kind])
+      end
+
+    multiple =
+      Enum.flat_map([:extensions | host.many_extension_kinds()], fn kind ->
+        List.wrap(options[kind]) ++ List.wrap(defaults[kind])
+      end)
+
+    extensions =
+      if scope == :reactor, do: [Ash.Reactor | multiple ++ single], else: multiple ++ single
+
+    extensions
+    |> Enum.flat_map(fn extension ->
+      if extension_module?(extension), do: [extension | extension.add_extensions()], else: []
+    end)
+    |> Enum.uniq()
+  end
+
+  defp extension_module?(module) when is_atom(module),
+    do: Code.ensure_loaded?(module) && function_exported?(module, :sections, 0)
+
+  defp extension_module?(_), do: false
+
+  defp section_available?(extensions, name) do
+    Enum.any?(extensions, fn extension ->
       Enum.any?(extension.sections(), fn section ->
-        Atom.to_string(section.name) == node.name or
-          (section.top_level? == true and
-             (Enum.any?(section.schema, fn {name, _} -> Atom.to_string(name) == node.name end) or
-                Enum.any?(section.entities, &(Atom.to_string(&1.name) == node.name)) or
-                Enum.any?(section.sections, &(Atom.to_string(&1.name) == node.name))))
-      end) or reactor_entity?(extension, node.name)
-    end) || error!(node, "unknown core #{scope} DSL section '#{node.name}'")
+        Atom.to_string(section.name) == name or
+          (section.top_level? == true &&
+             (Enum.any?(section.schema, fn {option, _} -> Atom.to_string(option) == name end) or
+                Enum.any?(section.sections, &(Atom.to_string(&1.name) == name)) or
+                Enum.any?(section.entities, &(Atom.to_string(&1.name) == name)) or
+                patched_entity?(extensions, section, name)))
+      end)
+    end)
   end
 
-  defp reactor_entity?(Ash.Reactor, name) do
-    Enum.any?(Ash.Reactor.dsl_patches(), &(Atom.to_string(&1.entity.name) == name))
-  end
+  defp patched_entity?(extensions, section, name) do
+    Enum.any?(extensions, fn extension ->
+      Enum.any?(extension.dsl_patches(), fn
+        %Spark.Dsl.Patch.AddEntity{section_path: [target], entity: entity}
+        when target == section.name ->
+          Atom.to_string(entity.name) == name &&
+            (section.patchable? || Enum.any?(section.entities, &(&1.target == entity.target)))
 
-  defp reactor_entity?(_extension, _name), do: false
-
-  defp enable_extension(options, {_extension, nil}), do: options
-
-  defp enable_extension(options, {extension, :data_layer}),
-    do: Keyword.put(options, :data_layer, extension)
-
-  defp enable_extension(options, {extension, key}) do
-    Keyword.update(options, key, [extension], &Enum.uniq(List.wrap(&1) ++ [extension]))
+        _ ->
+          false
+      end)
+    end)
   end
 
   defp emit_node(%Node{name: name, arguments: arguments, children: children} = node, bindings) do
@@ -107,7 +194,11 @@ defmodule Ash.SparkFile.Declarations do
   end
 
   defp value!({:string, value}, _node, _bindings), do: value
+  defp value!({:symbol, "*"}, _, _), do: :*
   defp value!({:symbol, name}, node, _bindings), do: identifier!(node, name)
+
+  defp value!({:tuple, [left, right]}, node, bindings),
+    do: {value!(left, node, bindings), value!(right, node, bindings)}
 
   defp value!({:tuple, values}, node, bindings),
     do: {:{}, [], Enum.map(values, &value!(&1, node, bindings))}

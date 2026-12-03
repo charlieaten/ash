@@ -117,6 +117,7 @@ defmodule Ash.SparkFile.Expression do
   defp emit({:option, key, value}, context), do: {String.to_atom(key), emit(value, context)}
   defp emit({:entry, key, value}, context), do: {emit(key, context), emit(value, context)}
   defp emit({:literal, value}, _), do: value
+  defp emit({:symbol, "*"}, _), do: :*
   defp emit({:symbol, name}, {node, _}), do: name!(node, name)
 
   defp emit({:reference, [scope | path]}, {node, _}) when scope in ["actor", "arg", "context"] do
@@ -290,6 +291,8 @@ defmodule Ash.SparkFile.Expression do
       _ -> Parser.error!(file, line, "unclosed expression group")
     end
   end
+
+  defp term([{":", _}, {"*", _} | rest], _file, _), do: {{:symbol, "*"}, rest}
 
   defp term([{":", line}, {name, _} | rest], file, _) do
     if is_binary(name) and Regex.match?(~r/\A[A-Za-z_][A-Za-z_0-9]*\z/, name) do

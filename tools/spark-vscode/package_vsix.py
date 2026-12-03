@@ -74,4 +74,4 @@ with ZipFile(output, "w", compression=ZIP_DEFLATED) as archive:
 print(output)
 
 if args.install:
-    subprocess.run([args.install, "--install-extension", str(output)], check=True)
+    subprocess.run([args.install, "--install-extension", str(output), "--force"], check=True)
