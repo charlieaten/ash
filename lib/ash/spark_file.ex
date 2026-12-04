@@ -295,7 +295,7 @@ defmodule Ash.SparkFile do
     if diagnostics == [] do
       render_with_locations(modules)
     else
-      {:invalid, Enum.sort_by(diagnostics, &{&1.file, &1.line})}
+      {:invalid, Enum.sort_by(diagnostics, &{&1.file, &1.line, Map.get(&1, :column, 0)})}
     end
   end
 

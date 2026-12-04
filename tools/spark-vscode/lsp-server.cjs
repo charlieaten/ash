@@ -62,9 +62,10 @@ async function check(root, project) {
         publish(uri, diagnostics.filter(item => item.file === file).map(item => {
           const line = Math.min(lines.length - 1, Math.max(0, (item.line || 1) - 1));
           const entry = /^(\s*)(\S*)/.exec(lines[line]);
-          const character = entry[1].length;
+          const character = item.column ?? entry[1].length;
+          const end = item.end_column ?? character + entry[2].length;
           return {
-            range: {start: {line, character}, end: {line, character: character + entry[2].length}},
+            range: {start: {line, character}, end: {line, character: end}},
             severity: item.severity === "warning" ? 2 : 1,
             source: "Ash Spark",
             message: item.message

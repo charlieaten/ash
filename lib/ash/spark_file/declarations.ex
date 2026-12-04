@@ -128,7 +128,33 @@ defmodule Ash.SparkFile.Declarations do
     |> Enum.uniq()
   end
 
-  defp entity_diagnostics(%Node{children: children} = node, entities, imports, recursive)
+  defp entity_diagnostics(node, entities, imports, recursive) do
+    option_diagnostics(node, entities) ++
+      entity_block_diagnostics(node, entities, imports, recursive)
+  end
+
+  defp option_diagnostics(node, entities) do
+    for {key, line, column, end_column} <- node.option_locations,
+        key = option_key(key),
+        key != "do",
+        !Enum.any?(entities, fn entity ->
+          schema_member?(entity.schema, key) || schema_member?(entity.entities, key)
+        end) do
+      %{
+        file: node.file,
+        line: line,
+        column: column,
+        end_column: end_column,
+        severity: :error,
+        message: "Unknown option '#{key}' on the '#{node.name}' declaration"
+      }
+    end
+  end
+
+  defp option_key({kind, key}) when kind in [:symbol, :string], do: key
+  defp option_key(key), do: key
+
+  defp entity_block_diagnostics(%Node{children: children} = node, entities, imports, recursive)
        when is_list(children) do
     imports =
       Enum.reduce(entities, imports, fn entity, imports ->
@@ -154,7 +180,7 @@ defmodule Ash.SparkFile.Declarations do
     end)
   end
 
-  defp entity_diagnostics(_node, _entities, _imports, _recursive), do: []
+  defp entity_block_diagnostics(_node, _entities, _imports, _recursive), do: []
 
   defp unknown_declaration(node, name, kind) do
     %{

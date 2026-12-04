@@ -69,6 +69,39 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert third == "Unknown declaration 'allow_nill?' in the 'argument' block"
   end
 
+  test "unknown inline options have UTF-16 ranges on each key" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.InlineOptions do
+      storage embedded
+      attributes do
+        attribute title, string, description: "café 🍊", requred: true,
+          :"allow_nill?": false
+        attribute payload, map, default: %{arbitrary: true}
+      end
+    end
+    """
+
+    assert [
+             %{
+               file: "inline.spark",
+               line: 5,
+               column: 53,
+               end_column: 60,
+               severity: :error,
+               message: "Unknown option 'requred' on the 'attribute' declaration"
+             },
+             %{
+               file: "inline.spark",
+               line: 6,
+               column: 6,
+               end_column: 20,
+               severity: :error,
+               message: "Unknown option 'allow_nill?' on the 'attribute' declaration"
+             }
+           ] = Diagnostics.check([{"inline.spark", source}])
+  end
+
   test "native Ash errors point back to the affected Spark entry" do
     source = """
     spark 1

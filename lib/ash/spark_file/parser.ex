@@ -7,7 +7,7 @@ defmodule Ash.SparkFile.Parser do
 
   defmodule Node do
     @moduledoc false
-    defstruct [:name, :arguments, :children, :file, :line]
+    defstruct [:name, :arguments, :children, :file, :line, option_locations: []]
   end
 
   @word ~r/\A[A-Za-z_][A-Za-z_0-9.]*[?!]?\z/
@@ -37,19 +37,33 @@ defmodule Ash.SparkFile.Parser do
   /ux
 
   def parse!(file, source) do
-    {tokens, _line} = @token |> Regex.scan(source) |> Enum.flat_map_reduce(1, &tokenize/2)
+    {tokens, _position} =
+      @token |> Regex.scan(source) |> Enum.flat_map_reduce({1, 0}, &tokenize/2)
+
     {nodes, []} = declarations(continue_paths(tokens), file, nil, [])
     nodes
   end
 
-  defp tokenize([text], line) when text in ["\r\n", "\n", "\r"],
-    do: {[{:end_line, line}], line + 1}
+  defp tokenize([text], {line, _} = position) when text in ["\r\n", "\n", "\r"],
+    do: {[{:end_line, position}], {line + 1, 0}}
 
-  defp tokenize([~s|"""| <> _ = text], line),
-    do: {[{text, line}], line + length(Regex.scan(@newline, text))}
+  defp tokenize([~s|"""| <> _ = text], {line, column} = position) do
+    parts = Regex.split(@newline, text)
+    next_line = line + length(parts) - 1
+    next_column = utf16_length(List.last(parts))
+    next_column = if next_line == line, do: column + next_column, else: next_column
+    {[{text, position}], {next_line, next_column}}
+  end
 
-  defp tokenize([text], line) do
-    if ignored?(text), do: {[], line}, else: {[{text, line}], line}
+  defp tokenize([text], {line, column} = position) do
+    tokens = if ignored?(text), do: [], else: [{text, position}]
+    {tokens, {line, column + utf16_length(text)}}
+  end
+
+  defp utf16_length(text) do
+    for <<codepoint::utf8 <- text>>, reduce: 0 do
+      length -> length + if(codepoint > 0xFFFF, do: 2, else: 1)
+    end
   end
 
   defp continue_paths([{prefix, line} = token, {:end_line, _} | _] = tokens)
@@ -126,6 +140,8 @@ defmodule Ash.SparkFile.Parser do
     if Regex.match?(~r/\A[A-Za-z_][A-Za-z_0-9]*[?!]?\z/, name), do: name, else: symbol
   end
 
+  def error!(file, {line, _column}, description), do: error!(file, line, description)
+
   def error!(file, line, description) do
     raise CompileError, file: file, line: line, description: description
   end
@@ -154,13 +170,27 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
-  defp declarations([{name, line} | rest], file, block, nodes) do
+  defp declarations([{name, {line, _}} | rest], file, block, nodes) do
     if name == "do" or !Regex.match?(@word, name),
       do: error!(file, line, "expected a declaration, got #{inspect(name)}")
 
-    {arguments, rest} = arguments(rest, file, [])
+    {located_arguments, rest} = arguments(rest, file, [])
     {children, rest} = block(rest, file)
-    node = %Node{name: name, arguments: arguments, children: children, file: file, line: line}
+
+    option_locations =
+      for {{:option, name, _value}, token, {line, column}} <- located_arguments do
+        {name, line, column, column + utf16_length(token)}
+      end
+
+    node = %Node{
+      name: name,
+      arguments: Enum.map(located_arguments, &elem(&1, 0)),
+      children: children,
+      file: file,
+      line: line,
+      option_locations: option_locations
+    }
+
     declarations(rest, file, block, [node | nodes])
   end
 
@@ -186,9 +216,9 @@ defmodule Ash.SparkFile.Parser do
   defp arguments([], _file, arguments), do: {Enum.reverse(arguments), []}
   defp arguments(tokens, file, arguments), do: take_argument(tokens, file, arguments)
 
-  defp take_argument(tokens, file, arguments) do
+  defp take_argument([{token, position} | _] = tokens, file, arguments) do
     {value, rest} = value(tokens, file)
-    arguments(rest, file, [value | arguments])
+    arguments(rest, file, [{value, token, position} | arguments])
   end
 
   defp value(tokens, file) do

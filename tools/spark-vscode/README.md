@@ -49,8 +49,8 @@ Compiler startup failures appear in the **Ash Spark** output channel.
 
 Parse and lowering errors point to their Spark source lines. The server reports
 unknown declarations in known DSL sections and entity blocks together before compiling the
-generated Elixir. Errors and warnings
-from compiling generated Elixir point to the affected Spark entry when the
+generated Elixir. Unknown inline options are underlined on the option key.
+Errors and warnings from compiling generated Elixir point to the affected Spark entry when the
 compiler provides a location, or to the originating declaration otherwise.
 Diagnostics compile the modules in a separate Mix process without writing
 generated source files into the project.
