@@ -166,6 +166,18 @@ async function main() {
   expect(binding, "implementation", "support.function.binding", "meta.call.binding");
   expect(binding, "posts:stamp", "string.quoted.double", "meta.call.binding");
 
+  expect("change implementation(stamp)", "stamp", "variable.other.binding", "meta.call.binding");
+  expect(
+    "expr(fragment(implementation(\n  boost # configured by the Elixir app\n), points))",
+    "boost", "variable.other.binding", "meta.call.binding"
+  );
+  for (const source of ["expr(boost)", "change implementation(app.stamp)"]) {
+    assert(!tokenize(source).tokens.some(token =>
+      token.scopes.includes("variable.other.binding.ash-spark")
+    ), `Expected no bare binding name in ${source}`);
+    checks++;
+  }
+
   for (const fixture of [commentLike, literals, embeddedTypes]) {
     assert.equal(tokenize(fixture).ruleStack.depth, 1, "Expected fixture to finish at the root scope");
     checks++;

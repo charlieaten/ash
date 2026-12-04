@@ -34,6 +34,7 @@ defmodule Ash.SparkFile.ExpressionTest do
                   true => "low"
               ))
               calculate adjusted, integer, expr(fragment(implementation("scores:increment"), points))
+              calculate boosted, integer, expr(fragment(implementation("scores:boost"), points))
               calculate threshold, integer, expr(lazy(implementation("scores:threshold")))
               calculate value_map, map, expr(%{"score" => points, label: band})
               calculate score_from_map, integer, expr(value_map["score"])
@@ -59,6 +60,7 @@ defmodule Ash.SparkFile.ExpressionTest do
                :band,
                :adjusted,
                :threshold,
+               :boosted,
                :value_map,
                :score_from_map,
                :doubled,
@@ -68,6 +70,7 @@ defmodule Ash.SparkFile.ExpressionTest do
     assert Enum.map([high, middle, low], & &1.band) == ["high", "middle", "low"]
     assert high.adjusted == 11
     assert high.threshold == 10
+    assert high.boosted == 15
     assert high.value_map == %{"score" => 10, label: "high"}
     assert high.score_from_map == 10
     assert middle.doubled == 6
@@ -98,10 +101,12 @@ defmodule Ash.SparkFile.ExpressionTest do
 
   def increment(number), do: number + 1
   def threshold, do: 10
+  def boost(amount, points), do: points + amount
 
   defp load_score! do
     bindings = %{
       "scores:increment" => &__MODULE__.increment/1,
+      "scores:boost" => {__MODULE__, :boost, [5]},
       "scores:threshold" => {__MODULE__, :threshold, []}
     }
 

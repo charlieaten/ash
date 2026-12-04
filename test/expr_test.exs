@@ -43,6 +43,18 @@ defmodule Ash.Test.ExprTest do
   end
 
   describe "fragments" do
+    test "a literal MFA preserves its prefix arguments" do
+      assert Ash.Expr.eval!(expr(fragment({Kernel, :+, [5]}, 10))) == 15
+    end
+
+    test "reject nonliteral MFA arguments" do
+      ast = quote do: fragment({Kernel, :+, [get_prefix()]}, 10)
+
+      assert_raise RuntimeError, ~r/MFA \*not\* interpolated/, fn ->
+        Ash.Expr.do_expr(ast)
+      end
+    end
+
     test "allow pure binary sigils" do
       assert expr(fragment(~SQL"? > ?", 2, 1)) = expr(fragment("? > ?", 2, 1))
       assert expr(fragment(~S"? > ?", 2, 1)) = expr(fragment("? > ?", 2, 1))

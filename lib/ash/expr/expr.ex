@@ -1104,35 +1104,21 @@ defmodule Ash.Expr do
     soft_escape(%Ash.Query.Call{name: :fragment, args: args, operator?: false}, escape?)
   end
 
-  def do_expr({:fragment, _, [{m, f, a} | _] = args}, escape?)
+  def do_expr({:fragment, _, [{m, f, a} = mfa | args]}, escape?)
       when is_atom(m) and is_atom(f) and is_list(a) do
-    last_arg = List.last(args)
-
-    args =
-      if Keyword.keyword?(last_arg) && Keyword.has_key?(last_arg, :do) do
-        Enum.map(:lists.droplast(args), &do_expr(&1, false)) ++
-          [
-            Enum.map(last_arg, fn {key, arg_value} ->
-              {key, do_expr(arg_value, false)}
-            end)
-          ]
-      else
-        Enum.map(args, &do_expr(&1, false))
-      end
-
-    soft_escape(%Ash.Query.Call{name: :fragment, args: args, operator?: false}, escape?)
+    fragment_with_mfa(do_expr(mfa, false), args, escape?)
   end
 
-  def do_expr({:fragment, _, [first | _]}, _escape?) do
-    raise """
-    To prevent SQL injection attacks, fragment(...) allows only two specific kinds of values
-
-    1. A string literal *not* interpolated. This is for use with data layers like `AshPostgres.
-    2. A one argument function or an MFA *not* interpolated. This is for use with data layers like `Ash.DataLayer.Simple` and `Ash.DataLayer.Ets`.
-
-    Got: #{Macro.to_string(first)}
-    """
+  def do_expr({:fragment, _, [{:{}, _, [module, function, prefix]} = mfa | args]}, escape?)
+      when is_atom(function) and is_list(prefix) do
+    if (is_atom(module) or match?({:__aliases__, _, _}, module)) and Macro.quoted_literal?(mfa) do
+      fragment_with_mfa(mfa, args, escape?)
+    else
+      invalid_fragment!(mfa)
+    end
   end
+
+  def do_expr({:fragment, _, [first | _]}, _escape?), do: invalid_fragment!(first)
 
   def do_expr({op, _, args} = expr, escape?) when is_atom(op) and is_list(args) do
     if sigil?(expr) do
@@ -2442,6 +2428,31 @@ defmodule Ash.Expr do
       raise ArgumentError,
             "sigils with interpolation are not supported in expressions, pin the value instead. Got: #{Macro.to_string(expr)}"
     end
+  end
+
+  defp fragment_with_mfa(mfa, args, escape?) do
+    last_arg = List.last(args)
+
+    args =
+      if Keyword.keyword?(last_arg) && Keyword.has_key?(last_arg, :do) do
+        Enum.map(:lists.droplast(args), &do_expr(&1, false)) ++
+          [Enum.map(last_arg, fn {key, value} -> {key, do_expr(value, false)} end)]
+      else
+        Enum.map(args, &do_expr(&1, false))
+      end
+
+    soft_escape(%Ash.Query.Call{name: :fragment, args: [mfa | args], operator?: false}, escape?)
+  end
+
+  defp invalid_fragment!(first) do
+    raise """
+    To prevent SQL injection attacks, fragment(...) allows only two specific kinds of values
+
+    1. A string literal *not* interpolated. This is for use with data layers like `AshPostgres.
+    2. A one argument function or an MFA *not* interpolated. This is for use with data layers like `Ash.DataLayer.Simple` and `Ash.DataLayer.Ets`.
+
+    Got: #{Macro.to_string(first)}
+    """
   end
 
   defp soft_escape(%_{} = val, _) do

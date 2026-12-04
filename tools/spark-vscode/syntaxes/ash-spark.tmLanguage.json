@@ -174,7 +174,13 @@
       "endCaptures": {
         "0": { "name": "punctuation.section.call.end.ash-spark" }
       },
-      "patterns": [{ "include": "#expression" }]
+      "patterns": [
+        {
+          "match": "(?<![.])\\b[A-Za-z_][A-Za-z_0-9]*[?!]?(?=[ \\t]*(?:\\)|#|$))",
+          "name": "variable.other.binding.ash-spark"
+        },
+        { "include": "#expression" }
+      ]
     },
     "typed-call": {
       "name": "meta.call.ash-spark",

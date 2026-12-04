@@ -120,7 +120,10 @@ defmodule Ash.SparkFile do
   application with `config :ash, :spark_file_bindings, %{"stamp_post" => MyApp.StampPost}`.
   Quote binding names that contain punctuation, for example
   `implementation("posts:stamp")`. The name can be bound differently in
-  another host. Inline functions and
+  another host. For example, an Elixir binding for `format` can be a capture
+  such as `&MyApp.Format.title/1` or an MFA such as
+  `{MyApp.Format, :title, [locale]}`. An MFA supplies its bound arguments
+  before the arguments from the fragment expression. Inline functions and
   arbitrary Elixir code are outside the file syntax.
 
   To make an installed Spark extension available to all resources or domains,
