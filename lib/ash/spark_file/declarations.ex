@@ -271,7 +271,8 @@ defmodule Ash.SparkFile.Declarations do
     end)
   end
 
-  defp emit_node(%Node{name: name, arguments: arguments, children: children} = node, bindings) do
+  @doc false
+  def emit_node(%Node{name: name, arguments: arguments, children: children} = node, bindings) do
     name = identifier!(node, name)
 
     {positional, options} =

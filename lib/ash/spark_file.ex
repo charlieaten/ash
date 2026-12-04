@@ -44,7 +44,10 @@ defmodule Ash.SparkFile do
 
   The optional `graphql` section enables the corresponding AshGraphql extension
   on the generated module. The application must depend on `ash_graphql` to
-  compile a generated GraphQL resource or domain.
+  compile a generated GraphQL resource or domain. Sections accept native
+  AshGraphql declarations and options. Domain queries and mutations can also
+  name their target as `Resource.action`, for example
+  `get post, MyApp.Blog.Post.read`.
 
   Write core Ash sections directly in a resource or domain. The section,
   entity, and option names follow the Spark schema. For example:
@@ -706,7 +709,12 @@ defmodule Ash.SparkFile do
     {extensions, custom_body} =
       Enum.map(custom, fn node ->
         {module, function} = Map.fetch!(sections, {scope, node.name})
-        apply(module, function, [node])
+
+        if module == Graphql do
+          apply(module, function, [node, config.bindings])
+        else
+          apply(module, function, [node])
+        end
       end)
       |> Enum.unzip()
 

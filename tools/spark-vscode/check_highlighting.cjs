@@ -35,6 +35,7 @@ async function main() {
 
   const grammar = await registry.loadGrammar("source.ash-spark");
   const fixtures = path.join(__dirname, "..", "..", "test", "spark_file", "fixtures");
+  const graphql = fs.readFileSync(path.join(fixtures, "graphql_posts.spark"), "utf8");
   const commentLike = fs.readFileSync(path.join(fixtures, "comment_like.spark"), "utf8");
   const literals = fs.readFileSync(path.join(fixtures, "typed_literals.spark"), "utf8");
   const recursiveTypes = fs.readFileSync(path.join(fixtures, "recursive_types.spark"), "utf8");
@@ -86,6 +87,11 @@ async function main() {
     assert(matches, `Expected ${JSON.stringify(text)} to have scope ${expected} in ${JSON.stringify(source)}`);
     checks++;
   }
+
+  expect(graphql, "queries", "keyword.control.section", "meta.block");
+  expect(graphql, "mutations", "keyword.control.section", "meta.block");
+  expect(graphql, "post_by_id", "entity.name.function", "meta.block");
+  expect(graphql, "publish_post", "entity.name.function", "meta.block");
 
   expect(commentLike, "SparkExamples.Reviews.CommentLike", "entity.name.type");
   expect(commentLike, "resource", "keyword.control.section", "meta.block");
@@ -491,7 +497,7 @@ async function main() {
   expect(inheritedExtensions, "Ash.SparkFile.DeclarationsTest.ExternalRankingFragment", "support.type", "meta.list");
 
   for (const fixture of [
-    commentLike, literals, embeddedTypes, recursiveTypes, temporal, reactor, publications, policyFields, interfaces, tenants, externalDomain, tags, extensionFragments, inheritedExtensions,
+    commentLike, graphql, literals, embeddedTypes, recursiveTypes, temporal, reactor, publications, policyFields, interfaces, tenants, externalDomain, tags, extensionFragments, inheritedExtensions,
   ]) {
     assert.equal(tokenize(fixture).ruleStack.depth, 1, "Expected fixture to finish at the root scope");
     checks++;

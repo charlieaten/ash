@@ -1,0 +1,28 @@
+spark 1
+
+domain SparkExamples.GraphQL.Blog {
+    graphql {
+        queries {
+            get post_by_id, SparkExamples.GraphQL.Post.read
+        }
+    }
+}
+
+resource SparkExamples.GraphQL.Post {
+    domain SparkExamples.GraphQL.Blog
+    storage ets
+    attributes {
+        uuid_primary_key id
+        attribute title, string, public?: true, allow_nil?: false
+    }
+    actions { defaults [read, create: [title]] }
+    graphql {
+        type Post
+        queries {
+            list posts, read, description: "List all posts"
+        }
+        mutations {
+            create publish_post, create
+        }
+    }
+}

@@ -89,6 +89,15 @@ defmodule Ash.SparkFileTest do
     assert source =~ "list(:authors, :list)"
   end
 
+  test "GraphQL sections accept native queries, mutations and options" do
+    fixture = Path.join([__DIR__, "fixtures", "graphql_posts.spark"])
+    generated = SparkFile.compile!([{fixture, File.read!(fixture)}])
+
+    assert generated =~ "get(SparkExamples.GraphQL.Post, :post_by_id, :read)"
+    assert generated =~ "list(:posts, :read, description: \"List all posts\")"
+    assert generated =~ "create(:publish_post, :create)"
+  end
+
   test "packages can contribute a natural section through a registered emitter" do
     source = """
     spark 1
