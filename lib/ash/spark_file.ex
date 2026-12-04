@@ -467,7 +467,7 @@ defmodule Ash.SparkFile do
   defp emit_domain(name, declaration, resources, config) do
     nodes = if declaration, do: declaration.children, else: []
     {options, body, extensions} = emit_sections(:domain, nodes, config, [])
-    body = register_resources(body, resources)
+    body = register_resources(body, resources, List.wrap(options[:fragments]))
     block(:defmodule, [name], [use(Ash.Domain, options, extensions) | body])
   end
 
@@ -501,12 +501,12 @@ defmodule Ash.SparkFile do
     end
   end
 
-  defp register_resources(body, []), do: body
+  defp register_resources(body, [], _fragments), do: body
 
-  defp register_resources(body, resources) do
+  defp register_resources(body, resources, fragments) do
     case Enum.split_while(body, &(elem(&1, 0) != :resources)) do
       {_, []} ->
-        [block(:resources, [], Enum.map(resources, &call(:resource, [&1]))) | body]
+        [block(:resources, [], inferred_registrations(resources, fragments)) | body]
 
       {before, [{:resources, meta, [options]} | later]} ->
         {block_meta, declarations} =
@@ -516,10 +516,27 @@ defmodule Ash.SparkFile do
           end
 
         explicit = for {:resource, _, [resource | _]} <- declarations, do: resource
-        implicit = Enum.map(resources -- explicit, &call(:resource, [&1]))
+        implicit = inferred_registrations(resources -- explicit, fragments)
         options = Keyword.put(options, :do, {:__block__, block_meta, declarations ++ implicit})
         before ++ [{:resources, meta, [options]} | later]
     end
+  end
+
+  defp inferred_registrations(resources, []), do: Enum.map(resources, &call(:resource, [&1]))
+
+  defp inferred_registrations(resources, fragments) do
+    # The fragment may be declared in this generation batch, so inspect it when the
+    # generated domain compiles. A bare registration would take precedence over
+    # the fragment's namespace when Ash merges resource references.
+    Enum.map(resources, fn resource ->
+      quote do
+        if !Enum.any?(unquote(fragments), fn fragment ->
+             unquote(resource) in Ash.Domain.Info.resources(fragment.spark_dsl_config())
+           end) do
+          resource(unquote(resource))
+        end
+      end
+    end)
   end
 
   defp emit_sections(scope, nodes, config, options) do

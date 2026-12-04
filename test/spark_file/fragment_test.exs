@@ -68,6 +68,32 @@ defmodule Ash.SparkFile.FragmentTest do
     assert {:ok, [%{title: "Shared"}]} = apply(domain, :read_posts, [])
   end
 
+  test "domain fragments can namespace interfaces for implicitly registered resources" do
+    fixture = Path.join([__DIR__, "fixtures", "domain_interfaces.spark"])
+
+    modules =
+      [{fixture, File.read!(fixture)}]
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string("generated_domain_interfaces.ex")
+
+    on_exit(fn ->
+      Enum.each(modules, fn {module, _binary} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    domain = SparkExamples.Interface
+    resource = SparkExamples.Interface.Post
+
+    assert Enum.sort(Ash.Domain.Info.resources(domain)) ==
+             [SparkExamples.Interface.Draft, resource]
+
+    assert {:ok, %{title: "Spark"}} = apply(Module.concat(domain, Posts), :publish, ["Spark"])
+    assert {:ok, "Spark!"} = apply(Module.concat(domain, Formatting), :render, ["Spark", "!"])
+    assert {:ok, "Spark?"} = apply(Module.concat(resource, Local), :render, ["Spark", "?"])
+  end
+
   test "fragments also attach to signal modules" do
     source = """
     spark 1

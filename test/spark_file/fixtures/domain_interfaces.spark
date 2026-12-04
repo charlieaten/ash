@@ -1,0 +1,44 @@
+spark 1
+
+domain SparkExamples.Interface {
+    use_options { fragments [SparkExamples.Interface.Blog] }
+}
+
+resource SparkExamples.Interface.Post {
+    domain SparkExamples.Interface
+    storage ets
+
+    attributes {
+        id uuid primary_key
+        attribute title, string, allow_nil?: false, public?: true
+    }
+    actions {
+        defaults [read, create: [title]]
+    }
+    calculations {
+        calculate headline, string, expr(title <> arg.suffix) {
+            argument suffix, string, allow_nil?: false
+        }
+    }
+    code_interface {
+        namespace Local
+        define_calculation render, calculation: headline, args: [(ref, title), (arg, suffix)]
+    }
+}
+
+resource SparkExamples.Interface.Draft {
+    domain SparkExamples.Interface
+    storage ets
+    attributes { id uuid primary_key }
+}
+
+fragment SparkExamples.Interface.Blog for domain {
+    resources {
+        resource SparkExamples.Interface.Post {
+            namespace Posts
+            define publish, action: create, args: [title]
+            define_calculation render, calculation: headline, namespace: Formatting,
+                args: [(ref, title), (arg, suffix)]
+        }
+    }
+}

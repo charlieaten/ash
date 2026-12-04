@@ -45,6 +45,8 @@ async function main() {
 
   const policyFields = fs.readFileSync(path.join(fixtures, "policy_fields.spark"), "utf8");
 
+  const interfaces = fs.readFileSync(path.join(fixtures, "domain_interfaces.spark"), "utf8");
+
   let checks = 0;
 
   function tokenize(source) {
@@ -271,7 +273,14 @@ async function main() {
   expect(policyFields, "field_policy_bypass", "keyword.control", "meta.block");
   expect(policyFields, "actor_attribute_equals", "support.function", "meta.call");
 
-  for (const fixture of [commentLike, literals, embeddedTypes, temporal, reactor, policyFields]) {
+  expect(interfaces, "publish", "entity.name.function", "meta.block");
+  expect(interfaces, "render", "entity.name.function", "meta.block");
+  expect(interfaces, "create", "variable.function", "meta.block");
+  expect(interfaces, "headline", "variable.function", "meta.block");
+  expect(interfaces, "namespace", "variable.parameter.option", "meta.block");
+  expect('define read_post, action: :"read-post"', ':"read-post"', "variable.function");
+
+  for (const fixture of [commentLike, literals, embeddedTypes, temporal, reactor, policyFields, interfaces]) {
     assert.equal(tokenize(fixture).ruleStack.depth, 1, "Expected fixture to finish at the root scope");
     checks++;
   }

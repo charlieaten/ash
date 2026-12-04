@@ -72,6 +72,9 @@
           "include": "#tuple"
         },
         {
+          "include": "#interface-reference"
+        },
+        {
           "include": "#tokens"
         },
         {
@@ -406,6 +409,17 @@
     "string-escape": {
       "match": "\\\\(?:[\"\\\\/bfnrt]|u[0-9a-fA-F]{4})",
       "name": "constant.character.escape.ash-spark"
+    },
+    "interface-reference": {
+      "match": "\\b(action|calculation)(:[ \\t]*|[ \\t]+:[ \\t]+)(:\"(?:[^\"\\\\]|\\\\.)*\"|:?[a-z_][A-Za-z_0-9]*[?!]?)(?![A-Za-z_0-9?!:.]|[ \\t]*\\()",
+      "captures": {
+        "1": {
+          "name": "variable.parameter.option.ash-spark"
+        },
+        "3": {
+          "name": "variable.function.ash-spark"
+        }
+      }
     },
     "tokens": {
       "patterns": [
