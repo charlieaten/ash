@@ -28,6 +28,9 @@ defmodule Ash.SparkFile.ResourceSyntax do
   def normalize(%Node{name: "aggregates", children: children} = node) when is_list(children),
     do: %{node | children: Enum.map(children, &aggregate/1)}
 
+  def normalize(%Node{name: "calculations", children: children} = node) when is_list(children),
+    do: %{node | children: Enum.map(children, &calculation/1)}
+
   def normalize(node), do: node
 
   defp attribute(%Node{name: name, arguments: ["uuid", "primary_key"], children: nil} = node),
@@ -90,6 +93,33 @@ defmodule Ash.SparkFile.ResourceSyntax do
   end
 
   defp relationship_path(path), do: path
+
+  defp calculation(%Node{name: "calculate", arguments: arguments, children: children} = node) do
+    arguments =
+      arguments
+      |> List.update_at(2, &expression_calculation/1)
+      |> Enum.map(&calculation_option/1)
+
+    children = if is_list(children), do: Enum.map(children, &calculation_option/1)
+    %{node | arguments: arguments, children: children}
+  end
+
+  defp calculation(node), do: node
+
+  defp calculation_option({:option, "calculation", value}),
+    do: {:option, "calculation", expression_calculation(value)}
+
+  defp calculation_option(%Node{name: "calculation", arguments: [value]} = node),
+    do: %{node | arguments: [expression_calculation(value)]}
+
+  defp calculation_option(option), do: option
+
+  # Spark's behaviour option accepts atoms and {atom, list} as implementations.
+  # An explicit expr() may evaluate to either shape.
+  defp expression_calculation({:call, "expr", [_]} = expression),
+    do: {:tuple, ["Ash.Resource.Calculation.Expression", [{:option, "expr", expression}]]}
+
+  defp expression_calculation(value), do: value
 
   defp action(
          %Node{name: "create", arguments: [name, "accepts", fields], children: children} = node

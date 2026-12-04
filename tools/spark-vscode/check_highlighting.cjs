@@ -152,6 +152,10 @@ async function main() {
   expect("expr(range.\n  enabled!=true)", "!=", "keyword.operator", "meta.call");
   expect(literals, "context", "variable.other.property", "meta.relationship.path");
   expect(literals, "range", "variable.other.property", "meta.relationship.path");
+  expect(literals, "literal_state", "variable.other.property", "meta.block");
+  expect(literals, "calculation", "variable.parameter.option", "meta.block");
+  expect(literals, ":archived", "constant.other.symbol", "meta.call");
+  expect(literals, "state", "variable.other.property", "meta.call");
   expect("expr(1 < 2 && not false || true)", "&&", "keyword.operator", "meta.call");
   expect("expr(1 < 2 && not false || true)", "||", "keyword.operator", "meta.call");
 

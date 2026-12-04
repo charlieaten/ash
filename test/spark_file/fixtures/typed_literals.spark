@@ -78,8 +78,13 @@ resource SparkExamples.Literals.Entry
         )
         calculate enabled_flag, boolean, expr(enabled?)
         calculate context_range, integer, expr(context.context.
-            range + 1
+            range
         )
+        calculate literal_state, atom, calculation: expr(:archived)
+        calculate actor_state, atom {
+            calculation expr(actor.state)
+        }
+        calculate module_state, atom, (Ash.Resource.Calculation.Literal, [value: :draft])
         calculate matches_magic, boolean, expr(magic == bytes(0, 255, 65))
         calculate rounded, float, expr(1e2 * rate)
         calculate tomorrow, date, expr(expires + duration(day: 1))

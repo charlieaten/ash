@@ -47,6 +47,8 @@ defmodule Ash.SparkFile.LiteralTest do
         :rounded,
         :matches_magic,
         :enabled_flag,
+        :literal_state,
+        :module_state,
         :tomorrow,
         :alternate_tag
       ])
@@ -77,7 +79,11 @@ defmodule Ash.SparkFile.LiteralTest do
     assert record.enabled_flag
 
     with_context = Ash.load!(record, :context_range, context: %{context: %{range: 42}})
-    assert with_context.context_range == 43
+    assert with_context.context_range == 42
+    assert record.literal_state == :archived
+    assert record.module_state == :draft
+    assert Ash.load!(record, :actor_state, actor: %{state: :reviewed}).actor_state == :reviewed
+
     assert record.checkpoints == [{"draft", 1}]
     assert record.external_id == " AbC "
     assert record.extra["external-id"] == "string key"
