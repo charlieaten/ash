@@ -1,9 +1,9 @@
-const wordList = /~[wW](?:\((?:\\[\s\S]|[^)\\])*\)|\[(?:\\[\s\S]|[^\]\\])*\]|\{(?:\\[\s\S]|[^}\\])*\})[A-Za-z0-9]*/;
-
-// Scan block keywords while skipping literals and comments.
-const blockTokens = /"""[\s\S]*?(?:"""|(?![\s\S]))|(?<![A-Za-z_0-9?!])f"|"(?:[^"\\\r\n]|\\[^\r\n])*(?:"|(?=\r?$))|~r\/(?:\\[^\r\n]|[^/\\\r\n])*(?:\/[A-Za-z]*|(?=\r?$))|#[^\r\n]*|(?<![A-Za-z_0-9.:])(do|end)(?![A-Za-z_0-9.?!:])/gm;
-
-const tokens = new RegExp(wordList.source + "|" + blockTokens.source, "gm");
+const literalStart = /(?<![A-Za-z_0-9?!])f"|"""|"|~i"|~[rwWsScC](?:"""|'{3}|[\/"'|(\[{<])/;
+const comment = /#[^\r\n]*/;
+const blockKeyword = /(?<![A-Za-z_0-9.:])(do|end)(?![A-Za-z_0-9.?!:])/;
+const blockTokens = new RegExp([literalStart.source, comment.source, blockKeyword.source].join("|"), "g");
+const expressionTokens = new RegExp([literalStart.source, comment.source, "[\\s\\S]"].join("|"), "y");
+const sigilClosers = {"(": ")", "[": "]", "{": "}", "<": ">"};
 
 function blockEnd(text, offset, unit, newline) {
   const start = lineStart(text, offset);
@@ -19,10 +19,14 @@ function blockEnd(text, offset, unit, newline) {
   let depth = 0;
   let found = false;
 
-  const scan = new RegExp(tokens);
+  const scan = new RegExp(blockTokens);
   let token;
   while ((token = scan.exec(text))) {
-    if (token[0] === 'f"') scan.lastIndex = skipTemplate(text, scan.lastIndex);
+    if (token[0] === 'f"') {
+      scan.lastIndex = skipTemplate(text, scan.lastIndex);
+    } else {
+      scan.lastIndex = skipLiteral(text, token[0], scan.lastIndex);
+    }
     if (token.index < openerOffset) continue;
     if (!found) {
       if (token.index !== openerOffset || token[1] !== "do") return;
@@ -51,8 +55,7 @@ function blockEnd(text, offset, unit, newline) {
 // The quotation marks and braces in interpolated expressions belong to the template.
 function skipTemplate(text, offset) {
   const parts = /\\[^\r\n]|#\{|[^"\\#\r\n]+|#|"|(?=\r|\n)/y;
-  const expressionTokens = /"""[\s\S]*?(?:"""|(?![\s\S]))|"(?:[^"\\\r\n]|\\[^\r\n])*(?:"|(?=\r?$))|(?<![A-Za-z_0-9?!])f"|~r\/(?:\\[^\r\n]|[^/\\\r\n])*(?:\/[A-Za-z]*|(?=\r?$))|#[^\r\n]*|[{}]|[\s\S]/my;
-  const expression = new RegExp(wordList.source + "|" + expressionTokens.source, "my");
+  const expression = new RegExp(expressionTokens);
   const stack = ["template"];
 
   while (stack.length && offset < text.length) {
@@ -71,10 +74,51 @@ function skipTemplate(text, offset) {
       if (part === "}") stack.pop();
       if (part === "{") stack.push("brace");
       if (part === 'f"') stack.push("template");
+      else offset = skipLiteral(text, part, offset);
     }
   }
 
   return offset;
+}
+
+// Return the next offset after a literal. An unfinished multiline literal runs to EOF.
+function skipLiteral(text, opener, offset) {
+  if (opener === '"""') {
+    const end = text.indexOf(opener, offset);
+    return end === -1 ? text.length : end + opener.length;
+  }
+
+  if (opener === '"') return skipQuoted(text, offset, '"', false);
+  if (!opener.startsWith("~") || opener.length < 3) return offset;
+
+  const delimiter = opener.slice(2);
+  if (delimiter.length === 3) {
+    const closing = new RegExp("^[ \\t]*" + delimiter + "[A-Za-z0-9]*", "gm");
+    closing.lastIndex = offset;
+    return closing.exec(text) ? closing.lastIndex : text.length;
+  }
+
+  const closer = sigilClosers[delimiter] ?? delimiter;
+  const end = skipQuoted(text, offset, closer, opener !== '~i"');
+  const modifiers = /[A-Za-z0-9]*/y;
+  modifiers.lastIndex = end;
+  modifiers.exec(text);
+  return modifiers.lastIndex;
+}
+
+function skipQuoted(text, offset, closer, multiline) {
+  for (let index = offset; index < text.length; index++) {
+    const character = text[index];
+    if (!multiline && (character === "\r" || character === "\n")) return index;
+    if (character === closer) return index + 1;
+    if (character === "\\") {
+      const next = text[index + 1];
+      if (!multiline && (next === "\r" || next === "\n")) return index + 1;
+      index++;
+    }
+  }
+
+  return text.length;
 }
 
 function lineStart(text, offset) {

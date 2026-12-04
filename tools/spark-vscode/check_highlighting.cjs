@@ -203,6 +203,12 @@ resource App.Next do end`;
   expect('calculate label, string, expr(f"\\#{points} #{count}")', '\\#', 'constant.character.escape');
   expect('description "Literal #{points}"', 'Literal #{points}', 'string.quoted.double');
 
+  const enterBinding = manifest.contributes.keybindings.find(({command}) =>
+    command === "ashSpark.insertBlockEnd"
+  );
+  assert(enterBinding.when.split(" && ").includes("ashSpark.canCloseBlock"));
+  checks++;
+
   const blockCases = [
     ["resource App.Post do|", "resource App.Post do\n    |\nend"],
     ["resource App.Post do\n    attributes do|\nend", "resource App.Post do\n    attributes do\n        |\n    end\nend"],
@@ -237,6 +243,39 @@ resource App.Next do end`;
   }
   assert.deepEqual(blockEnd("\tdo", 3, "\t", "\r\n"), {text: "\r\n\t\t\r\n\tend", cursor: 7});
   checks++;
+
+  const sigilDelimiters = [
+    ["/", "/"], ['"', '"'], ["'", "'"], ["|", "|"], ["(", ")"],
+    ["[", "]"], ["{", "}"], ["<", ">"], ['"""', '"""'], ["\x27\x27\x27", "\x27\x27\x27"],
+  ];
+  for (const sigil of ["~r", "~s", "~S", "~c", "~C", "~w", "~W"]) {
+    for (const [open, close] of sigilDelimiters) {
+      const inside = `description ${sigil}${open}\n    do`;
+      const closed = inside + `\n    end\n    ${close}`;
+      for (const source of [inside, closed]) {
+        assert.equal(blockEnd(source, inside.length, "    ", "\n"), undefined, inside);
+        checks++;
+      }
+
+      const nextBlock = closed + "\nattributes do";
+      assert.equal(blockEnd(nextBlock, nextBlock.length, "    ", "\n")?.text, "\n    \nend");
+      checks++;
+    }
+  }
+
+  const sigilsAfterBlock = [
+    'description ~S{\n    end\n}',
+    'description ~i"note"end',
+    'calculate text, string, expr(f"#{~s|} and end|}")',
+    'calculate text, string, expr(f"#{~S"""\n} and end\n"""}")',
+    String.raw`description ~s{escaped \} end}`,
+    "description ~s\x27\x27\x27\r\n    end\r\n\x27\x27\x27",
+  ];
+  for (const source of sigilsAfterBlock) {
+    const block = "attributes do";
+    assert.equal(blockEnd(block + "\n" + source, block.length, "    ", "\n")?.text, "\n    \nend");
+    checks++;
+  }
 
   const optionSample = 'expr(if(active?, do: "end", else: :do))';
   for (const offset of [optionSample.indexOf("do:"), optionSample.indexOf('end"'), optionSample.indexOf(":do") + 1]) {

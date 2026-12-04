@@ -3,7 +3,8 @@
 This local, declarative extension highlights `.spark` files and supplies comment
 toggling, bracket matching, auto-closing pairs, and indentation for `do … end`
 blocks. Press Enter after an open `do` to insert an indented line and its matching
-`end`. The language server publishes compiler errors and warnings.
+`end`. Inside strings and sigils, Enter leaves block keywords as literal text.
+The language server publishes compiler errors and warnings.
 
 ## Preview from the checkout
 
