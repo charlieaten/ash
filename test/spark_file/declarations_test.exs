@@ -394,6 +394,10 @@ defmodule Ash.SparkFile.DeclarationsTest do
         domain SparkExamples.Declarations
         storage ets
         dsl {
+            resource do
+                base_filter [status: [not_eq: "draft"]]
+                default_context %{visibility: %{title: "Spark", "source-key": "generated"}}
+            end
             attributes {
                 uuid_primary_key id
                 attribute title, string, constraints: [min_length: 2, match: regex("^[A-Z]")] {
@@ -403,6 +407,10 @@ defmodule Ash.SparkFile.DeclarationsTest do
             }
             actions {
                 defaults [read]
+                read matching_title do
+                    filter expr(title == context.visibility.title)
+                end
+                create draft do accept [title] end
                 create publish {
                     accept [title]
                     validate present([title, status], at_least: 1)
@@ -459,6 +467,24 @@ defmodule Ash.SparkFile.DeclarationsTest do
     assert {:ok, record} = apply(domain, :publish, [%{title: "Spark"}])
     assert record.status == "published"
     assert Ash.load!(record, :published).published
+
+    id = record.id
+    Ash.create!(resource, %{title: "Spark"}, action: :draft)
+    assert [%{id: ^id}] = Ash.read!(resource)
+
+    assert %{visibility: %{:title => "Spark", "source-key" => "generated"}} =
+             Ash.Changeset.new(resource).context
+
+    assert %{visibility: %{:title => "Spark", "source-key" => "generated"}} =
+             Ash.Query.new(resource).context
+
+    assert [%{id: ^id}] = resource |> Ash.Query.for_read(:matching_title) |> Ash.read!()
+
+    assert [] =
+             resource
+             |> Ash.Query.set_context(%{visibility: %{title: "Another title"}})
+             |> Ash.Query.for_read(:matching_title)
+             |> Ash.read!()
 
     assert {:ok, %{title: "From Reactor", status: "published"}} =
              Reactor.run(SparkExamples.Declarations.Publish, %{title: "From Reactor"})

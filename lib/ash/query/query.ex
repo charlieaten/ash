@@ -784,17 +784,10 @@ defmodule Ash.Query do
           end
       end
 
-    case Ash.Resource.Info.default_context(resource) do
-      nil ->
-        query
-
-      context ->
-        Ash.Query.set_context(query, context)
-    end
-
     context = Process.get(:ash_context, %{}) || %{}
 
     query
+    |> set_context(Ash.Resource.Info.default_context(resource))
     |> set_context(context)
     |> Ash.DataLayer.transform_query()
   end
