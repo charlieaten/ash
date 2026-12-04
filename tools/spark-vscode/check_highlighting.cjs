@@ -457,6 +457,12 @@ resource App.Next do end`;
   expect('attribute pair, tuple, default: {"draft", 1}', "{",
     "punctuation.section.tuple.begin", "meta.tuple");
   expect("expr({{}, {enabled?}})\nresource App.Next {}", "App.Next", "entity.name.type");
+  expect("change {Ash.Resource.Change.SetAttribute, []}", "Ash.Resource.Change.SetAttribute",
+    "support.type", "meta.tuple");
+  expect('manual {implementation("posts:priority-tags"), [max_position: 1]}',
+    "max_position", "variable.parameter.option", "meta.tuple");
+  expect("attributes { attribute :age, :integer }", "{",
+    "punctuation.section.block.begin", "meta.block");
   expect("expr(%URI{port: 80})", "port", "variable.parameter.option", "meta.struct");
   expect("expr(%URI{port: 80})", "}", "punctuation.section.struct.end", "meta.struct");
   expect(literals, "items", "variable.parameter.option", "meta.list");

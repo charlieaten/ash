@@ -38,7 +38,7 @@ do
 Path C:\scratch and "quotes".
 """
         attribute rate, float, default: 2.5_00e-0_4
-        attribute capacity, integer, default: 1_000_000
+        attribute capacity, integer, default: 0
         attribute offset, integer, default: -0x2_F
         attribute magic, binary, default: bytes(0b0, 0xFF, 0o101)
         attribute enabled?, boolean, default: true
@@ -70,6 +70,7 @@ Path C:\scratch and "quotes".
             primary? true
             accept [balance, checkpoints]
             change set_context(%{"source-key": "typed literals"})
+            change {Ash.Resource.Change.SetAttribute, [attribute: :capacity, value: 1_000_000]}
         end
     end
     calculations do

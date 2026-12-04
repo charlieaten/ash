@@ -130,7 +130,7 @@
           "include": "#declarations"
         },
         {
-          "include": "#brace-option-tuple"
+          "include": "#declaration-tuple"
         },
         {
           "include": "#block"
@@ -962,9 +962,9 @@
         }
       ]
     },
-    "brace-option-tuple": {
+    "declaration-tuple": {
       "name": "meta.tuple.ash-spark",
-      "begin": "(?<=[,:])[ \\t]*(\\{)",
+      "begin": "(?:(?<=[,:])[ \\t]*|(?=\\{[ \\t]*(?:[A-Za-z_][A-Za-z_0-9.]*[?!]?|:[A-Za-z_][A-Za-z_0-9.]*[?!]?|implementation\\([ \\t]*\"[^\"\\\\]*\"[ \\t]*\\))[ \\t]*,))(\\{)",
       "end": "\\}",
       "beginCaptures": {
         "1": {

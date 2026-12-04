@@ -763,12 +763,32 @@ defmodule Ash.SparkFile.Parser do
        when word in ["do", "end"],
        do: take_argument(tokens, file, arguments, name)
 
+  defp arguments([{"{", _} | rest] = tokens, file, arguments, name) do
+    if tuple_argument?(skip_lines(rest), file) do
+      take_argument(tokens, file, arguments, name)
+    else
+      {Enum.reverse(arguments), tokens}
+    end
+  end
+
   defp arguments([{value, _} | _] = rest, _file, arguments, _name)
-       when value in [:end_line, ";", "do", "end", "{", "}"],
+       when value in [:end_line, ";", "do", "end", "}"],
        do: {Enum.reverse(arguments), rest}
 
   defp arguments([], _file, arguments, _name), do: {Enum.reverse(arguments), []}
   defp arguments(tokens, file, arguments, name), do: take_argument(tokens, file, arguments, name)
+
+  # A valid value followed by a comma distinguishes a tuple from a legacy
+  # block, whose first entry is a declaration.
+  defp tuple_argument?([], _file), do: false
+  defp tuple_argument?([{"}", _} | _], _file), do: false
+
+  defp tuple_argument?(tokens, file) do
+    {_first, rest} = value(tokens, file)
+    match?([{",", _} | _], skip_lines(rest))
+  rescue
+    CompileError -> false
+  end
 
   defp take_argument([{token, position} | _] = tokens, file, arguments, name) do
     {value, rest} = declaration_value(tokens, file, name, arguments)
