@@ -3,10 +3,27 @@
 
 import argparse
 import json
+import shutil
 import subprocess
+import sys
 from pathlib import Path
 from xml.etree import ElementTree as ET
 from zipfile import ZIP_DEFLATED, ZipFile
+
+def editor_cli(editor: str):
+    command = shutil.which(editor)
+    if command or sys.platform != "darwin":
+        return command
+
+    app_name = {"code": "Visual Studio Code.app", "cursor": "Cursor.app"}[editor]
+    for directory in (Path("/Applications"), Path.home() / "Applications"):
+        bundled_cli = directory / app_name / "Contents/Resources/app/bin" / editor
+        command = shutil.which(str(bundled_cli))
+        if command:
+            return command
+
+    return None
+
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--install", choices=["code", "cursor"], help="Install into the selected editor")
@@ -74,4 +91,12 @@ with ZipFile(output, "w", compression=ZIP_DEFLATED) as archive:
 print(output)
 
 if args.install:
-    subprocess.run([args.install, "--install-extension", str(output), "--force"], check=True)
+    command = editor_cli(args.install)
+    if not command:
+        parser.exit(
+            1,
+            f"Could not find the {args.install} command. Add it to PATH or use "
+            f"'Extensions: Install from VSIX…' to install {output}.\n",
+        )
+
+    subprocess.run([command, "--install-extension", str(output), "--force"], check=True)

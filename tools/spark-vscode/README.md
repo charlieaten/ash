@@ -13,13 +13,17 @@ The same build works from a terminal in this directory.
 python3 package_vsix.py
 ```
 
-Use **Extensions: Install from VSIX…** in VS Code or Cursor and choose the
-generated file. You can also install it from a terminal:
+To package and install from a terminal, select the editor when running the
+packager. It checks PATH first and can also find the bundled editor command in
+the standard macOS Applications folders.
 
 ```sh
-code --install-extension ash-spark-0.1.0.vsix
-cursor --install-extension ash-spark-0.1.0.vsix
+python3 package_vsix.py --install code
+python3 package_vsix.py --install cursor
 ```
+
+The **Extensions: Install from VSIX…** command in either editor can also install
+the generated file directly.
 
 Open the Ash repository's `test/spark_file/fixtures/comment_like.spark` to see
 resources, actions, relationship names, and multiline policy expressions.
