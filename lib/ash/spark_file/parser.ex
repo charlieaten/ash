@@ -26,7 +26,7 @@ defmodule Ash.SparkFile.Parser do
   @number ~r/\A-?#{@unsigned_number}\z/
   @argument ~r/\A(?:[A-Za-z_][A-Za-z_0-9.]*[?!]?|-?#{@unsigned_number})\z/
   @continued_path ~r/\A[A-Za-z_][A-Za-z_0-9]*(?:\.[A-Za-z_][A-Za-z_0-9]*)*\.\z/
-  alias Ash.SparkFile.Expression
+  alias Ash.SparkFile.{Expression, Literal}
 
   # A colon after a name or quoted key starts an option. Elsewhere, a colon
   # immediately followed by a name or string starts a symbol token.
@@ -56,6 +56,7 @@ defmodule Ash.SparkFile.Parser do
     | """[\s\S]*?(?:"""|\z)
     | (?<![A-Za-z_0-9?!"]):(?:"(?!"")(?:[^"\\\r\n]|\\[^\r\n])*"|[A-Za-z_][A-Za-z_0-9.]*[?!]?|\*)
     | "(?:[^"\\\r\n]|\\[^\r\n])*"
+    | ~[DTNU]\[[^\]\r\n]*\]?
     | \#[^\r\n]*
     | [ \t]+
     | [A-Za-z_][A-Za-z_0-9.]*(?:[?!](?!=))?
@@ -848,6 +849,10 @@ defmodule Ash.SparkFile.Parser do
       tokens -> declaration_value(tokens, file, key, [])
     end
   end
+
+  defp plain_value([{<<"~", sigil, "[", _::binary>> = token, position} | rest], file)
+       when sigil in [?D, ?T, ?N, ?U],
+       do: {Literal.temporal_sigil!(token, file, position), rest}
 
   defp plain_value([{"[", line} | rest], file), do: values(rest, "]", file, line)
 

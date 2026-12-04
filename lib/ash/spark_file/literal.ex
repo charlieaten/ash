@@ -16,7 +16,30 @@ defmodule Ash.SparkFile.Literal do
   @constructors Map.keys(@formats) ++
                   ["decimal", "ci_string", "duration", "regex", "bytes", "range"]
 
+  @temporal_sigils %{?D => "date", ?T => "time", ?N => "naive_datetime", ?U => "utc_datetime"}
+
   defguard is_constructor(name) when name in @constructors
+
+  def temporal_sigil!(<<"~", sigil, "[", body::binary>>, file, location) do
+    name = Map.fetch!(@temporal_sigils, sigil)
+
+    if !String.ends_with?(body, "]"),
+      do: Ash.SparkFile.Parser.error!(file, location, "unclosed #{name} literal; expected ']'")
+
+    value =
+      body |> binary_part(0, byte_size(body) - 1) |> String.replace_suffix(" Calendar.ISO", "")
+
+    case parse_iso(name, value) do
+      {:ok, literal} -> {:literal, literal}
+      {:ok, datetime, 0} -> {:literal, datetime}
+      {:ok, _, _offset} -> invalid_temporal!(file, location, name, :non_utc_offset)
+      {:error, reason} -> invalid_temporal!(file, location, name, reason)
+    end
+  end
+
+  defp invalid_temporal!(file, location, name, reason) do
+    Ash.SparkFile.Parser.error!(file, location, "invalid #{name} literal: #{inspect(reason)}")
+  end
 
   def emit!(name, arguments, node) do
     case parse_literal(name, arguments) do
@@ -33,9 +56,7 @@ defmodule Ash.SparkFile.Literal do
 
   defp parse_literal(name, [{:literal, value}])
        when is_map_key(@formats, name) and is_binary(value) do
-    {module, function} = Map.fetch!(@formats, name)
-
-    case apply(module, function, [value]) do
+    case parse_iso(name, value) do
       {:ok, literal} -> {:ok, literal}
       {:ok, datetime, _offset} -> {:ok, datetime}
       {:error, reason} -> {:error, inspect(reason)}
@@ -110,6 +131,11 @@ defmodule Ash.SparkFile.Literal do
   defp range_bound({:literal, value}, _bound) when is_integer(value) or is_nil(value),
     do: {:ok, value}
 
+  defp range_bound({:literal, value}, _bound)
+       when is_struct(value, Date) or is_struct(value, NaiveDateTime) or
+              is_struct(value, DateTime),
+       do: {:ok, value}
+
   defp range_bound({:call, name, arguments}, _bound)
        when name in ["date", "naive_datetime", "utc_datetime"],
        do: parse_literal(name, arguments)
@@ -156,6 +182,11 @@ defmodule Ash.SparkFile.Literal do
       :error -> :error
       parts -> {:ok, Enum.reverse(parts)}
     end
+  end
+
+  defp parse_iso(name, value) do
+    {module, function} = Map.fetch!(@formats, name)
+    apply(module, function, [value])
   end
 
   defp compile_regex(pattern, flags) do

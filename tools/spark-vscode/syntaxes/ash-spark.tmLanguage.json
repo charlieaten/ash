@@ -1218,6 +1218,10 @@
     "tokens": {
       "patterns": [
         {
+          "match": "~[DTNU]\\[[^\\]\\r\\n]*\\]?",
+          "name": "constant.other.temporal.ash-spark"
+        },
+        {
           "match": "\\b[A-Za-z_][A-Za-z_0-9]*[?!]?(?=:|[ \\t]+:(?![A-Za-z_*\"]))",
           "name": "variable.parameter.option.ash-spark"
         },

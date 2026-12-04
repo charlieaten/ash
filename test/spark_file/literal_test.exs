@@ -67,6 +67,7 @@ defmodule Ash.SparkFile.LiteralTest do
     assert record.opens_at == ~T[08:30:00]
     assert record.closes_at == ~N[2026-12-04 17:30:00]
     assert record.stamped_at == ~U[2026-12-04 11:05:09.123456Z]
+    assert record.published_at == ~U[2026-12-04 08:30:00Z]
     assert record.title == Ash.CiString.new("Føø")
     assert record.delay == Duration.new!(day: 1, microsecond: {1000, 6})
     assert record.tomorrow == ~D[2026-12-05]
@@ -205,6 +206,29 @@ defmodule Ash.SparkFile.LiteralTest do
 
     assert error.file == "literals.spark"
     assert error.line == 5
+  end
+
+  test "invalid temporal sigils report their source line" do
+    for {literal, description} <- [
+          {"~D[2026-02-30]", "invalid date literal: :invalid_date"},
+          {"~U[2026-12-04 11:30:00+03:00]", "invalid utc_datetime literal: :non_utc_offset"},
+          {"~T[08:30:00", "unclosed time literal; expected ']'"}
+        ] do
+      source = """
+      spark 1
+      resource Example.Literal do
+          domain nil
+          calculations do
+              calculate :literal, :term, expr(
+                  #{literal}
+              )
+          end
+      end
+      """
+
+      assert [%{file: "literal.spark", line: 6, severity: :error, message: ^description}] =
+               Ash.SparkFile.Diagnostics.check([{"literal.spark", source}])
+    end
   end
 
   test "invalid range bounds report their Spark source" do

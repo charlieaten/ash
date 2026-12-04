@@ -14,17 +14,18 @@ do
     attributes
     do
         id uuid primary_key
-        attribute expires, date, default: date("2026-12-04")
+        attribute expires, date, default: ~D[2026-12-04]
         attribute valid_dates, range, constraints: [inner_type: date],
-            default: range(date("2026-12-01"), date("2026-12-04"), bounds: "[]")
+            default: range(~D[2026-12-01], ~D[2026-12-04], bounds: "[]")
         attribute limited_window, range,
             constraints: [inner_type: integer, lower: [limit: 10], upper: [limit: 20]],
             default: range(:start, :end)
         attribute empty_window, range, constraints: [inner_type: integer, allow_empty?: true],
             default: range(:empty)
-        attribute opens_at, time, default: time("08:30:00")
-        attribute closes_at, naive_datetime, default: naive_datetime("2026-12-04T17:30:00")
+        attribute opens_at, time, default: ~T[08:30:00]
+        attribute closes_at, naive_datetime, default: ~N[2026-12-04 17:30:00]
         attribute stamped_at, utc_datetime_usec, default: utc_datetime("2026-12-04T14:05:09.123456+03:00")
+        attribute published_at, utc_datetime, default: ~U[2026-12-04 08:30:00Z]
         attribute balance,
             decimal, # Keep the decimal type on its own line.
             constraints: [
@@ -54,7 +55,7 @@ Path C:\scratch and "quotes".
             :"external-id": " AbC ",
             "external-id": "string key",
             -1 => "negative",
-            date("2026-12-04") => "scheduled",
+            ~D[2026-12-04 Calendar.ISO] => "scheduled",
             mode: [:"with space", :*, :app.mode],
             "read" :[1, :range],
             range :42,
@@ -75,7 +76,7 @@ Path C:\scratch and "quotes".
     end
     calculations do
         calculate total, decimal, expr(balance + decimal("0.20"))
-        calculate on_time, boolean, expr(if(expires >= date("2026-12-01")) # Continue below.
+        calculate on_time, boolean, expr(if(expires >= ~D[2026-12-01]) # Continue below.
         do
             true
         else

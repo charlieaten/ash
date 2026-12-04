@@ -749,6 +749,7 @@ defmodule Ash.SparkFile.Declarations do
     {name, [spark_range: {node.line, node.column, node.end_column}], arguments}
   end
 
+  defp value!({:literal, value}, _node, _bindings), do: Macro.escape(value)
   defp value!({:string, value}, _node, _bindings), do: value
   defp value!({:symbol, name}, _node, _bindings), do: String.to_atom(name)
 
@@ -863,7 +864,6 @@ defmodule Ash.SparkFile.Declarations do
   defp call_arg!({:option, name, value}, node, bindings),
     do: {option_name!(name, node), call_arg!(value, node, bindings)}
 
-  defp call_arg!({:literal, literal}, _node, _bindings), do: literal
   defp call_arg!(value, node, bindings), do: value!(value, node, bindings)
 
   defp map_entry!({:map_entry, key, value}, node, bindings),
