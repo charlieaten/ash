@@ -130,15 +130,15 @@ async function complete(id, params) {
   }
 
   const precedingLines = lines.slice(0, line * 2).join("");
-  const quotedBinding = /(?:^|[^A-Za-z_0-9.])implementation[ \t]*\(\s*:?"((?:\\[^\r\n]|[^"\\\r\n])*)$/.exec(precedingLines + before);
-  const partial = quotedBinding?.[1] ??
+  const quotedName = /(?:^|[^A-Za-z_0-9.])(?:implementation|arg)[ \t]*\(\s*:?"((?:\\[^\r\n]|[^"\\\r\n])*)$/.exec(precedingLines + before);
+  const partial = quotedName?.[1] ??
     /(?<![A-Za-z_0-9.!?])(?:[A-Z][A-Za-z_0-9]*\.)+[A-Za-z_0-9]*$|(?<![A-Za-z_0-9?!"]):[A-Za-z_0-9?!]*$|[A-Za-z_0-9?!]*$/.exec(before)[0];
   const prefix = precedingLines + before.slice(0, character - partial.length);
   const remainder = lines[line * 2].slice(character);
-  const quotedSuffix = quotedBinding && /^(?:\\[^\r\n]|[^"\\\r\n])*(?=")/.exec(remainder);
+  const quotedSuffix = quotedName && /^(?:\\[^\r\n]|[^"\\\r\n])*(?=")/.exec(remainder);
   const wordSuffix = /^[A-Z]/.test(partial || remainder) ?
     /^[A-Za-z_0-9]*(?:\.[A-Za-z_0-9]+)*/ : /^[A-Za-z_0-9?!]*/;
-  const suffix = quotedSuffix?.[0] ?? (quotedBinding ?
+  const suffix = quotedSuffix?.[0] ?? (quotedName ?
     /^(?:\\[^\r\n]|[^"\\)\]}\r\n])*/.exec(remainder)[0] : wordSuffix.exec(remainder)[0]);
   const following = remainder.slice(suffix.length);
   const range = {
@@ -166,7 +166,7 @@ async function complete(id, params) {
       const separator = following.startsWith(":") && insertText.endsWith(": ") ? 2 :
         /^[ \t(]/.test(following) && insertText.endsWith(" ") && !insertText.endsWith(": ") ? 1 : 0;
 
-      const newText = quotedBinding && item.kind === 18 ?
+      const newText = quotedName && (item.kind === 18 || item.kind === 6) ?
         insertText + (quotedSuffix ? "" : '"') : insertText.slice(0, insertText.length - separator);
 
       return {...item, textEdit: {range, newText}};

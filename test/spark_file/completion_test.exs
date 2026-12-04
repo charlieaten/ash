@@ -198,6 +198,87 @@ defmodule Ash.SparkFile.CompletionTest do
     assert [] == candidates.("filter expr(missing.")
   end
 
+  test "completes action argument names from both sides of the cursor" do
+    prefix = """
+    spark 1
+    resource Example.Post do
+        dsl do
+            actions do
+                read :list do
+                    argument :search, :string
+    """
+
+    sources = fn ->
+      [
+        "spark 1\nresource Example.Unrelated do\nend",
+        prefix <>
+          """
+                      filter expr(title == arg(:search))
+                      argument :"with-dash", :string
+                  end
+                  read :other do argument :irrelevant, :string end
+              end
+          end
+          end
+          """
+      ]
+    end
+
+    suggestions = fn suffix ->
+      Completion.items(prefix <> "                    filter expr(" <> suffix, [], %{}, sources)
+    end
+
+    assert [
+             %{label: ":search", insertText: ":search"},
+             %{label: ~s|:"with-dash"|, insertText: ~s|:"with-dash"|}
+           ] = suggestions.("^arg(")
+
+    assert [
+             %{label: "search", insertText: "search"},
+             %{label: "with-dash", insertText: "with-dash"}
+           ] = suggestions.(~s|arg("|)
+
+    assert [%{label: "search", insertText: "search"}] = suggestions.("arg.")
+
+    assert [%{label: ":search"}, %{label: ~s|:"with-dash"|}] =
+             suggestions.("exists(comments, arg(")
+
+    assert [] == suggestions.("actor(")
+  end
+
+  test "calculation argument completion uses the owning calculation" do
+    prefix = """
+    spark 1
+    resource Example.Entry do
+      calculations do
+        calculate :adjust, :integer, expr(points + arg(
+    """
+
+    sources = fn ->
+      [
+        prefix <>
+          """
+            :factor)) do
+                argument :factor, :integer
+            end
+            calculate :another, :integer, expr(1) do
+                argument :unrelated, :integer
+            end
+          end
+          end
+          """
+      ]
+    end
+
+    assert [%{label: ":factor", insertText: ":factor"}] =
+             Completion.items(String.trim_trailing(prefix), [], %{}, sources)
+
+    assert [] ==
+             Completion.items(
+               "spark 1\nresource Example.Entry do\n  resource do\n    base_filter expr(arg("
+             )
+  end
+
   test "relationship filter suggestions distinguish the destination and its parent" do
     prefix = """
     spark 1

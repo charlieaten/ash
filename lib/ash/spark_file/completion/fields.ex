@@ -11,7 +11,88 @@ defmodule Ash.SparkFile.Completion.Fields do
   @field_name ~r/\A[a-z_][A-Za-z_0-9]*[?!]?\z/
   @reserved ~w(actor arg context true false nil if cond not in and or do else end)
 
+  @actions ~w(read create update destroy action)
+
   def items(root, path, segments, sources, registered_extensions) do
+    case List.last(segments) do
+      {:argument, spelling} -> argument_items(root, path, sources, spelling)
+      _ -> field_items(root, path, segments, sources, registered_extensions)
+    end
+  end
+
+  defp argument_items(root, path, sources, spelling) do
+    with {:ok, module} <- resource_name(root),
+         %Node{} = owner <- argument_owner(path) do
+      declarations = Parser.project_declarations(sources.())
+
+      matching =
+        Enum.find_value(declarations, fn node ->
+          with {:ok, ^module} <- resource_name(node) do
+            argument_owner_at(node.children, owner)
+          else
+            _ -> nil
+          end
+        end)
+
+      [owner, matching]
+      |> Enum.flat_map(&argument_names/1)
+      |> Enum.uniq()
+      |> Enum.sort()
+      |> Enum.flat_map(&argument_item(&1, spelling))
+    else
+      _ -> []
+    end
+  end
+
+  defp argument_owner([%Node{name: "dsl"} | rest]), do: argument_owner(rest)
+
+  defp argument_owner([%Node{name: "actions"}, %Node{name: name} = owner | _])
+       when name in @actions,
+       do: owner
+
+  defp argument_owner([%Node{name: "calculations"}, %Node{name: "calculate"} = owner | _]),
+    do: owner
+
+  defp argument_owner(_), do: nil
+
+  defp argument_owner_at(children, owner) when is_list(children) do
+    Enum.find_value(children, fn
+      %Node{name: name, line: line, column: column} = found
+      when name == owner.name and line == owner.line and column == owner.column ->
+        found
+
+      node ->
+        argument_owner_at(node.children, owner)
+    end)
+  end
+
+  defp argument_owner_at(_, _owner), do: nil
+
+  defp argument_names(%Node{children: children}) when is_list(children) do
+    for %Node{name: "argument", arguments: [name | _]} <- children,
+        name = field_name(name),
+        do: name
+  end
+
+  defp argument_names(_), do: []
+
+  defp argument_item(name, :dot) do
+    if Regex.match?(@field_name, name), do: [argument_item(name, name)], else: []
+  end
+
+  defp argument_item(name, :symbol) do
+    symbol = if Regex.match?(@field_name, name), do: ":" <> name, else: ":" <> Jason.encode!(name)
+    [argument_item(symbol, symbol)]
+  end
+
+  defp argument_item(name, :quoted) do
+    encoded = Jason.encode!(name)
+    [argument_item(name, binary_part(encoded, 1, byte_size(encoded) - 2))]
+  end
+
+  defp argument_item(name, insert), do: %{label: name, kind: 6, insertText: insert}
+
+  defp field_items(root, path, segments, sources, registered_extensions) do
     with {:ok, module} <- resource_name(root),
          {:ok, segments} <- expression_scope(path, segments) do
       modules =

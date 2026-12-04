@@ -247,6 +247,9 @@ defmodule Ash.SparkFile.Parser do
 
   defp expression_completion(_), do: nil
 
+  defp field_cursor({:reference, ["arg", @completion_marker]}),
+    do: [{:argument, :dot}]
+
   defp field_cursor({:reference, [scope | _]}) when scope in ["actor", "arg", "context"], do: nil
 
   defp field_cursor({:reference, segments}) do
@@ -255,6 +258,13 @@ defmodule Ash.SparkFile.Parser do
       _ -> nil
     end
   end
+
+  defp field_cursor({:call, "arg", [{:reference, [@completion_marker]}]}),
+    do: [{:argument, :symbol}]
+
+  defp field_cursor({:call, "arg", [{kind, @completion_marker}]})
+       when kind in [:literal, :symbol],
+       do: [{:argument, :quoted}]
 
   defp field_cursor({:call, name, [expr]}) when name in ["parent", "source", "parent_expr"],
     do: scoped_cursor(expr, :parent)
