@@ -107,6 +107,40 @@ defmodule Ash.SparkFile.CompletionTest do
     assert labels(type <> " do\n  lazy_init? ") == ["false", "true"]
   end
 
+  test "suggests only registered names in both forms of implementation call" do
+    prefix = "spark 1
+resource Example.Post do
+  actions do
+    create publish do
+      "
+
+    bindings = %{
+      "stamp" => Example.Stamp,
+      "posts:stamp" => Example.Stamp,
+      "false" => &String.trim/1
+    }
+
+    assert [
+             %{label: "false", insertText: ~s|"false"|},
+             %{label: "posts:stamp", insertText: ~s|"posts:stamp"|},
+             %{label: "stamp", insertText: "stamp"}
+           ] = Completion.items(prefix <> "change implementation(", [], bindings)
+
+    assert [
+             %{label: "false", insertText: "false"},
+             %{label: "posts:stamp", insertText: "posts:stamp"},
+             %{label: "stamp", insertText: "stamp"}
+           ] = Completion.items(prefix <> ~s|change implementation(:"|, [], bindings)
+
+    assert [%{label: "stamp", insertText: "stamp"}] =
+             Completion.items(prefix <> ~s|change set_attribute(:title, implementation("|, [], %{
+               "stamp" => Example.Stamp
+             })
+
+    assert [] == Completion.items(prefix <> ~s|# change implementation("|, [], bindings)
+    assert [] == Completion.items(prefix <> "change implementation(")
+  end
+
   test "keeps the parent context after completed expressions and ignores comments" do
     prefix = """
     spark 1

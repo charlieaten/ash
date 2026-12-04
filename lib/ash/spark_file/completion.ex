@@ -17,8 +17,11 @@ defmodule Ash.SparkFile.Completion do
     "new_type" => :new_type
   }
 
-  def items(prefix, extensions \\ []) do
+  def items(prefix, extensions \\ [], bindings \\ %{}) do
     case Parser.completion_context(prefix) do
+      {:binding, spelling} ->
+        binding_items(bindings, spelling)
+
       {:body, []} ->
         Enum.map(Map.keys(@scopes) ++ ~w(spark fragment), &item(&1, 9, &1 <> " "))
 
@@ -35,6 +38,28 @@ defmodule Ash.SparkFile.Completion do
 
       _ ->
         []
+    end
+  end
+
+  defp binding_items(bindings, spelling) do
+    bindings
+    |> Map.keys()
+    |> Enum.filter(&(is_binary(&1) and &1 != ""))
+    |> Enum.sort()
+    |> Enum.map(fn name -> item(name, 18, binding_text(name, spelling)) end)
+  end
+
+  defp binding_text(name, :quoted) do
+    encoded = Jason.encode!(name)
+    binary_part(encoded, 1, byte_size(encoded) - 2)
+  end
+
+  defp binding_text(name, :bare) do
+    if Regex.match?(~r/\A[A-Za-z_][A-Za-z_0-9]*[?!]?\z/, name) &&
+         name not in ["true", "false", "nil", "do", "end", "cond", "not"] do
+      name
+    else
+      Jason.encode!(name)
     end
   end
 

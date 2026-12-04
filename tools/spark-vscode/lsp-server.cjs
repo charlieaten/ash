@@ -129,10 +129,14 @@ async function complete(id, params) {
     return;
   }
 
-  const partial = /(?<![A-Za-z_0-9?!"]):[A-Za-z_0-9?!]*$|[A-Za-z_0-9?!]*$/.exec(before)[0];
-  const prefix = lines.slice(0, line * 2).join("") + before.slice(0, character - partial.length);
+  const precedingLines = lines.slice(0, line * 2).join("");
+  const quotedBinding = /(?:^|[^A-Za-z_0-9.])implementation[ \t]*\(\s*:?"((?:\\[^\r\n]|[^"\\\r\n])*)$/.exec(precedingLines + before);
+  const partial = quotedBinding?.[1] ?? /(?<![A-Za-z_0-9?!"]):[A-Za-z_0-9?!]*$|[A-Za-z_0-9?!]*$/.exec(before)[0];
+  const prefix = precedingLines + before.slice(0, character - partial.length);
   const remainder = lines[line * 2].slice(character);
-  const suffix = /^[A-Za-z_0-9?!]*/.exec(remainder)[0];
+  const quotedSuffix = quotedBinding && /^(?:\\[^\r\n]|[^"\\\r\n])*(?=")/.exec(remainder);
+  const suffix = quotedSuffix?.[0] ?? (quotedBinding ?
+    /^(?:\\[^\r\n]|[^"\\)\]}\r\n])*/.exec(remainder)[0] : /^[A-Za-z_0-9?!]*/.exec(remainder)[0]);
   const following = remainder.slice(suffix.length);
   const range = {
     start: {line, character: character - partial.length},
@@ -154,7 +158,10 @@ async function complete(id, params) {
       const separator = following.startsWith(":") && insertText.endsWith(": ") ? 2 :
         /^[ \t(]/.test(following) && insertText.endsWith(" ") && !insertText.endsWith(": ") ? 1 : 0;
 
-      return {...item, textEdit: {range, newText: insertText.slice(0, insertText.length - separator)}};
+      const newText = quotedBinding && item.kind === 18 ?
+        insertText + (quotedSuffix ? "" : '"') : insertText.slice(0, insertText.length - separator);
+
+      return {...item, textEdit: {range, newText}};
     })});
   } catch (error) {
     if (!controller.signal.aborted) {
@@ -173,7 +180,7 @@ function receive({id, method, params}) {
       mix = params?.initializationOptions?.mixPath || "mix";
       send({id, result: {capabilities: {
         textDocumentSync: {openClose: true, change: 1, save: {includeText: true}},
-        completionProvider: {triggerCharacters: [",", ":"]}
+        completionProvider: {triggerCharacters: [",", ":", "("]}
       }}});
       break;
     case "textDocument/didOpen": {

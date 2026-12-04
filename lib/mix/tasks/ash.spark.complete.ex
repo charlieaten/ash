@@ -14,8 +14,8 @@ defmodule Mix.Tasks.Ash.Spark.Complete do
     Mix.Task.run("loadconfig")
 
     prefix = opts |> Keyword.fetch!(:input) |> File.read!()
-    extensions = Mix.Tasks.Ash.Spark.Generate.compiler_options()[:extensions]
-    suggestions = Ash.SparkFile.Completion.items(prefix, extensions)
+    config = Mix.Tasks.Ash.Spark.Generate.compiler_options()
+    suggestions = Ash.SparkFile.Completion.items(prefix, config[:extensions], config[:bindings])
     File.write!(Keyword.fetch!(opts, :output), Jason.encode!(suggestions))
   end
 end

@@ -75,7 +75,9 @@ defmodule Ash.SparkFile.Parser do
 
   def completion_context(prefix) do
     completion_path(prefix <> @completion_marker, :cursor) ||
-      completion_path(prefix <> @completion_marker <> ": nil", :options)
+      completion_path(prefix <> @completion_marker <> ": nil", :options) ||
+      (String.ends_with?(prefix, ~s|"|) &&
+         completion_path(prefix <> @completion_marker <> ~s|"|, :cursor))
   end
 
   defp completion_path(source, mode) do
@@ -109,7 +111,7 @@ defmodule Ash.SparkFile.Parser do
   defp completion_at(node, :cursor, parents) do
     Enum.find_value(node.arguments, fn
       {:option, key, @completion_marker} -> {{:value, key}, Enum.reverse([node | parents])}
-      _ -> nil
+      argument -> binding_completion(argument)
     end)
   end
 
@@ -117,6 +119,21 @@ defmodule Ash.SparkFile.Parser do
     if Enum.any?(node.option_locations, &match?({@completion_marker, _, _, _}, &1)),
       do: {:options, Enum.reverse([node | parents])}
   end
+
+  defp binding_completion({:call, "implementation", [{:reference, [@completion_marker]} | _]}),
+    do: {:binding, :bare}
+
+  defp binding_completion({:call, "implementation", [{kind, @completion_marker} | _]})
+       when kind in [:literal, :symbol],
+       do: {:binding, :quoted}
+
+  defp binding_completion(values) when is_list(values),
+    do: Enum.find_value(values, &binding_completion/1)
+
+  defp binding_completion(value) when is_tuple(value),
+    do: value |> Tuple.to_list() |> binding_completion()
+
+  defp binding_completion(_), do: nil
 
   @closers %{"(" => ")", "[" => "]", "{" => "}", "do" => "end"}
   defp completion_closers([], stack), do: {:ok, stack}
