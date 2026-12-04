@@ -103,6 +103,31 @@ defmodule Ash.SparkFile.TypesTest do
              apply(envelope, :new!, [%{payload: payload}])
   end
 
+  test "embedded resources and declarative types can be composed across file order" do
+    fixture = Path.join([__DIR__, "fixtures", "embedded_types.spark"])
+    generated = Ash.SparkFile.compile!([{fixture, File.read!(fixture)}])
+
+    modules = Code.compile_string(generated, "generated_embedded_types.ex")
+
+    on_exit(fn ->
+      Enum.each(modules, fn {module, _binary} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    article = SparkExamples.Composed.Article
+    summary = SparkExamples.Composed.Summary
+
+    assert Ash.Resource.Info.embedded?(summary)
+
+    assert {:error, %Ash.Error.Invalid{}} =
+             Ash.create(article, %{wrapper: %{summary: %{title: "X"}}})
+
+    assert {:ok, %{wrapper: %{summary: %{__struct__: ^summary, title: "Spark"}}}} =
+             Ash.create(article, %{wrapper: %{summary: %{title: "Spark"}}})
+  end
+
   test "lazy initialization allows a declarative recursive union" do
     source = """
     spark 1

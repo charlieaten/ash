@@ -37,6 +37,7 @@ async function main() {
   const fixtures = path.join(__dirname, "..", "..", "test", "spark_file", "fixtures");
   const commentLike = fs.readFileSync(path.join(fixtures, "comment_like.spark"), "utf8");
   const literals = fs.readFileSync(path.join(fixtures, "typed_literals.spark"), "utf8");
+  const embeddedTypes = fs.readFileSync(path.join(fixtures, "embedded_types.spark"), "utf8");
 
   let checks = 0;
 
@@ -132,11 +133,21 @@ async function main() {
   expect(literals, "alternate_tag", "variable.other.property", "meta.block");
   expect(literals, "# Keep the decimal type on its own line.", "comment.line.number-sign");
 
+  expect(embeddedTypes, "embedded", "constant.language", "meta.block");
+  expect(embeddedTypes, "ets", "constant.language", "meta.block");
+  expect(embeddedTypes, "SparkExamples.Composed.Summary", "entity.name.type");
+  expect(embeddedTypes, "SparkExamples.Composed.Summary", "support.type");
+  expect(embeddedTypes, "SparkExamples.Composed.Title", "support.type");
+  assert(!tokenize("expr(storage embedded)").tokens.some(token =>
+    token.scopes.at(-1) === "constant.language.ash-spark"
+  ), "Storage declarations must only be highlighted in a DSL block");
+  checks++;
+
   const binding = 'change implementation("posts:stamp")';
   expect(binding, "implementation", "support.function.binding", "meta.call.binding");
   expect(binding, "posts:stamp", "string.quoted.double", "meta.call.binding");
 
-  for (const fixture of [commentLike, literals]) {
+  for (const fixture of [commentLike, literals, embeddedTypes]) {
     assert.equal(tokenize(fixture).ruleStack.depth, 1, "Expected fixture to finish at the root scope");
     checks++;
   }

@@ -78,6 +78,8 @@ defmodule Ash.SparkFile do
       }
 
   Resources can use these names as attribute, argument, or calculation types.
+  Generated embedded resources can also be used as types, regardless of
+  declaration order.
   The generator orders declared types before consumers and supports lazy
   initialization for recursive new types.
 
@@ -215,11 +217,19 @@ defmodule Ash.SparkFile do
 
     {reactors, supporting} = Enum.split_with(other, &(&1.name == "reactor"))
 
+    {embedded, persisted} =
+      resources
+      |> Enum.map(&{&1, emit_resource(&1, config)})
+      |> Enum.split_with(fn {_node, form} -> embedded_resource?(form) end)
+
+    early_modules =
+      Enum.map(types, &{&1, emit_named_type(&1, bindings)}) ++
+        Enum.map(early_fragments, &{&1, emit_fragment(&1, bindings)}) ++
+        Enum.map(supporting, &{&1, emit_other(&1, bindings)}) ++ embedded
+
     modules =
-      emit_types(types, bindings) ++
-        Enum.map(early_fragments, &emit_fragment(&1, bindings)) ++
-        Enum.map(supporting, &emit_other(&1, bindings)) ++
-        Enum.map(resources, &emit_resource(&1, config)) ++
+      order_early_modules(early_modules) ++
+        Enum.map(persisted, &elem(&1, 1)) ++
         Enum.map(domain_fragments, &emit_fragment(&1, bindings)) ++
         Enum.map(Enum.sort(domain_names), fn name ->
           emit_domain(
@@ -326,48 +336,66 @@ defmodule Ash.SparkFile do
     ])
   end
 
-  defp emit_types(types, bindings) do
-    names = types |> Enum.map(&declaration_module!/1) |> MapSet.new()
+  defp emit_named_type(%Node{name: "typed_struct"} = node, bindings),
+    do: emit_other(node, bindings)
+
+  defp emit_named_type(node, bindings), do: emit_type(node, bindings)
+
+  defp embedded_resource?(
+         {:defmodule, _, [_, [do: {:__block__, _, [{:use, _, [Ash.Resource, options]} | _]}]]}
+       ),
+       do: options[:data_layer] == :embedded
+
+  defp order_early_modules(modules) do
+    names = MapSet.new(modules, fn {node, _form} -> declaration_module!(node) end)
 
     dependencies =
-      Enum.map(types, fn node ->
-        form =
-          if node.name == "typed_struct",
-            do: emit_other(node, bindings),
-            else: emit_type(node, bindings)
-
-        {:defmodule, _, [name, [do: body]]} = form
-
-        {node, form, name, type_dependencies(body, names)}
+      Enum.map(modules, fn {node, {:defmodule, _, [name, [do: body]]} = form} ->
+        {node, form, name, compile_dependencies(body, names)}
       end)
 
-    order_types(dependencies, MapSet.new())
+    order_early_modules(dependencies, MapSet.new())
   end
 
-  defp type_dependencies({:__block__, _, [{:use, _, [Ash.Type.NewType, options]}]}, names) do
+  defp compile_dependencies({:__block__, _, [{:use, _, [Ash.Type.NewType, options]}]}, names) do
     if options[:lazy_init?] == true,
       do: MapSet.new(),
-      else: referenced_types(options, names)
+      else: referenced_modules(options, names)
   end
 
-  defp type_dependencies(body, names), do: referenced_types(body, names)
+  defp compile_dependencies(body, names), do: referenced_modules(body, names)
 
-  defp referenced_types(body, names) do
+  defp referenced_modules(body, names) do
     {_body, dependencies} =
-      Macro.prewalk(body, MapSet.new(), fn node, dependencies ->
-        if MapSet.member?(names, node),
-          do: {node, MapSet.put(dependencies, node)},
-          else: {node, dependencies}
+      Macro.prewalk(body, MapSet.new(), fn
+        {:relationships, meta, [[do: {:__block__, block_meta, entities}]]}, dependencies ->
+          # Spark resolves relationship destinations without a compile-time dependency.
+          entities =
+            Enum.map(entities, fn
+              {kind, entity_meta, [name, _destination | rest]}
+              when kind in [:belongs_to, :has_one, :has_many, :many_to_many] ->
+                {kind, entity_meta, [name, nil | rest]}
+
+              entity ->
+                entity
+            end)
+
+          {{:relationships, meta, [[do: {:__block__, block_meta, entities}]]}, dependencies}
+
+        node, dependencies ->
+          if MapSet.member?(names, node),
+            do: {node, MapSet.put(dependencies, node)},
+            else: {node, dependencies}
       end)
 
     dependencies
   end
 
-  defp order_types([], _compiled), do: []
+  defp order_early_modules([], _compiled), do: []
 
-  defp order_types(types, compiled) do
+  defp order_early_modules(modules, compiled) do
     {available, pending} =
-      Enum.split_with(types, fn {_node, _form, _name, dependencies} ->
+      Enum.split_with(modules, fn {_node, _form, _name, dependencies} ->
         MapSet.subset?(dependencies, compiled)
       end)
 
@@ -384,7 +412,7 @@ defmodule Ash.SparkFile do
     compiled =
       Enum.reduce(available, compiled, fn {_, _, name, _}, acc -> MapSet.put(acc, name) end)
 
-    Enum.map(available, &elem(&1, 1)) ++ order_types(pending, compiled)
+    Enum.map(available, &elem(&1, 1)) ++ order_early_modules(pending, compiled)
   end
 
   defp emit_type(node, bindings) do

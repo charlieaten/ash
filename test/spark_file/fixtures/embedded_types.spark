@@ -1,0 +1,35 @@
+spark 1
+
+typed_struct SparkExamples.Composed.Wrapper {
+    typed_struct {
+        field summary, SparkExamples.Composed.Summary, allow_nil?: false
+    }
+}
+
+resource SparkExamples.Composed.Article {
+    domain SparkExamples.Composed
+    storage ets
+    attributes {
+        id uuid primary_key
+        attribute wrapper, SparkExamples.Composed.Wrapper, allow_nil?: false
+    }
+    actions {
+        defaults [read, create: [wrapper]]
+    }
+}
+
+resource SparkExamples.Composed.Summary {
+    storage embedded
+    use_options { fragments [SparkExamples.Composed.SummaryFields] }
+}
+
+fragment SparkExamples.Composed.SummaryFields for resource {
+    attributes {
+        attribute title, SparkExamples.Composed.Title, allow_nil?: false, public?: true
+    }
+}
+
+new_type SparkExamples.Composed.Title {
+    subtype_of string
+    constraints [min_length: 3]
+}

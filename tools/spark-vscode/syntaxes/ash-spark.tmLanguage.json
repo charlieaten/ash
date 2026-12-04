@@ -78,6 +78,17 @@
     "declarations": {
       "patterns": [
         {
+          "match": "\\b(storage)[ \\t]+(embedded|ets|mnesia)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.control.ash-spark"
+            },
+            "2": {
+              "name": "constant.language.ash-spark"
+            }
+          }
+        },
+        {
           "match": "\\b(resource|domain|typed_struct|signals|reactor|fragment|enum|new_type)\\s+([A-Z][A-Za-z_0-9]*(?:\\.[A-Z][A-Za-z_0-9]*)*)\\b",
           "captures": {
             "1": {
