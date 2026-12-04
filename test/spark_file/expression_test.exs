@@ -24,13 +24,17 @@ defmodule Ash.SparkFile.ExpressionTest do
           actions {
               defaults [read]
               read by_parent {
-                  filter expr(do: not is_nil(parent_score_id))
+                  filter expr do
+                      not is_nil(parent_score_id)
+                  end
                   prepare build(sort: [(calc(parent_score.points, type: integer), :desc)])
               }
               update advance do
                   accept []
                   argument increment, integer, allow_nil?: false
-                  change atomic_update(points, expr(points + ^arg("increment")))
+                  change atomic_update(points, expr do
+                      points + ^arg("increment")
+                  end)
                   change atomic_update(points, expr(^atomic_ref(:points) * 2))
               end
               create save {
@@ -54,7 +58,9 @@ defmodule Ash.SparkFile.ExpressionTest do
               calculate label, string, expr(do:
                   "Score " <> type(points, :string) <> " (" <> band <> ")"
               )
-              calculate template_label, string, expr(f"Score \#{points} (\#{band})")
+              calculate(:template_label, :string, expr do
+                  f"Score \#{points} (\#{band})"
+              end)
               calculate adjusted, integer, expr(fragment(implementation("scores:increment"), points))
               calculate boosted, integer, expr(fragment(implementation("scores:boost"), points))
               calculate threshold, integer, expr(lazy(implementation(:"scores:threshold")))

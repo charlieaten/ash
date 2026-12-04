@@ -44,6 +44,16 @@ defmodule Ash.SparkFile.Expression do
     {{:call, name, arguments}, rest}
   end
 
+  def parse_block!(tokens, file, position) do
+    {body, rest} = expression(tokens, file, position, 1)
+
+    case rest do
+      [{"end", _} | rest] -> {{:call, "expr", [body]}, rest}
+      [{_, unexpected} | _] -> Parser.error!(file, unexpected, "expected 'end' after expression")
+      [] -> Parser.error!(file, position, "expected 'end' after expression")
+    end
+  end
+
   @template_calls %{
     "actor" => {:actor, [1]},
     "arg" => {:arg, [1]},
@@ -384,7 +394,16 @@ defmodule Ash.SparkFile.Expression do
     {{:option, key, value}, rest}
   end
 
-  defp argument(tokens, file, line) do
+  defp argument([{"expr", position} | rest] = tokens, file, line) do
+    case skip_lines(rest) do
+      [{"do", _} | rest] -> parse_block!(rest, file, position)
+      _ -> expression_argument(tokens, file, line)
+    end
+  end
+
+  defp argument(tokens, file, line), do: expression_argument(tokens, file, line)
+
+  defp expression_argument(tokens, file, line) do
     {left, rest} = expression(tokens, file, line, 1)
 
     case rest do

@@ -86,6 +86,42 @@ defmodule Ash.SparkFileTest do
              SparkFile.compile!([{"bare.spark", bare}])
   end
 
+  test "native expression blocks can populate an option without consuming enclosing ends" do
+    source = """
+    spark 1
+    resource SparkExamples.OptionExpressionBlock do
+        storage embedded
+        calculations do
+            calculate :score, :integer, calculation: expr do
+                if true do
+                    6 + 1
+                else
+                    0
+                end
+            end
+        end
+        actions do
+            read expr do
+                filter expr do
+                    true
+                end
+            end
+        end
+    end
+    """
+
+    modules =
+      [{"expr_block.spark", source}]
+      |> SparkFile.compile!()
+      |> Code.compile_string("generated_expr_block.ex")
+
+    on_exit(fn -> unload_modules(modules) end)
+
+    resource = SparkExamples.OptionExpressionBlock
+    assert Ash.calculate!(resource, :score) == 7
+    assert %{name: :expr} = Ash.Resource.Info.action(resource, :expr)
+  end
+
   test "a spaced parenthesized value is still a tuple" do
     source = """
     spark 1

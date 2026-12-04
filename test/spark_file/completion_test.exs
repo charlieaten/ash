@@ -279,6 +279,19 @@ defmodule Ash.SparkFile.CompletionTest do
              )
   end
 
+  test "completes resource fields inside native expression blocks" do
+    prefix = """
+    spark 1
+    resource Example.Post do
+        attributes do attribute :title, :string end
+        actions do
+            read :list do
+                filter expr do
+    """
+
+    assert labels(prefix <> "                ") == ["title"]
+  end
+
   test "relationship filter suggestions distinguish the destination and its parent" do
     prefix = """
     spark 1

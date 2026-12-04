@@ -139,6 +139,9 @@
           "include": "#typed-call"
         },
         {
+          "include": "#ash-expression-block"
+        },
+        {
           "include": "#ash-expression-call"
         },
         {
@@ -192,6 +195,9 @@
         },
         {
           "include": "#typed-call"
+        },
+        {
+          "include": "#ash-expression-block"
         },
         {
           "include": "#ash-expression-call"
@@ -761,6 +767,19 @@
         {
           "include": "#expression"
         }
+      ]
+    },
+    "ash-expression-block": {
+      "name": "meta.call.ash-spark",
+      "contentName": "meta.expression.ash-spark",
+      "begin": "\\b(expr)(?=[ \\t]*(?:do(?![A-Za-z_0-9.?!:])|#|$))",
+      "end": "(?<=\\bend)|(?=(?!\\bdo(?![A-Za-z_0-9.?!:]))[^ \\t#\\r\\n])",
+      "beginCaptures": {
+        "1": { "name": "support.function.ash-spark" }
+      },
+      "patterns": [
+        { "include": "#string-and-comment" },
+        { "include": "#conditional-body" }
       ]
     },
     "ash-expression-call": {
