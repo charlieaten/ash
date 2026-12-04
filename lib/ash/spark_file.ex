@@ -90,7 +90,8 @@ defmodule Ash.SparkFile do
   support `use_options` as a block or inline. For example,
   `use_options domain: nil, primary_read_warning?: false` sets two resource
   options. Embedded resources can omit the domain with
-  `storage embedded` or `use_options do data_layer embedded end`. Use
+  `storage embedded`, `use_options do data_layer embedded end`, or a
+  resource fragment that sets `data_layer: embedded`. Use
   `storage simple` for the data layer that reads supplied records in memory.
   Typed structs,
   signal modules, and Reactors have top-level declarations with the same
@@ -683,6 +684,7 @@ defmodule Ash.SparkFile do
         node: node,
         scope: scope,
         form: form,
+        options: options,
         extensions: Declarations.fragment_extensions(scope, options),
         attachments: attachments
       }
@@ -842,7 +844,7 @@ defmodule Ash.SparkFile do
     storage = storage_options(resource)
     {options, body, extensions} = emit_sections(:resource, nodes, config, storage)
 
-    embedded? = options[:data_layer] == :embedded
+    embedded? = Declarations.embedded_resource?(options, config.fragments)
     {domain, _origin} = domain_info = domain_for!(resource, options, embedded?)
     resource_use = use(Ash.Resource, Keyword.put(options, :domain, domain), extensions)
     form = block(:defmodule, [declaration_module!(resource)], [resource_use | body])

@@ -583,6 +583,33 @@ defmodule Ash.SparkFile.Declarations do
     end)
   end
 
+  # Spark applies the fragment's data layer when it expands use Ash.Resource.
+  # Identify embedded resources before rendering so they are ordered as types.
+  def embedded_resource?(options, fragments) do
+    case options[:data_layer] do
+      nil ->
+        options[:fragments]
+        |> List.wrap()
+        |> Enum.any?(&(fragment_data_layer(&1, fragments) == :embedded))
+
+      data_layer ->
+        data_layer == :embedded
+    end
+  end
+
+  defp fragment_data_layer(module, fragments) do
+    case Map.fetch(fragments, module) do
+      {:ok, %{scope: :resource, options: options}} ->
+        options[:data_layer]
+
+      {:ok, _other_scope} ->
+        nil
+
+      :error ->
+        if loaded_fragment?(module, Ash.Resource), do: module.opts()[:data_layer]
+    end
+  end
+
   def fragment_extensions(scope, options) do
     @hosts
     |> Map.fetch!(scope)

@@ -255,9 +255,25 @@ defmodule Ash.SparkFile.Parser do
 
   defp completion_closers([_ | rest], stack), do: completion_closers(rest, stack)
 
-  def type_names(source) do
-    tokens = tokens(source)
-    type_names(tokens, []) ++ embedded_type_names(tokens)
+  def type_names(sources) do
+    token_lists = Enum.map(sources, &tokens/1)
+    names = Enum.flat_map(token_lists, &type_names(&1, []))
+    declarations = Enum.flat_map(token_lists, &type_inventory/1)
+
+    fragments =
+      for %Node{name: "fragment", arguments: [name, "for", "resource"], children: children} <-
+            declarations,
+          is_binary(name) and module_name?(name) and is_list(children),
+          into: %{},
+          do: {name, type_options(children, %{})}
+
+    embedded =
+      for %Node{name: "resource", arguments: [name], children: children} <- declarations,
+          is_binary(name) and module_name?(name) and is_list(children),
+          embeds_type?(type_options(children, %{}), fragments, MapSet.new()),
+          do: name
+
+    names ++ embedded
   end
 
   defp type_names(
@@ -276,20 +292,20 @@ defmodule Ash.SparkFile.Parser do
   defp type_names([_ | rest], names), do: type_names(rest, names)
   defp type_names([], names), do: names
 
-  defp embedded_type_names(tokens) do
+  defp type_inventory(tokens) do
     case parse_type_inventory(tokens) do
-      {:ok, nodes} -> embedded_names(nodes)
-      :invalid -> recover_embedded_types(tokens)
+      {:ok, nodes} -> nodes
+      :invalid -> recover_type_inventory(tokens)
     end
   end
 
-  defp recover_embedded_types(tokens) do
-    {_, names} =
+  defp recover_type_inventory(tokens) do
+    {_, nodes} =
       tokens
       |> root_starts()
-      |> Enum.reduce({nil, []}, fn [{kind, {line, _}} | _] = tail, {next_line, names} ->
-        names =
-          if kind == "resource" do
+      |> Enum.reduce({nil, []}, fn [{kind, {line, _}} | _] = tail, {next_line, nodes} ->
+        nodes =
+          if kind in ["resource", "fragment"] do
             declaration =
               if next_line do
                 Enum.take_while(tail, fn {_, {token_line, _}} -> token_line < next_line end)
@@ -298,17 +314,17 @@ defmodule Ash.SparkFile.Parser do
               end
 
             case parse_type_inventory(declaration) do
-              {:ok, nodes} -> embedded_names(nodes) ++ names
-              :invalid -> names
+              {:ok, captured} -> captured ++ nodes
+              :invalid -> nodes
             end
           else
-            names
+            nodes
           end
 
-        {line, names}
+        {line, nodes}
       end)
 
-    names
+    nodes
   end
 
   defp parse_type_inventory(tokens) do
@@ -318,41 +334,52 @@ defmodule Ash.SparkFile.Parser do
     CompileError -> :invalid
   end
 
-  defp embedded_names(nodes) do
-    for %Node{name: "resource", arguments: [name], children: children} <- nodes,
-        is_binary(name) and module_name?(name),
-        is_list(children) and embedded_resource?(children),
-        do: name
-  end
-
   defp module_name?(name),
     do: Regex.match?(~r/\A[A-Z][A-Za-z_0-9]*(?:\.[A-Z][A-Za-z_0-9]*)*\z/, name)
 
-  defp embedded_resource?(children) do
-    Enum.any?(children, fn
-      %Node{name: "storage", arguments: ["embedded"]} ->
-        true
+  defp type_options(children, options) do
+    Enum.reduce(children, options, fn
+      %Node{name: "storage", arguments: [value]}, options ->
+        Map.put(options, "data_layer", value)
 
-      %Node{name: "use_options", arguments: options, children: children} ->
-        Enum.any?(options ++ List.wrap(children), &embedded_data_layer?/1)
+      %Node{name: "use_options", arguments: inline, children: block}, options ->
+        Enum.reduce(inline ++ List.wrap(block), options, &type_option/2)
 
-      %Node{name: "dsl", children: children} when is_list(children) ->
-        embedded_resource?(children)
+      %Node{name: "dsl", children: children}, options when is_list(children) ->
+        type_options(children, options)
 
-      _ ->
-        false
+      _, options ->
+        options
     end)
   end
 
-  defp embedded_data_layer?({:option, key, value}),
-    do:
-      key in ["data_layer", {:symbol, "data_layer"}] and
-        value in ["embedded", {:symbol, "embedded"}]
+  defp type_option({:option, {:symbol, key}, value}, options),
+    do: type_option({:option, key, value}, options)
 
-  defp embedded_data_layer?(%Node{name: "data_layer", arguments: [value]}),
+  defp type_option({:option, key, value}, options) when key in ["data_layer", "fragments"],
+    do: Map.put(options, key, value)
+
+  defp type_option(%Node{name: name, arguments: [value]}, options),
+    do: type_option({:option, name, value}, options)
+
+  defp type_option(_, options), do: options
+
+  defp embeds_type?(%{"data_layer" => value}, _fragments, _visited),
     do: value in ["embedded", {:symbol, "embedded"}]
 
-  defp embedded_data_layer?(_), do: false
+  defp embeds_type?(options, fragments, visited) do
+    options
+    |> Map.get("fragments")
+    |> List.wrap()
+    |> Enum.any?(fn name ->
+      with false <- MapSet.member?(visited, name),
+           {:ok, options} <- Map.fetch(fragments, name) do
+        embeds_type?(options, fragments, MapSet.put(visited, name))
+      else
+        _ -> false
+      end
+    end)
+  end
 
   def expression_tokens(source, position), do: tokens(source, position)
 

@@ -48,7 +48,7 @@ defmodule Ash.SparkFile.Completion do
     if Enum.any?(items, &(&1.kind == @type_kind)) do
       types =
         [prefix | type_sources.()]
-        |> Enum.flat_map(&Parser.type_names/1)
+        |> Parser.type_names()
         |> Enum.reject(&self_subtype?(&1, root))
         |> Enum.map(&item(&1, @type_kind, &1))
 

@@ -215,6 +215,89 @@ defmodule Ash.SparkFile.TypesTest do
     assert error.line == 2
   end
 
+  test "an embedded data layer inherited through Spark fragments orders the resource as a type" do
+    source = """
+    spark 1
+    typed_struct SparkExamples.Types.InheritedWrapper do
+        typed_struct do
+            field body, SparkExamples.Types.InheritedBody
+        end
+    end
+
+    resource SparkExamples.Types.InheritedBody do
+        use_options fragments: [SparkExamples.Types.BodyOptions]
+    end
+
+    fragment SparkExamples.Types.BodyOptions for resource do
+        use_options fragments: [SparkExamples.Types.EmbeddedFields]
+    end
+
+    fragment SparkExamples.Types.EmbeddedFields for resource do
+        use_options data_layer: embedded
+        attributes do
+            attribute title, string, public?: true
+        end
+    end
+    """
+
+    modules =
+      [{"inherited_embed.spark", source}]
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string("generated_inherited_embed.ex")
+
+    on_exit(fn ->
+      Enum.each(modules, fn {module, _binary} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    resource = SparkExamples.Types.InheritedBody
+    assert Ash.Resource.Info.embedded?(resource)
+    assert Ash.Resource.Info.domain(resource) == nil
+
+    assert {:ok, %{body: %{__struct__: ^resource, title: "Spark"}}} =
+             Ash.Type.cast_input(SparkExamples.Types.InheritedWrapper, %{body: %{title: "Spark"}})
+  end
+
+  test "an embedded data layer can come from an already compiled Elixir fragment" do
+    fragment =
+      Code.compile_string("""
+      defmodule SparkExamples.Types.NativeEmbeddedFragment do
+        use Spark.Dsl.Fragment, of: Ash.Resource, data_layer: :embedded
+
+        attributes do
+          attribute :name, :string, public?: true
+        end
+      end
+      """)
+
+    source = """
+    spark 1
+    resource SparkExamples.Types.NativeEmbeddedConsumer do
+        use_options fragments: [SparkExamples.Types.NativeEmbeddedFragment]
+    end
+    """
+
+    on_exit(fn ->
+      Enum.each(
+        [SparkExamples.Types.NativeEmbeddedConsumer | Keyword.keys(fragment)],
+        fn module ->
+          :code.purge(module)
+          :code.delete(module)
+        end
+      )
+    end)
+
+    [{"native_fragment.spark", source}]
+    |> Ash.SparkFile.compile!()
+    |> Code.compile_string("generated_native_fragment.ex")
+
+    resource = SparkExamples.Types.NativeEmbeddedConsumer
+    assert Ash.Resource.Info.embedded?(resource)
+    assert {:ok, %{name: "Native"}} = Ash.Type.cast_input(resource, %{"name" => "Native"})
+  end
+
   test "rejects duplicate named type options across inline and block forms" do
     source = """
     spark 1

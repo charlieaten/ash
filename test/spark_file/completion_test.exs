@@ -143,6 +143,39 @@ defmodule Ash.SparkFile.CompletionTest do
     refute "Example.Persisted" in labels
   end
 
+  test "suggests embedded types inherited from resource fragments across Spark sources" do
+    fragments = """
+    spark 1
+    fragment Example.Config for resource do
+        use_options do fragments [Example.EmbedFields] end
+    end
+    fragment Example.EmbedFields for resource do
+        use_options data_layer: :embedded
+    end
+    fragment Example.Cycle for resource do
+        use_options fragments: [Example.Cycle]
+    end
+    """
+
+    resources = """
+    spark 1
+    resource Example.Inherited do
+        use_options fragments: [Example.Config]
+    end
+    resource Example.Cyclic do
+        use_options fragments: [Example.Cycle]
+    end
+    """
+
+    suggestions =
+      Completion.items("spark 1\nnew_type Example.List subtype_of: (array, ", [], %{}, fn ->
+        [resources, fragments]
+      end)
+
+    assert "Example.Inherited" in Enum.map(suggestions, & &1.label)
+    refute "Example.Cyclic" in Enum.map(suggestions, & &1.label)
+  end
+
   test "distinguishes a block option from an inline option" do
     prefix = "spark 1\nresource Example.Post do\n  attributes do\n    attribute title, string"
 
