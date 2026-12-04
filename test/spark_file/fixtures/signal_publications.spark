@@ -27,7 +27,8 @@ resource SparkExamples.Workflow.Article {
         create publish {
             accept :*
             pipe_through [stamp]
-            emit SparkExamples.Workflow.Events, published, fields: [article_id: id, title: title]
+            emit SparkExamples.Workflow.Events, # Emit the public signal.
+                published, fields: [article_id: id, title: title]
         }
     }
     pub_sub {
@@ -47,7 +48,8 @@ resource SparkExamples.Workflow.Log {
     }
     signals_in {
         from SparkExamples.Workflow.Events {
-            on published, record
+            on published, # Store the published article.
+                record
         }
     }
     actions {

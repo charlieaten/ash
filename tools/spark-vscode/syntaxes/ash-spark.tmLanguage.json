@@ -294,8 +294,10 @@
           }
         },
         {
-          "match": "(?:^|(?<=[{;}]))[ \\t]*(emit)[ \\t]+([A-Z][A-Za-z_0-9]*(?:\\.[A-Z][A-Za-z_0-9]*)*)(?:[ \\t]*,[ \\t]*|[ \\t]+)((?::\"(?:[^\"\\\\]|\\\\.)*\"|:?[a-z_][A-Za-z_0-9]*[?!]?)(?![A-Za-z_0-9?!:.]))",
-          "captures": {
+          "name": "meta.signal.emit.ash-spark",
+          "begin": "(?:^|(?<=[{;}]))[ \\t]*(emit)[ \\t]+([A-Z][A-Za-z_0-9]*(?:\\.[A-Z][A-Za-z_0-9]*)*)(?:[ \\t]*(,)|[ \\t]+(?=[:a-z_]))",
+          "end": "[ \\t]*(?:((?::\"(?:[^\"\\\\]|\\\\.)*\"|:?[a-z_][A-Za-z_0-9]*[?!]?)(?![A-Za-z_0-9?!:.]))|(?=[^ \\t#\\r\\n]))",
+          "beginCaptures": {
             "1": {
               "name": "keyword.declaration.ash-spark"
             },
@@ -303,13 +305,26 @@
               "name": "support.type.ash-spark"
             },
             "3": {
+              "name": "punctuation.separator.ash-spark"
+            }
+          },
+          "endCaptures": {
+            "1": {
               "name": "variable.function.ash-spark"
             }
-          }
+          },
+          "patterns": [
+            {
+              "match": "#.*$",
+              "name": "comment.line.number-sign.ash-spark"
+            }
+          ]
         },
         {
-          "match": "(?:^|(?<=[{;}]))[ \\t]*(on)[ \\t]+((?::\"(?:[^\"\\\\]|\\\\.)*\"|:?[a-z_][A-Za-z_0-9]*[?!]?)(?![A-Za-z_0-9?!:.]))(?:[ \\t]*,[ \\t]*|[ \\t]+)((?::\"(?:[^\"\\\\]|\\\\.)*\"|:?[a-z_][A-Za-z_0-9]*[?!]?)(?![A-Za-z_0-9?!:.]))",
-          "captures": {
+          "name": "meta.signal.listener.ash-spark",
+          "begin": "(?:^|(?<=[{;}]))[ \\t]*(on)[ \\t]+((?::\"(?:[^\"\\\\]|\\\\.)*\"|:?[a-z_][A-Za-z_0-9]*[?!]?)(?![A-Za-z_0-9?!:.]))(?:[ \\t]*(,)|[ \\t]+(?=[:a-z_]))",
+          "end": "[ \\t]*(?:((?::\"(?:[^\"\\\\]|\\\\.)*\"|:?[a-z_][A-Za-z_0-9]*[?!]?)(?![A-Za-z_0-9?!:.]))|(?=[^ \\t#\\r\\n]))",
+          "beginCaptures": {
             "1": {
               "name": "keyword.declaration.ash-spark"
             },
@@ -317,9 +332,20 @@
               "name": "variable.function.ash-spark"
             },
             "3": {
+              "name": "punctuation.separator.ash-spark"
+            }
+          },
+          "endCaptures": {
+            "1": {
               "name": "entity.name.function.ash-spark"
             }
-          }
+          },
+          "patterns": [
+            {
+              "match": "#.*$",
+              "name": "comment.line.number-sign.ash-spark"
+            }
+          ]
         },
         {
           "match": "(?:^|(?<=[{;}]))[ \\t]*(emit|from|on|pipe_through|publish|publish_all)(?=[ \\t]+[^ \\t;{}#])",

@@ -363,7 +363,13 @@ async function main() {
   expect(publications, "emit", "keyword.declaration", "meta.block");
   expect(publications, "from", "keyword.declaration", "meta.block");
   expect(publications, "on", "keyword.declaration", "meta.block");
-  expect(publications, "published", "variable.function", "meta.block");
+  expect(publications, "published", "variable.function", "meta.signal.emit");
+  expect(publications, "published", "variable.function", "meta.signal.listener");
+  expect(publications, "record", "entity.name.function", "meta.signal.listener");
+  expect(publications, "# Emit the public signal.", "comment.line.number-sign", "meta.signal.emit");
+  expect(publications, "# Store the published article.", "comment.line.number-sign", "meta.signal.listener");
+  expect('emit App.Signals, # continued\n\n  :"post-created"', ':"post-created"', "variable.function", "meta.signal.emit");
+  expect('signals_in { from App.Signals { on published,\n} }\nresource App.Next {}', "App.Next", "entity.name.type");
   expect('emit App.Signals, :"post-created"', ':"post-created"', "variable.function");
   expect('on :"post-created", record', "record", "entity.name.function");
 
