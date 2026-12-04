@@ -13,7 +13,7 @@ defmodule Ash.SparkFile.Literal do
     "naive_datetime" => {NaiveDateTime, :from_iso8601},
     "utc_datetime" => {DateTime, :from_iso8601}
   }
-  @constructors Map.keys(@formats) ++ ["decimal", "ci_string", "duration", "regex"]
+  @constructors Map.keys(@formats) ++ ["decimal", "ci_string", "duration", "regex", "bytes"]
 
   defguard is_constructor(name) when name in @constructors
 
@@ -50,6 +50,17 @@ defmodule Ash.SparkFile.Literal do
 
   defp parse_literal("decimal", [{:literal, value}]) when is_integer(value),
     do: {:ok, Decimal.new(value)}
+
+  defp parse_literal("bytes", arguments) do
+    if Enum.all?(
+         arguments,
+         &match?({:literal, byte} when is_integer(byte) and byte in 0..255, &1)
+       ) do
+      {:ok, :erlang.list_to_binary(Enum.map(arguments, &elem(&1, 1)))}
+    else
+      {:error, "expected integer bytes from 0 to 255"}
+    end
+  end
 
   defp parse_literal("ci_string", [{:literal, value}]) when is_binary(value),
     do: {:ok, Ash.CiString.new(value)}

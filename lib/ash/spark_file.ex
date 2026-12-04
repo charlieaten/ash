@@ -103,7 +103,9 @@ defmodule Ash.SparkFile do
       calculate tomorrow, date, expr(expires + duration(day: 1))
 
   Other constructors include `time`, `naive_datetime`, `utc_datetime`,
-  `ci_string`, `regex`, and `struct(ModuleName, %{fields})`. Timestamps use
+  `ci_string`, `regex`, `bytes`, and `struct(ModuleName, %{fields})`.
+  Use `bytes(0, 255, 65)` for binary data with arbitrary byte values.
+  Timestamps use
   ISO 8601 strings, with an explicit offset for `utc_datetime`. Quote a
   decimal to keep its exact precision. In maps, `"external-id": value` and
   `"external-id" => value` use a string key. Use `:"external-id" => value`

@@ -155,6 +155,10 @@ async function main() {
   expect(literals, "array", "storage.type", "meta.tuple");
   expect(literals, "tuple", "storage.type", "meta.tuple");
   expect(literals, "items", "variable.parameter.option", "meta.list");
+  expect(literals, "bytes", "support.function.type", "meta.call");
+  expect("expr(bytes(0, 255, 65))", "255", "constant.numeric", "meta.call");
+  expect("attributes { attribute encoded, binary, default:\n  bytes (255)\n}",
+    "bytes", "support.function.type", "meta.call");
   expect(literals, "balance", "variable.other.property");
   expect(literals, "description", "variable.parameter.option", "meta.block");
   expect("attributes { attribute title, string { allow_nil? false } }",

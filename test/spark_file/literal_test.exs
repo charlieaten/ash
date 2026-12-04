@@ -44,6 +44,7 @@ defmodule Ash.SparkFile.LiteralTest do
         :external_id,
         :canonical_id,
         :rounded,
+        :matches_magic,
         :enabled_flag,
         :tomorrow,
         :alternate_tag
@@ -61,6 +62,8 @@ defmodule Ash.SparkFile.LiteralTest do
     assert Decimal.equal?(record.balance, Decimal.new("10.10"))
     assert Decimal.equal?(record.total, Decimal.new("10.30"))
     assert record.on_time
+    assert record.magic == <<0, 255, 65>>
+    assert record.matches_magic
     assert record.enabled_flag
     assert record.checkpoints == [{"draft", 1}]
     assert record.external_id == " AbC "
@@ -89,6 +92,28 @@ defmodule Ash.SparkFile.LiteralTest do
       end
 
     assert error.file == "literals.spark"
+    assert error.line == 5
+  end
+
+  test "a byte outside the unsigned byte range reports its Spark source" do
+    source = """
+    spark 1
+    resource Example.Binary {
+        domain Example
+        attributes {
+            attribute invalid, binary, default: bytes(0, 256)
+        }
+    }
+    """
+
+    error =
+      assert_raise CompileError,
+                   ~r/invalid bytes literal: expected integer bytes from 0 to 255/,
+                   fn ->
+                     Ash.SparkFile.compile!([{"bytes.spark", source}])
+                   end
+
+    assert error.file == "bytes.spark"
     assert error.line == 5
   end
 end

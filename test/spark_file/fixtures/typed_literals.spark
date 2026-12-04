@@ -28,6 +28,7 @@ resource SparkExamples.Literals.Entry
         attribute delay, duration, default: duration(day: 1, microsecond: (1000, 6))
         attribute tag, SparkExamples.Literals.Tag, default: struct(SparkExamples.Literals.Tag, %{name: "base"})
         attribute rate, float, default: 2.5e-4
+        attribute magic, binary, default: bytes(0, 255, 65)
         attribute enabled?, boolean, default: true
         attribute checkpoints, (array, tuple),
             constraints: [items: [fields: [
@@ -64,6 +65,7 @@ resource SparkExamples.Literals.Entry
             |> string_downcase()
         )
         calculate enabled_flag, boolean, expr(enabled?)
+        calculate matches_magic, boolean, expr(magic == bytes(0, 255, 65))
         calculate rounded, float, expr(1e2 * rate)
         calculate tomorrow, date, expr(expires + duration(day: 1))
         calculate alternate_tag,
