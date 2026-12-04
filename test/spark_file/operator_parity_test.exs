@@ -88,6 +88,16 @@ defmodule Ash.SparkFile.OperatorParityTest do
     end
   end
 
+  test "pipelines pass the value after an explicit call target" do
+    for {source, native} <- [
+          {~s{"  HeLLo  " |> call(:string_trim) |> call(:string_downcase)},
+           ~s{"  HeLLo  " |> string_trim() |> string_downcase()}},
+          {"42 |> call(:type, :string)", "type(42, :string)"}
+        ] do
+      assert evaluate(emit(source)) == evaluate(Code.string_to_quoted!(native)), source
+    end
+  end
+
   test "prefix membership negation matches the explicit Ash form" do
     assert evaluate(emit("not 2 in [1, 2]")) ==
              evaluate(Code.string_to_quoted!("not (2 in [1, 2])"))

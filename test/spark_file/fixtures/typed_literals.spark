@@ -83,7 +83,7 @@ resource SparkExamples.Literals.Entry
         calculate canonical_id, string, expr(
             extra[:"external-id"]
             |> string_trim()
-            |> string_downcase()
+            |> call(:string_downcase)
         )
         calculate enabled_flag, boolean, expr(enabled?)
         calculate context_range, integer, expr(context.context.

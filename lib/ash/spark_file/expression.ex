@@ -53,6 +53,9 @@ defmodule Ash.SparkFile.Expression do
   defp emit({:unary, operator, operand}, context),
     do: call(operator, [emit(operand, context)])
 
+  defp emit({:operator, :|>, left, {:call, "call", [{:symbol, name} | arguments]}}, context),
+    do: emit_ash_call(name, [left | arguments], context)
+
   defp emit({:operator, :|>, left, {:call, name, arguments}}, context),
     do: emit({:call, name, [left | arguments]}, context)
 

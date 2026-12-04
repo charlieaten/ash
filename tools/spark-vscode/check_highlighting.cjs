@@ -173,7 +173,10 @@ async function main() {
   expect("expr(1 < 2 && not false || true)", "||", "keyword.operator", "meta.call");
 
   expect(literals, "|>", "keyword.operator", "meta.call");
-  expect(literals, "string_downcase", "support.function", "meta.call");
+  expect(literals, "call", "support.function.expression", "meta.call");
+  expect(literals, ":string_downcase", "constant.other.symbol", "meta.call");
+  expect("expr(42 |> call(:type, :string))", "|>", "keyword.operator", "meta.call");
+  expect("expr(42 |> call(:type, :string))", ":type", "constant.other.symbol", "meta.call");
 
   const multiline = `resource Fixture {
     actions {
