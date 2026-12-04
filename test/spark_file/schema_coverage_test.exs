@@ -15,25 +15,29 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
     {"resource", Ash.DataLayer.Ets},
     {"resource", Ash.DataLayer.Mnesia},
     {"domain", Ash.Domain.Dsl},
+    {"domain", Ash.Policy.Authorizer},
     {"typed_struct", Ash.TypedStruct.Dsl},
     {"signals", Ash.Signals.Dsl},
     {"reactor", Reactor.Dsl},
     {"reactor", Ash.Reactor}
   ]
 
-  for {scope, extension} <- @schemas do
-    test "#{inspect(extension)} declarations lower at #{scope} scope" do
+  for {scope, extension} <- @schemas, form <- [:block, :inline] do
+    test "#{inspect(extension)} declarations lower at #{scope} scope with #{form} options" do
       extension = unquote(extension)
+      form = unquote(form)
 
       declarations =
         Enum.flat_map(extension.sections(), fn section ->
-          if section.top_level?, do: section_children(section), else: [section(section)]
+          if section.top_level?,
+            do: section_children(section, form),
+            else: [section(section, form)]
         end)
 
       patches =
         for %Spark.Dsl.Patch.AddEntity{section_path: [:reactor], entity: entity} <-
               extension.dsl_patches() do
-          entity(entity)
+          entity(entity, form)
         end
 
       assert_converts(unquote(scope), declarations ++ patches)
@@ -117,6 +121,26 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
     end
   end
 
+  test "the editor grammar highlights inline entity options" do
+    option_patterns =
+      for %{"match" => pattern, "name" => "variable.parameter.option.ash-spark"} <-
+            get_in(editor_grammar(), ["repository", "tokens", "patterns"]) do
+        Regex.compile!(pattern)
+      end
+
+    keys =
+      for {_scope, extension} <- @schemas,
+          entity <- section_entities(extension.sections()) ++ patched_entities(extension),
+          {key, _} <- entity_option_schema(entity),
+          uniq: true,
+          do: Atom.to_string(key)
+
+    for key <- keys, separator <- [":", " : "] do
+      assert Enum.any?(option_patterns, &(Regex.run(&1, "#{key}#{separator}:sample") == [key])),
+             "Missing editor option scope for #{key}"
+    end
+  end
+
   defp section_entities(sections) do
     Enum.flat_map(sections, fn section ->
       entity_tree(section.entities) ++ section_entities(section.sections)
@@ -171,21 +195,33 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
 
   defp module_body({:defmodule, _, [_module, [do: {:__block__, _, body}]]}), do: body
 
-  defp section(section), do: {section.name, [], section_children(section)}
+  defp section(section, form), do: {section.name, [], section_children(section, form)}
 
-  defp section_children(section) do
+  defp section_children(section, form) do
     options(section.schema) ++
-      Enum.map(section.entities, &entity/1) ++ Enum.map(section.sections, &section/1)
+      Enum.map(section.entities, &entity(&1, form)) ++
+      Enum.map(section.sections, &section(&1, form))
   end
 
-  defp entity(entity) do
+  defp entity(entity, form) do
     args = Enum.map(entity.args, fn _ -> :sample end)
+    option_schema = entity_option_schema(entity)
 
-    option_schema = Keyword.drop(entity.schema, Enum.map(entity.args, &argument_name/1))
-    nested = Enum.flat_map(entity.entities, fn {_key, items} -> Enum.map(items, &entity/1) end)
+    nested =
+      Enum.flat_map(entity.entities, fn {_key, items} -> Enum.map(items, &entity(&1, form)) end)
 
-    {entity.name, args, options(option_schema) ++ nested}
+    case form do
+      :inline ->
+        inline_options = Keyword.new(option_schema, fn {key, _} -> {key, :sample} end)
+        {entity.name, append_options(args, inline_options), nested}
+
+      :block ->
+        {entity.name, args, options(option_schema) ++ nested}
+    end
   end
+
+  defp entity_option_schema(entity),
+    do: Keyword.drop(entity.schema, Enum.map(entity.args, &argument_name/1))
 
   defp argument_name({:optional, name, _default}), do: name
   defp argument_name({:optional, name}), do: name
@@ -194,18 +230,34 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
 
   defp render(declarations) do
     Enum.map_join(declarations, "\n", fn {name, args, children} ->
-      header = Enum.join([name | Enum.map(args, &inspect/1)], " ")
-
+      header = Enum.join([name | Enum.map(args, &render_argument/1)], " ")
       if is_nil(children), do: header, else: "#{header} {\n#{render(children)}\n}"
     end)
   end
 
+  defp render_argument(options) when is_list(options) do
+    Enum.map_join(options, ", ", fn {key, value} -> "#{key}: #{inspect(value)}" end)
+  end
+
+  defp render_argument(value), do: inspect(value)
+
   defp shape({name, _, args}) do
     case List.pop_at(args, -1) do
-      {[do: {:__block__, _, body}], positional} -> {name, positional, Enum.map(body, &shape/1)}
-      {[do: nil], positional} -> {name, positional, []}
-      {[do: statement], positional} -> {name, positional, [shape(statement)]}
-      _ -> {name, args, nil}
+      {options, positional} when is_list(options) ->
+        case Keyword.pop(options, :do, :no_block) do
+          {:no_block, _} -> {name, args, nil}
+          {body, options} -> {name, append_options(positional, options), block_shape(body)}
+        end
+
+      _ ->
+        {name, args, nil}
     end
   end
+
+  defp append_options(positional, []), do: positional
+  defp append_options(positional, options), do: positional ++ [options]
+
+  defp block_shape({:__block__, _, body}), do: Enum.map(body, &shape/1)
+  defp block_shape(nil), do: []
+  defp block_shape(statement), do: [shape(statement)]
 end
