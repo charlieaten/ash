@@ -16,7 +16,7 @@ defmodule Ash.SparkFile.Parser do
 
   # A colon after a name or quoted key starts an option. Elsewhere, a colon
   # immediately followed by a name or string starts a symbol token.
-  @token ~r/(?<![A-Za-z_0-9?!"]):(?:"(?:[^"\\]|\\.)*"|[A-Za-z_][A-Za-z_0-9.]*[?!]?|\*)|"(?:[^"\\]|\\.)*"|#[^\r\n]*|[ \t]+|[A-Za-z_][A-Za-z_0-9.]*(?:[?!](?!=))?|[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?|=>|==|!=|>=|<=|<>|\|\||&&|./u
+  @token ~r/(?<![A-Za-z_0-9?!"]):(?:"(?:[^"\\]|\\.)*"|[A-Za-z_][A-Za-z_0-9.]*[?!]?|\*)|"(?:[^"\\]|\\.)*"|#[^\r\n]*|[ \t]+|[A-Za-z_][A-Za-z_0-9.]*(?:[?!](?!=))?|[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?|=>|==|!=|>=|<=|<>|\|\||\|>|&&|./u
 
   def parse!(file, source) do
     tokens =

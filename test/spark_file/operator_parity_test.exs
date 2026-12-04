@@ -1,0 +1,81 @@
+# SPDX-FileCopyrightText: 2019 ash contributors <https://github.com/ash-project/ash/graphs/contributors>
+#
+# SPDX-License-Identifier: MIT
+
+defmodule Ash.SparkFile.OperatorParityTest do
+  use ExUnit.Case, async: true
+  alias Ash.SparkFile.{Expression, Parser}
+
+  test "unparenthesized operator trees match native Ash expression syntax" do
+    for source <- [
+          "a == b < c",
+          "a + b in c",
+          "a < b not in c",
+          "a not in b + c and d",
+          "a <> b + c",
+          "a + b <> c",
+          "a <> b <> c",
+          "a or b || c",
+          "a and b && c",
+          "not a == b",
+          "(not a) in b"
+        ] do
+      generated = source |> emit() |> Macro.to_string() |> Code.string_to_quoted!()
+      native = Code.string_to_quoted!(source)
+      assert without_metadata(generated) == without_metadata(native), source
+    end
+  end
+
+  test "Ash evaluates Spark pipelines in the same order as their native equivalents" do
+    for source <- [
+          ~s{"  HeLLo  " |> string_trim() |> string_downcase()},
+          ~s{1 + 2 |> type(:string)},
+          ~s{"hello" == "HELLO" |> string_downcase()},
+          ~s{"HE" <> "LLO" |> string_downcase()}
+        ] do
+      assert evaluate(emit(source)) == evaluate(Code.string_to_quoted!(source)), source
+    end
+  end
+
+  test "prefix membership negation matches the explicit Ash form" do
+    assert evaluate(emit("not 2 in [1, 2]")) ==
+             evaluate(Code.string_to_quoted!("not (2 in [1, 2])"))
+
+    assert evaluate(emit("not 3 in [1, 2]")) == true
+  end
+
+  test "a pipeline with no call on the right reports the Spark file" do
+    error =
+      assert_raise CompileError, ~r/expected a function call after '\|>'/, fn ->
+        emit("points |> 2")
+      end
+
+    assert error.file == "operators.spark"
+    assert error.line == 1
+  end
+
+  defp emit(source) do
+    [node] = Parser.parse!("operators.spark", "filter expr(#{source})")
+    [{:call, "expr", [expression]}] = node.arguments
+    Expression.emit(expression, node, %{})
+  end
+
+  defp without_metadata(ast) do
+    Macro.prewalk(ast, fn
+      {name, metadata, args} when is_list(metadata) -> {name, [], args}
+      node -> node
+    end)
+  end
+
+  defp evaluate(ast) do
+    {expression, _} =
+      Code.eval_quoted(
+        quote do
+          require Ash.Expr
+          Ash.Expr.expr(unquote(ast))
+        end
+      )
+
+    Ash.Expr.eval!(expression)
+  end
+end

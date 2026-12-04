@@ -107,7 +107,8 @@ defmodule Ash.SparkFile do
           }
       }
 
-  Expressions support conditional branches such as
+  Expressions follow Ash's operator precedence and support function pipelines
+  such as `expr(title |> string_downcase())` and conditional branches such as
   `expr(cond(points >= 10 => "high", true => "low"))`, template calls such
   as `ref(:field)`, and conflict references such as `upsert_conflict(:title)`.
   A backend can bind named code for a lazy value or a fragment through

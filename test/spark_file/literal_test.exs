@@ -26,7 +26,15 @@ defmodule Ash.SparkFile.LiteralTest do
     record =
       resource
       |> Ash.create!(%{})
-      |> Ash.load!([:total, :on_time, :external_id, :rounded, :tomorrow, :alternate_tag])
+      |> Ash.load!([
+        :total,
+        :on_time,
+        :external_id,
+        :canonical_id,
+        :rounded,
+        :tomorrow,
+        :alternate_tag
+      ])
 
     assert record.expires == ~D[2026-12-04]
     assert record.opens_at == ~T[08:30:00]
@@ -40,7 +48,8 @@ defmodule Ash.SparkFile.LiteralTest do
     assert Decimal.equal?(record.balance, Decimal.new("10.10"))
     assert Decimal.equal?(record.total, Decimal.new("10.30"))
     assert record.on_time
-    assert record.external_id == "abc"
+    assert record.external_id == " AbC "
+    assert record.canonical_id == "abc"
     assert_in_delta record.rounded, 0.025, 0.00001
     assert record.extra[-1] == "negative"
     assert record.extra[~D[2026-12-04]] == "scheduled"

@@ -9,6 +9,7 @@ defmodule Ash.SparkFile.Expression do
   alias Ash.SparkFile.{Literal, Parser}
   require Literal
 
+  @membership_precedence 6
   @operators %{
     "or" => {1, :or},
     "||" => {1, :||},
@@ -16,16 +17,17 @@ defmodule Ash.SparkFile.Expression do
     "&&" => {2, :&&},
     "==" => {3, :==},
     "!=" => {3, :!=},
-    ">" => {3, :>},
-    "<" => {3, :<},
-    ">=" => {3, :>=},
-    "<=" => {3, :<=},
-    "in" => {3, :in},
-    "<>" => {4, :<>},
-    "+" => {4, :+},
-    "-" => {4, :-},
-    "*" => {5, :*},
-    "/" => {5, :/}
+    ">" => {4, :>},
+    "<" => {4, :<},
+    ">=" => {4, :>=},
+    "<=" => {4, :<=},
+    "|>" => {5, :|>},
+    "in" => {@membership_precedence, :in},
+    "<>" => {7, :<>},
+    "+" => {8, :+},
+    "-" => {8, :-},
+    "*" => {9, :*},
+    "/" => {9, :/}
   }
   @name ~r/\A[A-Za-z_][A-Za-z_0-9]*[?!]?\z/
   @path ~r/\A[A-Za-z_][A-Za-z_0-9]*(?:\.[A-Za-z_][A-Za-z_0-9]*)*\z/
@@ -50,6 +52,17 @@ defmodule Ash.SparkFile.Expression do
 
   defp emit({:unary, operator, operand}, context),
     do: call(operator, [emit(operand, context)])
+
+  defp emit({:operator, :|>, left, {:call, name, arguments}}, context),
+    do: emit({:call, name, [left | arguments]}, context)
+
+  defp emit({:operator, :|>, _, _}, {node, _}),
+    do: error!(node, "expected a function call after '|>'")
+
+  defp emit({:operator, :in, {:unary, :not, _} = left, right}, context) do
+    # Macro.to_string/1 otherwise renders this as `not left in right`.
+    call(:in, [{:__block__, [], [emit(left, context)]}, emit(right, context)])
+  end
 
   defp emit({:operator, operator, left, right}, context) do
     call(operator, [emit(left, context), emit(right, context)])
@@ -277,15 +290,16 @@ defmodule Ash.SparkFile.Expression do
   defp access(left, rest, _file), do: {left, rest}
 
   defp operators(left, [{"not", _}, {"in", _} | rest], file, line, minimum)
-       when minimum <= 3 do
-    {right, rest} = expression(rest, file, line, 4)
+       when minimum <= @membership_precedence do
+    {right, rest} = expression(rest, file, line, @membership_precedence + 1)
     operators({:unary, :not, {:operator, :in, left, right}}, rest, file, line, minimum)
   end
 
   defp operators(left, [{operator, _} | rest] = tokens, file, line, minimum) do
     case @operators[operator] do
       {precedence, operator} when precedence >= minimum ->
-        {right, rest} = expression(rest, file, line, precedence + 1)
+        minimum_right = if operator == :<>, do: precedence, else: precedence + 1
+        {right, rest} = expression(rest, file, line, minimum_right)
         operators({:operator, operator, left, right}, rest, file, line, minimum)
 
       _ ->
@@ -342,7 +356,7 @@ defmodule Ash.SparkFile.Expression do
     case {operator, operand} do
       {"-", {:literal, value}} when is_number(value) -> {{:literal, -value}, rest}
       {"-", operand} -> {{:unary, :-, operand}, rest}
-      {"not", operand} -> {{:unary, :not, operand}, rest}
+      {"not", operand} -> negate(operand, rest, file, line)
     end
   end
 
@@ -369,6 +383,18 @@ defmodule Ash.SparkFile.Expression do
   end
 
   defp term(_, file, line), do: Parser.error!(file, line, "expected an expression")
+
+  # Prefix negation binds tightly, except for the membership form shared by Ash.
+  defp negate(operand, tokens, file, line) do
+    case skip_lines(tokens) do
+      [{"in", _} | rest] ->
+        {right, rest} = expression(rest, file, line, @membership_precedence + 1)
+        {{:unary, :not, {:operator, :in, operand, right}}, rest}
+
+      _ ->
+        {{:unary, :not, operand}, tokens}
+    end
+  end
 
   defp skip_lines([{:end_line, _} | rest]), do: skip_lines(rest)
   defp skip_lines(tokens), do: tokens

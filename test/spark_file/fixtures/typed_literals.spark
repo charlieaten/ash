@@ -26,7 +26,7 @@ resource SparkExamples.Literals.Entry
         attribute tag, SparkExamples.Literals.Tag, default: struct(SparkExamples.Literals.Tag, %{name: "base"})
         attribute rate, float, default: 2.5e-4
         attribute extra, map, default: %{
-            :"external-id" => "abc",
+            :"external-id" => " AbC ",
             -1 => "negative",
             date("2026-12-04") => "scheduled",
             mode: [:"with space", :*],
@@ -42,6 +42,11 @@ resource SparkExamples.Literals.Entry
             else: false,
         ))
         calculate external_id, string, expr(extra[:"external-id"])
+        calculate canonical_id, string, expr(
+            extra[:"external-id"]
+            |> string_trim()
+            |> string_downcase()
+        )
         calculate rounded, float, expr(1e2 * rate)
         calculate tomorrow, date, expr(expires + duration(day: 1))
         calculate alternate_tag,
