@@ -460,6 +460,19 @@
       },
       "patterns": [
         {
+          "name": "string.quoted.triple.ash-spark",
+          "contentName": "variable.other.binding.ash-spark",
+          "begin": "\"\"\"",
+          "end": "\"\"\""
+        },
+        {
+          "name": "string.quoted.double.ash-spark",
+          "contentName": "variable.other.binding.ash-spark",
+          "begin": "\"",
+          "end": "\"|$",
+          "patterns": [{ "include": "#string-escape" }]
+        },
+        {
           "match": "(?<![.])\\b[A-Za-z_][A-Za-z_0-9]*[?!]?(?=[ \\t]*(?:\\)|#|$))",
           "name": "variable.other.binding.ash-spark"
         },

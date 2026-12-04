@@ -398,7 +398,13 @@ async function main() {
 
   const binding = 'change implementation("posts:stamp")';
   expect(binding, "implementation", "support.function.binding", "meta.call.binding");
-  expect(binding, "posts:stamp", "string.quoted.double", "meta.call.binding");
+  expect(binding, "posts:stamp", "variable.other.binding", "meta.call.binding");
+  const escapedBinding = String.raw`change implementation("posts:\"stamp")`;
+  expect(escapedBinding, String.raw`\"`, "constant.character.escape", "meta.call.binding");
+  expect(escapedBinding, "stamp", "variable.other.binding", "string.quoted.double");
+  expect('change implementation("""posts:stamp""")', "posts:stamp", "variable.other.binding",
+    "string.quoted.triple");
+  expect('expr("posts:stamp")', "posts:stamp", "string.quoted.double", "meta.expression");
 
   expect("change implementation(stamp)", "stamp", "variable.other.binding", "meta.call.binding");
   expect(
@@ -424,7 +430,10 @@ async function main() {
   expect(publications, "pub_sub", "keyword.control.section", "meta.block");
   expect(publications, "signals_in", "keyword.control.section", "meta.block");
   expect(publications, "article_origin", "variable.other.binding", "meta.call.binding");
-  expect(publications, "article:preview", "string.quoted.double", "meta.call.binding");
+  expect(publications, "article:preview", "variable.other.binding", "meta.call.binding");
+  expect(publications, "article:validate-title", "variable.other.binding", "meta.call.binding");
+  expect(publications, "article:publish", "variable.other.binding", "meta.call.binding");
+  expect(publications, "article:editorial", "variable.other.binding", "meta.call.binding");
   expect(publications, "pipe_through", "keyword.declaration", "meta.block");
   expect(publications, "publish", "keyword.declaration", "meta.block");
   expect(publications, "publish_all", "keyword.declaration", "meta.block");
@@ -523,7 +532,7 @@ resource App.Next {}`;
   expect(tenants, "strategy", "variable.parameter.option", "meta.block");
   expect(tenants, "attribute", "constant.language", "meta.block");
   expect(tenants, "parse_attribute", "variable.parameter.option", "meta.block");
-  expect(tenants, "tenant:parse-organization", "string.quoted.double", "meta.call.binding");
+  expect(tenants, "tenant:parse-organization", "variable.other.binding", "meta.call.binding");
   expect(tenants, "tenant_from_attribute", "variable.parameter.option", "meta.block");
   expect(tenants, "Ash.SparkFile.MultitenancyTest", "support.type", "meta.tuple");
   expect('temporal { strategy :context }', ':context', "constant.language", "meta.block");

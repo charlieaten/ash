@@ -20,11 +20,15 @@ resource SparkExamples.Workflow.Article {
     pipelines {
         pipeline stamp {
             validate present(title)
-            change set_attribute(state, :published)
+            validate implementation("article:validate-title")
+            change implementation("article:publish")
         }
     }
     actions {
         defaults [read]
+        read editorial {
+            prepare implementation("article:editorial")
+        }
         action preview, string {
             argument title, string, allow_nil?: false
             run implementation("article:preview")

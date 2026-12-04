@@ -10,7 +10,10 @@ defmodule Ash.SparkFile.WorkflowTest do
 
     bindings = %{
       "article_origin" => &__MODULE__.article_origin/0,
-      "article:preview" => &__MODULE__.preview/2
+      "article:preview" => &__MODULE__.preview/2,
+      "article:validate-title" => &__MODULE__.validate_title/2,
+      "article:publish" => &__MODULE__.publish/2,
+      "article:editorial" => &__MODULE__.editorial/2
     }
 
     modules =
@@ -30,6 +33,14 @@ defmodule Ash.SparkFile.WorkflowTest do
              |> Ash.ActionInput.for_action(:preview, %{title: "Spark"})
              |> Ash.run_action!()
 
+    assert {:error, %Ash.Error.Invalid{errors: errors}} =
+             SparkExamples.Workflow.Article
+             |> Ash.Changeset.for_create(:publish, %{title: "?"})
+             |> Ash.create()
+
+    assert [%Ash.Error.Changes.InvalidAttribute{field: :title, message: "must contain a letter"}] =
+             errors
+
     result =
       SparkExamples.Workflow.Article
       |> Ash.Changeset.for_create(:publish, %{title: "Spark"})
@@ -42,6 +53,10 @@ defmodule Ash.SparkFile.WorkflowTest do
     assert_receive {:broadcast, ^all_topic, "created", %{data: %{id: ^id}}}
 
     assert [%{article_id: ^id, title: "Spark"}] = Ash.read!(SparkExamples.Workflow.Log)
+
+    query = Ash.Query.for_read(SparkExamples.Workflow.Article, :editorial)
+    assert query.limit == 1
+    assert [%{id: ^id}] = Ash.read!(query)
   end
 
   test "generic actions call Reactors defined in the same batch" do
@@ -96,6 +111,19 @@ defmodule Ash.SparkFile.WorkflowTest do
 
   def article_origin, do: "editor"
   def preview(input, _context), do: {:ok, "Preview: #{input.arguments.title}"}
+
+  def validate_title(changeset, _context) do
+    if String.match?(Ash.Changeset.get_attribute(changeset, :title) || "", ~r/\p{L}/u) do
+      :ok
+    else
+      {:error, field: :title, message: "must contain a letter"}
+    end
+  end
+
+  def publish(changeset, _context),
+    do: Ash.Changeset.change_attribute(changeset, :state, :published)
+
+  def editorial(query, _context), do: Ash.Query.limit(query, 1)
 
   defmodule PubSub do
     def broadcast(topic, event, notification) do
