@@ -38,16 +38,30 @@ async function main() {
     path.join(__dirname, "..", "..", "test", "spark_file", "fixtures", "comment_like.spark"), "utf8"
   );
 
-  function expect(source, text, scope) {
+  let checks = 0;
+
+  function tokenize(source) {
+    let ruleStack;
+    return source.split("\n").flatMap(line => {
+      const result = grammar.tokenizeLine(line, ruleStack);
+      ruleStack = result.ruleStack;
+      return result.tokens.map(token => ({
+        text: line.slice(token.startIndex, token.endIndex),
+        scopes: token.scopes,
+      }));
+    });
+  }
+
+  function expect(source, text, scope, context) {
     const expected = scope + ".ash-spark";
-    const matches = source.split("\n").some(line =>
-      grammar.tokenizeLine(line).tokens.some(token =>
-        line.slice(token.startIndex, token.endIndex) === text &&
-        token.scopes.at(-1) === expected
-      )
+    const matches = tokenize(source).some(token =>
+      token.text === text &&
+      token.scopes.at(-1) === expected &&
+      (!context || token.scopes.includes(context + ".ash-spark"))
     );
 
     assert(matches, `Expected ${JSON.stringify(text)} to have scope ${expected} in ${JSON.stringify(source)}`);
+    checks++;
   }
 
   expect(fixture, "SparkExamples.Reviews.CommentLike", "entity.name.type");
@@ -69,7 +83,44 @@ async function main() {
   expect(description, "# comment", "comment.line.number-sign");
   expect(description, String.raw`\"`, "constant.character.escape");
 
-  console.log("Spark syntax highlighting passed (17 scope checks).");
+  expect("expr(actor.settings.region)", "settings", "variable.other.property", "meta.call");
+  expect("expr(1 < 2 && not false || true)", "&&", "keyword.operator", "meta.call");
+  expect("expr(1 < 2 && not false || true)", "||", "keyword.operator", "meta.call");
+
+  const multiline = `resource Fixture {
+    actions {
+      read list {
+        filter expr(
+          exists(
+            author.memberships,
+            role == :active && get_path(
+              %{note: "a } bracket", flag: true},
+              :flag
+            )
+          )
+        )
+      }
+      create publish {}
+    }
+  }`;
+  expect(multiline, "flag", "variable.parameter.option", "meta.map");
+  expect(multiline, ":flag", "constant.other.symbol", "meta.call");
+  expect(multiline, "publish", "entity.name.function", "meta.block");
+  expect(multiline, "}", "punctuation.section.block.end", "meta.block");
+
+  const nested = `expr(cond(
+    "create publication" == note => [read list],
+    true => %"invalid only affects this line
+  ))
+  attributes { uuid_primary_key id }`;
+  const falseDeclarations = tokenize(nested).filter(token =>
+    token.scopes.at(-1) === "entity.name.function.ash-spark"
+  );
+  assert.deepEqual(falseDeclarations, [], "Expressions must not highlight declaration names");
+  checks++;
+  expect(nested, "attributes", "keyword.control.section");
+
+  console.log(`Spark syntax highlighting passed (${checks} scope checks).`);
 }
 
 main().catch(error => {

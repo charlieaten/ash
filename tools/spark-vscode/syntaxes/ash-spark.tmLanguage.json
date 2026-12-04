@@ -2,107 +2,337 @@
   "name": "Ash Spark",
   "scopeName": "source.ash-spark",
   "patterns": [
-    { "match": "#.*$", "name": "comment.line.number-sign.ash-spark" },
     {
-      "name": "string.quoted.double.ash-spark",
-      "begin": "\"",
-      "end": "\"|$",
-      "patterns": [
-        { "match": "\\\\(?:[\"\\\\/bfnrt]|u[0-9a-fA-F]{4})", "name": "constant.character.escape.ash-spark" }
-      ]
-    },
-    {
-      "match": "\\b(resource|domain|typed_struct|signals|reactor|fragment|enum|new_type)\\s+([A-Z][A-Za-z_0-9]*(?:\\.[A-Z][A-Za-z_0-9]*)*)\\b",
-      "captures": {
-        "1": { "name": "keyword.declaration.ash-spark" },
-        "2": { "name": "entity.name.type.ash-spark" }
-      }
-    },
-    {
-      "name": "constant.other.symbol.ash-spark",
-      "begin": "(?<![A-Za-z_0-9?!\"]):\"",
-      "end": "\"|$",
-      "patterns": [
-        { "match": "\\\\(?:[\"\\\\/bfnrt]|u[0-9a-fA-F]{4})", "name": "constant.character.escape.ash-spark" }
-      ]
-    },
-    {
-      "match": "\\b(attribute|argument|field|calculate|identity|belongs_to|has_one|has_many|many_to_many)([ \\t]+)(:?[A-Za-z_][A-Za-z_0-9]*[?!]?)",
-      "captures": {
-        "1": { "name": "keyword.declaration.ash-spark" },
-        "3": { "name": "variable.other.property.ash-spark" }
-      }
-    },
-    {
-      "match": "\\b(create|read|update|destroy|action|pipeline|signal|step|define)([ \\t]+)(:?[A-Za-z_][A-Za-z_0-9]*[?!]?)(?![A-Za-z_0-9?!:]|\\.)",
-      "captures": {
-        "1": { "name": "keyword.declaration.ash-spark" },
-        "3": { "name": "entity.name.function.ash-spark" }
-      }
-    },
-    {
-      "match": "^(?:[ \\t]*)([a-z_][A-Za-z_0-9]*)(?=[ \\t]+(?:uuid|integer|boolean|string|atom)(?:[ \\t]+(?:required|primary_key))?[ \\t]*(?:$|[;}#]))",
-      "captures": {
-        "1": { "name": "variable.other.property.ash-spark" }
-      }
-    },
-    {
-      "match": "\\b(?:date|time|naive_datetime|utc_datetime|decimal|ci_string|duration|regex|struct)(?=[ \\t]*\\()",
-      "name": "support.function.type.ash-spark"
-    },
-    {
-      "match": "\\b[A-Za-z_][A-Za-z_0-9]*[?!]?(?=:|[ \\t]+:[ \\t]+)",
-      "name": "variable.parameter.option.ash-spark"
-    },
-    {
-      "match": "(?<![A-Za-z_0-9?!\"]):(?:\\*|[A-Za-z_][A-Za-z_0-9]*[?!]?)",
-      "name": "constant.other.symbol.ash-spark"
-    },
-    {
-      "match": "\\b(?:actions|aggregates|attributes|authorization|calculations|changes|code_interface|dsl|ets|execution|field_policies|graphql|identities|mnesia|multitenancy|pipelines|policies|pub_sub|preparations|relationships|resources|signals_in|temporal|use_options|validations)(?=\\s*\\{)",
-      "name": "keyword.control.section.ash-spark"
-    },
-    {
-      "match": "\\b([a-z_][A-Za-z_0-9]*[?!]?)(?=[ \\t]*\\{)",
-      "captures": {
-        "1": { "name": "entity.name.section.ash-spark" }
-      }
-    },
-    {
-      "match": "\\b[A-Za-z_][A-Za-z_0-9]*(?=\\s*\\()",
-      "name": "support.function.ash-spark"
-    },
-    {
-      "match": "\\b(?:spark|resource|domain|typed_struct|signals|reactor|fragment|enum|new_type|for|external|storage|belongs_to|has_one|has_many|many_to_many|identity|defaults|accept|accepts|argument|attribute|create|read|update|destroy|action|policy|bypass|policy_group|authorize_if|authorize_unless|forbid_if|forbid_unless|primary|primary_key|required|timestamps|change|validate|prepare|calculate|pagination)\\b",
-      "name": "keyword.control.ash-spark"
-    },
-    {
-      "match": "\\b(?:atom|binary|boolean|ci_string|date|datetime|decimal|duration|float|integer|map|naive_datetime|string|time|time_usec|union|utc_datetime|utc_datetime_usec|uuid|uuid_v7)\\b",
-      "name": "storage.type.ash-spark"
-    },
-    {
-      "match": "\\b(?:true|false|nil)\\b",
-      "name": "constant.language.ash-spark"
-    },
-    {
-      "match": "\\b(?:actor|arg|context)(?=\\.)",
-      "name": "variable.language.ash-spark"
-    },
-    {
-      "match": "\\b[A-Z][A-Za-z_0-9]*(?:\\.[A-Z][A-Za-z_0-9]*)*\\b",
-      "name": "support.type.ash-spark"
-    },
-    {
-      "match": "(?<![A-Za-z_0-9])-?[0-9]+(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?\\b",
-      "name": "constant.numeric.ash-spark"
-    },
-    {
-      "match": "\\b(?:and|or|not|in)\\b|=>|==|!=|>=|<=|\\+|-|\\*|/|<>|>|<",
-      "name": "keyword.operator.ash-spark"
-    },
-    {
-      "match": "[{}()\\[\\],.;:]",
-      "name": "punctuation.separator.ash-spark"
+      "include": "#body"
     }
-  ]
+  ],
+  "repository": {
+    "body": {
+      "patterns": [
+        {
+          "include": "#string-and-comment"
+        },
+        {
+          "include": "#declarations"
+        },
+        {
+          "include": "#block"
+        },
+        {
+          "include": "#typed-call"
+        },
+        {
+          "include": "#call"
+        },
+        {
+          "include": "#map"
+        },
+        {
+          "include": "#list"
+        },
+        {
+          "include": "#tuple"
+        },
+        {
+          "include": "#tokens"
+        },
+        {
+          "include": "#path"
+        }
+      ]
+    },
+    "expression": {
+      "patterns": [
+        {
+          "include": "#string-and-comment"
+        },
+        {
+          "include": "#typed-call"
+        },
+        {
+          "include": "#call"
+        },
+        {
+          "include": "#map"
+        },
+        {
+          "include": "#list"
+        },
+        {
+          "include": "#tuple"
+        },
+        {
+          "include": "#tokens"
+        },
+        {
+          "include": "#path"
+        }
+      ]
+    },
+    "declarations": {
+      "patterns": [
+        {
+          "match": "\\b(resource|domain|typed_struct|signals|reactor|fragment|enum|new_type)\\s+([A-Z][A-Za-z_0-9]*(?:\\.[A-Z][A-Za-z_0-9]*)*)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.declaration.ash-spark"
+            },
+            "2": {
+              "name": "entity.name.type.ash-spark"
+            }
+          }
+        },
+        {
+          "match": "\\b(attribute|argument|field|calculate|identity|belongs_to|has_one|has_many|many_to_many)([ \\t]+)(:?[A-Za-z_][A-Za-z_0-9]*[?!]?)",
+          "captures": {
+            "1": {
+              "name": "keyword.declaration.ash-spark"
+            },
+            "3": {
+              "name": "variable.other.property.ash-spark"
+            }
+          }
+        },
+        {
+          "match": "\\b(create|read|update|destroy|action|pipeline|signal|step|define)([ \\t]+)(:?[A-Za-z_][A-Za-z_0-9]*[?!]?)(?![A-Za-z_0-9?!:]|\\.)",
+          "captures": {
+            "1": {
+              "name": "keyword.declaration.ash-spark"
+            },
+            "3": {
+              "name": "entity.name.function.ash-spark"
+            }
+          }
+        },
+        {
+          "match": "^(?:[ \\t]*)([a-z_][A-Za-z_0-9]*)(?=[ \\t]+(?:uuid|integer|boolean|string|atom)(?:[ \\t]+(?:required|primary_key))?[ \\t]*(?:$|[;}#]))",
+          "captures": {
+            "1": {
+              "name": "variable.other.property.ash-spark"
+            }
+          }
+        },
+        {
+          "match": "\\b(?:actions|aggregates|attributes|authorization|calculations|changes|code_interface|dsl|ets|execution|field_policies|graphql|identities|mnesia|multitenancy|pipelines|policies|pub_sub|preparations|relationships|resources|signals_in|temporal|use_options|validations)(?=\\s*\\{)",
+          "name": "keyword.control.section.ash-spark"
+        },
+        {
+          "match": "\\b([a-z_][A-Za-z_0-9]*[?!]?)(?=[ \\t]*\\{)",
+          "captures": {
+            "1": {
+              "name": "entity.name.section.ash-spark"
+            }
+          }
+        }
+      ]
+    },
+    "block": {
+      "name": "meta.block.ash-spark",
+      "begin": "\\{",
+      "end": "\\}",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.section.block.begin.ash-spark"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.section.block.end.ash-spark"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#body"
+        }
+      ]
+    },
+    "typed-call": {
+      "name": "meta.call.ash-spark",
+      "begin": "\\b(date|time|naive_datetime|utc_datetime|decimal|ci_string|duration|regex|struct)([ \\t]*)(\\()",
+      "end": "\\)",
+      "beginCaptures": {
+        "1": {
+          "name": "support.function.type.ash-spark"
+        },
+        "3": {
+          "name": "punctuation.section.call.begin.ash-spark"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.section.call.end.ash-spark"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#expression"
+        }
+      ]
+    },
+    "call": {
+      "name": "meta.call.ash-spark",
+      "begin": "\\b([a-z_][A-Za-z_0-9]*[?!]?)([ \\t]*)(\\()",
+      "end": "\\)",
+      "beginCaptures": {
+        "1": {
+          "name": "support.function.ash-spark"
+        },
+        "3": {
+          "name": "punctuation.section.call.begin.ash-spark"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.section.call.end.ash-spark"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#expression"
+        }
+      ]
+    },
+    "map": {
+      "name": "meta.map.ash-spark",
+      "begin": "%\\{",
+      "end": "\\}",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.section.map.begin.ash-spark"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.section.map.end.ash-spark"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#expression"
+        }
+      ]
+    },
+    "list": {
+      "name": "meta.list.ash-spark",
+      "begin": "\\[",
+      "end": "\\]",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.section.list.begin.ash-spark"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.section.list.end.ash-spark"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#expression"
+        }
+      ]
+    },
+    "tuple": {
+      "name": "meta.tuple.ash-spark",
+      "begin": "\\(",
+      "end": "\\)",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.section.tuple.begin.ash-spark"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.section.tuple.end.ash-spark"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#expression"
+        }
+      ]
+    },
+    "string-and-comment": {
+      "patterns": [
+        {
+          "match": "#.*$",
+          "name": "comment.line.number-sign.ash-spark"
+        },
+        {
+          "name": "string.quoted.double.ash-spark",
+          "begin": "\"",
+          "end": "\"|$",
+          "patterns": [
+            {
+              "match": "\\\\(?:[\"\\\\/bfnrt]|u[0-9a-fA-F]{4})",
+              "name": "constant.character.escape.ash-spark"
+            }
+          ]
+        },
+        {
+          "name": "constant.other.symbol.ash-spark",
+          "begin": "(?<![A-Za-z_0-9?!\"]):\"",
+          "end": "\"|$",
+          "patterns": [
+            {
+              "match": "\\\\(?:[\"\\\\/bfnrt]|u[0-9a-fA-F]{4})",
+              "name": "constant.character.escape.ash-spark"
+            }
+          ]
+        }
+      ]
+    },
+    "tokens": {
+      "patterns": [
+        {
+          "match": "\\b[A-Za-z_][A-Za-z_0-9]*[?!]?(?=:|[ \\t]+:[ \\t]+)",
+          "name": "variable.parameter.option.ash-spark"
+        },
+        {
+          "match": "(?<![A-Za-z_0-9?!\"]):(?:\\*|[A-Za-z_][A-Za-z_0-9]*[?!]?)",
+          "name": "constant.other.symbol.ash-spark"
+        },
+        {
+          "match": "\\b(?:spark|resource|domain|typed_struct|signals|reactor|fragment|enum|new_type|for|external|storage|belongs_to|has_one|has_many|many_to_many|identity|defaults|accept|accepts|argument|attribute|create|read|update|destroy|action|policy|bypass|policy_group|authorize_if|authorize_unless|forbid_if|forbid_unless|primary|primary_key|required|timestamps|change|validate|prepare|calculate|pagination)\\b",
+          "name": "keyword.control.ash-spark"
+        },
+        {
+          "match": "\\b(?:atom|binary|boolean|ci_string|date|datetime|decimal|duration|float|integer|map|naive_datetime|string|time|time_usec|union|utc_datetime|utc_datetime_usec|uuid|uuid_v7)\\b",
+          "name": "storage.type.ash-spark"
+        },
+        {
+          "match": "\\b(?:true|false|nil)\\b",
+          "name": "constant.language.ash-spark"
+        },
+        {
+          "match": "\\b(?:actor|arg|context)(?=\\.)",
+          "name": "variable.language.ash-spark"
+        },
+        {
+          "match": "\\b[A-Z][A-Za-z_0-9]*(?:\\.[A-Z][A-Za-z_0-9]*)*\\b",
+          "name": "support.type.ash-spark"
+        },
+        {
+          "match": "(?<![A-Za-z_0-9])-?[0-9]+(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?\\b",
+          "name": "constant.numeric.ash-spark"
+        },
+        {
+          "match": "\\b(?:and|or|not|in)\\b|&&|\\|\\||=>|==|!=|>=|<=|\\+|-|\\*|/|<>|>|<",
+          "name": "keyword.operator.ash-spark"
+        },
+        {
+          "match": "[,.;:]",
+          "name": "punctuation.separator.ash-spark"
+        }
+      ]
+    },
+    "path": {
+      "patterns": [
+        {
+          "match": "\\b[a-z_][A-Za-z_0-9]*(?=\\.[a-z_])|(?<=\\.)[a-z_][A-Za-z_0-9]*[?!]?",
+          "name": "variable.other.property.ash-spark"
+        }
+      ]
+    }
+  }
 }
