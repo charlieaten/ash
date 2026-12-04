@@ -50,6 +50,8 @@ defmodule Ash.SparkFile.LiteralTest do
         :nonstandard_capacity,
         :matches_magic,
         :snapshot,
+        :empty_snapshot,
+        :snapshot_shapes,
         :enabled_flag,
         :vocabulary_match,
         :message,
@@ -84,6 +86,8 @@ defmodule Ash.SparkFile.LiteralTest do
     assert record.magic == <<0, 255, 65>>
     assert record.matches_magic
     assert record.snapshot == {~D[2026-12-04], true, <<0, 255, 65>>}
+    assert record.empty_snapshot == {}
+    assert record.snapshot_shapes == {{}, {true}, {~D[2026-12-04], <<0, 255, 65>>}}
     assert record.enabled_flag
     assert record.vocabulary_match
     assert record.notes == "Draft # content\nPath C:\\scratch and \"quotes\".\n"

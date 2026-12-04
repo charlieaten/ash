@@ -115,6 +115,12 @@ Second line""")
                 magic: [type: binary]
             ]]
         }
+        calculate empty_snapshot, tuple, expr((
+            # Keep the empty tuple on multiple lines.
+        )) {
+            constraints [fields: []]
+        }
+        calculate snapshot_shapes, term, expr(((), (enabled?,), (expires, magic)))
         calculate matches_magic, boolean, expr(magic == bytes(0, 255, 65))
         calculate rounded, float, expr(1e2 * rate)
         calculate remaining, integer, expr(capacity -0x10)

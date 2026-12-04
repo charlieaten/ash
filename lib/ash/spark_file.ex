@@ -89,9 +89,10 @@ defmodule Ash.SparkFile do
           constraints [min_length: 3]
       }
 
-  Use `(array, element_type)` for an array and parentheses for tuple
-  values. An array of named tuple fields can declare constraints and a
-  literal default.
+  Use `(array, element_type)` for an array and parentheses for tuple values.
+  Write `()` for an empty tuple and `(value,)` for a single-element tuple.
+  In an expression, `(value)` groups the value. An array of named tuple
+  fields can declare constraints and a literal default.
 
       attribute checkpoints, (array, tuple),
           constraints: [items: [fields: [label: [type: string], votes: [type: integer]]]],

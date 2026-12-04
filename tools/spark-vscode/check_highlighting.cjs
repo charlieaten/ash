@@ -351,6 +351,10 @@ async function main() {
   expect(literals, "enabled?", "variable.other.property", "meta.call");
   expect(literals, "enabled?", "variable.other.property", "meta.tuple");
   expect(literals, "snapshot", "variable.other.property", "meta.block");
+  expect(literals, "# Keep the empty tuple on multiple lines.", "comment.line.number-sign", "meta.tuple");
+  expect("expr(())", "(", "punctuation.section.tuple.begin", "meta.expression");
+  expect("expr(())", ")", "punctuation.section.tuple.end", "meta.expression");
+  expect("expr((()))\nresource App.Next {}", "App.Next", "entity.name.type");
   expect("expr(review.enabled?)", "enabled?", "variable.other.property", "meta.call");
   expect("expr(enabled!=true)", "!=", "keyword.operator", "meta.call");
   expect("expr(review.required!(title, %{name: :title}))", "required!", "support.function", "meta.call");

@@ -393,21 +393,8 @@ defmodule Ash.SparkFile.Expression do
     {{:map, values}, rest}
   end
 
-  defp term([{"(", line} | rest], file, _) do
-    {expression, rest} = expression(rest, file, line, 1)
-
-    case rest do
-      [{")", _} | rest] ->
-        {expression, rest}
-
-      [{",", _} | rest] ->
-        {values, rest} = argument_list(skip_lines(rest), ")", file, line, [expression])
-        {{:tuple, values}, rest}
-
-      _ ->
-        Parser.error!(file, line, "unclosed expression group")
-    end
-  end
+  defp term([{"(", line} | rest], file, _),
+    do: parenthesized(skip_lines(rest), file, line)
 
   defp term([{":" <> _ = symbol, line} | rest], file, _) when symbol != ":",
     do: {Parser.symbol!(symbol, file, line), rest}
@@ -461,6 +448,24 @@ defmodule Ash.SparkFile.Expression do
   end
 
   defp term(_, file, line), do: Parser.error!(file, line, "expected an expression")
+
+  defp parenthesized([{")", _} | rest], _file, _line), do: {{:tuple, []}, rest}
+
+  defp parenthesized(rest, file, line) do
+    {expression, rest} = expression(rest, file, line, 1)
+
+    case rest do
+      [{")", _} | rest] ->
+        {expression, rest}
+
+      [{",", _} | rest] ->
+        {values, rest} = argument_list(skip_lines(rest), ")", file, line, [expression])
+        {{:tuple, values}, rest}
+
+      _ ->
+        Parser.error!(file, line, "unclosed expression group")
+    end
+  end
 
   # Prefix negation binds tightly, except for the membership form shared by Ash.
   defp negate(operand, tokens, file, line) do
