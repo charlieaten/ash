@@ -35,6 +35,40 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert message == "Unknown declaration 'foobar' in the 'attributes' section"
   end
 
+  test "unknown declarations in nested entity blocks are reported at their own lines" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.UnknownOptions do
+      storage embedded
+      attributes do
+        attribute title, string do
+          allow_nil false
+          public? true
+          max_length 10
+        end
+      end
+      actions do
+        read by_title do
+          argument term, string do
+            allow_nill? false
+          end
+          filter expr(title == arg(:term))
+        end
+      end
+    end
+    """
+
+    assert [
+             %{file: "nested.spark", line: 6, severity: :error, message: first},
+             %{file: "nested.spark", line: 8, severity: :error, message: second},
+             %{file: "nested.spark", line: 14, severity: :error, message: third}
+           ] = Diagnostics.check([{"nested.spark", source}])
+
+    assert first == "Unknown declaration 'allow_nil' in the 'attribute' block"
+    assert second == "Unknown declaration 'max_length' in the 'attribute' block"
+    assert third == "Unknown declaration 'allow_nill?' in the 'argument' block"
+  end
+
   test "native Ash errors point back to the affected Spark entry" do
     source = """
     spark 1

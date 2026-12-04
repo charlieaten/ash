@@ -48,7 +48,7 @@ modules used by the DSL. Use `ashSpark.mixPath` for a custom Mix executable.
 Compiler startup failures appear in the **Ash Spark** output channel.
 
 Parse and lowering errors point to their Spark source lines. The server reports
-unknown declarations in known DSL sections together before compiling the
+unknown declarations in known DSL sections and entity blocks together before compiling the
 generated Elixir. Errors and warnings
 from compiling generated Elixir point to the affected Spark entry when the
 compiler provides a location, or to the originating declaration otherwise.

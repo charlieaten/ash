@@ -105,21 +105,64 @@ defmodule Ash.SparkFile.Declarations do
     |> Enum.flat_map(fn {{path, children}, candidates} ->
       imports = section_imports(sections, path, global_imports)
 
-      for node <- children,
-          !MapSet.member?(imports, node.name),
-          !Enum.any?(candidates, fn section ->
-            section_member?(section, node.name) ||
-              patched_entity?(extensions, section, path, node.name)
-          end) do
-        %{
-          file: node.file,
-          line: node.line,
-          severity: :error,
-          message: "Unknown declaration '#{node.name}' in the '#{List.last(path)}' section"
-        }
-      end
+      entities =
+        Enum.flat_map(candidates, fn section ->
+          section.entities ++ patched_entities(extensions, section, path)
+        end)
+
+      Enum.flat_map(children, fn node ->
+        case Enum.filter(entities, &(Atom.to_string(&1.name) == node.name)) do
+          [] ->
+            if MapSet.member?(imports, node.name) ||
+                 Enum.any?(candidates, &section_member?(&1, node.name)) do
+              []
+            else
+              [unknown_declaration(node, List.last(path), "section")]
+            end
+
+          matching ->
+            entity_diagnostics(node, matching, imports, [])
+        end
+      end)
     end)
     |> Enum.uniq()
+  end
+
+  defp entity_diagnostics(%Node{children: children} = node, entities, imports, recursive)
+       when is_list(children) do
+    imports =
+      Enum.reduce(entities, imports, fn entity, imports ->
+        MapSet.union(imports, imported_names(entity.imports))
+      end)
+
+    recursive = Enum.filter(entities, & &1.recursive_as) ++ recursive
+    nested = Enum.flat_map(entities, &Enum.concat(Keyword.values(&1.entities))) ++ recursive
+
+    Enum.flat_map(children, fn child ->
+      case Enum.filter(nested, &(Atom.to_string(&1.name) == child.name)) do
+        [] ->
+          if MapSet.member?(imports, child.name) ||
+               Enum.any?(entities, &schema_member?(&1.schema, child.name)) do
+            []
+          else
+            [unknown_declaration(child, node.name, "block")]
+          end
+
+        matching ->
+          entity_diagnostics(child, matching, imports, recursive)
+      end
+    end)
+  end
+
+  defp entity_diagnostics(_node, _entities, _imports, _recursive), do: []
+
+  defp unknown_declaration(node, name, kind) do
+    %{
+      file: node.file,
+      line: node.line,
+      severity: :error,
+      message: "Unknown declaration '#{node.name}' in the '#{name}' #{kind}"
+    }
   end
 
   defp section_imports(sections, [name | rest], imports) do
@@ -446,21 +489,23 @@ defmodule Ash.SparkFile.Declarations do
   end
 
   defp section_member?(section, name) do
-    Enum.any?(section.schema, fn {option, _} -> Atom.to_string(option) == name end) ||
+    schema_member?(section.schema, name) ||
       Enum.any?(section.sections, &(Atom.to_string(&1.name) == name)) ||
       Enum.any?(section.entities, &(Atom.to_string(&1.name) == name))
   end
 
-  defp patched_entity?(extensions, section, path, name) do
-    Enum.any?(extensions, fn extension ->
-      Enum.any?(extension.dsl_patches(), fn
-        %Spark.Dsl.Patch.AddEntity{section_path: ^path, entity: entity} ->
-          Atom.to_string(entity.name) == name && patch_allowed?(section, entity)
+  defp schema_member?(schema, name),
+    do: Enum.any?(schema, fn {option, _} -> Atom.to_string(option) == name end)
 
-        _ ->
-          false
-      end)
-    end)
+  defp patched_entity?(extensions, section, path, name) do
+    Enum.any?(patched_entities(extensions, section, path), &(Atom.to_string(&1.name) == name))
+  end
+
+  defp patched_entities(extensions, section, path) do
+    for extension <- extensions,
+        %Spark.Dsl.Patch.AddEntity{section_path: ^path, entity: entity} <- extension.dsl_patches(),
+        patch_allowed?(section, entity),
+        do: entity
   end
 
   defp patch_allowed?(section, entity) do
