@@ -264,7 +264,7 @@
           }
         },
         {
-          "match": "(?:^|(?<=[{;}]))[ \\t]*(storage)[ \\t]+(embedded|ets|mnesia)\\b",
+          "match": "(?:^|(?<=[{;}]))[ \\t]*(storage)[ \\t]+(embedded|ets|mnesia|simple)\\b",
           "captures": {
             "1": {
               "name": "keyword.control.ash-spark"

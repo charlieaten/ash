@@ -8,7 +8,8 @@ defmodule Ash.SparkFile do
 
   The generator emits ordinary Elixir modules for the Ash compiler. It accepts
   version 1 documents containing resources with domain membership, attributes,
-  relationships, identities, actions, policies, `storage ets`, `storage mnesia`, and GraphQL sections.
+  relationships, identities, actions, policies, `storage ets`, `storage mnesia`,
+  `storage simple`, and GraphQL sections.
   Domain modules are generated from resource membership, with optional explicit
   domain blocks for domain configuration. To refer to a domain managed by the
   host application, use `domain MyApp.Blog external` or
@@ -73,7 +74,9 @@ defmodule Ash.SparkFile do
   declaration on a new line. Ash validates the
   generated configuration and provides its usual defaults. Resources and domains
   support `use_options`. Embedded resources can omit the domain with
-  `storage embedded` or `use_options { data_layer embedded }`. Typed structs,
+  `storage embedded` or `use_options { data_layer embedded }`. Use
+  `storage simple` for the data layer that reads supplied records in memory.
+  Typed structs,
   signal modules, and Reactors have top-level declarations with the same
   schema-driven syntax. Reactors can compose another Reactor declared later in
   the same batch of Spark files.
@@ -213,6 +216,7 @@ defmodule Ash.SparkFile do
   @storage %{
     "ets" => Ash.DataLayer.Ets,
     "mnesia" => Ash.DataLayer.Mnesia,
+    "simple" => Ash.DataLayer.Simple,
     "embedded" => :embedded
   }
   @other_declarations %{

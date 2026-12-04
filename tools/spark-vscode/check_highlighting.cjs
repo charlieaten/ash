@@ -43,6 +43,7 @@ async function main() {
   const literals = fs.readFileSync(path.join(fixtures, "typed_literals.spark"), "utf8");
   const recursiveTypes = fs.readFileSync(path.join(fixtures, "recursive_types.spark"), "utf8");
   const namedTypes = fs.readFileSync(path.join(fixtures, "named_types.spark"), "utf8");
+  const simpleStorage = fs.readFileSync(path.join(fixtures, "simple_storage.spark"), "utf8");
   const embeddedTypes = fs.readFileSync(path.join(fixtures, "embedded_types.spark"), "utf8");
 
   const temporal = fs.readFileSync(path.join(fixtures, "temporal.spark"), "utf8");
@@ -618,8 +619,13 @@ resource App.Next {}`;
   expect(namedTypes, "SparkExamples.Types.Title", "entity.name.type");
   expect(namedTypes, "subtype_of", "variable.parameter.option", "meta.block");
 
+  expect(simpleStorage, "storage", "keyword.control", "meta.block");
+  expect(simpleStorage, "simple", "constant.language", "meta.block");
+  expect(simpleStorage, "data_layer", "variable.parameter.option", "meta.block");
+  expect(simpleStorage, "example-data-layer", "variable.other.binding", "meta.call.binding");
+
   for (const fixture of [
-    commentLike, graphql, literals, embeddedTypes, recursiveTypes, namedTypes, temporal, reactor, publications, policyFields, interfaces, tenants, externalDomain, tags, extensionFragments, inheritedExtensions,
+    commentLike, graphql, literals, embeddedTypes, recursiveTypes, namedTypes, simpleStorage, temporal, reactor, publications, policyFields, interfaces, tenants, externalDomain, tags, extensionFragments, inheritedExtensions,
   ]) {
     assert.equal(tokenize(fixture).ruleStack.depth, 1, "Expected fixture to finish at the root scope");
     checks++;

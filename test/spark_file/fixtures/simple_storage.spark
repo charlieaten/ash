@@ -1,0 +1,27 @@
+spark 1
+
+resource SparkExamples.SimpleStorage.Entry {
+    domain SparkExamples.SimpleStorage
+    storage simple
+
+    attributes {
+        id uuid primary_key
+        attribute title, string, public?: true
+    }
+
+    actions {
+        defaults [create: [title]]
+        read by_title {
+            argument title, string, allow_nil?: false
+            filter expr(title == arg.title)
+        }
+    }
+}
+
+resource SparkExamples.SimpleStorage.BoundEntry {
+    domain SparkExamples.SimpleStorage
+
+    use_options { data_layer implementation("example-data-layer") }
+    attributes { id uuid primary_key }
+    actions { defaults [read] }
+}

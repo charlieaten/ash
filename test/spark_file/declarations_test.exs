@@ -259,6 +259,38 @@ defmodule Ash.SparkFile.DeclarationsTest do
     assert error.line == 3
   end
 
+  test "core storage shorthand and host bindings select data layers through Ash" do
+    fixture = Path.join([__DIR__, "fixtures", "simple_storage.spark"])
+
+    modules =
+      [{fixture, File.read!(fixture)}]
+      |> Ash.SparkFile.compile!(bindings: %{"example-data-layer" => Ash.DataLayer.Simple})
+      |> Code.compile_string("generated_simple_storage.ex")
+
+    on_exit(fn ->
+      Enum.each(modules, fn {module, _binary} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    entry = SparkExamples.SimpleStorage.Entry
+    bound_entry = SparkExamples.SimpleStorage.BoundEntry
+    assert Ash.DataLayer.data_layer(entry) == Ash.DataLayer.Simple
+    assert Ash.DataLayer.data_layer(bound_entry) == Ash.DataLayer.Simple
+
+    first = Ash.create!(entry, %{title: "First"})
+    second = Ash.create!(entry, %{title: "Second"})
+
+    query =
+      entry
+      |> Ash.Query.for_read(:by_title, %{title: "Second"})
+      |> Ash.DataLayer.Simple.set_data([first, second])
+
+    assert [selected] = Ash.read!(query)
+    assert selected.id == second.id
+  end
+
   test "data layer sections cannot silently contradict explicit resource storage" do
     source = """
     spark 1
