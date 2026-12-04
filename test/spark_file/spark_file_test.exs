@@ -145,6 +145,57 @@ defmodule Ash.SparkFileTest do
     assert File.read!(output) == "# Written by hand\n"
   end
 
+  @tag :tmp_dir
+  test "the Mix task applies configured extensions and bindings to generated resources", %{
+    tmp_dir: dir
+  } do
+    config = [
+      spark_file_extensions: [resource: [SearchExtension]],
+      spark_file_bindings: %{"post_title" => &__MODULE__.configured_title/0}
+    ]
+
+    previous = Enum.map(config, fn {key, _value} -> {key, Application.fetch_env(:ash, key)} end)
+
+    on_exit(fn ->
+      Enum.each(previous, fn
+        {key, {:ok, value}} -> Application.put_env(:ash, key, value)
+        {key, :error} -> Application.delete_env(:ash, key)
+      end)
+    end)
+
+    Enum.each(config, fn {key, value} -> Application.put_env(:ash, key, value) end)
+
+    input = Path.join(dir, "post.spark")
+    output = Path.join(dir, "generated/post.ex")
+
+    File.write!(input, """
+    spark 1
+    resource Ash.SparkFileTest.Configured.Post {
+        domain Ash.SparkFileTest.Configured
+        storage ets
+        search { index title }
+        attributes {
+            id uuid primary_key
+            attribute title, string, default: implementation(post_title), allow_nil?: false
+        }
+        actions { defaults [read, create] }
+    }
+    """)
+
+    task = "ash.spark.generate"
+    Mix.Task.reenable(task)
+    assert :ok = Mix.Task.run(task, ["--output", output, input])
+
+    modules = Code.compile_file(output)
+    on_exit(fn -> unload_modules(modules) end)
+
+    post = Ash.SparkFileTest.Configured.Post
+    assert Spark.Dsl.Extension.get_opt(post, [:search], :index) == :title
+    assert %{title: "Configured title"} = Ash.create!(post, %{})
+  end
+
+  def configured_title, do: "Configured title"
+
   def search_section(%{children: [%{name: "index", arguments: [field]} = node]}) do
     {SearchExtension,
      quote do
