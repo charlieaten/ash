@@ -204,12 +204,14 @@ defmodule Ash.SparkFile.Parser do
         {{:value, key}, path}
 
       {{:option, key, value}, _} ->
-        if array_cursor?(value), do: {{:array_option, key}, path}, else: binding_completion(value)
+        if array_cursor?(value),
+          do: {{:array_option, key}, path},
+          else: expression_or_binding(value, path)
 
       {value, index} ->
         if array_cursor?(value),
           do: {{:array_argument, index}, path},
-          else: binding_completion(value)
+          else: expression_or_binding(value, path)
     end)
   end
 
@@ -222,6 +224,71 @@ defmodule Ash.SparkFile.Parser do
     do: element == @completion_marker or array_cursor?(element)
 
   defp array_cursor?(_), do: false
+
+  defp expression_or_binding(value, path) do
+    binding_completion(value) ||
+      case expression_completion(value) do
+        nil -> nil
+        segments -> {{:expression, segments}, path}
+      end
+  end
+
+  defp expression_completion({:call, "calc", [expression | _]}), do: field_cursor(expression)
+
+  defp expression_completion({:call, name, arguments})
+       when name in ["expr", "where", "or_where"],
+       do: field_cursor(arguments)
+
+  defp expression_completion(value) when is_list(value),
+    do: Enum.find_value(value, &expression_completion/1)
+
+  defp expression_completion(value) when is_tuple(value),
+    do: value |> Tuple.to_list() |> expression_completion()
+
+  defp expression_completion(_), do: nil
+
+  defp field_cursor({:reference, [scope | _]}) when scope in ["actor", "arg", "context"], do: nil
+
+  defp field_cursor({:reference, segments}) do
+    case List.pop_at(segments, -1) do
+      {@completion_marker, path} -> path
+      _ -> nil
+    end
+  end
+
+  defp field_cursor({:call, "exists", [{:reference, [<<initial, _::binary>> | _] = scope}, expr]})
+       when initial in ?a..?z or initial == ?_ do
+    case field_cursor(expr) do
+      nil -> nil
+      path -> scope ++ path
+    end
+  end
+
+  defp field_cursor({:call, name, _})
+       when name in [
+              "actor",
+              "arg",
+              "context",
+              "ref",
+              "atomic_ref",
+              "tenant",
+              "combinations",
+              "exists",
+              "parent",
+              "source",
+              "parent_expr"
+            ],
+       do: nil
+
+  defp field_cursor({:call, name, arguments}) do
+    if String.ends_with?(name, ".exists"), do: nil, else: field_cursor(arguments)
+  end
+
+  defp field_cursor(values) when is_list(values), do: Enum.find_value(values, &field_cursor/1)
+
+  defp field_cursor(value) when is_tuple(value), do: value |> Tuple.to_list() |> field_cursor()
+
+  defp field_cursor(_), do: nil
 
   defp binding_completion({:call, "implementation", [{:reference, [@completion_marker]} | _]}),
     do: {:binding, :bare}
@@ -254,6 +321,14 @@ defmodule Ash.SparkFile.Parser do
     do: :invalid
 
   defp completion_closers([_ | rest], stack), do: completion_closers(rest, stack)
+
+  def project_declarations(sources),
+    do: Enum.flat_map(sources, fn source -> source |> tokens() |> type_inventory() end)
+
+  def resource_fragments(%Node{children: children}) when is_list(children),
+    do: List.wrap(resource_options(children, %{})["fragments"])
+
+  def resource_fragments(_), do: []
 
   def project_names(sources, groups) do
     token_lists = Enum.map(sources, &tokens/1)

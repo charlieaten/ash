@@ -68,7 +68,9 @@ from the project's Spark sources and open Spark buffers. The same types are
 available inside array declarations such as `(array, Example.Status)`.
 Relationship targets and domain registrations suggest project resources.
 Domain options suggest domains declared in Spark, including those inferred
-from resource membership.
+from resource membership. Expressions suggest declared attributes,
+calculations, aggregates, and relationships. After a relationship name
+and a dot, suggestions follow the relationship to its destination resource.
 Options with a fixed set of values also offer those values, such as `true`,
 `false`, and `:by_default` for `countable`. Inside `implementation(...)`, the
 editor suggests names from the project's `:spark_file_bindings` configuration.

@@ -135,6 +135,88 @@ defmodule Ash.SparkFile.CompletionTest do
     refute "__MODULE__" in labels
   end
 
+  test "suggests resource fields in expressions across local and fragment declarations" do
+    source = """
+    spark 1
+    resource Example.Post do
+        domain Example
+        use_options fragments: [Example.Fields]
+        attributes do
+            title string required
+            timestamps()
+        end
+        relationships do
+            belongs_to :author, Example.Author
+        end
+        calculations do
+            calculate :display, :string, expr(title)
+        end
+        aggregates do
+            count :authors, :author
+        end
+    end
+    fragment Example.Fields for resource do
+        attributes do attribute :published?, :boolean end
+    end
+    resource Example.Author do
+        domain Example
+        attributes do attribute :name, :string end
+        relationships do belongs_to :profile, Example.Profile end
+    end
+    resource Example.Profile do
+        domain Example
+        attributes do attribute :timezone, :string end
+    end
+    """
+
+    sources = fn -> [source] end
+    prefix = "spark 1\nresource Example.Post do\n  actions do\n    read list do\n      "
+    candidates = fn suffix -> Completion.items(prefix <> suffix, [], %{}, sources) end
+
+    assert Enum.map(candidates.("filter expr("), & &1.label) == [
+             "author",
+             "authors",
+             "display",
+             "inserted_at",
+             "published?",
+             "title",
+             "updated_at"
+           ]
+
+    assert [%{label: "name", insertText: "name"}, %{label: "profile"}] =
+             candidates.("filter expr(author.")
+
+    assert [%{label: "timezone", insertText: "timezone"}] =
+             candidates.("filter expr(author.profile.")
+
+    assert [%{label: "name"}, %{label: "profile"}] =
+             candidates.("filter expr(exists(author, ")
+
+    assert [] == candidates.("filter expr(ref(")
+    assert [] == candidates.("filter expr(parent(")
+    assert [] == candidates.("filter expr(actor.")
+    assert [] == candidates.("filter expr(missing.")
+  end
+
+  test "relationship filter suggestions describe the destination" do
+    prefix = """
+    spark 1
+    resource Example.Post do
+        attributes do
+            title string
+        end
+        relationships do
+            has_many :comments, Example.Comment do
+    """
+
+    sources = fn ->
+      ["spark 1\nresource Example.Comment do\n  attributes do\n    text string\n  end\nend"]
+    end
+
+    assert [%{label: "text"}] =
+             Completion.items(prefix <> "        filter expr(", [], %{}, sources)
+  end
+
   test "suggests explicit and inferred domains in resource domain options" do
     sources = fn ->
       [

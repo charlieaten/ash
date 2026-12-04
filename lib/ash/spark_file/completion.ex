@@ -6,6 +6,7 @@ defmodule Ash.SparkFile.Completion do
   @moduledoc false
 
   alias Ash.SparkFile.{Declarations, Parser}
+  alias Ash.SparkFile.Completion.Fields
 
   @scopes %{
     "resource" => :resource,
@@ -26,6 +27,9 @@ defmodule Ash.SparkFile.Completion do
 
       {:body, []} ->
         Enum.map(Map.keys(@scopes) ++ ~w(spark fragment), &item(&1, 9, &1 <> " "))
+
+      {{:expression, segments}, [root | path]} ->
+        Fields.items(root, path, segments, sources, extensions)
 
       {mode, [root | path]} ->
         {scope, path} = {scope(root), Enum.reject(path, &(&1.name == "dsl"))}

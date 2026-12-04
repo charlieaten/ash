@@ -35,7 +35,7 @@ function activate(context) {
             provideCompletionItems(document, position, token, completionContext) {
               const before = document.lineAt(position.line).text.slice(0, position.character);
               if ((completionContext.triggerCharacter === "(" && !/\bimplementation[ \t]*\($/.test(before)) ||
-                  (completionContext.triggerCharacter === "." && !/\b[A-Z][A-Za-z_0-9]*\.$/.test(before))) {
+                  (completionContext.triggerCharacter === "." && !/[A-Za-z_][A-Za-z_0-9]*[?!]?\.$/.test(before))) {
                 return [];
               }
               return new Promise(resolve => {
