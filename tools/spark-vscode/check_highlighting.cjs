@@ -504,6 +504,17 @@ async function main() {
   expect(commentLike, "change", "keyword.control", "meta.block");
   expect("reactor App.Workflow { transaction publish, [App.Post] {} }", "publish", "entity.name.function");
   expect(reactor, "repeat_payload", "entity.name.function", "meta.block");
+  expect(reactor, "advance", "entity.name.function", "meta.block");
+  expect(reactor, "exit_condition", "variable.parameter.option", "meta.block");
+  expect(reactor, "counter:finished", "variable.other.binding", "meta.call.binding");
+  expect(reactor, "counter:increment", "variable.other.binding", "meta.call.binding");
+  expect(reactor, "counter:step", "variable.other.binding", "meta.call.binding");
+  expect(reactor, "count", "variable.other.reference", "meta.reactor.template");
+  expect(reactor, "build_payload", "variable.other.reference", "meta.reactor.template");
+  expect('result(\n  :"published-result", [title])', ':"published-result"', "variable.other.reference");
+  expect('element(item, [:name])', "item", "variable.other.reference", "meta.reactor.template");
+  expect('element(item, [:name])', ":name", "constant.other.symbol", "meta.list");
+  expect("expr(result(score))", "score", "variable.other.property", "meta.expression");
   expect(reactor, "template", "keyword.declaration", "meta.block");
   expect(reactor, "formatted_title", "entity.name.function", "meta.block");
   expect(reactor, "template", "variable.parameter.option", "meta.block");

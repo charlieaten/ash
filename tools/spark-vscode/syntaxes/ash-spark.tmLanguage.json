@@ -10,6 +10,9 @@
     }
   ],
   "injections": {
+    "L:source.ash-spark - meta.expression.ash-spark - string - comment - constant.other.symbol": {
+      "include": "#reactor-template-call"
+    },
     "L:meta.option.section.ash-spark meta.block.ash-spark - string - comment": {
       "match": "(?:^|(?<=[{;}]))[ \\t]*(action|argument|field)(?=[ \\t]+(?::\"(?:[^\"\\\\]|\\\\.)*\"|:?[a-z_][A-Za-z_0-9]*[?!]?)[ \\t]*(?:[;}#]|$))",
       "captures": {
@@ -640,6 +643,44 @@
         }
       },
       "patterns": [
+        {
+          "include": "#expression"
+        }
+      ]
+    },
+    "reactor-template-call": {
+      "name": "meta.call.ash-spark",
+      "contentName": "meta.reactor.template.ash-spark",
+      "begin": "(?<![A-Za-z_0-9.])(input|result|element)[ \\t]*(\\()",
+      "end": "\\)",
+      "beginCaptures": {
+        "1": {
+          "name": "support.function.ash-spark"
+        },
+        "2": {
+          "name": "punctuation.section.call.begin.ash-spark"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.section.call.end.ash-spark"
+        }
+      },
+      "patterns": [
+        {
+          "begin": "\\G(?!\\))",
+          "end": "[ \\t]*(?:((?::\"(?:[^\"\\\\]|\\\\.)*\"|:?[a-z_][A-Za-z_0-9]*[?!]?))(?=[ \\t]*(?:[,)]|#|$))|(?=[^ \\t#\\r\\n]))",
+          "endCaptures": {
+            "1": {
+              "name": "variable.other.reference.ash-spark"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#string-and-comment"
+            }
+          ]
+        },
         {
           "include": "#expression"
         }

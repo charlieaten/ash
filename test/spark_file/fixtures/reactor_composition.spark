@@ -57,3 +57,25 @@ reactor SparkExamples.Workflow.Payload {
     }
     return payload
 }
+
+reactor SparkExamples.Workflow.CountToThree {
+    input count
+
+    recurse advance, implementation("counter:step") {
+        argument count, input(count)
+        exit_condition implementation("counter:finished")
+        max_iterations 5
+        async? false
+    }
+    return advance
+}
+
+reactor SparkExamples.Workflow.Increment {
+    input count
+
+    step add_one {
+        argument count, input(count)
+        run implementation("counter:increment")
+    }
+    return add_one
+}

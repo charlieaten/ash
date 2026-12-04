@@ -62,9 +62,15 @@ defmodule Ash.SparkFile.WorkflowTest do
   test "generic actions call Reactors defined in the same batch" do
     fixture = Path.join([__DIR__, "fixtures", "reactor_composition.spark"])
 
+    bindings = %{
+      "counter:step" => SparkExamples.Workflow.Increment,
+      "counter:increment" => &__MODULE__.increment/1,
+      "counter:finished" => &__MODULE__.finished?/1
+    }
+
     modules =
       [{fixture, File.read!(fixture)}]
-      |> Ash.SparkFile.compile!()
+      |> Ash.SparkFile.compile!(bindings: bindings)
       |> Code.compile_string("generated_reactor_composition.ex")
 
     on_exit(fn ->
@@ -81,6 +87,15 @@ defmodule Ash.SparkFile.WorkflowTest do
 
     assert {:ok, %{title: "Spark", state: :published}} =
              Reactor.run(SparkExamples.Workflow.Repeat, %{title: "Spark"})
+
+    assert {:ok, %{count: 3}} =
+             Reactor.run(SparkExamples.Workflow.CountToThree, %{count: 0})
+
+    assert {:ok, %{count: 5}} =
+             Reactor.run(SparkExamples.Workflow.CountToThree, %{count: 4})
+
+    assert {:ok, %{count: 0}} =
+             Reactor.run(SparkExamples.Workflow.CountToThree, %{count: -5})
 
     publisher = SparkExamples.Workflow.Publisher
 
@@ -111,6 +126,8 @@ defmodule Ash.SparkFile.WorkflowTest do
 
   def article_origin, do: "editor"
   def preview(input, _context), do: {:ok, "Preview: #{input.arguments.title}"}
+  def increment(%{count: count}), do: {:ok, %{count: count + 1}}
+  def finished?(%{count: count}), do: count >= 3
 
   def validate_title(changeset, _context) do
     if String.match?(Ash.Changeset.get_attribute(changeset, :title) || "", ~r/\p{L}/u) do
