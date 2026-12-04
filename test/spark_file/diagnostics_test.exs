@@ -128,6 +128,33 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            ] = Diagnostics.check([{"section.spark", source}])
   end
 
+  test "GraphQL declarations preserve diagnostics in other sections of the same resource" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.GraphqlPost do
+      storage embedded
+      graphql type: Post
+      attributes do
+        attribute title, string, pubic?: true
+        attribute content, string, requred?: false
+      end
+    end
+    """
+
+    assert [
+             %{
+               line: 6,
+               column: 29,
+               message: "Unknown option 'pubic?' on the 'attribute' declaration"
+             },
+             %{
+               line: 7,
+               column: 31,
+               message: "Unknown option 'requred?' on the 'attribute' declaration"
+             }
+           ] = Diagnostics.check([{"graphql.spark", source}])
+  end
+
   test "native Ash errors point back to the affected Spark entry" do
     source = """
     spark 1

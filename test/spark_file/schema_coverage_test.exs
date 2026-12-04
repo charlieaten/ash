@@ -41,7 +41,7 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
             entity(entity, form, argument_form)
           end
 
-        assert_converts(unquote(scope), declarations ++ patches)
+        assert_converts(unquote(scope), declarations ++ patches, form)
       end
     end
   end
@@ -336,9 +336,9 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
     Enum.flat_map(sections, fn section -> [section.name | sections(section.sections)] end)
   end
 
-  defp assert_converts(scope, declarations) do
+  defp assert_converts(scope, declarations, form) do
     prefix = if scope == "resource", do: "domain Scope\n", else: ""
-    source = "spark 1\n#{scope} Surface do\n#{prefix}#{render(declarations)}\nend"
+    source = "spark 1\n#{scope} Surface do\n#{prefix}#{render(declarations, form)}\nend"
 
     sources = [{"schema.spark", source}]
     generated = Ash.SparkFile.compile!(sources)
@@ -346,8 +346,16 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
 
     [_use | body] = generated |> Code.string_to_quoted!() |> module_body()
 
-    assert Enum.map(body, &shape/1) == declarations
+    assert Enum.map(body, &shape/1) == Enum.map(declarations, &expected/1)
   end
+
+  defp expected({:section, name, options, children}),
+    do: {name, [], options ++ Enum.map(children, &expected/1)}
+
+  defp expected({name, args, children}) when is_list(children),
+    do: {name, args, Enum.map(children, &expected/1)}
+
+  defp expected(declaration), do: declaration
 
   defp module_body({:__block__, _, definitions}) do
     definitions
@@ -361,13 +369,17 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
   defp module_body({:defmodule, _, [_module, [do: {:__block__, _, body}]]}), do: body
 
   defp section(section, form, argument_form),
-    do: {section.name, [], section_children(section, form, argument_form)}
+    do:
+      {:section, section.name, options(section.schema),
+       section_members(section, form, argument_form)}
 
-  defp section_children(section, form, argument_form) do
-    options(section.schema) ++
+  defp section_children(section, form, argument_form),
+    do: options(section.schema) ++ section_members(section, form, argument_form)
+
+  defp section_members(section, form, argument_form),
+    do:
       Enum.map(section.entities, &entity(&1, form, argument_form)) ++
-      Enum.map(section.sections, &section(&1, form, argument_form))
-  end
+        Enum.map(section.sections, &section(&1, form, argument_form))
 
   defp arguments(entity, :all), do: entity.args
   defp arguments(entity, :required), do: Enum.filter(entity.args, &is_atom/1)
@@ -400,11 +412,26 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
   defp argument_name(name), do: name
   defp options(schema), do: Enum.map(schema, fn {name, _} -> {name, [:sample], nil} end)
 
-  defp render(declarations) do
-    Enum.map_join(declarations, "\n", fn {name, args, children} ->
-      header = Enum.join([name | Enum.map(args, &render_argument/1)], " ")
-      if is_nil(children), do: header, else: "#{header} do\n#{render(children)}\nend"
-    end)
+  defp render(declarations, form), do: Enum.map_join(declarations, "\n", &render_node(&1, form))
+
+  defp render_node({:section, name, options, members}, form) do
+    {inline, block} =
+      case form do
+        :inline -> {options, []}
+        :block -> {[], options}
+        :mixed -> Enum.split(options, div(length(options) + 1, 2))
+      end
+
+    inline = Enum.map(inline, fn {key, [value], nil} -> {key, value} end)
+    args = if inline == [], do: [], else: [inline]
+    children = block ++ members
+    children = if inline != [] and children == [], do: nil, else: children
+    render_node({name, args, children}, form)
+  end
+
+  defp render_node({name, args, children}, form) do
+    header = Enum.join([name | Enum.map(args, &render_argument/1)], " ")
+    if is_nil(children), do: header, else: "#{header} do\n#{render(children, form)}\nend"
   end
 
   defp render_argument(options) when is_list(options) do

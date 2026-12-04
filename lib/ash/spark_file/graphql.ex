@@ -8,16 +8,23 @@ defmodule Ash.SparkFile.Graphql do
   import Ash.SparkFile, only: [error!: 2]
   alias Ash.SparkFile.{Declarations, Parser.Node}
 
-  def resource(node, bindings), do: emit(node, :resource, AshGraphql.Resource, bindings)
-  def domain(node, bindings), do: emit(node, :domain, AshGraphql.Domain, bindings)
+  def resource(node, bindings), do: emit(node, :resource, bindings)
+  def domain(node, bindings), do: emit(node, :domain, bindings)
 
-  defp emit(%Node{arguments: [], children: nodes} = node, scope, extension, bindings)
-       when is_list(nodes) do
-    node = %{node | children: Enum.map(nodes, &normalize(&1, scope))}
-    {extension, Declarations.emit_node(node, bindings)}
+  def extension(:resource), do: AshGraphql.Resource
+  def extension(:domain), do: AshGraphql.Domain
+  def extension(_), do: nil
+
+  defp emit(node, scope, bindings) do
+    case Declarations.inline_section_options(node) do
+      %Node{arguments: [], children: nodes} = node when is_list(nodes) ->
+        node = %{node | children: Enum.map(nodes, &normalize(&1, scope))}
+        {extension(scope), Declarations.emit_node(node, bindings)}
+
+      node ->
+        error!(node, "expected named graphql options or a graphql block")
+    end
   end
-
-  defp emit(node, _scope, _extension, _bindings), do: error!(node, "expected a graphql block")
 
   defp normalize(%Node{name: "type", arguments: [type]} = node, :resource)
        when is_binary(type),

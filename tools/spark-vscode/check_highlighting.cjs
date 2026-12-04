@@ -105,6 +105,7 @@ async function main() {
   expect(graphql, "SparkExamples.GraphQL.PostMutations", "support.type", "meta.list");
   expect(graphql, "resource", "storage.type.fragment");
   expect(graphql, "dsl", "keyword.control.section", "meta.block");
+  expect(graphql, "type", "variable.parameter.option", "meta.block");
   expect(graphql, "queries", "keyword.control.section", "meta.block");
   expect(graphql, "mutations", "keyword.control.section", "meta.block");
   expect(graphql, "post_by_id", "entity.name.function", "meta.block");

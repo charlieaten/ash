@@ -6,7 +6,7 @@ defmodule Ash.SparkFile.Declarations do
   @moduledoc false
 
   import Ash.SparkFile, only: [call: 2, error!: 2, module!: 2]
-  alias Ash.SparkFile.{Expression, Literal, Parser, Parser.Node, ResourceSyntax}
+  alias Ash.SparkFile.{Expression, Graphql, Literal, Parser, Parser.Node, ResourceSyntax}
   require Literal
 
   @implicit_extensions %{
@@ -54,12 +54,15 @@ defmodule Ash.SparkFile.Declarations do
     {sections, options}
   end
 
-  def emit(scope, sections, config, options) do
+  def emit(scope, sections, config, options, emitter_extensions) do
     host = Map.fetch!(@hosts, scope)
     available = Keyword.get(config.extensions, scope, [])
     fragments = expand_fragments(options[:fragments], scope, config.fragments)
     options = if fragments == [], do: options, else: Keyword.put(options, :fragments, fragments)
-    inherited = inherited_extensions(scope, fragments, config.fragments)
+
+    inherited =
+      inherited_extensions(scope, fragments, config.fragments) ++
+        configured_extensions(host, extensions: emitter_extensions)
 
     options =
       Enum.reduce(sections, options, fn declaration, options ->
@@ -111,9 +114,9 @@ defmodule Ash.SparkFile.Declarations do
     end)
   end
 
-  defp inline_section_options(%Node{arguments: []} = node), do: node
+  def inline_section_options(%Node{arguments: []} = node), do: node
 
-  defp inline_section_options(%Node{} = node) do
+  def inline_section_options(%Node{} = node) do
     if Enum.all?(node.arguments, fn
          {:option, key, _} -> option_key(key) != "do"
          _ -> false
@@ -301,7 +304,7 @@ defmodule Ash.SparkFile.Declarations do
       candidates =
         active_extensions(scope, host, []) ++
           Enum.map(Map.get(@implicit_extensions, scope, []), &elem(&1, 0)) ++
-          Keyword.get(registered, scope, [])
+          List.wrap(Graphql.extension(scope)) ++ Keyword.get(registered, scope, [])
 
       candidates
       |> Enum.filter(&extension_module?/1)
@@ -521,7 +524,7 @@ defmodule Ash.SparkFile.Declarations do
   def fragment_extensions(scope, options) do
     @hosts
     |> Map.fetch!(scope)
-    |> fragment_option_extensions(options)
+    |> configured_extensions(options)
   end
 
   def inherited_extensions(scope, fragments, known) do
@@ -540,7 +543,7 @@ defmodule Ash.SparkFile.Declarations do
 
   defp loaded_fragment_extensions(module, host) do
     if loaded_fragment?(module, host) do
-      fragment_option_extensions(host, module.opts())
+      configured_extensions(host, module.opts())
     else
       []
     end
@@ -551,7 +554,7 @@ defmodule Ash.SparkFile.Declarations do
       function_exported?(module, :opts, 0) && module.opts()[:of] == host
   end
 
-  defp fragment_option_extensions(host, options) do
+  defp configured_extensions(host, options) do
     host
     |> option_extensions(options, [])
     |> Enum.flat_map(fn extension ->

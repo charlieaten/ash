@@ -13,7 +13,12 @@ defmodule Ash.SparkFileTest do
       schema: [index: [type: :atom, required: true]]
     }
 
-    use Spark.Dsl.Extension, sections: [@search]
+    @search_results %Spark.Dsl.Section{
+      name: :search_results,
+      schema: [limit: [type: :pos_integer, required: true]]
+    }
+
+    use Spark.Dsl.Extension, sections: [@search, @search_results]
   end
 
   @post """
@@ -157,7 +162,10 @@ defmodule Ash.SparkFileTest do
     source = """
     spark 1
     domain Ash.SparkFileTest.Search {
-        dsl { search { index title } }
+        dsl {
+            search { index title }
+            search_results limit: 30
+        }
     }
     """
 
@@ -170,6 +178,7 @@ defmodule Ash.SparkFileTest do
     on_exit(fn -> unload_modules(modules) end)
 
     assert Spark.Dsl.Extension.get_opt(Ash.SparkFileTest.Search, [:search], :index) == :title
+    assert Spark.Dsl.Extension.get_opt(Ash.SparkFileTest.Search, [:search_results], :limit) == 30
   end
 
   test "duplicate extension sections are rejected across the DSL wrapper" do
