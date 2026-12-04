@@ -75,6 +75,9 @@ defmodule Ash.SparkFile.LiteralTest do
     assert record.magic == <<0, 255, 65>>
     assert record.matches_magic
     assert record.enabled_flag
+
+    with_context = Ash.load!(record, :context_range, context: %{context: %{range: 42}})
+    assert with_context.context_range == 43
     assert record.checkpoints == [{"draft", 1}]
     assert record.external_id == " AbC "
     assert record.extra["external-id"] == "string key"

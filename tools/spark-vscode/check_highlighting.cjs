@@ -139,6 +139,19 @@ async function main() {
   expect(description, String.raw`\"`, "constant.character.escape");
 
   expect("expr(actor.settings.region)", "settings", "variable.other.property", "meta.call");
+  expect("expr(actor.context.range)", "actor", "variable.language", "meta.call");
+  expect("expr(actor.context.range)", "context", "variable.other.property", "meta.call");
+  expect("expr(actor.context.range)", "range", "variable.other.property", "meta.call");
+  expect("expr(range.read)", "range", "variable.other.property", "meta.call");
+  expect("expr(range.read)", "read", "variable.other.property", "meta.call");
+  expect("expr(record.enabled!=true)", "!=", "keyword.operator", "meta.call");
+  expect("expr(actor.\n  range)", "actor", "variable.language", "meta.relationship.path");
+  expect("expr(actor.\n  context.range)", "context", "variable.other.property", "meta.relationship.path");
+  expect("expr(actor.\n  context.\n  range)", "context", "variable.other.property", "meta.relationship.path");
+  expect("expr(range.\n  read)", "range", "variable.other.property", "meta.relationship.path");
+  expect("expr(range.\n  enabled!=true)", "!=", "keyword.operator", "meta.call");
+  expect(literals, "context", "variable.other.property", "meta.relationship.path");
+  expect(literals, "range", "variable.other.property", "meta.relationship.path");
   expect("expr(1 < 2 && not false || true)", "&&", "keyword.operator", "meta.call");
   expect("expr(1 < 2 && not false || true)", "||", "keyword.operator", "meta.call");
 

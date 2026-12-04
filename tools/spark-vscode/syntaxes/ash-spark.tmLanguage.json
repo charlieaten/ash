@@ -124,13 +124,10 @@
           "include": "#continued-module"
         },
         {
-          "include": "#tokens"
-        },
-        {
           "include": "#continued-path"
         },
         {
-          "include": "#path"
+          "include": "#tokens"
         }
       ]
     },
@@ -164,13 +161,10 @@
           "include": "#continued-module"
         },
         {
-          "include": "#tokens"
-        },
-        {
           "include": "#continued-path"
         },
         {
-          "include": "#path"
+          "include": "#tokens"
         }
       ]
     },
@@ -571,6 +565,12 @@
           "name": "constant.other.symbol.ash-spark"
         },
         {
+          "include": "#scope-root"
+        },
+        {
+          "include": "#path"
+        },
+        {
           "match": "\\b(?:spark|resource|domain|typed_struct|signals|reactor|fragment|enum|new_type|for|external|storage|belongs_to|has_one|has_many|many_to_many|identity|defaults|accept|accepts|argument|attribute|create|read|update|destroy|action|policy|bypass|policy_group|authorize_if|authorize_unless|forbid_if|forbid_unless|primary|primary_key|required|timestamps|change|validate|prepare|calculate|pagination)\\b",
           "name": "keyword.control.ash-spark"
         },
@@ -581,10 +581,6 @@
         {
           "match": "\\b(?:true|false|nil)\\b",
           "name": "constant.language.ash-spark"
-        },
-        {
-          "match": "\\b(?:actor|arg|context)(?=\\.)",
-          "name": "variable.language.ash-spark"
         },
         {
           "match": "\\b[A-Z][A-Za-z_0-9]*(?:\\.[A-Z][A-Za-z_0-9]*)*\\b",
@@ -601,26 +597,37 @@
         {
           "match": "[,.;:]",
           "name": "punctuation.separator.ash-spark"
+        },
+        {
+          "match": "\\b[a-z_][A-Za-z_0-9]*[?!](?![=A-Za-z_0-9])",
+          "name": "variable.other.property.ash-spark"
         }
       ]
     },
     "continued-path": {
       "name": "meta.relationship.path.ash-spark",
-      "begin": "\\b([a-z_][A-Za-z_0-9]*(?:\\.[a-z_][A-Za-z_0-9]*)*)(\\.)(?=[ \\t]*(?:#|$))",
-      "end": "\\b([a-z_][A-Za-z_0-9]*[?!]?)(?![A-Za-z_0-9?!]|[ \\t]*[.(])|(?=\\b[a-z_][A-Za-z_0-9]*[?!]?[ \\t]*\\(|[^A-Za-z_ \\t\\r\\n.#])",
+      "begin": "\\b(?:(actor|arg|context)|([a-z_][A-Za-z_0-9]*(?:\\.[a-z_][A-Za-z_0-9]*)*))(\\.)(?=[ \\t]*(?:#|$))",
+      "end": "\\b([a-z_][A-Za-z_0-9]*(?:[?!](?!=))?)(?![A-Za-z_0-9]|[?!](?!=)|[ \\t]*[.(])|(?=\\b[a-z_][A-Za-z_0-9]*[?!]?[ \\t]*\\(|[^A-Za-z_ \\t\\r\\n.#])",
       "beginCaptures": {
         "1": {
+          "name": "variable.language.ash-spark"
+        },
+        "2": {
           "name": "variable.other.property.ash-spark",
           "patterns": [
+            {
+              "include": "#scope-root"
+            },
             {
               "include": "#path"
             },
             {
-              "include": "#tokens"
+              "match": "\\.",
+              "name": "punctuation.separator.ash-spark"
             }
           ]
         },
-        "2": {
+        "3": {
           "name": "punctuation.separator.ash-spark"
         }
       },
@@ -644,7 +651,7 @@
     "path": {
       "patterns": [
         {
-          "match": "\\b[a-z_][A-Za-z_0-9]*(?=\\.[a-z_])|(?<=\\.)[a-z_][A-Za-z_0-9]*[?!]?|\\b[a-z_][A-Za-z_0-9]*[?!](?![=A-Za-z_0-9])",
+          "match": "\\b[a-z_][A-Za-z_0-9]*(?=\\.(?:[a-z_]|[ \\t]*(?:#|$)))|(?<=\\.)[a-z_][A-Za-z_0-9]*(?:[?!](?!=))?",
           "name": "variable.other.property.ash-spark"
         }
       ]
@@ -682,6 +689,10 @@
           "include": "#string-and-comment"
         }
       ]
+    },
+    "scope-root": {
+      "match": "(?<![A-Za-z_0-9.])(?:actor|arg|context)(?=\\.)",
+      "name": "variable.language.ash-spark"
     }
   }
 }

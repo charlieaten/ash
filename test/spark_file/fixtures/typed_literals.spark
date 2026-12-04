@@ -77,6 +77,9 @@ resource SparkExamples.Literals.Entry
             |> string_downcase()
         )
         calculate enabled_flag, boolean, expr(enabled?)
+        calculate context_range, integer, expr(context.context.
+            range + 1
+        )
         calculate matches_magic, boolean, expr(magic == bytes(0, 255, 65))
         calculate rounded, float, expr(1e2 * rate)
         calculate tomorrow, date, expr(expires + duration(day: 1))
