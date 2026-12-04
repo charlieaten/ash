@@ -13,7 +13,7 @@ defmodule Ash.SparkFile.RelationshipsTest do
     @impl true
     def load(posts, opts, context) do
       post_ids = Enum.map(posts, & &1.id)
-      max_position = Keyword.fetch!(opts, :max_position)
+      max_position = context.actor[:max_position] || Keyword.fetch!(opts, :max_position)
 
       query =
         Ash.Query.filter(
@@ -113,15 +113,43 @@ defmodule Ash.SparkFile.RelationshipsTest do
     assert [
              %{
                priority_post_tags: [%{tag_id: ^zebra_id}],
-               first_two_post_tags: [%{tag_id: ^apple_id}, %{tag_id: ^zebra_id}]
+               first_two_post_tags: [%{tag_id: ^apple_id}, %{tag_id: ^zebra_id}],
+               priority_tags: [%{label: "Zebra"}],
+               manual_linked_rows: [%{tag_id: ^zebra_id}]
              },
              %{
                priority_post_tags: [%{tag_id: ^apple_id}],
-               first_two_post_tags: [%{tag_id: ^apple_id}]
+               first_two_post_tags: [%{tag_id: ^apple_id}],
+               priority_tags: [%{label: "Apple"}],
+               manual_linked_rows: [%{tag_id: ^apple_id}]
              },
-             %{priority_post_tags: [], first_two_post_tags: []}
+             %{
+               priority_post_tags: [],
+               first_two_post_tags: [],
+               priority_tags: [],
+               manual_linked_rows: []
+             }
            ] =
-             Ash.load!([post, other_post, empty_post], [:priority_post_tags, :first_two_post_tags])
+             Ash.load!([post, other_post, empty_post], [
+               :priority_post_tags,
+               :first_two_post_tags,
+               :priority_tags,
+               :manual_linked_rows
+             ])
+  end
+
+  test "manual through steps pass the read actor to the host callback" do
+    post = Ash.create!(SparkExamples.OrderedTags.Post)
+    tag = Ash.create!(SparkExamples.OrderedTags.Tag, %{label: "Private"})
+
+    Ash.create!(SparkExamples.OrderedTags.PostTag, %{
+      post_id: post.id,
+      tag_id: tag.id,
+      position: 1
+    })
+
+    assert %{priority_tags: [], manual_linked_rows: []} =
+             Ash.load!(post, [:priority_tags, :manual_linked_rows], actor: %{max_position: 0})
   end
 
   test "identity lookup creates and removes join records through the declared update" do

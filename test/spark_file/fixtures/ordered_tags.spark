@@ -32,6 +32,8 @@ resource SparkExamples.OrderedTags.Post do
             manual implementation("posts:first-two-tags")
             sort [position: :desc]
         end
+        has_many priority_tags, SparkExamples.OrderedTags.Tag, through: priority_post_tags.tag
+        has_many manual_linked_rows, SparkExamples.OrderedTags.PostTag, through: priority_post_tags
         has_many first_post_tags, SparkExamples.OrderedTags.PostTag do
             filter where(position != 2, or_where(position == 1, position in [2, 3]))
         end

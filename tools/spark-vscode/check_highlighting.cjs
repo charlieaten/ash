@@ -768,6 +768,7 @@ resource App.Next {}`;
   expect(tags, "posts:first-two-tags", "variable.other.binding", "meta.call.binding");
   expect(tags, "max_position", "variable.parameter.option", "meta.list");
   expect(tags, "priority_post_tags", "variable.other.property", "meta.block");
+  expect(tags, "priority_post_tags", "variable.other.property", "meta.relationship.path");
   expect(tags, "where", "support.function.expression", "meta.call");
   expect(tags, "or_where", "support.function.expression", "meta.call");
   expect(tags, "calc", "support.function.expression", "meta.call");

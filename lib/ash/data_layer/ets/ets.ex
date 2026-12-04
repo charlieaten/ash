@@ -603,6 +603,15 @@ defmodule Ash.DataLayer.Ets do
         query,
         root_data,
         _destination_resource,
+        [{_source_query, _, _, %{manual: {_, _}}} | _] = path
+      ) do
+    run_through_path(query, root_data, path)
+  end
+
+  def run_query_with_lateral_join(
+        query,
+        root_data,
+        _destination_resource,
         [
           {source_query, source_attribute, destination_attribute, relationship}
         ]
@@ -741,80 +750,59 @@ defmodule Ash.DataLayer.Ets do
     end
   end
 
-  # A through path: each step after the first is read once per record it is reached from, so
-  # that `parent/1` in its query refers to that record.
-  def run_query_with_lateral_join(query, root_data, _destination_resource, [
-        {source_query, source_attribute, destination_attribute, relationship} | [_ | _] = rest
-      ]) do
+  def run_query_with_lateral_join(query, root_data, _destination_resource, [_, _ | _] = path) do
+    run_through_path(query, root_data, path)
+  end
+
+  # Each step after the first is read once per record it is reached from,
+  # so that `parent/1` refers to that record.
+  defp run_through_path(query, root_data, [
+         {source_query, source_attribute, _, first_hop} | rest
+       ]) do
     primary_key = Ash.Resource.Info.primary_key(source_query.resource)
 
-    source_query
-    |> lateral_join_source(root_data, source_attribute, query.domain)
-    |> case do
-      {:error, error} ->
-        {:error, error}
+    with {:ok, root_data} <-
+           lateral_join_source(source_query, root_data, source_attribute, query.domain) do
+      Enum.reduce_while(root_data, {:ok, []}, fn parent, {:ok, results} ->
+        with {:ok, records, last_hop} <-
+               follow_through_path(rest, [parent], first_hop, query.domain),
+             {:ok, filter} <- through_destination_filter(query, records, last_hop),
+             {:ok, new_results} <- run_query(%{query | filter: filter}, first_hop.source, parent) do
+          new_results =
+            Enum.map(
+              new_results,
+              &Map.put(&1, :__lateral_join_source__, Map.take(parent, primary_key))
+            )
 
-      {:ok, root_data} ->
-        Enum.reduce_while(root_data, {:ok, []}, fn parent, {:ok, results} ->
-          rest
-          |> follow_through_path(
-            [parent],
-            source_attribute,
-            destination_attribute,
-            query.domain
-          )
-          |> case do
-            {:ok, records, source_attribute, destination_attribute} ->
-              values =
-                records
-                |> Enum.map(&Map.get(&1, source_attribute))
-                |> Enum.reject(&is_nil/1)
-                |> Enum.uniq()
-
-              new_filter =
-                if is_nil(query.filter) do
-                  Ash.Filter.parse!(query.resource, [{destination_attribute, [in: values]}])
-                else
-                  Ash.Filter.add_to_filter!(query.filter, [{destination_attribute, [in: values]}])
-                end
-
-              case run_query(%{query | filter: new_filter}, relationship.source, parent) do
-                {:ok, new_results} ->
-                  new_results =
-                    Enum.map(
-                      new_results,
-                      &Map.put(&1, :__lateral_join_source__, Map.take(parent, primary_key))
-                    )
-
-                  {:cont, {:ok, new_results ++ results}}
-
-                {:error, error} ->
-                  {:halt, {:error, error}}
-              end
-
-            {:error, error} ->
-              {:halt, {:error, error}}
-          end
-        end)
+          {:cont, {:ok, new_results ++ results}}
+        else
+          {:error, error} -> {:halt, {:error, error}}
+        end
+      end)
     end
   end
 
-  defp follow_through_path([], records, source_attribute, destination_attribute, _domain) do
-    {:ok, records, source_attribute, destination_attribute}
+  defp follow_through_path([], records, hop, _domain), do: {:ok, records, hop}
+
+  defp follow_through_path([{query, _, _, next_hop} | rest], records, hop, domain) do
+    with {:ok, through_data} <- read_through_step(records, hop, query, domain) do
+      primary_key = Ash.Resource.Info.primary_key(query.resource)
+      records = Enum.uniq_by(through_data, &Map.take(&1, primary_key))
+      follow_through_path(rest, records, next_hop, domain)
+    end
   end
 
-  defp follow_through_path(
-         [{through_query, next_source_attribute, next_destination_attribute, _} | rest],
-         records,
-         source_attribute,
-         destination_attribute,
-         domain
-       ) do
-    records
-    |> Enum.reduce_while({:ok, []}, fn record, {:ok, acc} ->
-      through_query
+  defp read_through_step(records, %{manual: {_, _}} = hop, query, _domain) do
+    load_manual_through_step(records, hop, query)
+  end
+
+  defp read_through_step(records, hop, query, domain) do
+    Enum.reduce_while(records, {:ok, []}, fn record, {:ok, acc} ->
+      query
       |> resolve_parent(record)
-      |> Ash.Query.filter(^ref(destination_attribute) == ^Map.get(record, source_attribute))
+      |> Ash.Query.filter(
+        ^ref(hop.destination_attribute) == ^Map.get(record, hop.source_attribute)
+      )
       |> Ash.Query.set_context(%{private: %{internal?: true}})
       |> Ash.Query.set_domain(domain)
       |> Ash.read(authorize?: false)
@@ -823,20 +811,50 @@ defmodule Ash.DataLayer.Ets do
         {:error, error} -> {:halt, {:error, error}}
       end
     end)
-    |> case do
-      {:ok, through_data} ->
-        primary_key = Ash.Resource.Info.primary_key(through_query.resource)
+  end
 
-        follow_through_path(
-          rest,
-          Enum.uniq_by(through_data, &Map.take(&1, primary_key)),
-          next_source_attribute,
-          next_destination_attribute,
-          domain
-        )
+  defp through_destination_filter(query, records, %{manual: {_, _}} = hop) do
+    with {:ok, related} <- load_manual_through_step(records, hop, query) do
+      case {related, Ash.Resource.Info.primary_key(query.resource)} do
+        {[], _} ->
+          through_filter(query, false)
 
-      {:error, error} ->
-        {:error, error}
+        {_, []} ->
+          {:error,
+           "A through path ending in a manual relationship requires a destination primary key"}
+
+        {related, primary_key} ->
+          through_filter(query, or: Enum.map(related, &Map.take(&1, primary_key)))
+      end
+    end
+  end
+
+  defp through_destination_filter(query, records, hop) do
+    values =
+      records
+      |> Enum.map(&Map.get(&1, hop.source_attribute))
+      |> Enum.reject(&is_nil/1)
+      |> Enum.uniq()
+
+    through_filter(query, [{hop.destination_attribute, [in: values]}])
+  end
+
+  defp through_filter(%{filter: nil, resource: resource}, filter),
+    do: Ash.Filter.parse(resource, filter)
+
+  defp through_filter(query, filter), do: Ash.Filter.add_to_filter(query.filter, filter)
+
+  defp load_manual_through_step(records, hop, query) do
+    scope = Map.merge(query.context, query.context[:private] || %{})
+
+    opts =
+      Ash.Scope.to_opts(scope,
+        domain: Ash.Resource.Info.domain(hop.source) || query.domain,
+        tenant: query.tenant
+      )
+
+    with {:ok, loaded} <- Ash.load(records, [hop.name], opts) do
+      {:ok, Enum.flat_map(loaded, &List.wrap(Map.fetch!(&1, hop.name)))}
     end
   end
 
