@@ -29,8 +29,8 @@ resources, actions, relationship names, and multiline policy expressions.
 Run **Ash Spark: Check syntax highlighting** in the same workspace. The check
 uses the installed editor's TextMate and Oniguruma libraries. It tests the
 comment-like, field-policy, typed-literal, embedded-resource, temporal, Reactor,
-domain-interface, external-domain, multitenancy, relationship, and extension
-fragment fixtures compiled by Ash.
+domain-interface, external-domain, multitenancy, relationship, signal-publication,
+and extension fragment fixtures compiled by Ash.
 It also checks multiline expressions and recovery to resource declarations after
 nested calls. Ash’s schema coverage test checks the grammar’s section, type alias,
 and named entity scopes against the bundled DSL schemas. Outside the workspace,

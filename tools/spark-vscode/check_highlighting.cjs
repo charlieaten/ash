@@ -41,6 +41,8 @@ async function main() {
 
   const temporal = fs.readFileSync(path.join(fixtures, "temporal.spark"), "utf8");
 
+  const publications = fs.readFileSync(path.join(fixtures, "signal_publications.spark"), "utf8");
+
   const reactor = fs.readFileSync(path.join(fixtures, "reactor_composition.spark"), "utf8");
 
   const policyFields = fs.readFileSync(path.join(fixtures, "policy_fields.spark"), "utf8");
@@ -351,6 +353,20 @@ async function main() {
   expect(temporal, "recorded_at", "variable.parameter.option", "meta.block");
   expect(temporal, "now", "support.function", "meta.call");
 
+  expect(publications, "SparkExamples.Workflow.Events", "entity.name.type");
+  expect(publications, "pub_sub", "keyword.control.section", "meta.block");
+  expect(publications, "signals_in", "keyword.control.section", "meta.block");
+  expect(publications, "pipe_through", "keyword.declaration", "meta.block");
+  expect(publications, "publish", "keyword.declaration", "meta.block");
+  expect(publications, "publish_all", "keyword.declaration", "meta.block");
+  expect(publications, "created", "string.quoted.double", "meta.block");
+  expect(publications, "emit", "keyword.declaration", "meta.block");
+  expect(publications, "from", "keyword.declaration", "meta.block");
+  expect(publications, "on", "keyword.declaration", "meta.block");
+  expect(publications, "published", "variable.function", "meta.block");
+  expect('emit App.Signals, :"post-created"', ':"post-created"', "variable.function");
+  expect('on :"post-created", record', "record", "entity.name.function");
+
   expect(reactor, "input", "keyword.declaration", "meta.block");
   expect(reactor, "headline", "variable.other.property", "meta.block");
   expect(reactor, "build_payload", "entity.name.function", "meta.block");
@@ -448,7 +464,7 @@ async function main() {
   expect(inheritedExtensions, "Ash.SparkFile.DeclarationsTest.ExternalRankingFragment", "support.type", "meta.list");
 
   for (const fixture of [
-    commentLike, literals, embeddedTypes, temporal, reactor, policyFields, interfaces, tenants, externalDomain, tags, extensionFragments, inheritedExtensions,
+    commentLike, literals, embeddedTypes, temporal, reactor, publications, policyFields, interfaces, tenants, externalDomain, tags, extensionFragments, inheritedExtensions,
   ]) {
     assert.equal(tokenize(fixture).ruleStack.depth, 1, "Expected fixture to finish at the root scope");
     checks++;

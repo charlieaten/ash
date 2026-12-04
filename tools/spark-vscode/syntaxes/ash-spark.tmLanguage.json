@@ -294,6 +294,42 @@
           }
         },
         {
+          "match": "(?:^|(?<=[{;}]))[ \\t]*(emit)[ \\t]+([A-Z][A-Za-z_0-9]*(?:\\.[A-Z][A-Za-z_0-9]*)*)(?:[ \\t]*,[ \\t]*|[ \\t]+)((?::\"(?:[^\"\\\\]|\\\\.)*\"|:?[a-z_][A-Za-z_0-9]*[?!]?)(?![A-Za-z_0-9?!:.]))",
+          "captures": {
+            "1": {
+              "name": "keyword.declaration.ash-spark"
+            },
+            "2": {
+              "name": "support.type.ash-spark"
+            },
+            "3": {
+              "name": "variable.function.ash-spark"
+            }
+          }
+        },
+        {
+          "match": "(?:^|(?<=[{;}]))[ \\t]*(on)[ \\t]+((?::\"(?:[^\"\\\\]|\\\\.)*\"|:?[a-z_][A-Za-z_0-9]*[?!]?)(?![A-Za-z_0-9?!:.]))(?:[ \\t]*,[ \\t]*|[ \\t]+)((?::\"(?:[^\"\\\\]|\\\\.)*\"|:?[a-z_][A-Za-z_0-9]*[?!]?)(?![A-Za-z_0-9?!:.]))",
+          "captures": {
+            "1": {
+              "name": "keyword.declaration.ash-spark"
+            },
+            "2": {
+              "name": "variable.function.ash-spark"
+            },
+            "3": {
+              "name": "entity.name.function.ash-spark"
+            }
+          }
+        },
+        {
+          "match": "(?:^|(?<=[{;}]))[ \\t]*(emit|from|on|pipe_through|publish|publish_all)(?=[ \\t]+[^ \\t;{}#])",
+          "captures": {
+            "1": {
+              "name": "keyword.declaration.ash-spark"
+            }
+          }
+        },
+        {
           "match": "(?:^|(?<=[{;}]))[ \\t]*(spark|resource|domain|reactor|fragment|enum|new_type|storage|change|validate|prepare|join_filter|policy_group|field_policy|field_policy_bypass|authorize_if|authorize_unless|forbid_if|forbid_unless)(?=[ \\t]+[^ \\t;{}#])",
           "captures": {
             "1": {
