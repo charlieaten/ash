@@ -33,8 +33,8 @@ defmodule Ash.SparkFile.ExpressionTest do
                   points not in [0, 1] => "middle",
                   true => "low"
               ))
-              calculate adjusted, integer, expr(fragment(implementation(increment), points))
-              calculate threshold, integer, expr(lazy(implementation(threshold)))
+              calculate adjusted, integer, expr(fragment(implementation("scores:increment"), points))
+              calculate threshold, integer, expr(lazy(implementation("scores:threshold")))
               calculate value_map, map, expr(%{"score" => points, label: band})
               calculate score_from_map, integer, expr(value_map["score"])
               calculate scale, integer, expr(points * arg.factor) {
@@ -101,8 +101,8 @@ defmodule Ash.SparkFile.ExpressionTest do
 
   defp load_score! do
     bindings = %{
-      "increment" => &__MODULE__.increment/1,
-      "threshold" => {__MODULE__, :threshold, []}
+      "scores:increment" => &__MODULE__.increment/1,
+      "scores:threshold" => {__MODULE__, :threshold, []}
     }
 
     modules =

@@ -84,11 +84,15 @@ defmodule Ash.SparkFile.Parser do
     declarations(rest, file, block_line, [node | nodes])
   end
 
-  defp block([{"{", line} | rest], file), do: declarations(rest, file, line, [])
-  defp block(rest, _file), do: {nil, rest}
+  defp block(tokens, file) do
+    case skip_lines(tokens) do
+      [{"{", line} | rest] -> declarations(rest, file, line, [])
+      _ -> {nil, tokens}
+    end
+  end
 
   defp arguments([{",", _} | rest], file, [_ | _] = arguments),
-    do: arguments(rest, file, arguments)
+    do: arguments(skip_lines(rest), file, arguments)
 
   defp arguments([{value, _} | _] = rest, _file, arguments)
        when value in [:end_line, ";", "{", "}"],

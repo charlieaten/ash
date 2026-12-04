@@ -238,8 +238,11 @@ defmodule Ash.SparkFile.Declarations do
   defp value!({:call, "struct", _}, node, _bindings),
     do: error!(node, "expected struct(ModuleName, %{fields})")
 
-  defp value!({:call, "implementation", [{:reference, [name]}]}, node, bindings),
-    do: Expression.binding!(name, node, bindings)
+  defp value!({:call, "implementation", [argument]}, node, bindings),
+    do: Expression.binding!(argument, node, bindings)
+
+  defp value!({:call, "implementation", _}, node, _bindings),
+    do: error!(node, "expected implementation(name) with one binding name")
 
   defp value!({:call, name, args}, node, bindings) do
     {positional, options} =

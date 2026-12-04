@@ -110,7 +110,7 @@ defmodule Ash.SparkFile.DeclarationsTest do
             create publish accepts [title] {
                 primary
                 validate present(title)
-                change implementation(stamp)
+                change implementation("posts:stamp")
             }
             read list {
                 primary? true
@@ -132,7 +132,7 @@ defmodule Ash.SparkFile.DeclarationsTest do
 
     modules =
       [{"native.spark", source}]
-      |> Ash.SparkFile.compile!(bindings: %{"stamp" => Stamp})
+      |> Ash.SparkFile.compile!(bindings: %{"posts:stamp" => Stamp})
       |> Code.compile_string("generated_native.ex")
 
     on_exit(fn ->

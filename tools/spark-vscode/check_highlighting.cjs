@@ -34,15 +34,15 @@ async function main() {
   });
 
   const grammar = await registry.loadGrammar("source.ash-spark");
-  const fixture = fs.readFileSync(
-    path.join(__dirname, "..", "..", "test", "spark_file", "fixtures", "comment_like.spark"), "utf8"
-  );
+  const fixtures = path.join(__dirname, "..", "..", "test", "spark_file", "fixtures");
+  const commentLike = fs.readFileSync(path.join(fixtures, "comment_like.spark"), "utf8");
+  const literals = fs.readFileSync(path.join(fixtures, "typed_literals.spark"), "utf8");
 
   let checks = 0;
 
   function tokenize(source) {
     let ruleStack;
-    return source.split("\n").flatMap(line => {
+    const tokens = source.split("\n").flatMap(line => {
       const result = grammar.tokenizeLine(line, ruleStack);
       ruleStack = result.ruleStack;
       return result.tokens.map(token => ({
@@ -50,11 +50,12 @@ async function main() {
         scopes: token.scopes,
       }));
     });
+    return {tokens, ruleStack};
   }
 
   function expect(source, text, scope, context) {
     const expected = scope + ".ash-spark";
-    const matches = tokenize(source).some(token =>
+    const matches = tokenize(source).tokens.some(token =>
       token.text === text &&
       token.scopes.at(-1) === expected &&
       (!context || token.scopes.includes(context + ".ash-spark"))
@@ -64,11 +65,11 @@ async function main() {
     checks++;
   }
 
-  expect(fixture, "SparkExamples.Reviews.CommentLike", "entity.name.type");
-  expect(fixture, "user", "variable.other.property");
-  expect(fixture, "create", "entity.name.function");
-  expect(fixture, ":active", "constant.other.symbol");
-  expect(fixture, "actor", "variable.language");
+  expect(commentLike, "SparkExamples.Reviews.CommentLike", "entity.name.type");
+  expect(commentLike, "user", "variable.other.property");
+  expect(commentLike, "create", "entity.name.function");
+  expect(commentLike, ":active", "constant.other.symbol");
+  expect(commentLike, "actor", "variable.language");
   expect("    ranking { threshold 10 }", "ranking", "entity.name.section");
   expect("    use_options { extensions [MyApp.Search] }", "use_options", "keyword.control.section");
   expect("    domain MyApp.Blog external", "external", "keyword.control");
@@ -113,12 +114,29 @@ async function main() {
     true => %"invalid only affects this line
   ))
   attributes { uuid_primary_key id }`;
-  const falseDeclarations = tokenize(nested).filter(token =>
+  const falseDeclarations = tokenize(nested).tokens.filter(token =>
     token.scopes.at(-1) === "entity.name.function.ash-spark"
   );
   assert.deepEqual(falseDeclarations, [], "Expressions must not highlight declaration names");
   checks++;
   expect(nested, "attributes", "keyword.control.section");
+
+  expect(literals, "attributes", "keyword.control.section", "meta.block");
+  expect(literals, "balance", "variable.other.property");
+  expect(literals, "constraints", "variable.parameter.option", "meta.block");
+  expect(literals, "microsecond", "variable.parameter.option", "meta.call");
+  expect(literals, "external-id", "constant.other.symbol", "meta.map");
+  expect(literals, "alternate_tag", "variable.other.property", "meta.block");
+  expect(literals, "# Keep the decimal type on its own line.", "comment.line.number-sign");
+
+  const binding = 'change implementation("posts:stamp")';
+  expect(binding, "implementation", "support.function.binding", "meta.call.binding");
+  expect(binding, "posts:stamp", "string.quoted.double", "meta.call.binding");
+
+  for (const fixture of [commentLike, literals]) {
+    assert.equal(tokenize(fixture).ruleStack.depth, 1, "Expected fixture to finish at the root scope");
+    checks++;
+  }
 
   console.log(`Spark syntax highlighting passed (${checks} scope checks).`);
 }

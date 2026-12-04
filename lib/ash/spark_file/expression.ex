@@ -76,9 +76,12 @@ defmodule Ash.SparkFile.Expression do
   defp emit({:call, "struct", _}, {node, _}),
     do: error!(node, "expected struct(ModuleName, %{fields})")
 
-  defp emit({:call, "implementation", [{:reference, [name]}]}, {node, bindings}) do
-    call(:^, [binding!(name, node, bindings)])
+  defp emit({:call, "implementation", [argument]}, {node, bindings}) do
+    call(:^, [binding!(argument, node, bindings)])
   end
+
+  defp emit({:call, "implementation", _}, {node, _}),
+    do: error!(node, "expected implementation(name) with one binding name")
 
   defp emit({:call, name, arguments}, {node, _}) when Literal.is_constructor(name),
     do: call(:^, [Literal.emit!(name, arguments, node)])
@@ -93,17 +96,17 @@ defmodule Ash.SparkFile.Expression do
   end
 
   defp emit(
-         {:call, "lazy", [{:call, "implementation", [{:reference, [name]}]}]},
+         {:call, "lazy", [{:call, "implementation", [argument]}]},
          {node, bindings}
        ) do
-    call(:lazy, [binding!(name, node, bindings)])
+    call(:lazy, [binding!(argument, node, bindings)])
   end
 
   defp emit(
-         {:call, "fragment", [{:call, "implementation", [{:reference, [name]}]} | args]},
+         {:call, "fragment", [{:call, "implementation", [argument]} | args]},
          {node, bindings} = context
        ) do
-    call(:fragment, [binding!(name, node, bindings) | emit_arguments(args, context)])
+    call(:fragment, [binding!(argument, node, bindings) | emit_arguments(args, context)])
   end
 
   defp emit({:call, name, args}, {node, _} = context) do
@@ -168,8 +171,8 @@ defmodule Ash.SparkFile.Expression do
   defp template_value!({:list, values}, context),
     do: Enum.map(values, &template_value!(&1, context))
 
-  defp template_value!({:call, "implementation", [{:reference, [name]}]}, {node, bindings}),
-    do: binding!(name, node, bindings)
+  defp template_value!({:call, "implementation", [argument]}, {node, bindings}),
+    do: binding!(argument, node, bindings)
 
   defp template_value!(_, {node, _}),
     do: error!(node, "expected a template symbol, list, or binding")
@@ -198,7 +201,14 @@ defmodule Ash.SparkFile.Expression do
   end
 
   @doc false
-  def binding!(name, node, bindings) do
+  def binding!(argument, node, bindings) do
+    name =
+      case argument do
+        {:reference, [name]} -> name
+        {:literal, name} when is_binary(name) and byte_size(name) > 0 -> name
+        _ -> error!(node, "expected a bare or quoted binding name")
+      end
+
     case Map.fetch(bindings, name) do
       {:ok, implementation} ->
         Macro.escape(implementation)

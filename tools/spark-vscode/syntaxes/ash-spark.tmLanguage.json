@@ -19,6 +19,9 @@
           "include": "#block"
         },
         {
+          "include": "#binding-call"
+        },
+        {
           "include": "#typed-call"
         },
         {
@@ -45,6 +48,9 @@
       "patterns": [
         {
           "include": "#string-and-comment"
+        },
+        {
+          "include": "#binding-call"
         },
         {
           "include": "#typed-call"
@@ -113,7 +119,7 @@
           }
         },
         {
-          "match": "\\b(?:actions|aggregates|attributes|authorization|calculations|changes|code_interface|dsl|ets|execution|field_policies|graphql|identities|mnesia|multitenancy|pipelines|policies|pub_sub|preparations|relationships|resources|signals_in|temporal|use_options|validations)(?=\\s*\\{)",
+          "match": "\\b(?:actions|aggregates|attributes|authorization|calculations|changes|code_interface|dsl|ets|execution|field_policies|graphql|identities|mnesia|multitenancy|pipelines|policies|pub_sub|preparations|relationships|resources|signals_in|temporal|use_options|validations)(?=[ \\t]*(?:\\{|#|$))",
           "name": "keyword.control.section.ash-spark"
         },
         {
@@ -145,6 +151,19 @@
           "include": "#body"
         }
       ]
+    },
+    "binding-call": {
+      "name": "meta.call.binding.ash-spark",
+      "begin": "\\b(implementation)[ \\t]*(\\()",
+      "end": "\\)",
+      "beginCaptures": {
+        "1": { "name": "support.function.binding.ash-spark" },
+        "2": { "name": "punctuation.section.call.begin.ash-spark" }
+      },
+      "endCaptures": {
+        "0": { "name": "punctuation.section.call.end.ash-spark" }
+      },
+      "patterns": [{ "include": "#expression" }]
     },
     "typed-call": {
       "name": "meta.call.ash-spark",

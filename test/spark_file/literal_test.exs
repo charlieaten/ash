@@ -6,55 +6,10 @@ defmodule Ash.SparkFile.LiteralTest do
   use ExUnit.Case, async: false
 
   test "typed literals survive Ash action defaults, constraints and expressions" do
-    source = """
-    spark 1
-    typed_struct SparkExamples.Literals.Tag {
-        typed_struct {
-            field name, string, allow_nil?: false
-        }
-    }
-    resource SparkExamples.Literals.Entry {
-        domain SparkExamples.Literals
-        storage ets
-        attributes {
-            id uuid primary_key
-            attribute expires, date, default: date("2026-12-04")
-            attribute opens_at, time, default: time("08:30:00")
-            attribute closes_at, naive_datetime, default: naive_datetime("2026-12-04T17:30:00")
-            attribute stamped_at, utc_datetime_usec, default: utc_datetime("2026-12-04T14:05:09.123456+03:00")
-            attribute balance, decimal, constraints: [
-                min: decimal("-0.99")
-            ], default: decimal("10.10")
-            attribute title, ci_string, default: ci_string("Føø")
-            attribute delay, duration, default: duration(day: 1, microsecond: (1000, 6))
-            attribute tag, SparkExamples.Literals.Tag, default: struct(SparkExamples.Literals.Tag, %{name: "base"})
-            attribute rate, float, default: 2.5e-4
-            attribute extra, map, default: %{
-                :"external-id" => "abc",
-                -1 => "negative",
-                date("2026-12-04") => "scheduled",
-                mode: [:"with space", :*],
-            }
-        }
-        actions {
-            defaults [read, create: [balance]]
-        }
-        calculations {
-            calculate total, decimal, expr(balance + decimal("0.20"))
-            calculate on_time, boolean, expr(if(expires >= date("2026-12-01"),
-                do: true,
-                else: false,
-            ))
-            calculate external_id, string, expr(extra[:"external-id"])
-            calculate rounded, float, expr(1e2 * rate)
-            calculate tomorrow, date, expr(expires + duration(day: 1))
-            calculate alternate_tag, SparkExamples.Literals.Tag, expr(struct(SparkExamples.Literals.Tag, %{name: "derived"}))
-        }
-    }
-    """
+    fixture = Path.join([__DIR__, "fixtures", "typed_literals.spark"])
 
     modules =
-      [{"literals.spark", source}]
+      [{fixture, File.read!(fixture)}]
       |> Ash.SparkFile.compile!()
       |> Code.compile_string("generated_literals.ex")
 
