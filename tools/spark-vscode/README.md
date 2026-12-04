@@ -23,3 +23,13 @@ cursor --install-extension ash-spark-0.1.0.vsix
 
 Open the Ash repository's `test/spark_file/fixtures/comment_like.spark` to see
 resources, actions, relationship names, and multiline policy expressions.
+
+## Check the grammar
+
+Run **Ash Spark: Check syntax highlighting** in the same workspace. The check
+uses the installed editor's TextMate and Oniguruma libraries. It tests the
+comment-like fixture and representative declarations, expressions, and typed
+values. Outside the workspace, run `node check_highlighting.cjs` from this
+directory. If your editor is installed elsewhere, pass its
+`resources/app/node_modules` directory as the first argument or set
+`SPARK_EDITOR_MODULES` to that path.

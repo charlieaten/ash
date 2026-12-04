@@ -1,3 +1,5 @@
 *.code-workspace
 *.vsix
 .gitignore
+check_highlighting.cjs
+package_vsix.py
