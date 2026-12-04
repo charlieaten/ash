@@ -118,6 +118,10 @@ async function main() {
   ), "The relationship scope must close after the call");
   checks++;
   expect("expr(actor.context.range)", "context", "variable.other.property", "meta.relationship.path");
+  const explicitCall = "calculations { calculate doubled, integer,\n  expr(call (:range, factor: 2))\n}";
+  expect(explicitCall, "call", "support.function.expression", "meta.call");
+  expect(explicitCall, ":range", "constant.other.symbol", "meta.call");
+  expect(explicitCall, "factor", "variable.parameter.option", "meta.call");
   expect(commentLike, "first", "keyword.declaration", "meta.block");
   expect(commentLike, ':"reviewed-comment-id"', "variable.other.property", "meta.block");
   expect('actions { create :"publish-item" {} }', ':"publish-item"', "entity.name.function");

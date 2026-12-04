@@ -68,6 +68,12 @@ defmodule Ash.SparkFile.Expression do
     call(operator, [emit(left, context), emit(right, context)])
   end
 
+  defp emit({:call, "call", [{:symbol, name} | arguments]}, context),
+    do: emit_ash_call(name, arguments, context)
+
+  defp emit({:call, "call", _}, {node, _}),
+    do: error!(node, "expected call(:name, ...) with an Ash expression name")
+
   defp emit({:call, "cond", [_ | _] = branches}, {node, _} = context) do
     clauses =
       Enum.map(branches, fn
@@ -122,21 +128,7 @@ defmodule Ash.SparkFile.Expression do
     call(:fragment, [binding!(argument, node, bindings) | emit_arguments(args, context)])
   end
 
-  defp emit({:call, name, args}, {node, _} = context) do
-    {path, [function]} = name |> String.split(".") |> Enum.split(-1)
-
-    if !Enum.all?([function | path], &Regex.match?(@call_name, &1)) do
-      error!(node, "expected an Ash expression or relationship call, got '#{name}'")
-    end
-
-    function = String.to_atom(function)
-    args = emit_arguments(args, context)
-
-    case path do
-      [] -> call(function, args)
-      [_ | _] -> {{:., [], [reference(path, node), function]}, [], args}
-    end
-  end
+  defp emit({:call, name, args}, context), do: emit_ash_call(name, args, context)
 
   defp emit({:list, values}, context), do: Enum.map(values, &emit(&1, context))
   defp emit({:tuple, [left, right]}, context), do: {emit(left, context), emit(right, context)}
@@ -170,6 +162,22 @@ defmodule Ash.SparkFile.Expression do
     do: Ash.SparkFile.module!(node, Enum.join(path, "."))
 
   defp emit({:reference, path}, {node, _}), do: reference(path, node)
+
+  defp emit_ash_call(name, args, {node, _} = context) do
+    {path, [function]} = name |> String.split(".") |> Enum.split(-1)
+
+    if !Enum.all?([function | path], &Regex.match?(@call_name, &1)) do
+      error!(node, "expected an Ash expression or relationship call, got '#{name}'")
+    end
+
+    function = String.to_atom(function)
+    args = emit_arguments(args, context)
+
+    case path do
+      [] -> call(function, args)
+      [_ | _] -> {{:., [], [reference(path, node), function]}, [], args}
+    end
+  end
 
   defp reference([field | path], node) do
     Enum.reduce(path, {name!(node, field), [], nil}, fn field, parent ->

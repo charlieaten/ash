@@ -324,7 +324,7 @@
           }
         },
         {
-          "match": "(?:^|(?<=[{;}]))[ \\t]*(?!(?:expr|calc|where|or_where|implementation|date|time|naive_datetime|utc_datetime|decimal|ci_string|duration|regex|struct|bytes|range)[ \\t]*\\()([a-z_][A-Za-z_0-9]*[?!]?)(?=[ \\t]+(?!:[ \\t]+)[^ \\t;{}#,])",
+          "match": "(?:^|(?<=[{;}]))[ \\t]*(?!(?:expr|calc|where|or_where|call|implementation|date|time|naive_datetime|utc_datetime|decimal|ci_string|duration|regex|struct|bytes|range)[ \\t]*\\()([a-z_][A-Za-z_0-9]*[?!]?)(?=[ \\t]+(?!:[ \\t]+)[^ \\t;{}#,])",
           "captures": {
             "1": {
               "name": "variable.parameter.option.ash-spark"
@@ -397,7 +397,7 @@
     },
     "expression-helper-call": {
       "name": "meta.call.ash-spark",
-      "begin": "\\b(calc|where|or_where)[ \\t]*(\\()",
+      "begin": "\\b(calc|where|or_where|call)[ \\t]*(\\()",
       "end": "\\)",
       "beginCaptures": {
         "1": {

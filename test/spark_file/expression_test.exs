@@ -46,10 +46,7 @@ defmodule Ash.SparkFile.ExpressionTest do
               calculate range, integer, expr(points * arg.factor) {
                   argument factor, integer
               }
-              calculate scale, integer, expr(points * arg.factor) {
-                  argument factor, integer
-              }
-              calculate doubled, integer, expr(scale(factor: 2))
+              calculate doubled, integer, expr(call(:range, factor: 2))
               calculate parent_doubled, integer, expr(
                   parent_score. # Use the parent calculation.
                       range(factor: 2)
@@ -58,6 +55,28 @@ defmodule Ash.SparkFile.ExpressionTest do
       }
   }
   """
+
+  test "explicit expression calls require a function name symbol" do
+    source = """
+    spark 1
+    resource Example.Score {
+        domain Example
+        calculations {
+            calculate doubled, integer, expr(call("range", factor: 2))
+        }
+    }
+    """
+
+    error =
+      assert_raise CompileError,
+                   ~r/expected call\(:name, ...\) with an Ash expression name/,
+                   fn ->
+                     Ash.SparkFile.compile!([{"invalid_call.spark", source}])
+                   end
+
+    assert error.file == "invalid_call.spark"
+    assert error.line == 5
+  end
 
   test "generated Ash evaluates conditionals, templates, maps, and named host implementations" do
     load_score!()
