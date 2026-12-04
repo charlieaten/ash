@@ -1,56 +1,56 @@
 spark 1
 
-domain SparkExamples.Interface {
-    use_options { fragments [SparkExamples.Interface.Blog, SparkExamples.Interface.BlogInterfaces] }
-}
+domain SparkExamples.Interface do
+    use_options do fragments [SparkExamples.Interface.Blog, SparkExamples.Interface.BlogInterfaces] end
+end
 
-resource SparkExamples.Interface.Post {
+resource SparkExamples.Interface.Post do
     domain SparkExamples.Interface
     storage ets
 
-    attributes {
+    attributes do
         id uuid primary_key
         attribute title, string, allow_nil?: false, public?: true
-    }
-    actions {
+    end
+    actions do
         defaults [read, create: [title]]
-    }
-    calculations {
-        calculate headline, string, expr(title <> arg.suffix) {
+    end
+    calculations do
+        calculate headline, string, expr(title <> arg.suffix) do
             argument suffix, string, allow_nil?: false
-        }
-    }
-    code_interface {
+        end
+    end
+    code_interface do
         namespace Local
         define_calculation render, calculation:
             headline, args: [(ref, title), (arg, suffix)]
-    }
-}
+    end
+end
 
-resource SparkExamples.Interface.Draft {
+resource SparkExamples.Interface.Draft do
     domain SparkExamples.Interface
     storage ets
-    attributes { id uuid primary_key }
-}
+    attributes do id uuid primary_key end
+end
 
-fragment SparkExamples.Interface.Blog for domain {
-    use_options { fragments [SparkExamples.Interface.BlogInterfaces] }
-}
+fragment SparkExamples.Interface.Blog for domain do
+    use_options do fragments [SparkExamples.Interface.BlogInterfaces] end
+end
 
-fragment SparkExamples.Interface.BlogInterfaces for domain {
-    resources {
-        resource SparkExamples.Interface.Post {
+fragment SparkExamples.Interface.BlogInterfaces for domain do
+    resources do
+        resource SparkExamples.Interface.Post do
             namespace Posts
             define publish # Call the default create action.
-            {
+            do
                 action create
                 args [title]
-            }
+            end
             define_calculation render, namespace: Formatting, # Continue the definition.
                 args: [(ref, title), (arg, suffix)]
-            {
+            do
                 calculation :headline
-            }
-        }
-    }
-}
+            end
+        end
+    end
+end

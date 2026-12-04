@@ -1,35 +1,35 @@
 spark 1
 
-resource SparkExamples.PatchedAttributes.Article {
+resource SparkExamples.PatchedAttributes.Article do
     domain SparkExamples.PatchedAttributes
     storage ets
 
-    attributes {
+    attributes do
         uuid_primary_key id
         external_key source_id, string, public?: true, allow_nil?: false
-    }
-    actions { defaults [read, create: [source_id]] }
-}
+    end
+    actions do defaults [read, create: [source_id]] end
+end
 
-resource SparkExamples.PatchedAttributes.StandardArticle {
+resource SparkExamples.PatchedAttributes.StandardArticle do
     domain SparkExamples.PatchedAttributes
     storage ets
 
-    attributes { uuid_primary_key id }
-    actions { defaults [read] }
-}
+    attributes do uuid_primary_key id end
+    actions do defaults [read] end
+end
 
-fragment SparkExamples.PatchedAttributes.SharedFields for resource {
-    attributes {
+fragment SparkExamples.PatchedAttributes.SharedFields for resource do
+    attributes do
         external_key external_id, string, public?: true, allow_nil?: false
-    }
-}
+    end
+end
 
-resource SparkExamples.PatchedAttributes.InheritedArticle {
+resource SparkExamples.PatchedAttributes.InheritedArticle do
     domain SparkExamples.PatchedAttributes
     storage ets
-    use_options { fragments [SparkExamples.PatchedAttributes.SharedFields] }
+    use_options do fragments [SparkExamples.PatchedAttributes.SharedFields] end
 
-    attributes { uuid_primary_key id }
-    actions { defaults [read, create: [external_id]] }
-}
+    attributes do uuid_primary_key id end
+    actions do defaults [read, create: [external_id]] end
+end

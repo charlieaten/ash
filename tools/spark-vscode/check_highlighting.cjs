@@ -105,6 +105,17 @@ async function main() {
   expect(graphql, "publish_post", "entity.name.function", "meta.block");
 
   expect(commentLike, "SparkExamples.Reviews.CommentLike", "entity.name.type");
+  expect(commentLike, "do", "keyword.control.block.begin", "meta.block");
+  expect(commentLike, "end", "keyword.control.block.end", "meta.block");
+  const keywordBlocks = 'resource Demo do attributes do attribute payload, map, default: %{phase: :end} end end';
+  expect(keywordBlocks, "attributes", "keyword.control.section", "meta.block");
+  expect(keywordBlocks, "payload", "variable.other.property", "meta.block");
+  expect(keywordBlocks, "%{", "punctuation.section.map.begin", "meta.map");
+  expect(keywordBlocks, ":end", "constant.other.symbol", "meta.map");
+  expect('expr(if(active?, do: "end", else: "do"))', "do", "variable.parameter.option", "meta.call");
+  expect("resource Demo do end\nresource Next do end", "Next", "entity.name.type");
+  assert.equal(tokenize(keywordBlocks).ruleStack.depth, 1);
+  checks++;
   expect(commentLike, "resource", "keyword.control.section", "meta.block");
   expect(commentLike, "SparkExamples.Reviews", "support.type", "meta.block");
   expect("domain Fixture { domain { description \"A domain\" } }", "domain", "keyword.control.section");

@@ -1,62 +1,62 @@
 spark 1
-domain SparkExamples.Declarations.Native {
-    execution { timeout 5000 }
-    policies {
+domain SparkExamples.Declarations.Native do
+    execution do timeout 5000 end
+    policies do
         policy actor_attribute_equals(
             suspended?, true
-        ) {
+        ) do
             description "Suspended actors cannot use this domain"
             forbid_if always()
-        }
-    }
-    resources {
-        resource SparkExamples.Declarations.Native.Post {
+        end
+    end
+    resources do
+        resource SparkExamples.Declarations.Native.Post do
             define publish, action: publish
-        }
-    }
-}
-resource SparkExamples.Declarations.Native.Post {
+        end
+    end
+end
+resource SparkExamples.Declarations.Native.Post do
     domain SparkExamples.Declarations.Native
     storage ets
-    attributes {
+    attributes do
         id uuid primary_key
         attribute title, string, public?: true, allow_nil?: false
         attribute status, string, default: "draft"
         attribute secret, string, public?: true, default: "internal"
-    }
-    actions {
-        create publish accepts [title] {
+    end
+    actions do
+        create publish accepts [title] do
             primary
             validate present(title)
             change implementation("posts:stamp")
-        }
-        read list {
+        end
+        read list do
             primary? true
-            pagination { offset? true }
-        }
-        read feed {
-            pagination keyset?: true, countable: :by_default {
+            pagination do offset? true end
+        end
+        read feed do
+            pagination keyset?: true, countable: :by_default do
                 default_limit 2
                 max_page_size 2
                 stable_sort [(title, :asc)]
-            }
-        }
-    }
-    policies {
-        bypass { authorize_if actor_attribute_equals(role, :moderator) }
-        policy_group action_type(read) {
-            policy { authorize_if always() }
-        }
-        policy action_type(create) { authorize_if always() }
-    }
-    field_policies {
-        field_policy_bypass [secret], actor_attribute_equals(role, :moderator) {
+            end
+        end
+    end
+    policies do
+        bypass do authorize_if actor_attribute_equals(role, :moderator) end
+        policy_group action_type(read) do
+            policy do authorize_if always() end
+        end
+        policy action_type(create) do authorize_if always() end
+    end
+    field_policies do
+        field_policy_bypass [secret], actor_attribute_equals(role, :moderator) do
             authorize_if always()
-        }
-        field_policy :* { authorize_if always() }
-        field_policy secret { forbid_if always() }
-    }
-    calculations {
+        end
+        field_policy :* do authorize_if always() end
+        field_policy secret do forbid_if always() end
+    end
+    calculations do
         calculate published, boolean, expr(status == "published")
-    }
-}
+    end
+end

@@ -1,25 +1,25 @@
 spark 1
 
-resource SparkExamples.Tenants.Comment {
+resource SparkExamples.Tenants.Comment do
     domain SparkExamples.Tenants
     storage ets
 
-    ets { private? true }
+    ets do private? true end
 
-    multitenancy {
+    multitenancy do
         strategy attribute
         attribute organization_id
         parse_attribute implementation("tenant:parse-organization")
         tenant_from_attribute (Ash.SparkFile.MultitenancyTest, format_tenant, ["org_"])
-    }
+    end
 
-    attributes {
+    attributes do
         id uuid primary_key
         attribute organization_id, integer, public?: true, allow_nil?: false
         attribute body, string, public?: true, allow_nil?: false
-    }
+    end
 
-    actions {
+    actions do
         defaults [read, create: [body]]
-    }
-}
+    end
+end

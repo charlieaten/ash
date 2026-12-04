@@ -1,42 +1,42 @@
 spark 1
 
-domain SparkExamples.FragmentInheritance {
-    use_options { fragments [SparkExamples.FragmentInheritance.DomainRanking] }
-    ranking_labels { featured "Domain feature" }
-}
+domain SparkExamples.FragmentInheritance do
+    use_options do fragments [SparkExamples.FragmentInheritance.DomainRanking] end
+    ranking_labels do featured "Domain feature" end
+end
 
-resource SparkExamples.FragmentInheritance.LocalPost {
+resource SparkExamples.FragmentInheritance.LocalPost do
     domain SparkExamples.FragmentInheritance
     storage ets
-    use_options { fragments [SparkExamples.FragmentInheritance.Ranking] }
-    ranking_labels { featured "Local feature" }
-    attributes { id uuid primary_key }
-    actions { defaults [read] }
-}
+    use_options do fragments [SparkExamples.FragmentInheritance.Ranking] end
+    ranking_labels do featured "Local feature" end
+    attributes do id uuid primary_key end
+    actions do defaults [read] end
+end
 
-resource SparkExamples.FragmentInheritance.ExternalPost {
+resource SparkExamples.FragmentInheritance.ExternalPost do
     domain SparkExamples.FragmentInheritance
     storage ets
-    use_options { fragments [SparkExamples.FragmentInheritance.ExternalRanking] }
-    ranking_labels { featured "External feature" }
-    attributes { id uuid primary_key }
-    actions { defaults [read] }
-}
+    use_options do fragments [SparkExamples.FragmentInheritance.ExternalRanking] end
+    ranking_labels do featured "External feature" end
+    attributes do id uuid primary_key end
+    actions do defaults [read] end
+end
 
-fragment SparkExamples.FragmentInheritance.Ranking for resource {
-    use_options { fragments [SparkExamples.FragmentInheritance.BaseRanking] }
-    ranking { threshold 10 }
-}
+fragment SparkExamples.FragmentInheritance.Ranking for resource do
+    use_options do fragments [SparkExamples.FragmentInheritance.BaseRanking] end
+    ranking do threshold 10 end
+end
 
-fragment SparkExamples.FragmentInheritance.BaseRanking for resource {
-    use_options { extensions [Ash.SparkFile.DeclarationsTest.RankingOptions] }
-}
+fragment SparkExamples.FragmentInheritance.BaseRanking for resource do
+    use_options do extensions [Ash.SparkFile.DeclarationsTest.RankingOptions] end
+end
 
-fragment SparkExamples.FragmentInheritance.DomainRanking for domain {
-    use_options { extensions [Ash.SparkFile.DeclarationsTest.RankingOptions] }
-    ranking { threshold 30 }
-}
+fragment SparkExamples.FragmentInheritance.DomainRanking for domain do
+    use_options do extensions [Ash.SparkFile.DeclarationsTest.RankingOptions] end
+    ranking do threshold 30 end
+end
 
-fragment SparkExamples.FragmentInheritance.ExternalRanking for resource {
-    use_options { fragments [Ash.SparkFile.DeclarationsTest.ExternalRankingFragment] }
-}
+fragment SparkExamples.FragmentInheritance.ExternalRanking for resource do
+    use_options do fragments [Ash.SparkFile.DeclarationsTest.ExternalRankingFragment] end
+end

@@ -1,22 +1,22 @@
 spark 1
-typed_struct SparkExamples.Types.Branch {
-    typed_struct {
+typed_struct SparkExamples.Types.Branch do
+    typed_struct do
         field child, SparkExamples.Types.Tree, allow_nil?: false
         field children, (array, SparkExamples.Types.Tree), constraints: [max_length: 3]
-    }
-}
-new_type SparkExamples.Types.Tree {
+    end
+end
+new_type SparkExamples.Types.Tree do
     subtype_of union
     lazy_init? true
     constraints [types: [leaf: [type: integer], branch: [type: SparkExamples.Types.Branch]]]
-}
+end
 
-resource SparkExamples.Types.RecursiveRecord {
+resource SparkExamples.Types.RecursiveRecord do
     domain SparkExamples.Types.Recursive
     storage ets
-    attributes {
+    attributes do
         id uuid primary_key
         attribute payload, SparkExamples.Types.Tree, allow_nil?: false
-    }
-    actions { defaults [read, create: [payload]] }
-}
+    end
+    actions do defaults [read, create: [payload]] end
+end

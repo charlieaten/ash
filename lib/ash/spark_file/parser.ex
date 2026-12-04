@@ -132,33 +132,42 @@ defmodule Ash.SparkFile.Parser do
 
   defp ignored?(text), do: String.starts_with?(text, ["#", " ", "\t"])
 
-  defp declarations([{separator, _} | rest], file, block_line, nodes)
+  defp declarations([{separator, _} | rest], file, block, nodes)
        when separator in [:end_line, ";"] do
-    declarations(rest, file, block_line, nodes)
+    declarations(rest, file, block, nodes)
   end
 
   defp declarations([], _file, nil, nodes), do: {Enum.reverse(nodes), []}
 
-  defp declarations([], file, block_line, _nodes) do
-    error!(file, block_line, "unclosed block")
+  defp declarations([], file, {closer, line}, _nodes) do
+    error!(file, line, "unclosed block; expected '#{closer}'")
   end
 
-  defp declarations([{"}", _} | rest], _file, block_line, nodes) when not is_nil(block_line),
+  defp declarations([{closer, _} | rest], _file, {closer, _}, nodes),
     do: {Enum.reverse(nodes), rest}
 
-  defp declarations([{name, line} | rest], file, block_line, nodes) do
-    if !Regex.match?(@word, name),
+  defp declarations([{closer, line} | _], file, block, _nodes)
+       when closer in ["end", "}"] do
+    case block do
+      nil -> error!(file, line, "unexpected '#{closer}'")
+      {expected, _} -> error!(file, line, "expected '#{expected}', got '#{closer}'")
+    end
+  end
+
+  defp declarations([{name, line} | rest], file, block, nodes) do
+    if name == "do" or !Regex.match?(@word, name),
       do: error!(file, line, "expected a declaration, got #{inspect(name)}")
 
     {arguments, rest} = arguments(rest, file, [])
     {children, rest} = block(rest, file)
     node = %Node{name: name, arguments: arguments, children: children, file: file, line: line}
-    declarations(rest, file, block_line, [node | nodes])
+    declarations(rest, file, block, [node | nodes])
   end
 
   defp block(tokens, file) do
     case skip_lines(tokens) do
-      [{"{", line} | rest] -> declarations(rest, file, line, [])
+      [{"do", line} | rest] -> declarations(rest, file, {"end", line}, [])
+      [{"{", line} | rest] -> declarations(rest, file, {"}", line}, [])
       _ -> {nil, tokens}
     end
   end
@@ -166,13 +175,18 @@ defmodule Ash.SparkFile.Parser do
   defp arguments([{",", _} | rest], file, [_ | _] = arguments),
     do: arguments(skip_lines(rest), file, arguments)
 
+  defp arguments([{word, _}, {":", _} | _] = tokens, file, arguments)
+       when word in ["do", "end"],
+       do: take_argument(tokens, file, arguments)
+
   defp arguments([{value, _} | _] = rest, _file, arguments)
-       when value in [:end_line, ";", "{", "}"],
+       when value in [:end_line, ";", "do", "end", "{", "}"],
        do: {Enum.reverse(arguments), rest}
 
   defp arguments([], _file, arguments), do: {Enum.reverse(arguments), []}
+  defp arguments(tokens, file, arguments), do: take_argument(tokens, file, arguments)
 
-  defp arguments(tokens, file, arguments) do
+  defp take_argument(tokens, file, arguments) do
     {value, rest} = value(tokens, file)
     arguments(rest, file, [value | arguments])
   end

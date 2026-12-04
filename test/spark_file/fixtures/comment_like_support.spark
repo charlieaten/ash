@@ -1,50 +1,50 @@
 spark 1
 
-resource SparkExamples.Accounts.User {
+resource SparkExamples.Accounts.User do
     domain SparkExamples.Accounts
     storage mnesia
-    attributes { id uuid primary_key }
-    actions { defaults [read]; create create accepts [] }
-}
+    attributes do id uuid primary_key end
+    actions do defaults [read]; create create accepts [] end
+end
 
-resource SparkExamples.Groups.Group {
+resource SparkExamples.Groups.Group do
     domain SparkExamples.Groups
     storage mnesia
-    attributes { id uuid primary_key }
-    relationships {
-        has_many memberships SparkExamples.Groups.Membership {
+    attributes do id uuid primary_key end
+    relationships do
+        has_many memberships SparkExamples.Groups.Membership do
             destination_attribute group_id
-        }
-    }
-    actions { defaults [read]; create create accepts [] }
-}
+        end
+    end
+    actions do defaults [read]; create create accepts [] end
+end
 
-resource SparkExamples.Groups.Membership {
+resource SparkExamples.Groups.Membership do
     domain SparkExamples.Groups
     storage mnesia
-    attributes {
+    attributes do
         id uuid primary_key
         status atom required
-    }
-    relationships {
+    end
+    relationships do
         belongs_to user SparkExamples.Accounts.User required
         belongs_to group SparkExamples.Groups.Group required
-    }
-    actions { defaults [read, destroy]; create create accepts [user_id, group_id, status] }
-}
+    end
+    actions do defaults [read, destroy]; create create accepts [user_id, group_id, status] end
+end
 
-resource SparkExamples.Groups.Bite {
+resource SparkExamples.Groups.Bite do
     domain SparkExamples.Groups
     storage mnesia
-    attributes { id uuid primary_key }
-    relationships { belongs_to group SparkExamples.Groups.Group required }
-    actions { defaults [read]; create create accepts [group_id] }
-}
+    attributes do id uuid primary_key end
+    relationships do belongs_to group SparkExamples.Groups.Group required end
+    actions do defaults [read]; create create accepts [group_id] end
+end
 
-resource SparkExamples.Reviews.Comment {
+resource SparkExamples.Reviews.Comment do
     domain SparkExamples.Reviews
     storage mnesia
-    attributes { id uuid primary_key }
-    relationships { belongs_to bite SparkExamples.Groups.Bite }
-    actions { defaults [read]; create create accepts [bite_id] }
-}
+    attributes do id uuid primary_key end
+    relationships do belongs_to bite SparkExamples.Groups.Bite end
+    actions do defaults [read]; create create accepts [bite_id] end
+end

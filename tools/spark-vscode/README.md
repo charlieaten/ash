@@ -1,7 +1,7 @@
 # Ash Spark syntax highlighting
 
 This local, declarative extension highlights `.spark` files and supplies comment
-toggling, bracket matching, and auto-closing pairs. It contains no executable
+toggling, bracket matching, auto-closing pairs, and indentation for `do … end` blocks. It contains no executable
 extension code.
 
 Open the Ash checkout in VS Code or Cursor. In **Tasks: Run Task**, choose

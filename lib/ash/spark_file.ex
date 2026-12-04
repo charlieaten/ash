@@ -13,28 +13,28 @@ defmodule Ash.SparkFile do
   Domain modules are generated from resource membership, with optional explicit
   domain blocks for domain configuration. To refer to a domain managed by the
   host application, use `domain MyApp.Blog external` or
-  `use_options { domain MyApp.Blog }`. When using these forms, the host domain
-  registers the resource. Use `domain none` or `use_options { domain nil }`
+  `use_options do domain MyApp.Blog end`. When using these forms, the host domain
+  registers the resource. Use `domain none` or `use_options do domain nil end`
   to declare a resource without a default domain.
 
   For example, put the following in `spark/post.spark`:
 
       spark 1
 
-      resource MyApp.Blog.Post {
+      resource MyApp.Blog.Post do
           domain MyApp.Blog
           storage ets
 
-          attributes {
+          attributes do
               id uuid primary_key
               title string required
-          }
+          end
 
-          actions {
+          actions do
               read list
               create publish accepts [title]
-          }
-      }
+          end
+      end
 
   Run `mix ash.spark.generate --output lib/generated/blog.ex spark/post.spark`
   followed by `mix compile`. The task owns the generated file. To regenerate
@@ -55,28 +55,32 @@ defmodule Ash.SparkFile do
   Write core Ash sections directly in a resource or domain. The section,
   entity, and option names follow the Spark schema. For example:
 
-      actions {
-          create publish {
+      actions do
+          create publish do
               accept [title]
               change implementation(stamp_post)
-          }
-      }
-      calculations {
+          end
+      end
+      calculations do
           calculate published, boolean, expr(status == :published)
-      }
+      end
 
-  The original `dsl { ... }` wrapper remains available for existing files.
+  Declarations use `do` and `end` for blocks. For example,
+  `attributes do id uuid primary_key end`. Existing brace-delimited blocks
+  still compile, and map literals use `%{...}`. Use `:do` and `:end` to
+  pass those words as symbols. The optional `dsl do ... end` wrapper is
+  also accepted.
 
   Values include strings, numbers, booleans, symbols, module references, lists,
   tuples, and maps. Triple double quotes delimit multiline strings and
   preserve the characters between the delimiters, including indentation,
   line breaks, backslashes, and `#` characters. Inline options use `name: value`. Continue a declaration
   on the next line after a comma. An identifier path can continue after a dot
-  at the end of a line. A block's opening brace can follow its
+  at the end of a line. An opening `do` can follow its
   declaration on a new line. Ash validates the
   generated configuration and provides its usual defaults. Resources and domains
   support `use_options`. Embedded resources can omit the domain with
-  `storage embedded` or `use_options { data_layer embedded }`. Use
+  `storage embedded` or `use_options do data_layer embedded end`. Use
   `storage simple` for the data layer that reads supplied records in memory.
   Typed structs,
   signal modules, and Reactors have top-level declarations with the same
@@ -85,14 +89,14 @@ defmodule Ash.SparkFile do
 
   Declarative Ash types can also be named and reused by multiple resources:
 
-      enum MyApp.Status {
+      enum MyApp.Status do
           values [draft, published: [label: "Published"]]
-      }
+      end
 
-      new_type MyApp.Title {
+      new_type MyApp.Title do
           subtype_of string
           constraints [min_length: 3]
-      }
+      end
 
   Use `(array, element_type)` for an array and parentheses for tuple values.
   Write `()` for an empty tuple and `(value,)` for a single-element tuple.
@@ -109,7 +113,7 @@ defmodule Ash.SparkFile do
   The generator orders declared types before consumers and supports lazy
   initialization for recursive new types.
 
-  `use_options { extensions [MyApp.Extension] }` makes the
+  `use_options do extensions [MyApp.Extension] end` makes the
   declared extension's sections available, including when the options block
   appears after the section.
 
@@ -137,7 +141,7 @@ defmodule Ash.SparkFile do
   `values` list.
 
   Share declarations through a Spark fragment. Attach the fragment under
-  `use_options { fragments [MyApp.SharedFields] }` in a resource. Attached
+  `use_options do fragments [MyApp.SharedFields] end` in a resource. Attached
   fragments also make their extensions available to the host's sections.
   A Spark fragment can attach fragments of the same kind. The generator
   includes each attachment once, following the declared order and expanding
@@ -145,11 +149,11 @@ defmodule Ash.SparkFile do
   generation batch and Elixir-authored fragments must be compiled before
   generating their consumers.
 
-      fragment MyApp.SharedFields for resource {
-          attributes {
+      fragment MyApp.SharedFields for resource do
+          attributes do
               attribute status, atom, default: :draft
-          }
-      }
+          end
+      end
 
   Aggregates and their `join_filter` declarations accept dotted paths such as
   `comment.bite.group.memberships`. Use the same syntax in a `through` option
@@ -362,7 +366,7 @@ defmodule Ash.SparkFile do
     do:
       error!(
         node,
-        "expected 'fragment ModuleName for resource|domain|signals { ... }'"
+        "expected 'fragment ModuleName for resource|domain|signals do ... end'"
       )
 
   defp declaration_module!(node),

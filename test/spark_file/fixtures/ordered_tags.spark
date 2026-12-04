@@ -1,14 +1,14 @@
 spark 1
 
-resource SparkExamples.OrderedTags.Post {
+resource SparkExamples.OrderedTags.Post do
     domain SparkExamples.OrderedTags
     storage ets
-    ets { private? true }
+    ets do private? true end
 
-    attributes { id uuid primary_key }
-    actions {
+    attributes do id uuid primary_key end
+    actions do
         defaults [read, create: []]
-        update replace_tags {
+        update replace_tags do
             require_atomic? false
             argument labels, (array, string), allow_nil?: false
             change manage_relationship(labels, tags,
@@ -18,63 +18,63 @@ resource SparkExamples.OrderedTags.Post {
                 on_lookup: relate,
                 on_no_match: create
             )
-        }
-    }
+        end
+    end
 
-    relationships {
-        has_many post_tags, SparkExamples.OrderedTags.PostTag {
+    relationships do
+        has_many post_tags, SparkExamples.OrderedTags.PostTag do
             sort [position]
-        }
-        has_many first_post_tags, SparkExamples.OrderedTags.PostTag {
+        end
+        has_many first_post_tags, SparkExamples.OrderedTags.PostTag do
             filter where(position != 2, or_where(position == 1, position in [2, 3]))
-        }
-        has_many first_tags, SparkExamples.OrderedTags.Tag {
+        end
+        has_many first_tags, SparkExamples.OrderedTags.Tag do
             through first_post_tags.tag
-        }
+        end
         has_many all_tags, SparkExamples.OrderedTags.Tag, through: post_tags.tag
-        has_one top_post_tag, SparkExamples.OrderedTags.PostTag {
+        has_one top_post_tag, SparkExamples.OrderedTags.PostTag do
             from_many? true
             sort [position]
-        }
+        end
         has_one top_tag, SparkExamples.OrderedTags.Tag, through: top_post_tag.tag
-        many_to_many tags, SparkExamples.OrderedTags.Tag {
+        many_to_many tags, SparkExamples.OrderedTags.Tag do
             through SparkExamples.OrderedTags.PostTag
             join_relationship post_tags
             source_attribute_on_join_resource post_id
             destination_attribute_on_join_resource tag_id
             sort [calc(parent(post_tags.position), type: integer), label]
-        }
-    }
-}
+        end
+    end
+end
 
-resource SparkExamples.OrderedTags.Tag {
+resource SparkExamples.OrderedTags.Tag do
     domain SparkExamples.OrderedTags
     storage ets
-    ets { private? true }
+    ets do private? true end
 
-    attributes {
+    attributes do
         id uuid primary_key
         label string required
-    }
-    identities {
-        identity unique_label, [label] {
+    end
+    identities do
+        identity unique_label, [label] do
             eager_check? true
             pre_check? true
             message "tag label is already in use"
-        }
-    }
-    actions { defaults [read, create: [label]] }
-}
+        end
+    end
+    actions do defaults [read, create: [label]] end
+end
 
-resource SparkExamples.OrderedTags.PostTag {
+resource SparkExamples.OrderedTags.PostTag do
     domain SparkExamples.OrderedTags
     storage ets
-    ets { private? true }
+    ets do private? true end
 
-    attributes { attribute position, integer, default: 0, allow_nil?: false, public?: true }
-    relationships {
+    attributes do attribute position, integer, default: 0, allow_nil?: false, public?: true end
+    relationships do
         belongs_to post, SparkExamples.OrderedTags.Post required primary_key
         belongs_to tag, SparkExamples.OrderedTags.Tag required primary_key
-    }
-    actions { defaults [read, destroy, create: [post_id, tag_id, position]] }
-}
+    end
+    actions do defaults [read, destroy, create: [post_id, tag_id, position]] end
+end

@@ -1,68 +1,68 @@
 spark 1
-signals SparkExamples.Workflow.Events {
-    signals {
-        signal published {
+signals SparkExamples.Workflow.Events do
+    signals do
+        signal published do
             phase after_action
             argument article_id, uuid, allow_nil?: false
             argument title, string, allow_nil?: false
-        }
-    }
-}
-resource SparkExamples.Workflow.Article {
+        end
+    end
+end
+resource SparkExamples.Workflow.Article do
     domain SparkExamples.Workflow
     storage ets
-    attributes {
+    attributes do
         uuid_primary_key id
         attribute title, string, allow_nil?: false, public?: true
         attribute state, atom, default: draft
         attribute origin, string, default: implementation(article_origin)
-    }
-    pipelines {
-        pipeline stamp {
+    end
+    pipelines do
+        pipeline stamp do
             validate present(title)
             validate implementation("article:validate-title")
             change implementation("article:publish")
-        }
-    }
-    actions {
+        end
+    end
+    actions do
         defaults [read]
-        read editorial {
+        read editorial do
             prepare implementation("article:editorial")
-        }
-        action preview, string {
+        end
+        action preview, string do
             argument title, string, allow_nil?: false
             run implementation("article:preview")
-        }
-        create publish {
+        end
+        create publish do
             accept :*
             pipe_through [stamp]
             emit SparkExamples.Workflow.Events, # Emit the public signal.
                 published, fields: [article_id: id, title: title]
-        }
-    }
-    pub_sub {
+        end
+    end
+    pub_sub do
         module Ash.SparkFile.WorkflowTest.PubSub
         prefix "posts"
         publish publish, ["article", :id]
         publish_all "created", create, ["all", :id]
-    }
-}
-resource SparkExamples.Workflow.Log {
+    end
+end
+resource SparkExamples.Workflow.Log do
     domain SparkExamples.Workflow
     storage ets
-    attributes {
+    attributes do
         uuid_primary_key id
         attribute article_id, uuid, public?: true
         attribute title, string, public?: true
-    }
-    signals_in {
-        from SparkExamples.Workflow.Events {
+    end
+    signals_in do
+        from SparkExamples.Workflow.Events do
             on published, # Store the published article.
                 record
-        }
-    }
-    actions {
+        end
+    end
+    actions do
         defaults [read, create: :*]
-        create record { accept [:*] }
-    }
-}
+        create record do accept [:*] end
+    end
+end

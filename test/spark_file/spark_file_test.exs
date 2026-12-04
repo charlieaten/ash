@@ -19,21 +19,61 @@ defmodule Ash.SparkFileTest do
   @post """
   spark 1
 
-  resource Ash.SparkFileTest.Blog.Post {
+  resource Ash.SparkFileTest.Blog.Post do
       domain Ash.SparkFileTest.Blog
       storage ets
 
-      attributes {
+      attributes do
           id uuid primary_key
           title string required
-      }
+      end
 
-      actions {
+      actions do
           read list
           create publish accepts [title]
-      }
-  }
+      end
+  end
   """
+
+  test "do/end and legacy brace declarations produce the same modules" do
+    source = """
+    spark 1
+    resource Example.Post do
+      domain Example
+      attributes do
+        attribute metadata, map, default: %{marker: :end, message: "do end"}
+      end
+      actions do read list do end end
+    end
+    """
+
+    legacy = """
+    spark 1
+    resource Example.Post {
+      domain Example
+      attributes {
+        attribute metadata, map, default: %{marker: :end, message: "do end"}
+      }
+      actions { read list {} }
+    }
+    """
+
+    assert SparkFile.compile!([{"post.spark", source}]) ==
+             SparkFile.compile!([{"post.spark", legacy}])
+  end
+
+  test "do/end diagnostics identify missing and mismatched terminators" do
+    for {source, line, message} <- [
+          {"spark 1\nresource Example.Post do\n domain Example", 2,
+           "unclosed block; expected 'end'"},
+          {"spark 1\nresource Example.Post do\n}", 3, "expected 'end', got '}'"},
+          {"spark 1\nresource Example.Post {\nend", 3, "expected '}', got 'end'"},
+          {"spark 1\nend", 2, "unexpected 'end'"}
+        ] do
+      error = assert_raise CompileError, fn -> SparkFile.compile!([{"post.spark", source}]) end
+      assert {error.file, error.line, error.description} == {"post.spark", line, message}
+    end
+  end
 
   test "Ash compiles a generated resource and domain and runs the declared actions" do
     source = SparkFile.compile!([{"post.spark", @post}])

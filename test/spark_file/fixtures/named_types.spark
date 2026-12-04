@@ -1,21 +1,21 @@
 spark 1
-resource SparkExamples.Types.Post {
+resource SparkExamples.Types.Post do
     domain SparkExamples.Types
     storage ets
-    dsl {
-        attributes {
+    dsl do
+        attributes do
             uuid_primary_key id
             attribute status, SparkExamples.Types.Status, default: draft
             attribute title, SparkExamples.Types.Title, allow_nil?: false
             attribute tags, (array, string)
-        }
-        actions {
+        end
+        actions do
             defaults [read]
-            create publish { accept [status, title, tags] }
-        }
-    }
-}
-enum SparkExamples.Types.Status {
+            create publish do accept [status, title, tags] end
+        end
+    end
+end
+enum SparkExamples.Types.Status do
     values [
         draft,
         "awaiting review",
@@ -23,8 +23,8 @@ enum SparkExamples.Types.Status {
         published: [label: "Published post", description: "Shown publicly"],
         :"ready-to-publish": [label: "Ready to publish"]
     ]
-}
-new_type SparkExamples.Types.Title {
+end
+new_type SparkExamples.Types.Title do
     subtype_of string
     constraints [min_length: 3, max_length: 50]
-}
+end

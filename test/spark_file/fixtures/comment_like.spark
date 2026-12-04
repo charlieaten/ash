@@ -1,41 +1,41 @@
 spark 1
 
-resource SparkExamples.Reviews.CommentLike {
+resource SparkExamples.Reviews.CommentLike do
     domain SparkExamples.Reviews
     storage mnesia
 
-    resource {
+    resource do
         description "A like on a review comment."
-    }
+    end
 
-    attributes {
+    attributes do
         timestamps
-    }
+    end
 
-    relationships {
+    relationships do
         belongs_to user SparkExamples.Accounts.User required primary_key
         belongs_to comment SparkExamples.Reviews.Comment required primary_key
-    }
+    end
 
-    aggregates {
+    aggregates do
         first :"reviewed-comment-id", [comment], :id
-        count active_members, comment.bite.group.memberships {
+        count active_members, comment.bite.group.memberships do
             join_filter comment.bite, expr(not is_nil(id))
             filter expr(status == :active)
-        }
-    }
+        end
+    end
 
-    actions {
+    actions do
         defaults [read, destroy]
 
-        create create accepts [comment_id] {
+        create create accepts [comment_id] do
             primary
             change relate_actor(user)
-        }
-    }
+        end
+    end
 
-    policies {
-        policy action_type(read) {
+    policies do
+        policy action_type(read) do
             authorize_if expr(is_nil(comment.bite_id))
             authorize_if expr(comment.bite.exists(
                 group.
@@ -43,9 +43,9 @@ resource SparkExamples.Reviews.CommentLike {
                     memberships,
                 user_id == actor.id and status == :active
             ))
-        }
+        end
 
-        policy action_type(create) {
+        policy action_type(create) do
             forbid_unless actor_present()
             forbid_unless expr(
                 is_nil(comment.bite_id) or exists(
@@ -54,9 +54,9 @@ resource SparkExamples.Reviews.CommentLike {
                 )
             )
             authorize_if relating_to_actor(user)
-        }
+        end
 
-        policy action_type(destroy) {
+        policy action_type(destroy) do
             forbid_unless actor_present()
             forbid_unless expr(
                 is_nil(comment.bite_id) or exists(
@@ -65,6 +65,6 @@ resource SparkExamples.Reviews.CommentLike {
                 )
             )
             authorize_if relates_to_actor_via(user)
-        }
-    }
-}
+        end
+    end
+end

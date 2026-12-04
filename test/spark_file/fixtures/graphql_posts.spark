@@ -1,44 +1,44 @@
 spark 1
 
-domain SparkExamples.GraphQL.Blog {
-    use_options { fragments [SparkExamples.GraphQL.BlogQueries] }
-}
+domain SparkExamples.GraphQL.Blog do
+    use_options do fragments [SparkExamples.GraphQL.BlogQueries] end
+end
 
-resource SparkExamples.GraphQL.Post {
+resource SparkExamples.GraphQL.Post do
     domain SparkExamples.GraphQL.Blog
     storage ets
-    use_options { fragments [SparkExamples.GraphQL.PostAPI] }
-    attributes {
+    use_options do fragments [SparkExamples.GraphQL.PostAPI] end
+    attributes do
         uuid_primary_key id
         attribute title, string, public?: true, allow_nil?: false
-    }
-    actions { defaults [read, create: [title]] }
-}
+    end
+    actions do defaults [read, create: [title]] end
+end
 
-fragment SparkExamples.GraphQL.BlogQueries for domain {
-    graphql {
-        queries {
+fragment SparkExamples.GraphQL.BlogQueries for domain do
+    graphql do
+        queries do
             get post_by_id, SparkExamples.GraphQL.Post.read
-        }
-    }
-}
+        end
+    end
+end
 
-fragment SparkExamples.GraphQL.PostAPI for resource {
-    use_options { fragments [SparkExamples.GraphQL.PostMutations] }
-    dsl {
-        graphql {
+fragment SparkExamples.GraphQL.PostAPI for resource do
+    use_options do fragments [SparkExamples.GraphQL.PostMutations] end
+    dsl do
+        graphql do
             type Post
-            queries {
+            queries do
                 list posts, read, description: "List all posts"
-            }
-        }
-    }
-}
+            end
+        end
+    end
+end
 
-fragment SparkExamples.GraphQL.PostMutations for resource {
-    graphql {
-        mutations {
+fragment SparkExamples.GraphQL.PostMutations for resource do
+    graphql do
+        mutations do
             create publish_post, create
-        }
-    }
-}
+        end
+    end
+end

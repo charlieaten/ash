@@ -61,7 +61,7 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
     for {_scope, extension} <- @schemas, section <- sections(extension.sections()) do
       assert Enum.any?(
                section_patterns,
-               &(Regex.run(&1, "    #{section} {", capture: :all_but_first) == [
+               &(Regex.run(&1, "    #{section} do", capture: :all_but_first) == [
                    to_string(section)
                  ])
              ),
@@ -86,7 +86,7 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
     end
 
     attributes = Enum.map_join(aliases, "\n", &"attribute #{&1}, #{&1}")
-    source = "spark 1\nresource Surface {\ndomain Scope\nattributes {\n#{attributes}\n}\n}"
+    source = "spark 1\nresource Surface do\ndomain Scope\nattributes do\n#{attributes}\nend\nend"
 
     [_use, {:attributes, _, _} = attributes] =
       [{"type_aliases.spark", source}]
@@ -199,7 +199,7 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
                 "#{inspect(extension)} section #{name}",
                 scope,
                 ancestors,
-                "#{name} {}",
+                "#{name} do end",
                 name,
                 [
                   "keyword.control.section"
@@ -295,12 +295,12 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
     defp probe(label, scope, ancestors, declaration, token, scopes) do
       declaration =
         Enum.reduce(ancestors, declaration, fn header, child ->
-          "#{header} {\n  #{child}\n}"
+          "#{header} do\n  #{child}\nend"
         end)
 
       %{
         label: label,
-        source: "#{scope} Surface {\n  #{declaration}\n}",
+        source: "#{scope} Surface do\n  #{declaration}\nend",
         line: length(ancestors) + 1,
         text: to_string(token),
         scopes: Enum.map(scopes, &(&1 <> ".ash-spark"))
@@ -338,7 +338,7 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
 
   defp assert_converts(scope, declarations) do
     prefix = if scope == "resource", do: "domain Scope\n", else: ""
-    source = "spark 1\n#{scope} Surface {\n#{prefix}#{render(declarations)}\n}"
+    source = "spark 1\n#{scope} Surface do\n#{prefix}#{render(declarations)}\nend"
 
     module_body =
       [{"schema.spark", source}]
@@ -405,7 +405,7 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
   defp render(declarations) do
     Enum.map_join(declarations, "\n", fn {name, args, children} ->
       header = Enum.join([name | Enum.map(args, &render_argument/1)], " ")
-      if is_nil(children), do: header, else: "#{header} {\n#{render(children)}\n}"
+      if is_nil(children), do: header, else: "#{header} do\n#{render(children)}\nend"
     end)
   end
 

@@ -1,18 +1,18 @@
 spark 1
-typed_struct SparkExamples.Literals.Tag {
-    typed_struct {
-        field name, string {
+typed_struct SparkExamples.Literals.Tag do
+    typed_struct do
+        field name, string do
             allow_nil? false
             description "The label displayed for this tag."
-        }
-    }
-}
+        end
+    end
+end
 resource SparkExamples.Literals.Entry
-{
+do
     domain SparkExamples.Literals
     storage ets
     attributes
-    {
+    do
         id uuid primary_key
         attribute expires, date, default: date("2026-12-04")
         attribute valid_dates, range, constraints: [inner_type: date],
@@ -59,16 +59,16 @@ Path C:\scratch and "quotes".
             action ::destroy,
             details: %{delta: 2},
         }
-    }
-    actions {
+    end
+    actions do
         defaults [read]
-        create create {
+        create create do
             primary? true
             accept [balance, checkpoints]
             change set_context(%{"source-key": "typed literals"})
-        }
-    }
-    calculations {
+        end
+    end
+    calculations do
         calculate total, decimal, expr(balance + decimal("0.20"))
         calculate on_time, boolean, expr(if(expires >= date("2026-12-01"),
             do: true,
@@ -100,26 +100,26 @@ Second line""")
         )
         calculate literal_state, atom, calculation:
             expr(:archived)
-        calculate actor_state, atom {
+        calculate actor_state, atom do
             calculation expr(actor.state)
-        }
+        end
         calculate module_state, atom, (Ash.Resource.Calculation.Literal, [value: :draft])
         calculate snapshot, tuple, expr((
             expires,
             enabled?,
             magic,
-        )) {
+        )) do
             constraints [fields: [
                 expires: [type: date],
                 enabled?: [type: boolean],
                 magic: [type: binary]
             ]]
-        }
+        end
         calculate empty_snapshot, tuple, expr((
             # Keep the empty tuple on multiple lines.
-        )) {
+        )) do
             constraints [fields: []]
-        }
+        end
         calculate snapshot_shapes, term, expr(((), (enabled?,), (expires, magic)))
         calculate matches_magic, boolean, expr(magic == bytes(0, 255, 65))
         calculate rounded, float, expr(1e2 * rate)
@@ -135,5 +135,5 @@ Second line""")
                 SparkExamples.Literals.Tag,
                 %{name: "derived"},
             ))
-    }
-}
+    end
+end
