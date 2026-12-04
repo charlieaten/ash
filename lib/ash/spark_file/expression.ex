@@ -464,6 +464,9 @@ defmodule Ash.SparkFile.Expression do
 
   defp infix(operator, left, right), do: {:operator, operator, left, right}
 
+  defp term([{~s|~i"| <> _ = token, position} | rest], file, _),
+    do: {Literal.ci_string_sigil!(token, file, position), rest}
+
   defp term([{"~r/" <> _ = token, position} | rest], file, _),
     do: {Literal.regex_sigil!(token, file, position), rest}
 

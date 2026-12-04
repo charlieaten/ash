@@ -46,14 +46,16 @@ defmodule Ash.SparkFile.Parser do
   @template_patterns ~S'''
   (?(DEFINE)
     (?<triple_quote> """ [\s\S]*? """)
-    (?<double_quote> "(?!"")(?:[^"\\\r\n]|\\[^\r\n])*")
+    (?<quoted_chars> (?: \\[^\r\n] | [^"\\\r\n] )*+ )
+    (?<double_quote> "(?!"")(?&quoted_chars)")
+    (?<ci_string_sigil> ~i" (?&quoted_chars) "[A-Za-z]* )
     (?<regex_chars> (?: \\[^\r\n] | [^/\\\r\n] )*+ )
     (?<regex_sigil> ~r/ (?&regex_chars) /[A-Za-z]* )
     (?<template> f"(?:\\[^\r\n]|(?&interpolation)|[^"\\#\r\n]|\#(?!\{))*")
     (?<interpolation> \# (?&braces))
     (?<braces>
       \{ (?: (?&triple_quote) | (?&template) | (?&double_quote) | (?&regex_sigil)
-           | (?&braces)
+           | (?&ci_string_sigil) | (?&braces)
            | \#[^\r\n]*+ | (?! f") [^{}"#] )* \}
     )
   )
@@ -69,6 +71,8 @@ defmodule Ash.SparkFile.Parser do
     | """[\s\S]*?(?:"""|\z)
     | (?<![A-Za-z_0-9?!"]):(?:"(?!"")(?:[^"\\\r\n]|\\[^\r\n])*"|[A-Za-z_][A-Za-z_0-9.]*[?!]?|\*)
     | "(?:[^"\\\r\n]|\\[^\r\n])*"
+    | (?&ci_string_sigil)
+    | ~i" (?&quoted_chars) \\? (?=\r|\n|\z)
     | (?&regex_sigil)
     | ~r\/ (?&regex_chars) \\? (?=\r|\n|\z)
     | ~[DTNU]\[[^\]\r\n]*\]?
@@ -898,6 +902,9 @@ defmodule Ash.SparkFile.Parser do
       tokens -> declaration_value(tokens, file, key, [])
     end
   end
+
+  defp plain_value([{~s|~i"| <> _ = token, position} | rest], file),
+    do: {Literal.ci_string_sigil!(token, file, position), rest}
 
   defp plain_value([{"~r/" <> _ = token, position} | rest], file),
     do: {Literal.regex_sigil!(token, file, position), rest}

@@ -5,6 +5,8 @@
 defmodule Ash.SparkFile.LiteralTest do
   use ExUnit.Case, async: false
 
+  import Ash.Expr, only: [expr: 1]
+
   test "typed literals survive Ash action defaults, constraints and expressions" do
     fixture = Path.join([__DIR__, "fixtures", "typed_literals.spark"])
 
@@ -64,6 +66,10 @@ defmodule Ash.SparkFile.LiteralTest do
         :module_state,
         :tomorrow,
         :native_tag,
+        :ci_lower,
+        :ci_constructor,
+        :ci_raw,
+        :ci_label,
         :alternate_tag
       ])
 
@@ -72,7 +78,11 @@ defmodule Ash.SparkFile.LiteralTest do
     assert record.closes_at == ~N[2026-12-04 17:30:00]
     assert record.stamped_at == ~U[2026-12-04 11:05:09.123456Z]
     assert record.published_at == ~U[2026-12-04 08:30:00Z]
-    assert record.title == Ash.CiString.new("Føø")
+    assert Ash.CiString.value(record.title) == "FØØ"
+    assert record.ci_lower == expr(~i"Føø"l)
+    assert record.ci_constructor == expr(~i"Føø"u)
+    assert record.ci_raw == expr(~i"a\nb\"c")
+    assert record.ci_label == "}#FØØ"
     assert record.delay == Duration.new!(day: 1, microsecond: {1000, 6})
     assert record.tomorrow == ~D[2026-12-05]
     assert record.tag == %{__struct__: SparkExamples.Literals.Tag, name: "base"}
@@ -260,6 +270,37 @@ defmodule Ash.SparkFile.LiteralTest do
                Ash.SparkFile.Diagnostics.check([{"regex.spark", source}])
 
       assert message =~ error
+    end
+  end
+
+  test "case-insensitive literal errors preserve their source range" do
+    for {literal, message} <- [
+          {~S|~i"#{foo}"|, "case-insensitive string literals require static text"},
+          {~S|~i"unfinished|, "unclosed case-insensitive string"}
+        ] do
+      source = """
+      spark 1
+      resource Example.Literal do
+          domain nil
+          attributes do
+              attribute :label, :ci_string,
+                  default: #{literal}
+          end
+      end
+      """
+
+      end_column = 21 + String.length(literal)
+
+      assert [
+               %{
+                 file: "ci_string.spark",
+                 line: 6,
+                 column: 21,
+                 end_column: ^end_column,
+                 severity: :error,
+                 message: ^message
+               }
+             ] = Ash.SparkFile.Diagnostics.check([{"ci_string.spark", source}])
     end
   end
 

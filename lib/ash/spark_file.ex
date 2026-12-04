@@ -155,7 +155,10 @@ defmodule Ash.SparkFile do
   `utc_datetime("2026-12-04T11:30:00+03:00")` converts the offset to UTC.
 
   Other constructors include `time`, `naive_datetime`, `utc_datetime`,
-  `ci_string`, `regex`, `bytes`, and `range`. A static regular expression can
+  `ci_string`, `regex`, `bytes`, and `range`. Case-insensitive strings can use
+  `~i"Draft"`, with `l` or `u` to convert to lowercase or uppercase. The
+  constructor accepts the same casing, as in `ci_string("Draft", :lower)`.
+  A static regular expression can
   also use `~r/^draft/i`. Escape a literal slash as `\\/`.
   Write a struct literal as
   `%MyApp.Tag{name: "featured"}` or `struct(MyApp.Tag, %{name: "featured"})`.

@@ -21,14 +21,35 @@ defmodule Ash.SparkFile.Literal do
   defguard is_constructor(name) when name in @constructors
 
   @regex_sigil ~r/\A((?:\\[^\r\n]|[^\/\\\r\n])*)\/([A-Za-z]*)\z/
-  @regex_interpolation ~r/\A(?:\\[^\r\n]|[^\\])*?\#\{/
+  @unescaped_interpolation ~r/\A(?:\\[^\r\n]|[^\\])*?\#\{/
+
+  @ci_string_sigil ~r/\A((?:\\[^\r\n]|[^"\\\r\n])*)"([A-Za-z]*)\z/
+
+  def ci_string_sigil!(~s|~i"| <> body = token, file, position) do
+    case Regex.run(@ci_string_sigil, body, capture: :all_but_first) do
+      [value, modifiers] ->
+        if Regex.match?(@unescaped_interpolation, value) do
+          Ash.SparkFile.Parser.error!(
+            file,
+            {token, position},
+            "case-insensitive string literals require static text"
+          )
+        end
+
+        value = String.replace(value, ~S|\"|, ~s|"|)
+        {:literal, Ash.CiString.sigil_i(value, String.to_charlist(modifiers))}
+
+      nil ->
+        Ash.SparkFile.Parser.error!(file, {token, position}, "unclosed case-insensitive string")
+    end
+  end
 
   def regex_sigil!("~r/" <> body = token, file, position) do
     location = {token, position}
 
     case Regex.run(@regex_sigil, body, capture: :all_but_first) do
       [pattern, flags] ->
-        if Regex.match?(@regex_interpolation, pattern) do
+        if Regex.match?(@unescaped_interpolation, pattern) do
           Ash.SparkFile.Parser.error!(file, location, "regex literals require a static pattern")
         end
 
@@ -128,6 +149,13 @@ defmodule Ash.SparkFile.Literal do
 
   defp parse_literal("ci_string", [{:literal, value}]) when is_binary(value),
     do: {:ok, Ash.CiString.new(value)}
+
+  defp parse_literal("ci_string", [{:literal, value}, {:symbol, casing}])
+       when is_binary(value) and casing in ["lower", "upper"],
+       do: {:ok, Ash.CiString.new(value, String.to_existing_atom(casing))}
+
+  defp parse_literal("ci_string", _),
+    do: {:error, "expected a string and optional :lower or :upper casing"}
 
   defp parse_literal("duration", arguments) do
     case duration_parts(arguments) do

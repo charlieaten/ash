@@ -32,7 +32,7 @@ do
                 min: decimal("-0.99")
             ],
             default: decimal("10.10")
-        attribute title, ci_string, default: ci_string("Føø")
+        attribute title, ci_string, default: ~i"Føø"u
         attribute path, string, default: "/root/42"
         attribute delay, duration, default: duration(day: 1, microsecond: (1000, 6))
         attribute tag, SparkExamples.Literals.Tag, default: %SparkExamples.Literals.Tag{name: "base"}
@@ -142,6 +142,10 @@ Second line""")
                 in [10, 100, 1000]
         )
         calculate tomorrow, date, expr(expires + duration(day: 1))
+        calculate ci_lower, term, expr(~i"Føø"l)
+        calculate ci_constructor, term, expr(ci_string("Føø", :upper))
+        calculate ci_raw, term, expr(~i"a\nb\"c")
+        calculate ci_label, string, expr(f"#{type(~i"}#Føø"u, :string)}")
         calculate native_tag,
             SparkExamples.Literals.Tag,
             expr(%SparkExamples.Literals.Tag{name: "native"})

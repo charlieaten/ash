@@ -1177,6 +1177,16 @@
     "string-and-comment": {
       "patterns": [
         {
+          "name": "string.quoted.double.ci.ash-spark",
+          "begin": "~i\"",
+          "end": "\"[A-Za-z]*|$",
+          "patterns": [
+            {
+              "include": "#string-escape"
+            }
+          ]
+        },
+        {
           "match": "#.*$",
           "name": "comment.line.number-sign.ash-spark"
         },
