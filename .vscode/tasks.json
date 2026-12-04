@@ -1,0 +1,55 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Ash Spark: Package syntax highlighting",
+      "type": "process",
+      "command": "python3",
+      "args": [
+        "package_vsix.py"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}/tools/spark-vscode"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Ash Spark: Package and install syntax highlighting",
+      "type": "process",
+      "command": "python3",
+      "args": [
+        "package_vsix.py",
+        "--install",
+        "${input:sparkEditor}"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}/tools/spark-vscode"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Ash Spark: Check syntax highlighting",
+      "type": "process",
+      "command": "node",
+      "args": [
+        "check_highlighting.cjs"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}/tools/spark-vscode"
+      },
+      "problemMatcher": []
+    }
+  ],
+  "inputs": [
+    {
+      "id": "sparkEditor",
+      "type": "pickString",
+      "description": "Choose the editor to install the Ash Spark grammar into",
+      "options": [
+        "cursor",
+        "code"
+      ],
+      "default": "cursor"
+    }
+  ]
+}

@@ -4,8 +4,9 @@ This local, declarative extension highlights `.spark` files and supplies comment
 toggling, bracket matching, and auto-closing pairs. It contains no executable
 extension code.
 
-Open `ash-spark.code-workspace` in VS Code or Cursor to run the workspace task
-**Ash Spark: Package and install syntax highlighting** and select your editor.
+Open the Ash checkout in VS Code or Cursor. In **Tasks: Run Task**, choose
+**Ash Spark: Package and install syntax highlighting**, then select your editor.
+You can also open `ash-spark.code-workspace` to use the same tasks.
 Use **Ash Spark: Package syntax highlighting** to generate the local VSIX alone.
 The same build works from a terminal in this directory.
 

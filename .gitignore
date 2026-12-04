@@ -40,5 +40,8 @@ shell.nix
 .DS_Store
 
 .vscode
+!/.vscode/
+/.vscode/*
+!/.vscode/tasks.json
 .elixir-tools
 .claude
