@@ -66,8 +66,8 @@ defmodule Ash.SparkFile.Literal do
   defp parse_literal("range", [{:symbol, "empty"}]), do: {:ok, Ash.Range.empty()}
 
   defp parse_literal("range", [lower, upper | options]) do
-    with {:ok, lower} <- range_bound(lower),
-         {:ok, upper} <- range_bound(upper),
+    with {:ok, lower} <- range_bound(lower, :lower),
+         {:ok, upper} <- range_bound(upper, :upper),
          {:ok, bounds} <- range_bounds(options) do
       {:ok, %Ash.Range{lower: lower, upper: upper, bounds: bounds}}
     end
@@ -101,14 +101,21 @@ defmodule Ash.SparkFile.Literal do
   defp parse_literal("regex", _), do: {:error, "expected a pattern and optional flags as strings"}
   defp parse_literal(_name, _), do: {:error, "expected one literal value"}
 
-  defp range_bound({:literal, value}) when is_integer(value) or is_nil(value), do: {:ok, value}
+  defp range_bound({:symbol, "start"}, :lower), do: {:ok, :start}
+  defp range_bound({:symbol, "end"}, :upper), do: {:ok, :end}
 
-  defp range_bound({:call, name, arguments})
+  defp range_bound({:symbol, limit}, bound) when limit in ["start", "end"],
+    do: {:error, ":#{limit} cannot be the #{bound} bound"}
+
+  defp range_bound({:literal, value}, _bound) when is_integer(value) or is_nil(value),
+    do: {:ok, value}
+
+  defp range_bound({:call, name, arguments}, _bound)
        when name in ["date", "naive_datetime", "utc_datetime"],
        do: parse_literal(name, arguments)
 
-  defp range_bound(_),
-    do: {:error, "expected an integer, date, datetime, or nil bound"}
+  defp range_bound(_, bound),
+    do: {:error, "expected an integer, date, datetime, or nil for the #{bound} bound"}
 
   @range_bounds %{"[)" => :"[)", "[]" => :"[]", "()" => :"()", "(]" => :"(]"}
 

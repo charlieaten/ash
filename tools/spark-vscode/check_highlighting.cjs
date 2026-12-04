@@ -352,6 +352,8 @@ async function main() {
   expect(literals, "range", "support.function.type", "meta.call");
   expect(literals, "bounds", "variable.parameter.option", "meta.call");
   expect(literals, ":empty", "constant.other.symbol", "meta.call");
+  expect(literals, ":start", "constant.other.symbol", "meta.call");
+  expect(literals, ":end", "constant.other.symbol", "meta.call");
   expect(literals, "Draft # content", "string.quoted.triple", "meta.block");
   expect(literals, 'Path C:\\scratch and "quotes".', "string.quoted.triple", "meta.block");
   expect(literals, "Second line", "string.quoted.triple", "meta.call");

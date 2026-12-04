@@ -17,6 +17,9 @@ do
         attribute expires, date, default: date("2026-12-04")
         attribute valid_dates, range, constraints: [inner_type: date],
             default: range(date("2026-12-01"), date("2026-12-04"), bounds: "[]")
+        attribute limited_window, range,
+            constraints: [inner_type: integer, lower: [limit: 10], upper: [limit: 20]],
+            default: range(:start, :end)
         attribute empty_window, range, constraints: [inner_type: integer, allow_empty?: true],
             default: range(:empty)
         attribute opens_at, time, default: time("08:30:00")

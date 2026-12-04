@@ -132,6 +132,8 @@ defmodule Ash.SparkFile do
   `range(date("2026-12-01"), date("2026-12-04"), bounds: "[]")` gives an
   inclusive date range. Ranges default to `"[)"` bounds, accept `nil` for an
   unbounded endpoint, and use `range(:empty)` for an empty range.
+  Use `range(:start, :end)` in a range default to use the lower and upper
+  limits supplied by the Ash type constraints.
   Timestamps use
   ISO 8601 strings, with an explicit offset for `utc_datetime`. Quote a
   decimal to keep its exact precision. In maps, `"external-id": value` and

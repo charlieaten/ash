@@ -82,6 +82,7 @@ defmodule Ash.SparkFile.LiteralTest do
              bounds: :"[)"
            } = record.valid_dates
 
+    assert %Ash.Range{lower: 10, upper: 20, bounds: :"[)"} = record.limited_window
     assert Ash.Range.empty?(record.empty_window)
     assert record.magic == <<0, 255, 65>>
     assert record.matches_magic
@@ -218,6 +219,32 @@ defmodule Ash.SparkFile.LiteralTest do
 
     assert error.file == "range.spark"
     assert error.line == 5
+  end
+
+  test "named range limits identify the invalid endpoint" do
+    for {bounds, description} <- [
+          {":end, nil", ":end cannot be the lower bound"},
+          {"nil, :start", ":start cannot be the upper bound"}
+        ] do
+      source = """
+      spark 1
+      resource Example.Range do
+          domain Example
+          attributes do
+              attribute window, range, default: range(#{bounds})
+          end
+      end
+      """
+
+      error =
+        assert_raise CompileError, fn ->
+          Ash.SparkFile.compile!([{"range_limits.spark", source}])
+        end
+
+      assert error.description == "invalid range literal: #{description}"
+      assert error.file == "range_limits.spark"
+      assert error.line == 5
+    end
   end
 
   test "a byte outside the unsigned byte range reports its Spark source" do
