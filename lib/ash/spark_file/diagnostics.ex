@@ -23,10 +23,9 @@ defmodule Ash.SparkFile.Diagnostics do
 
     diagnostics =
       Enum.flat_map(messages, fn message ->
-        if message.file == generated do
-          [diagnostic(locations, line(message.position), message.severity, message.message)]
-        else
-          []
+        case reported_location(message, generated, locations) do
+          nil -> []
+          location -> [diagnostic(location, message.severity, message.message)]
         end
       end)
       |> Enum.uniq()
@@ -34,7 +33,8 @@ defmodule Ash.SparkFile.Diagnostics do
     if failure && !Enum.any?(diagnostics, &(&1.severity == :error)) do
       {error, stacktrace} = failure
       error_line = Map.get(error, :line) || stack_line(stacktrace, generated)
-      diagnostics ++ [diagnostic(locations, error_line, :error, Exception.message(error))]
+      location = location_at(locations, error_line) || List.first(locations).location
+      diagnostics ++ [diagnostic(location, :error, Exception.message(error))]
     else
       diagnostics
     end
@@ -43,11 +43,32 @@ defmodule Ash.SparkFile.Diagnostics do
       [%{file: error.file, line: error.line, severity: :error, message: error.description}]
   end
 
-  defp diagnostic(locations, line, severity, message) do
-    location =
-      Enum.find(locations, fn location -> line >= location.first && line <= location.last end) ||
-        List.first(locations)
+  defp reported_location(%{file: generated, position: position}, generated, locations),
+    do: location_at(locations, line(position))
 
+  # Spark verifiers can emit warnings without an Elixir source location.
+  # Associate those with the module identified by Spark's error message.
+  defp reported_location(%{file: nil, message: message}, _generated, locations) do
+    with [_, module] <- Regex.run(~r/\A\*\* \(Spark\.Error\.DslError\) \[([^\]]+)\]/, message),
+         %{location: location} <- Enum.find(locations, &(&1.module == module)) do
+      location
+    else
+      _ -> nil
+    end
+  end
+
+  defp reported_location(_, _, _), do: nil
+
+  defp location_at(locations, line) do
+    with %{location: location, entries: entries} <-
+           Enum.find(locations, &contains_line?(&1.location, line)) do
+      Enum.find(entries, &contains_line?(&1, line)) || location
+    end
+  end
+
+  defp contains_line?(location, line), do: line >= location.first && line <= location.last
+
+  defp diagnostic(location, severity, message) do
     %{file: location.file, line: location.line, severity: severity, message: message}
   end
 
@@ -56,7 +77,8 @@ defmodule Ash.SparkFile.Diagnostics do
 
   defp stack_line(stacktrace, generated) do
     Enum.find_value(stacktrace, 1, fn {_, _, _, location} ->
-      if to_string(location[:file]) == generated, do: location[:line]
+      file = location[:file]
+      if file && Path.expand(to_string(file)) == generated, do: location[:line]
     end)
   end
 end

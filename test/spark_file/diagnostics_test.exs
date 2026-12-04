@@ -14,7 +14,7 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert message =~ "unclosed block"
   end
 
-  test "native Ash errors point back to the Spark declaration" do
+  test "native Ash errors point back to the affected Spark entry" do
     source = """
     spark 1
 
@@ -26,7 +26,7 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
     """
 
-    assert [%{file: "invalid_type.spark", line: 3, severity: :error, message: message}] =
+    assert [%{file: "invalid_type.spark", line: 6, severity: :error, message: message}] =
              Diagnostics.check([{"invalid_type.spark", source}])
 
     assert message =~ ":not_a_real_type"
@@ -59,5 +59,32 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            end)
 
     assert Enum.any?(diagnostics, &(&1.message =~ "@_spark_dsl_opts"))
+  end
+
+  test "publish Spark verifier warnings even when Elixir supplies no position" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.BadArgument do
+      storage embedded
+      attributes do
+        attribute label, string
+      end
+      actions do
+        read broken do
+          filter expr(label == arg("missing"))
+        end
+      end
+    end
+    """
+
+    on_exit(fn ->
+      :code.purge(SparkDiagnostics.BadArgument)
+      :code.delete(SparkDiagnostics.BadArgument)
+    end)
+
+    assert Enum.any?(Diagnostics.check([{"verify.spark", source}]), fn diagnostic ->
+             diagnostic.severity == :warning && diagnostic.file == "verify.spark" &&
+               diagnostic.line == 2 && diagnostic.message =~ "undefined argument"
+           end)
   end
 end

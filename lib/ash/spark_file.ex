@@ -276,17 +276,61 @@ defmodule Ash.SparkFile do
 
   @doc false
   def compile_with_locations!(sources, opts \\ []) do
-    {forms, {locations, _next_line}} =
-      Enum.map_reduce(compile_modules!(sources, opts), {[], 2}, fn {node, form},
-                                                                   {locations, first} ->
+    {forms, {_next_line, locations}} =
+      Enum.map_reduce(compile_modules!(sources, opts), {2, []}, fn {node, form},
+                                                                   {first, locations} ->
         source = Macro.to_string(form)
         size = length(:binary.matches(source, "\n")) + 1
+        parsed = Code.string_to_quoted!(source, line: first, token_metadata: true)
+        {:defmodule, _, [module, _]} = form
         location = %{first: first, last: first + size - 1, file: node.file, line: node.line}
-        {source, {[location | locations], first + size + 1}}
+        entries = entry_locations(form, parsed, node.file)
+
+        {source,
+         {first + size + 1,
+          [%{location: location, module: inspect(module), entries: entries} | locations]}}
       end)
 
     {@header <> Enum.join(forms, "\n\n") <> "\n", Enum.reverse(locations)}
   end
+
+  defp entry_locations(
+         {name, original_meta, original_args},
+         {name, generated_meta, generated_args},
+         file
+       ) do
+    children =
+      original_args
+      |> block_entries()
+      |> Enum.zip(block_entries(generated_args))
+      |> Enum.flat_map(fn {original, generated} -> entry_locations(original, generated, file) end)
+
+    case original_meta[:spark_line] do
+      nil ->
+        children
+
+      line ->
+        first = generated_meta[:line]
+        last = generated_meta[:end][:line] || generated_meta[:closing][:line] || first
+        children ++ [%{first: first, last: last, file: file, line: line}]
+    end
+  end
+
+  defp entry_locations(_, _, _), do: []
+
+  defp block_entries(args) when is_list(args) do
+    with options when is_list(options) <- List.last(args),
+         {:ok, body} <- Keyword.fetch(options, :do) do
+      case body do
+        {:__block__, _, entries} -> entries
+        entry -> [entry]
+      end
+    else
+      _ -> []
+    end
+  end
+
+  defp block_entries(_), do: []
 
   defp compile_modules!(sources, opts) do
     config = %{

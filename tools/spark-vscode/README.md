@@ -40,15 +40,16 @@ resources, actions, relationship names, and multiline policy expressions.
 
 ## Compiler diagnostics
 
-In a trusted workspace, the editor checks saved `.spark` files when opened or
-saved. The language server runs `mix ash.spark.diagnostics` in the nearest Mix
+In a trusted workspace, the editor checks `.spark` files when opened and as you
+edit, including changes you have yet to save. The language server runs `mix ash.spark.diagnostics` in the nearest Mix
 project, using that project's Spark source globs, extension registrations, and
 bindings. Build project dependencies first so Mix can load Ash and the host
 modules used by the DSL. Use `ashSpark.mixPath` for a custom Mix executable.
 Compiler startup failures appear in the **Ash Spark** output channel.
 
 Parse and lowering errors point to their Spark source lines. Errors and warnings
-from compiling generated Elixir point to the originating Spark declaration.
+from compiling generated Elixir point to the affected Spark entry when the
+compiler provides a location, or to the originating declaration otherwise.
 Diagnostics compile the modules in a separate Mix process without writing
 generated source files into the project.
 

@@ -406,7 +406,8 @@ defmodule Ash.SparkFile.Declarations do
         options
       end
 
-    call(name, if(options == [], do: positional, else: positional ++ [options]))
+    arguments = if options == [], do: positional, else: positional ++ [options]
+    {name, [spark_line: node.line], arguments}
   end
 
   defp value!({:string, value}, _node, _bindings), do: value

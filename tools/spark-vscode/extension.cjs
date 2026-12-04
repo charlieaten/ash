@@ -20,7 +20,14 @@ function activate(context) {
         send({method: "initialized", params: {}});
         context.subscriptions.push(
           vscode.workspace.onDidOpenTextDocument(document => open(document)),
-          vscode.workspace.onDidSaveTextDocument(document => notify("didSave", document)),
+          vscode.workspace.onDidChangeTextDocument(({document, contentChanges}) => {
+            if (contentChanges.length) {
+              notify("didChange", document, {version: document.version}, {
+                contentChanges: [{text: document.getText()}]
+              });
+            }
+          }),
+          vscode.workspace.onDidSaveTextDocument(document => notify("didSave", document, {}, {text: document.getText()})),
           vscode.workspace.onDidCloseTextDocument(document => notify("didClose", document))
         );
         for (const document of vscode.workspace.textDocuments) open(document);
@@ -43,9 +50,9 @@ function activate(context) {
       }
     });
 
-    function notify(method, document, fields = {}) {
+    function notify(method, document, fields = {}, params = {}) {
       if (document.languageId !== "ash-spark" || document.uri.scheme !== "file" || !server.connected) return;
-      send({method: `textDocument/${method}`, params: {textDocument: {uri: document.uri.toString(), ...fields}}});
+      send({method: `textDocument/${method}`, params: {textDocument: {uri: document.uri.toString(), ...fields}, ...params}});
     }
 
     function open(document) {

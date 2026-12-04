@@ -33,7 +33,7 @@ function schedule(root) {
   project.revision += 1;
   if (project.controller) return;
   clearTimeout(project.timeout);
-  project.timeout = setTimeout(() => check(root, project), 150);
+  project.timeout = setTimeout(() => check(root, project), 300);
 }
 
 async function check(root, project) {
@@ -46,17 +46,25 @@ async function check(root, project) {
   try {
     directory = await fs.mkdtemp(path.join(os.tmpdir(), "ash-spark-lsp-"));
     const result = path.join(directory, "diagnostics.json");
-    const paths = open.map(([, document]) => document.file);
-    await run(mix, ["ash.spark.diagnostics", "--output", result, ...paths], {cwd: root, signal: project.controller.signal});
+    const input = path.join(directory, "buffers.json");
+    const buffers = Object.fromEntries(open.map(([, {file, text}]) => [file, text]));
+    await fs.writeFile(input, JSON.stringify(buffers));
+    await run(mix, ["ash.spark.diagnostics", "--input", input, "--output", result], {
+      cwd: root,
+      signal: project.controller.signal
+    });
     const diagnostics = JSON.parse(await fs.readFile(result, "utf8"));
 
     if (revision === project.revision && !shutdown) {
-      for (const [uri, {file}] of open) {
+      for (const [uri, {file, text}] of open) {
         if (!documents.has(uri)) continue;
+        const lines = text.split(/\r\n|\n|\r/);
         publish(uri, diagnostics.filter(item => item.file === file).map(item => {
-          const line = Math.max(0, (item.line || 1) - 1);
+          const line = Math.min(lines.length - 1, Math.max(0, (item.line || 1) - 1));
+          const entry = /^(\s*)(\S*)/.exec(lines[line]);
+          const character = entry[1].length;
           return {
-            range: {start: {line, character: 0}, end: {line, character: 1}},
+            range: {start: {line, character}, end: {line, character: character + entry[2].length}},
             severity: item.severity === "warning" ? 2 : 1,
             source: "Ash Spark",
             message: item.message
@@ -83,22 +91,27 @@ function receive({id, method, params}) {
   switch (method) {
     case "initialize":
       mix = params?.initializationOptions?.mixPath || "mix";
-      send({id, result: {capabilities: {textDocumentSync: {openClose: true, change: 0, save: true}}}});
+      send({id, result: {capabilities: {textDocumentSync: {openClose: true, change: 1, save: {includeText: true}}}}});
       break;
     case "textDocument/didOpen": {
-      const {uri} = params.textDocument;
+      const {uri, text} = params.textDocument;
       if (!uri.startsWith("file:")) break;
       const file = fileURLToPath(uri);
       if (path.extname(file) !== ".spark") break;
       const root = projectRoot(file);
       if (!root) break;
-      documents.set(uri, {file, root});
+      documents.set(uri, {file, root, text});
       schedule(root);
       break;
     }
+    case "textDocument/didChange":
     case "textDocument/didSave": {
-      const document = documents.get(params.textDocument.uri);
-      if (document) schedule(document.root);
+      const {uri} = params.textDocument;
+      const document = documents.get(uri);
+      if (!document) break;
+      const text = method === "textDocument/didChange" ? params.contentChanges.at(-1)?.text : params.text;
+      if (typeof text === "string") documents.set(uri, {...document, text});
+      schedule(document.root);
       break;
     }
     case "textDocument/didClose": {
