@@ -705,6 +705,91 @@ defmodule Ash.SparkFile.CompletionTest do
     end
   end
 
+  test "inline aggregate completion knows targets, field values, and option keys" do
+    prefix = """
+    spark 1
+    resource Example.Post do
+        attributes do attribute :title, :string end
+        relationships do has_many :comments, Example.Comment end
+        calculations do
+    """
+
+    sources = fn ->
+      [
+        """
+        spark 1
+        resource Example.Comment do
+            attributes do attribute :body, :string end
+            relationships do belongs_to :author, Example.Author end
+        end
+        resource Example.Author do
+            attributes do attribute :name, :string end
+        end
+        fragment Example.Fields for resource do
+            attributes do attribute :hidden, :string end
+        end
+        """
+      ]
+    end
+
+    items = fn expression ->
+      Completion.items(
+        prefix <> "calculate :result, :term, expr(" <> expression,
+        [],
+        %{},
+        sources
+      )
+    end
+
+    labels = fn expression -> Enum.map(items.(expression), & &1.label) end
+
+    for expression <- ["count(", "exists("] do
+      assert Enum.any?(
+               items.(expression),
+               &(&1.label == "comments" and &1.insertText == "comments")
+             )
+
+      assert "Example.Author" in labels.(expression)
+      refute "Example.Fields" in labels.(expression)
+      refute "title" in labels.(expression)
+    end
+
+    assert labels.("count(comments.") == ["author"]
+    assert labels.("count([:comments, ") == [":author"]
+    assert labels.("count([comments, ") == [":author"]
+    assert labels.("exists(comments.") == ["author"]
+
+    assert ":body" in labels.("first(comments, field: ")
+    assert ":author_id" in labels.("first(comments, field: ")
+    refute ":author" in labels.("first(comments, field: ")
+    refute ":title" in labels.("first(comments, field: ")
+    assert labels.("first(Example.Author, field: ") == [":name"]
+    assert labels.("first([comments, author], field: ") == [":name"]
+
+    options = labels.("count(comments, uniq?: true, ")
+    assert "field" in options
+    assert "filter" in options
+    assert "query" in options
+    refute "uniq?" in options
+    refute "path" in options
+    refute "implementation" in options
+    assert "implementation" in labels.("custom_aggregate(comments, ")
+    refute "expr" in labels.("count(comments, field: :body, ")
+    refute "filter" in labels.("count(comments, query: [], ")
+
+    query_options = items.("count(comments, query: [limit: 1, ")
+
+    assert %{kind: 10, insertText: "filter: "} =
+             Enum.find(query_options, &(&1.label == "filter"))
+
+    assert "sort" in Enum.map(query_options, & &1.label)
+    refute "limit" in Enum.map(query_options, & &1.label)
+    refute "field" in Enum.map(query_options, & &1.label)
+
+    assert labels.("count(comments, uniq?: ") == ["false", "true"]
+    assert labels.("count(comments, multitenancy: ") == [":bypass"]
+  end
+
   test "inline aggregate filters complete in the target resource and its parent" do
     prefix = """
     spark 1

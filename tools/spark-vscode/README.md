@@ -80,8 +80,9 @@ Domain options suggest domains declared in Spark, including those inferred
 from resource membership. Expressions suggest declared attributes,
 calculations, aggregates, and relationships. After a relationship name
 and a dot, suggestions follow the relationship to its destination resource.
-Filters in inline aggregate expressions such as `count(MyApp.Comment, ...)`
-suggest the target resource's fields. Inside relationship and aggregate filters,
+Inline aggregates such as `count(MyApp.Comment, ...)` suggest relationship
+paths and project resources as targets. Their `field:`, `filter:`, and
+`query:` options suggest fields or settings for the aggregate target. Inside relationship and aggregate filters,
 `parent(...)` switches suggestions to the parent resource. Join filters follow the parent chain at each join.
 Keyword and map filters also suggest field names, including in nested
 relationships and inline aggregate `query:` options. Inside a field's predicate list, for example

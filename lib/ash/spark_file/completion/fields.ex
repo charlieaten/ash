@@ -25,12 +25,120 @@ defmodule Ash.SparkFile.Completion.Fields do
       {{:sort_fields, relationships}, scope} ->
         sort_items(root, path, scope ++ relationships, sources, registered_extensions, bindings)
 
+      {{:aggregate_target, relationships, spelling}, scope} ->
+        aggregate_targets(
+          root,
+          path,
+          scope,
+          relationships,
+          spelling,
+          sources,
+          registered_extensions,
+          bindings
+        )
+
+      {:aggregate_field, scope} ->
+        aggregate_fields(root, path, scope, sources, registered_extensions, bindings)
+
+      {{:aggregate_options, name, selected}, _scope} ->
+        aggregate_options(name, selected)
+
+      {{:aggregate_query_options, selected}, _scope} ->
+        aggregate_option_items(Keyword.keys(Ash.Query.build_opts()), selected)
+
+      {{:aggregate_values, values}, _scope} ->
+        Enum.map(values, &%{label: &1, kind: 12, insertText: &1})
+
       {:sort_directions, _scope} ->
         Enum.map(@sort_directions, &%{label: ":" <> &1, kind: 12, insertText: ":" <> &1})
 
       _ ->
         field_items(root, path, segments, sources, registered_extensions, bindings)
     end
+  end
+
+  defp aggregate_targets(
+         root,
+         path,
+         scope,
+         relationships,
+         spelling,
+         sources,
+         extensions,
+         bindings
+       ) do
+    with {:ok, module} <- resource_name(root),
+         {:ok, scope} <- expression_scope(path, scope ++ relationships) do
+      {modules, schemas} = field_inventory(root, module, sources, extensions, bindings)
+
+      related =
+        for {name, %{section: "relationships"}} <-
+              Enum.sort(fields_at([module], scope, modules, schemas)),
+            relationships == [] or spelling == :list or Identifier.field?(name),
+            do: relationship_target(name, spelling)
+
+      if relationships == [] and spelling == :bare do
+        resources =
+          for {name, %Node{name: "resource"}} <- Enum.sort(modules),
+              do: %{label: name, kind: 9, insertText: name}
+
+        related ++ resources
+      else
+        related
+      end
+    else
+      _ -> []
+    end
+  end
+
+  defp relationship_target(name, :bare) when is_binary(name) do
+    if Identifier.field?(name),
+      do: %{label: name, kind: 5, insertText: name},
+      else: symbol_item(name)
+  end
+
+  defp relationship_target(name, _spelling), do: symbol_item(name)
+
+  defp aggregate_fields(root, path, scope, sources, extensions, bindings) do
+    with {:ok, module} <- resource_name(root),
+         {:ok, scope} <- expression_scope(path, scope) do
+      {modules, schemas} = field_inventory(root, module, sources, extensions, bindings)
+
+      for {name, %{section: section}} <-
+            Enum.sort(fields_at([module], scope, modules, schemas, :filter)),
+          section != "relationships",
+          do: symbol_item(name)
+    else
+      _ -> []
+    end
+  end
+
+  defp aggregate_options(name, selected) do
+    internal = [:agg_name, :path, :resource, :related?]
+    internal = if name == "custom_aggregate", do: internal, else: [:implementation | internal]
+
+    mutually_exclusive = [
+      {"field", "expr"},
+      {"expr", "field"},
+      {"query", "filter"},
+      {"filter", "query"}
+    ]
+
+    omitted =
+      for {present, alternative} <- mutually_exclusive,
+          present in selected,
+          do: alternative
+
+    aggregate_option_items(
+      [:filter | Ash.Query.Aggregate.opt_keys()] -- internal,
+      selected ++ omitted
+    )
+  end
+
+  defp aggregate_option_items(options, selected) do
+    for name <- options |> Enum.map(&Atom.to_string/1) |> Enum.sort(),
+        name not in selected,
+        do: %{label: name, kind: 10, insertText: name <> ": "}
   end
 
   defp argument_items(root, path, sources, spelling) do
@@ -120,14 +228,16 @@ defmodule Ash.SparkFile.Completion.Fields do
           field.section == "attributes",
           mode != :writable or field.writable?,
           not MapSet.member?(selected, name) do
-        symbol =
-          if Identifier.field?(name), do: ":" <> name, else: ":" <> Jason.encode!(name)
-
-        %{label: symbol, kind: 5, insertText: symbol}
+        symbol_item(name)
       end
     else
       _ -> []
     end
+  end
+
+  defp symbol_item(name) do
+    symbol = if Identifier.field?(name), do: ":" <> name, else: ":" <> Jason.encode!(name)
+    %{label: symbol, kind: 5, insertText: symbol}
   end
 
   defp attribute_list_mode([%Node{name: "identities"}, %Node{name: "identity"}], {:argument, 1}),

@@ -473,11 +473,12 @@ defmodule Ash.SparkFile.Parser do
   defp field_cursor({:call, name, [expr]}) when name in ["parent", "source", "parent_expr"],
     do: scoped_cursor(expr, :parent)
 
-  defp field_cursor({:call, "exists", [target, expr]}) do
-    case expression_target(target) do
-      nil -> nil
-      target -> scoped_cursor(expr, {:enter, target})
-    end
+  defp field_cursor({:call, "exists", [target | expressions]}) do
+    aggregate_target_cursor(target) ||
+      case expression_target(target) do
+        nil -> nil
+        target -> scoped_cursor(expressions, {:enter, target})
+      end
   end
 
   @inline_aggregates [
@@ -487,15 +488,22 @@ defmodule Ash.SparkFile.Parser do
       |> Enum.map(&Atom.to_string/1)
   ]
 
-  defp field_cursor({:call, name, [target | [{:option, _, _} | _] = options]})
-       when name in @inline_aggregates do
-    with target when not is_nil(target) <- expression_target(target),
-         segments when not is_nil(segments) <-
-           Enum.find_value(options, &aggregate_option_cursor/1) do
-      [{:enter, target} | segments]
-    else
-      _ -> nil
-    end
+  defp field_cursor({:call, name, [target | options]}) when name in @inline_aggregates do
+    aggregate_target_cursor(target) ||
+      case expression_target(target) do
+        nil ->
+          nil
+
+        target ->
+          if Enum.any?(options, &aggregate_placeholder?/1) do
+            [{:aggregate_options, name, aggregate_option_keys(options)}]
+          else
+            case Enum.find_value(options, &aggregate_option_cursor/1) do
+              nil -> nil
+              segments -> [{:enter, target} | segments]
+            end
+          end
+      end
   end
 
   defp field_cursor({:call, name, [target, expr] = arguments}) do
@@ -526,15 +534,75 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
-  defp aggregate_option_cursor({:option, "query", {:list, options}}),
-    do: Enum.find_value(options, &aggregate_option_cursor/1)
+  defp aggregate_option_cursor({:option, "query", {:list, options}}) do
+    if Enum.any?(options, &aggregate_placeholder?/1),
+      do: [{:aggregate_query_options, aggregate_option_keys(options)}],
+      else: Enum.find_value(options, &aggregate_option_cursor/1)
+  end
 
   defp aggregate_option_cursor({:option, "sort", value}),
     do: sort_completion_segments(value) || field_cursor(value)
 
   defp aggregate_option_cursor({:option, "query", value}), do: field_cursor(value)
 
+  defp aggregate_option_cursor({:option, "field", value}) do
+    if aggregate_placeholder?(value), do: [:aggregate_field]
+  end
+
+  defp aggregate_option_cursor({:option, key, value})
+       when key in [
+              "uniq?",
+              "include_nil?",
+              "filterable?",
+              "sortable?",
+              "sensitive?",
+              "authorize?"
+            ] do
+    if aggregate_placeholder?(value), do: [{:aggregate_values, ["false", "true"]}]
+  end
+
+  defp aggregate_option_cursor({:option, "multitenancy", value}) do
+    if aggregate_placeholder?(value), do: [{:aggregate_values, [":bypass"]}]
+  end
+
   defp aggregate_option_cursor(_), do: nil
+
+  defp aggregate_target_cursor({:reference, parts}), do: aggregate_path_cursor(parts, :bare)
+
+  defp aggregate_target_cursor({:symbol, path}),
+    do: aggregate_path_cursor(String.split(path, "."), :symbol)
+
+  defp aggregate_target_cursor({:list, values}) do
+    with {cursor, prefix} <- List.pop_at(values, -1),
+         true <- aggregate_placeholder?(cursor) do
+      case prefix do
+        [] ->
+          [{:aggregate_target, [], :list}]
+
+        [_ | _] ->
+          case expression_target(prefix) do
+            {:path, path} -> [{:aggregate_target, path, :list}]
+            _ -> nil
+          end
+      end
+    end
+  end
+
+  defp aggregate_target_cursor(_), do: nil
+
+  defp aggregate_path_cursor(parts, spelling) do
+    case List.pop_at(parts, -1) do
+      {@completion_marker, path} -> [{:aggregate_target, path, spelling}]
+      _ -> nil
+    end
+  end
+
+  defp aggregate_placeholder?(value),
+    do: value in [{:reference, [@completion_marker]}, {:symbol, @completion_marker}]
+
+  defp aggregate_option_keys(options) do
+    for {:option, key, _} <- options, is_binary(key), do: key
+  end
 
   defp scoped_cursor(expression, scope) do
     case field_cursor(expression) do
@@ -574,14 +642,16 @@ defmodule Ash.SparkFile.Parser do
   end
 
   def expression_target([_ | _] = values) do
-    path =
-      Enum.map(values, fn
-        {:symbol, name} -> name
-        name when is_binary(name) -> name
-        _ -> nil
-      end)
-
-    if Enum.all?(path), do: {:path, path}
+    Enum.reduce_while(values, [], fn
+      {:reference, path}, names -> {:cont, Enum.reverse(path, names)}
+      {:symbol, name}, names -> {:cont, [name | names]}
+      name, names when is_binary(name) -> {:cont, [name | names]}
+      _, _names -> {:halt, nil}
+    end)
+    |> case do
+      nil -> nil
+      names -> {:path, Enum.reverse(names)}
+    end
   end
 
   def expression_target(<<initial, _::binary>> = name) when initial in ?A..?Z,
