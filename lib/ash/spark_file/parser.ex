@@ -231,6 +231,14 @@ defmodule Ash.SparkFile.Parser do
   defp completion_at(%Node{name: @completion_marker}, :cursor, parents),
     do: {:body, Enum.reverse(parents)}
 
+  defp completion_at(
+         %Node{name: name, arguments: [@completion_marker]} = node,
+         :cursor,
+         [_ | _] = parents
+       )
+       when name in ["filter", "base_filter"],
+       do: {{:filter_keys, []}, Enum.reverse([node | parents])}
+
   defp completion_at(%Node{arguments: [@completion_marker]} = node, :cursor, [_ | _] = parents),
     do: {{:block_value, node.name}, Enum.reverse([%{node | arguments: []} | parents])}
 
@@ -258,6 +266,9 @@ defmodule Ash.SparkFile.Parser do
 
   defp argument_completion(value, position, path) do
     cond do
+      selectors = structured_filter_cursor(value, position, path) ->
+        {{:filter_keys, selectors}, path}
+
       is_list(value) and @completion_marker in value ->
         {{:list_element, position, List.delete(value, @completion_marker)}, path}
 
@@ -272,6 +283,62 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
+  defp structured_filter_cursor(value, {:argument, 0}, path) do
+    case List.last(path) do
+      %Node{name: name} when name in ["filter", "base_filter"] -> filter_key_cursor(value, [])
+      _ -> nil
+    end
+  end
+
+  defp structured_filter_cursor(value, {:argument, 1}, path) do
+    case List.last(path) do
+      %Node{name: "join_filter"} -> filter_key_cursor(value, [])
+      _ -> nil
+    end
+  end
+
+  defp structured_filter_cursor(value, {:option, key}, path) do
+    case List.last(path) do
+      %Node{name: name} when name in ["filter", "base_filter", "join_filter"] ->
+        filter_key_cursor({:option, key, value}, [])
+
+      _ when key in ["filter", "base_filter"] ->
+        filter_key_cursor(value, [])
+
+      _ ->
+        nil
+    end
+  end
+
+  defp structured_filter_cursor(_value, _position, _path), do: nil
+
+  defp filter_key_cursor({:map, entries}, selectors), do: filter_key_cursor(entries, selectors)
+
+  defp filter_key_cursor(entries, selectors) when is_list(entries) do
+    if @completion_marker in entries do
+      Enum.reverse(selectors)
+    else
+      Enum.find_value(entries, &filter_key_cursor(&1, selectors))
+    end
+  end
+
+  defp filter_key_cursor({kind, key, value}, selectors) when kind in [:option, :map_entry] do
+    key =
+      case key do
+        {format, name} when format in [:symbol, :string] -> name
+        name when is_binary(name) -> name
+        _ -> nil
+      end
+
+    case key do
+      nil -> nil
+      group when group in ["and", "or", "not"] -> filter_key_cursor(value, selectors)
+      field -> filter_key_cursor(value, [field | selectors])
+    end
+  end
+
+  defp filter_key_cursor(_value, _selectors), do: nil
+
   defp array_cursor?({:tuple, [array, element]}) when array in ["array", {:symbol, "array"}],
     do: element == @completion_marker or array_cursor?(element)
 
@@ -284,6 +351,8 @@ defmodule Ash.SparkFile.Parser do
         segments -> {{:expression, segments}, path}
       end
   end
+
+  defp expression_completion({:call, "arg", [_]} = call), do: field_cursor(call)
 
   defp expression_completion({:call, "calc", [expression | _]}), do: field_cursor(expression)
 

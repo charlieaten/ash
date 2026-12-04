@@ -341,6 +341,76 @@ defmodule Ash.SparkFile.CompletionTest do
              []
   end
 
+  test "suggests structured filter fields, relationship scopes, and predicates" do
+    prefix = """
+    spark 1
+    resource Example.Post do
+        attributes do
+            attribute :title, :string
+            attribute :status, :atom
+        end
+        relationships do
+            belongs_to :author, Example.Author
+        end
+    """
+
+    sources = fn ->
+      [
+        prefix <> "end",
+        """
+        spark 1
+        resource Example.Author do
+            attributes do
+                uuid_primary_key :id
+                attribute :name, :string
+            end
+        end
+        """
+      ]
+    end
+
+    items = fn suffix -> Completion.items(prefix <> suffix, [], %{}, sources) end
+    labels = fn suffix -> Enum.map(items.(suffix), & &1.label) end
+    read = "    actions do\n      read :list do\n        "
+
+    for suffix <- [
+          read <> "filter ",
+          read <> "filter [",
+          read <> "filter %{",
+          read <> "filter [or: [[status: :draft], [",
+          "    actions do\n      read :list, filter: [",
+          "    resource do\n      base_filter [",
+          "    resource base_filter: ["
+        ] do
+      assert %{kind: 5, insertText: "title: "} = Enum.find(items.(suffix), &(&1.label == "title"))
+      assert "author_id" in labels.(suffix)
+      assert "or" in labels.(suffix)
+    end
+
+    for suffix <- [
+          read <> "filter author: [",
+          read <> "filter [author: [",
+          read <> "filter %{\"author\" => %{",
+          "    relationships do\n      belongs_to :author, Example.Author do\n        filter ["
+        ] do
+      assert "name" in labels.(suffix)
+      refute "title" in labels.(suffix)
+    end
+
+    predicates = labels.(read <> "filter [author: [id: [")
+    assert "eq" in predicates
+    assert "eq" in labels.(read <> "filter status: [")
+    assert "in" in predicates
+    assert "is_nil" in predicates
+    refute "name" in predicates
+
+    assert "search" in labels.(read <> "argument :search, :string\n        filter [title: arg(:")
+
+    assert [] == labels.(read <> "filter [status: [in: [")
+    assert [] == labels.(read <> "filter [missing: [")
+    assert [] == labels.(read <> "prepare build(sort: [")
+  end
+
   test "completes action argument names from both sides of the cursor" do
     prefix = """
     spark 1

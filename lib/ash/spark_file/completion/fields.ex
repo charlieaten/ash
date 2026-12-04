@@ -154,6 +154,61 @@ defmodule Ash.SparkFile.Completion.Fields do
     end
   end
 
+  def filter_items(root, path, selectors, sources, registered_extensions, bindings) do
+    with {:ok, module} <- resource_name(root),
+         {:ok, scope} <- expression_scope(path, []) do
+      {modules, schemas} = field_inventory(root, module, sources, registered_extensions, bindings)
+      filter_scope([module], scope, selectors, modules, schemas)
+    else
+      _ -> []
+    end
+  end
+
+  defp filter_scope(stack, scope, [selector | rest], modules, schemas) do
+    case Map.get(fields_at(stack, scope, modules, schemas, :filter), selector) do
+      %{section: "relationships", destination: destination} when is_binary(destination) ->
+        filter_scope(stack, scope ++ [{:enter, {:path, [selector]}}], rest, modules, schemas)
+
+      %{section: section} when section != "relationships" and rest == [] ->
+        predicate_items()
+
+      _ ->
+        []
+    end
+  end
+
+  defp filter_scope(stack, scope, [], modules, schemas) do
+    fields = fields_at(stack, scope, modules, schemas, :filter)
+
+    if map_size(fields) == 0 do
+      []
+    else
+      logical = ~w(and or not is_nil)
+      field_items = Enum.map(Map.keys(fields) -- logical, &filter_item(&1, 5))
+      Enum.map(logical, &filter_item(&1, 14)) ++ Enum.sort_by(field_items, & &1.label)
+    end
+  end
+
+  defp predicate_items do
+    predicates =
+      for module <- Ash.Filter.builtins(),
+          module.predicate?(),
+          do: Atom.to_string(module.name())
+
+    aliases = ~w(equals not_equals gt gte lt lte)
+    predicates = predicates ++ Enum.filter(aliases, &Ash.Filter.get_operator/1)
+
+    predicates
+    |> Enum.uniq()
+    |> Enum.sort()
+    |> Enum.map(&filter_item(&1, 14))
+  end
+
+  defp filter_item(name, kind) do
+    key = if Identifier.field?(name), do: name, else: Jason.encode!(name)
+    %{label: name, kind: kind, insertText: key <> ": "}
+  end
+
   defp field_inventory(root, module, sources, registered_extensions, bindings) do
     project = Parser.project_declarations(sources.())
 
@@ -241,41 +296,43 @@ defmodule Ash.SparkFile.Completion.Fields do
 
   defp expression_scope(_, segments), do: {:ok, segments}
 
-  defp fields_at([_current, parent | ancestors], [:parent | rest], modules, schemas),
-    do: fields_at([parent | ancestors], rest, modules, schemas)
+  defp fields_at(stack, path, modules, schemas, mode \\ :expression)
 
-  defp fields_at([_current | _], [:parent | _], _modules, _schemas), do: %{}
+  defp fields_at([_current, parent | ancestors], [:parent | rest], modules, schemas, mode),
+    do: fields_at([parent | ancestors], rest, modules, schemas, mode)
 
-  defp fields_at(stack, [{:enter, {:module, target}} | rest], modules, schemas),
-    do: fields_at([target | stack], rest, modules, schemas)
+  defp fields_at([_current | _], [:parent | _], _modules, _schemas, _mode), do: %{}
 
-  defp fields_at([current | _] = stack, [{:enter, {:path, path}} | rest], modules, schemas) do
-    case related_module(current, path, modules, schemas) do
+  defp fields_at(stack, [{:enter, {:module, target}} | rest], modules, schemas, mode),
+    do: fields_at([target | stack], rest, modules, schemas, mode)
+
+  defp fields_at([current | _] = stack, [{:enter, {:path, path}} | rest], modules, schemas, mode) do
+    case related_module(current, path, modules, schemas, mode) do
       nil -> %{}
-      destination -> fields_at([destination | stack], rest, modules, schemas)
+      destination -> fields_at([destination | stack], rest, modules, schemas, mode)
     end
   end
 
-  defp fields_at([current | _], path, modules, schemas) do
-    case related_module(current, path, modules, schemas) do
+  defp fields_at([current | _], path, modules, schemas, mode) do
+    case related_module(current, path, modules, schemas, mode) do
       nil -> %{}
-      destination -> fields_for(destination, modules, schemas, MapSet.new())
+      destination -> fields_for(destination, modules, schemas, MapSet.new(), mode)
     end
   end
 
-  defp related_module(module, [segment | rest], modules, schemas) do
-    case Map.get(fields_for(module, modules, schemas, MapSet.new()), segment) do
+  defp related_module(module, [segment | rest], modules, schemas, mode) do
+    case Map.get(fields_for(module, modules, schemas, MapSet.new(), mode), segment) do
       %{destination: destination} when is_binary(destination) ->
-        related_module(destination, rest, modules, schemas)
+        related_module(destination, rest, modules, schemas, mode)
 
       _ ->
         nil
     end
   end
 
-  defp related_module(module, [], _modules, _schemas), do: module
+  defp related_module(module, [], _modules, _schemas, _mode), do: module
 
-  defp fields_for(module, modules, schemas, visited, mode \\ :expression) do
+  defp fields_for(module, modules, schemas, visited, mode) do
     with false <- MapSet.member?(visited, module),
          {:ok, %Node{children: children} = node} when is_list(children) <-
            Map.fetch(modules, module) do
@@ -335,12 +392,21 @@ defmodule Ash.SparkFile.Completion.Fields do
          %Node{name: "belongs_to"} = node,
          name,
          "relationships",
-         _args,
-         _module,
+         args,
+         module,
          options,
          mode
        )
        when mode != :expression do
+    fields =
+      if mode == :filter,
+        do:
+          Map.put(fields, name, %{
+            section: "relationships",
+            destination: destination("relationships", args, module)
+          }),
+        else: fields
+
     if option(node, "define_attribute?", options[:define_attribute?][:default]) in ["true", true] do
       source = field_name(option(node, "source_attribute", nil)) || name <> "_id"
       writable = option(node, "writable?", options[:writable?][:default])
@@ -351,9 +417,13 @@ defmodule Ash.SparkFile.Completion.Fields do
     end
   end
 
-  defp put_field(fields, _node, name, section, args, module, _options, :expression),
-    do:
-      Map.put(fields, name, %{section: section, destination: destination(section, args, module)})
+  defp put_field(fields, _node, name, section, args, module, _options, mode)
+       when mode in [:expression, :filter],
+       do:
+         Map.put(fields, name, %{
+           section: section,
+           destination: destination(section, args, module)
+         })
 
   defp put_field(fields, _node, _name, _section, _args, _module, _options, _mode), do: fields
 

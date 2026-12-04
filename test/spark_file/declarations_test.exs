@@ -633,6 +633,13 @@ defmodule Ash.SparkFile.DeclarationsTest do
                     argument lookup, string, allow_nil?: false
                     filter expr(title == arg("lookup"))
                 end
+                read :by_actor do
+                    filter [id: actor(:id)]
+                end
+                read :by_title_map do
+                    argument :lookup, :string, allow_nil?: false
+                    filter %{"title" => [eq: arg(:lookup)]}
+                end
                 create draft do accept [title] end
                 create publish {
                     accept [title]
@@ -705,6 +712,17 @@ defmodule Ash.SparkFile.DeclarationsTest do
 
     assert [%{id: ^id}] =
              resource |> Ash.Query.for_read(:by_title_arg, %{lookup: "Spark"}) |> Ash.read!()
+
+    assert [%{id: ^id}] =
+             resource |> Ash.Query.for_read(:by_actor, %{}, actor: %{id: id}) |> Ash.read!()
+
+    assert [] ==
+             resource
+             |> Ash.Query.for_read(:by_actor, %{}, actor: %{id: Ash.UUID.generate()})
+             |> Ash.read!()
+
+    assert [%{id: ^id}] =
+             resource |> Ash.Query.for_read(:by_title_map, %{lookup: "Spark"}) |> Ash.read!()
 
     assert [] =
              resource

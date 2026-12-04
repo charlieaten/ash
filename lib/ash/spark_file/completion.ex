@@ -31,6 +31,9 @@ defmodule Ash.SparkFile.Completion do
       {{:expression, segments}, [root | path]} ->
         Fields.items(root, path, segments, sources, extensions, bindings)
 
+      {{:filter_keys, selectors}, [root | path]} ->
+        Fields.filter_items(root, path, selectors, sources, extensions, bindings)
+
       {{:list_element, position, selected}, [root | path]} ->
         Fields.attribute_items(root, path, position, selected, sources, extensions, bindings)
 
