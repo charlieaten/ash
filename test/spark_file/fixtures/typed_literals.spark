@@ -58,7 +58,9 @@ resource SparkExamples.Literals.Entry
             do: true,
             else: false,
         ))
-        calculate external_id, string, expr(extra[:"external-id"])
+        calculate external_id, string, expr(extra[
+            :"external-id"
+        ])
         calculate canonical_id, string, expr(
             extra[:"external-id"]
             |> string_trim()

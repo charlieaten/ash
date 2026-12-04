@@ -33,7 +33,9 @@ defmodule Ash.SparkFile.OperatorParityTest do
           "enabled?",
           "review.enabled?",
           "required!(title, %{name: :title})",
-          "review.required!(title, %{name: :title})"
+          "review.required!(title, %{name: :title})",
+          "review.\n  enabled?",
+          "review.\n  required!(title, %{name: :title})"
         ] do
       generated = source |> emit() |> Macro.to_string() |> Code.string_to_quoted!()
       assert without_metadata(generated) == without_metadata(Code.string_to_quoted!(source))

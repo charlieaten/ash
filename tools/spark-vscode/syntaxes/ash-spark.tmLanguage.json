@@ -81,6 +81,9 @@
           "include": "#tokens"
         },
         {
+          "include": "#continued-path"
+        },
+        {
           "include": "#path"
         }
       ]
@@ -113,6 +116,9 @@
         },
         {
           "include": "#tokens"
+        },
+        {
+          "include": "#continued-path"
         },
         {
           "include": "#path"
@@ -546,6 +552,43 @@
         {
           "match": "[,.;:]",
           "name": "punctuation.separator.ash-spark"
+        }
+      ]
+    },
+    "continued-path": {
+      "name": "meta.relationship.path.ash-spark",
+      "begin": "\\b([a-z_][A-Za-z_0-9]*(?:\\.[a-z_][A-Za-z_0-9]*)*)(\\.)(?=[ \\t]*(?:#|$))",
+      "end": "\\b([a-z_][A-Za-z_0-9]*[?!]?)(?![A-Za-z_0-9?!]|[ \\t]*[.(])|(?=\\b[a-z_][A-Za-z_0-9]*[?!]?[ \\t]*\\(|[^A-Za-z_ \\t\\r\\n.#])",
+      "beginCaptures": {
+        "1": {
+          "name": "variable.other.property.ash-spark",
+          "patterns": [
+            {
+              "include": "#path"
+            },
+            {
+              "include": "#tokens"
+            }
+          ]
+        },
+        "2": {
+          "name": "punctuation.separator.ash-spark"
+        }
+      },
+      "endCaptures": {
+        "1": {
+          "name": "variable.other.property.ash-spark"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#string-and-comment"
+        },
+        {
+          "include": "#path"
+        },
+        {
+          "include": "#tokens"
         }
       ]
     },

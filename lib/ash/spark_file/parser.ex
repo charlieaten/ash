@@ -12,6 +12,7 @@ defmodule Ash.SparkFile.Parser do
 
   @word ~r/\A[A-Za-z_][A-Za-z_0-9.]*[?!]?\z/
   @argument ~r/\A(?:[A-Za-z_][A-Za-z_0-9.]*[?!]?|-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)\z/
+  @continued_path ~r/\A[A-Za-z_][A-Za-z_0-9]*(?:\.[A-Za-z_][A-Za-z_0-9]*)*\.\z/
   alias Ash.SparkFile.Expression
 
   # A colon after a name or quoted key starts an option. Elsewhere, a colon
@@ -28,9 +29,25 @@ defmodule Ash.SparkFile.Parser do
         tokens ++ [{:end_line, line}]
       end)
 
-    {nodes, []} = declarations(tokens, file, nil, [])
+    {nodes, []} = declarations(continue_paths(tokens), file, nil, [])
     nodes
   end
+
+  defp continue_paths([{prefix, line} = token, {:end_line, _} | _] = tokens)
+       when is_binary(prefix) do
+    [_ | rest] = tokens
+
+    with true <- Regex.match?(@continued_path, prefix),
+         [{<<initial, _::binary>> = suffix, _} | remaining]
+         when initial in ?A..?Z or initial in ?a..?z or initial == ?_ <- skip_lines(rest) do
+      continue_paths([{prefix <> suffix, line} | remaining])
+    else
+      _ -> [token | continue_paths(rest)]
+    end
+  end
+
+  defp continue_paths([token | rest]), do: [token | continue_paths(rest)]
+  defp continue_paths([]), do: []
 
   def number(value) when is_binary(value) do
     case Integer.parse(value) do

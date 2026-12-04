@@ -63,7 +63,8 @@ defmodule Ash.SparkFile do
 
   Values include strings, numbers, booleans, symbols, module references, lists,
   tuples, and maps. Inline options use `name: value`. Continue a declaration
-  on the next line after a comma. A block's opening brace can follow its
+  on the next line after a comma. An identifier path can continue after a dot
+  at the end of a line. A block's opening brace can follow its
   declaration on a new line. Ash validates the
   generated configuration and provides its usual defaults. Resources and domains
   support `use_options`. Embedded resources can omit the domain with

@@ -57,7 +57,7 @@ async function main() {
 
   function tokenize(source) {
     let ruleStack;
-    const tokens = source.split("\n").flatMap(line => {
+    const tokens = source.split(/\r\n|\n|\r/).flatMap(line => {
       const result = grammar.tokenizeLine(line, ruleStack);
       ruleStack = result.ruleStack;
       return result.tokens.map(token => ({
@@ -93,6 +93,13 @@ async function main() {
     token.text === "domain" && token.scopes.includes("keyword.control.section.ash-spark")
   ), "Section names used as option values must stay ordinary values");
   checks++;
+  expect(commentLike, "group", "variable.other.property", "meta.relationship.path");
+  expect(commentLike, "memberships", "variable.other.property", "meta.relationship.path");
+  expect(commentLike, "# Follow the group through this comment's bite.", "comment.line.number-sign",
+    "meta.relationship.path");
+  expect("expr(comment.bite.\n  group_name())", "group_name", "support.function", "meta.call");
+  expect("expr(comment.\r\n  bite.id)", "id", "variable.other.property", "meta.relationship.path");
+  expect("expr(comment.\n)\nresource App.Next {}", "App.Next", "entity.name.type");
   expect(commentLike, "user", "variable.other.property");
   expect(commentLike, "active_members", "variable.other.property", "meta.block");
   expect(commentLike, "join_filter", "keyword.control", "meta.block");

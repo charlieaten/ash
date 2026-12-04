@@ -38,7 +38,9 @@ resource SparkExamples.Reviews.CommentLike {
         policy action_type(read) {
             authorize_if expr(is_nil(comment.bite_id))
             authorize_if expr(exists(
-                comment.bite.group.memberships,
+                comment.bite.
+                    # Follow the group through this comment's bite.
+                    group.memberships,
                 user_id == actor.id and status == :active
             ))
         }
