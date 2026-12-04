@@ -5,10 +5,9 @@
 defmodule Ash.SparkFile.Completion.Fields do
   @moduledoc false
 
-  alias Ash.SparkFile.{Declarations, Parser, Parser.Node, ResourceSyntax}
+  alias Ash.SparkFile.{Declarations, Identifier, Parser, Parser.Node, ResourceSyntax}
 
   @field_sections ["attributes", "relationships", "calculations", "aggregates"]
-  @field_name ~r/\A[a-z_][A-Za-z_0-9]*[?!]?\z/
   @reserved ~w(actor arg context true false nil if cond not in and or do else end)
 
   @actions ~w(read create update destroy action)
@@ -77,11 +76,11 @@ defmodule Ash.SparkFile.Completion.Fields do
   defp argument_names(_), do: []
 
   defp argument_item(name, :dot) do
-    if Regex.match?(@field_name, name), do: [argument_item(name, name)], else: []
+    if Identifier.field?(name), do: [argument_item(name, name)], else: []
   end
 
   defp argument_item(name, :symbol) do
-    symbol = if Regex.match?(@field_name, name), do: ":" <> name, else: ":" <> Jason.encode!(name)
+    symbol = if Identifier.field?(name), do: ":" <> name, else: ":" <> Jason.encode!(name)
     [argument_item(symbol, symbol)]
   end
 
@@ -108,7 +107,7 @@ defmodule Ash.SparkFile.Completion.Fields do
           mode != :writable or field.writable?,
           not MapSet.member?(selected, name) do
         symbol =
-          if Regex.match?(@field_name, name), do: ":" <> name, else: ":" <> Jason.encode!(name)
+          if Identifier.field?(name), do: ":" <> name, else: ":" <> Jason.encode!(name)
 
         %{label: symbol, kind: 5, insertText: symbol}
       end
@@ -148,7 +147,7 @@ defmodule Ash.SparkFile.Completion.Fields do
       fields = fields_at([module], segments, modules, schemas)
 
       for name <- fields |> Map.keys() |> Enum.sort(),
-          Regex.match?(@field_name, name) and name not in @reserved,
+          Identifier.field?(name) and name not in @reserved,
           do: %{label: name, kind: 5, insertText: name}
     else
       _ -> []

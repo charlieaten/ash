@@ -9,7 +9,6 @@ defmodule Ash.SparkFile.ResourceSyntax do
 
   @short_types ~w(uuid string integer boolean atom)
   @aggregates ~w(count first max min sum avg exists custom list)
-  @relationship_path ~r/\A[a-z_][A-Za-z_0-9]*(?:\.[a-z_][A-Za-z_0-9]*)+[?!]?\z/
   @relationship_options %{
     "required" => {:option, "allow_nil?", "false"},
     "primary_key" => {:option, "primary_key?", "true"}
@@ -97,7 +96,13 @@ defmodule Ash.SparkFile.ResourceSyntax do
   defp join_filter(node), do: node
 
   defp relationship_path(path) when is_binary(path) do
-    if Regex.match?(@relationship_path, path), do: String.split(path, "."), else: path
+    case String.split(path, ".") do
+      [_first, _second | _] = parts ->
+        if Enum.all?(parts, &Ash.SparkFile.Identifier.field?/1), do: parts, else: path
+
+      [_single] ->
+        path
+    end
   end
 
   defp relationship_path(path), do: path

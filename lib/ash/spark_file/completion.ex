@@ -118,7 +118,7 @@ defmodule Ash.SparkFile.Completion do
   end
 
   defp binding_text(name, :bare) do
-    if Regex.match?(~r/\A[A-Za-z_][A-Za-z_0-9]*[?!]?\z/, name) &&
+    if Ash.SparkFile.Identifier.name?(name) &&
          name not in ["true", "false", "nil", "do", "end", "cond", "not"] do
       name
     else
@@ -220,7 +220,7 @@ defmodule Ash.SparkFile.Completion do
   defp literal_text(value) when is_atom(value) do
     name = Atom.to_string(value)
 
-    if Regex.match?(~r/\A(?:[A-Za-z_][A-Za-z_0-9.]*[?!]?|\*)\z/, name),
+    if name == "*" or Ash.SparkFile.Identifier.path?(name),
       do: ":" <> name,
       else: ":" <> Jason.encode!(name)
   end

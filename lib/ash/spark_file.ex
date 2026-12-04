@@ -81,7 +81,9 @@ defmodule Ash.SparkFile do
   as `domain` and `storage`. Use `__MODULE__`
   for the enclosing module in a declaration, for example
   `belongs_to :parent, __MODULE__`. A shorthand such as `title string required`
-  declares a public attribute.
+  declares a public attribute. Field and action names can use Unicode, for
+  example `attribute :café, :string` and `filter expr(café == "open")`.
+  Unquoted names use Unicode NFC normalization, following Elixir.
 
   Values include strings, numbers, booleans, symbols, module references, lists,
   tuples, and maps. For word lists, `~w(title body)a` gives symbols and
@@ -589,7 +591,7 @@ defmodule Ash.SparkFile do
 
   @doc false
   def name!(node, value) do
-    if is_binary(value) and Regex.match?(~r/\A[A-Za-z_][A-Za-z_0-9]*[?!]?\z/, value) do
+    if Ash.SparkFile.Identifier.name?(value) do
       String.to_atom(value)
     else
       error!(node, "expected a name, got #{inspect(value)}")

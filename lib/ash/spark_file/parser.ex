@@ -30,14 +30,17 @@ defmodule Ash.SparkFile.Parser do
     ]
   end
 
-  @word ~r/\A[A-Za-z_][A-Za-z_0-9.]*[?!]?\z/
+  alias Ash.SparkFile.{Expression, Identifier, Literal}
+  require Literal
+
+  @initial Identifier.start_pattern()
+  @continue Identifier.continue_pattern()
+  @word ~r/\A#{@initial}(?:#{@continue}|\.)*[?!]?\z/u
   @digits "[0-9]+(?:_[0-9]+)*"
   @unsigned_number "(?:0x[0-9A-Fa-f]+(?:_[0-9A-Fa-f]+)*|0b[01]+(?:_[01]+)*|0o[0-7]+(?:_[0-7]+)*|#{@digits}(?:\\.#{@digits})?(?:[eE][+-]?#{@digits})?)"
   @number ~r/\A-?#{@unsigned_number}\z/
-  @argument ~r/\A(?:[A-Za-z_][A-Za-z_0-9.]*[?!]?|-?#{@unsigned_number})\z/
-  @continued_path ~r/\A[A-Za-z_][A-Za-z_0-9]*(?:\.[A-Za-z_][A-Za-z_0-9]*)*\.\z/
-  alias Ash.SparkFile.{Expression, Literal}
-  require Literal
+  @argument ~r/\A(?:#{@initial}(?:#{@continue}|\.)*[?!]?|-?#{@unsigned_number})\z/u
+  @continued_path ~r/\A#{@initial}#{@continue}*(?:\.#{@initial}#{@continue}*)*\.\z/u
 
   # A colon after a name or quoted key starts an option. Elsewhere, a colon
   # immediately followed by a name or string starts a symbol token.
@@ -80,7 +83,7 @@ defmodule Ash.SparkFile.Parser do
     #{@template_patterns}
     (?<![A-Za-z_0-9?!])(?:(?&template)|f")
     | """[\s\S]*?(?:"""|\z)
-    | (?<![A-Za-z_0-9?!"]):(?:"(?!"")(?:[^"\\\r\n]|\\[^\r\n])*"|[A-Za-z_][A-Za-z_0-9.]*[?!]?|\*)
+    | (?<!#{@continue}|[?!"]):(?:"(?!"")(?:[^"\\\r\n]|\\[^\r\n])*"|#{@initial}(?:#{@continue}|\.)*[?!]?|\*)
     | "(?:[^"\\\r\n]|\\[^\r\n])*"
     | (?&ci_string_sigil)
     | ~i" (?&quoted_chars) \\? (?=\r|\n|\z)
@@ -89,7 +92,7 @@ defmodule Ash.SparkFile.Parser do
     | ~[DTNU]\[[^\]\r\n]*\]?
     | \#[^\r\n]*
     | [ \t]+
-    | [A-Za-z_][A-Za-z_0-9.]*(?:[?!](?!=))?
+    | #{@initial}(?:#{@continue}|\.)*(?:[?!](?!=))?
     | #{@unsigned_number}(?![A-Za-z_0-9]|\.[0-9])
     | [0-9][A-Za-z_0-9]*(?:\.[0-9][A-Za-z_0-9]*)?
     | =>|->|==|!=|>=|<=|<>|<<|>>|\|\||\|>|&&
@@ -659,8 +662,8 @@ defmodule Ash.SparkFile.Parser do
     [_ | rest] = tokens
 
     with true <- Regex.match?(@continued_path, prefix),
-         [{<<initial, _::binary>> = suffix, _} | remaining]
-         when initial in ?A..?Z or initial in ?a..?z or initial == ?_ <- skip_lines(rest) do
+         [{suffix, _} | remaining] when is_binary(suffix) <- skip_lines(rest),
+         true <- Regex.match?(@word, suffix) do
       continue_paths([{prefix <> suffix, line} | remaining])
     else
       _ -> [token | continue_paths(rest)]
@@ -745,11 +748,11 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
-  def symbol!(":" <> name, _file, _line), do: {:symbol, name}
+  def symbol!(":" <> name, _file, _line), do: {:symbol, String.normalize(name, :nfc)}
 
   def symbol_key!(token, file, line) do
     {:symbol, name} = symbol = symbol!(token, file, line)
-    if Regex.match?(~r/\A[A-Za-z_][A-Za-z_0-9]*[?!]?\z/, name), do: name, else: symbol
+    if Identifier.name?(name), do: name, else: symbol
   end
 
   def error!(file, {token, {line, column}}, description) when is_binary(token) do
@@ -805,7 +808,7 @@ defmodule Ash.SparkFile.Parser do
       do: error!(file, token, "expected a declaration, got #{inspect(name)}")
 
     {located_arguments, children, rest} =
-      declaration_arguments(rest, file, {line, column + byte_size(name)}, name)
+      declaration_arguments(rest, file, {line, column + utf16_length(name)}, name)
 
     option_locations =
       for {{:option, name, _value}, token, {line, column}} <- located_arguments do
@@ -813,7 +816,7 @@ defmodule Ash.SparkFile.Parser do
       end
 
     node = %Node{
-      name: name,
+      name: String.normalize(name, :nfc),
       arguments: Enum.map(located_arguments, &elem(&1, 0)),
       children: children,
       file: file,
@@ -1044,7 +1047,7 @@ defmodule Ash.SparkFile.Parser do
     if !(is_binary(value) and Regex.match?(@argument, value)),
       do: error!(file, token, "unexpected token #{inspect(value)}")
 
-    {value, rest}
+    {String.normalize(value, :nfc), rest}
   end
 
   def bitstring!(tokens, file, position) do

@@ -967,7 +967,7 @@ defmodule Ash.SparkFile.Declarations do
   defp option_name!(name, node), do: identifier!(node, name)
 
   defp identifier!(node, name) do
-    if is_binary(name) and Regex.match?(~r/\A[A-Za-z_][A-Za-z_0-9]*[?!]?\z/, name) do
+    if Ash.SparkFile.Identifier.name?(name) do
       String.to_atom(name)
     else
       error!(node, "expected a DSL name, got #{inspect(name)}")

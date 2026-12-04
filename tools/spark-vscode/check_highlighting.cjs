@@ -229,7 +229,8 @@ resource App.Next do end`;
       '    actions do\n        |\n    end\ncalculate value, string, expr(f"#{if(is_nil(~r/[#}]/), do: "end", else: "do")}")'],
     ["    actions do|\ncalculate values, term, expr(~w[ end ])",
       "    actions do\n        |\n    end\ncalculate values, term, expr(~w[ end ])"],
-    ["    else|", undefined]
+    ["    else|", undefined],
+    ["attributes do|\nattribute :名前end, :string", "attributes do\n    |\nend\nattribute :名前end, :string"]
   ];
   for (const [sample, expected] of blockCases) {
     const offset = sample.indexOf("|");
@@ -591,6 +592,10 @@ resource App.Next do end`;
   expect('accept [:read, :"delete"]', "delete", "constant.other.symbol", "meta.list");
   expect('define delete_post, action ::destroy', ":destroy", "variable.function");
   expect(literals, "constraints", "variable.parameter.option", "meta.block");
+  expect("    attribute :café, :string", ":café", "variable.other.property");
+  expect("    create publier_été do", "publier_été", "entity.name.function");
+  expect("    filter expr(auteur_été.名 == 利用者)", "名", "variable.other.property", "meta.expression");
+  expect("    filter expr(auteur_été.名 == 利用者)", "利用者", "variable.other.property", "meta.expression");
   expect(literals, "<<", "punctuation.section.bitstring.begin", "meta.expression");
   expect(literals, ">>", "punctuation.section.bitstring.end", "meta.expression");
   expect(literals, "0x1234", "constant.numeric", "meta.bitstring");

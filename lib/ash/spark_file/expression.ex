@@ -6,7 +6,7 @@ defmodule Ash.SparkFile.Expression do
   @moduledoc false
 
   import Ash.SparkFile, only: [call: 2, error!: 2, name!: 2]
-  alias Ash.SparkFile.{Literal, Parser}
+  alias Ash.SparkFile.{Identifier, Literal, Parser}
   require Literal
 
   @membership_precedence 6
@@ -29,8 +29,6 @@ defmodule Ash.SparkFile.Expression do
     "*" => {9, :*},
     "/" => {9, :/}
   }
-  @name ~r/\A[A-Za-z_][A-Za-z_0-9]*[?!]?\z/
-  @path ~r/\A[A-Za-z_][A-Za-z_0-9]*(?:\.[A-Za-z_][A-Za-z_0-9]*)*[?!]?\z/
 
   def parse_call!(name, tokens, file, line) do
     {arguments, rest} = arguments(tokens, ")", file, line)
@@ -41,7 +39,7 @@ defmodule Ash.SparkFile.Expression do
         _ -> arguments
       end
 
-    {{:call, name, arguments}, rest}
+    {{:call, String.normalize(name, :nfc), arguments}, rest}
   end
 
   def parse_block!(tokens, file, position) do
@@ -63,7 +61,6 @@ defmodule Ash.SparkFile.Expression do
     "ref" => {:ref, [1, 2]},
     "tenant" => {:tenant, [0]}
   }
-  @call_name ~r/\A[a-z_][A-Za-z_0-9]*[?!]?\z/
 
   def emit(expression, node, bindings), do: emit(expression, {node, bindings})
 
@@ -247,7 +244,7 @@ defmodule Ash.SparkFile.Expression do
     do: emit_ash_call(name, arguments, context)
 
   defp emit_explicit_call({:quoted_call_target, name}, arguments, context) do
-    if Regex.match?(@call_name, name) do
+    if Identifier.field?(name) do
       emit_ash_call(name, arguments, context)
     else
       name = String.to_atom(name)
@@ -265,7 +262,7 @@ defmodule Ash.SparkFile.Expression do
   defp emit_ash_call(name, args, {node, _} = context) do
     {path, [function]} = name |> String.split(".") |> Enum.split(-1)
 
-    if !Enum.all?([function | path], &Regex.match?(@call_name, &1)) do
+    if !Enum.all?([function | path], &Identifier.field?/1) do
       error!(node, "expected an Ash expression or relationship call, got '#{name}'")
     end
 
@@ -407,9 +404,9 @@ defmodule Ash.SparkFile.Expression do
   end
 
   defp argument([{key, _}, {":", _} | rest], file, line) when is_binary(key) do
-    if !Regex.match?(@name, key), do: Parser.error!(file, line, "expected an option name")
+    if !Identifier.name?(key), do: Parser.error!(file, line, "expected an option name")
     {value, rest} = expression(rest, file, line, 1)
-    {{:option, key, value}, rest}
+    {{:option, String.normalize(key, :nfc), value}, rest}
   end
 
   defp argument(tokens, file, line), do: expression_argument(tokens, file, line)
@@ -622,7 +619,7 @@ defmodule Ash.SparkFile.Expression do
   end
 
   defp term([{name, line}, {"(", _} | rest], file, _) do
-    if !Regex.match?(@path, name), do: Parser.error!(file, line, "expected a function name")
+    if !Identifier.path?(name), do: Parser.error!(file, line, "expected a function name")
     parse_call!(name, rest, file, line)
   end
 
@@ -639,8 +636,9 @@ defmodule Ash.SparkFile.Expression do
         {{:literal, number}, rest}
 
       :error ->
-        if Regex.match?(@path, value) do
-          {{:reference, String.split(value, ".")}, rest}
+        if Identifier.path?(value) do
+          path = value |> String.normalize(:nfc) |> String.split(".")
+          {{:reference, path}, rest}
         else
           Parser.error!(file, token, "expected an expression, got #{inspect(value)}")
         end

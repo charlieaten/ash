@@ -1,8 +1,8 @@
-const literalStart = /(?<![A-Za-z_0-9?!])f"|"""|"|~i"|~[rwWsScC](?:"""|'{3}|[\/"'|(\[{<])/;
+const literalStart = /(?<![\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}?!])f"|"""|"|~i"|~[rwWsScC](?:"""|'{3}|[\/"'|(\[{<])/u;
 const comment = /#[^\r\n]*/;
-const blockKeyword = /(?<![A-Za-z_0-9.:])(do|end)(?![A-Za-z_0-9.?!:])/;
-const blockTokens = new RegExp([literalStart.source, comment.source, blockKeyword.source].join("|"), "g");
-const expressionTokens = new RegExp([literalStart.source, comment.source, "[\\s\\S]"].join("|"), "y");
+const blockKeyword = /(?<![\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}.:])(do|end)(?![\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}.?!:])/;
+const blockTokens = new RegExp([literalStart.source, comment.source, blockKeyword.source].join("|"), "gu");
+const expressionTokens = new RegExp([literalStart.source, comment.source, "[\\s\\S]"].join("|"), "yu");
 const sigilClosers = {"(": ")", "[": "]", "{": "}", "<": ">"};
 
 function blockEnd(text, offset, unit, newline) {

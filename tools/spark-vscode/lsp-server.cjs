@@ -130,14 +130,14 @@ async function complete(id, params) {
   }
 
   const precedingLines = lines.slice(0, line * 2).join("");
-  const quotedName = /(?:^|[^A-Za-z_0-9.])(?:implementation|arg)[ \t]*\(\s*:?"((?:\\[^\r\n]|[^"\\\r\n])*)$/.exec(precedingLines + before);
+  const quotedName = /(?:^|[^\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}.])(?:implementation|arg)[ \t]*\(\s*:?"((?:\\[^\r\n]|[^"\\\r\n])*)$/u.exec(precedingLines + before);
   const partial = quotedName?.[1] ??
-    /(?<![A-Za-z_0-9.!?])(?:[A-Z][A-Za-z_0-9]*\.)+[A-Za-z_0-9]*$|(?<![A-Za-z_0-9?!"]):[A-Za-z_0-9?!]*$|[A-Za-z_0-9?!]*$/.exec(before)[0];
+    /(?<![\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}.!?])(?:[A-Z][A-Za-z_0-9]*\.)+[A-Za-z_0-9]*$|(?<![\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}?!"]):[\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}?!]*$|[\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}?!]*$/u.exec(before)[0];
   const prefix = precedingLines + before.slice(0, character - partial.length);
   const remainder = lines[line * 2].slice(character);
   const quotedSuffix = quotedName && /^(?:\\[^\r\n]|[^"\\\r\n])*(?=")/.exec(remainder);
   const wordSuffix = /^[A-Z]/.test(partial || remainder) ?
-    /^[A-Za-z_0-9]*(?:\.[A-Za-z_0-9]+)*/ : /^[A-Za-z_0-9?!]*/;
+    /^[A-Za-z_0-9]*(?:\.[A-Za-z_0-9]+)*/ : /^[\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}?!]*/u;
   const suffix = quotedSuffix?.[0] ?? (quotedName ?
     /^(?:\\[^\r\n]|[^"\\)\]}\r\n])*/.exec(remainder)[0] : wordSuffix.exec(remainder)[0]);
   const following = remainder.slice(suffix.length);
