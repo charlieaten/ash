@@ -6,7 +6,8 @@ defmodule Ash.SparkFile.Declarations do
   @moduledoc false
 
   import Ash.SparkFile, only: [call: 2, error!: 2, module!: 2]
-  alias Ash.SparkFile.{Expression, Parser.Node}
+  alias Ash.SparkFile.{Expression, Literal, Parser, Parser.Node}
+  require Literal
 
   @implicit_extensions %{
     resource: [
@@ -212,8 +213,7 @@ defmodule Ash.SparkFile.Declarations do
   end
 
   defp value!({:string, value}, _node, _bindings), do: value
-  defp value!({:symbol, "*"}, _, _), do: :*
-  defp value!({:symbol, name}, node, _bindings), do: identifier!(node, name)
+  defp value!({:symbol, name}, _node, _bindings), do: String.to_atom(name)
 
   defp value!({:tuple, [left, right]}, node, bindings),
     do: {value!(left, node, bindings), value!(right, node, bindings)}
@@ -229,18 +229,14 @@ defmodule Ash.SparkFile.Declarations do
   defp value!({:call, "expr", [expression]}, node, bindings),
     do: call(:expr, [Expression.emit(expression, node, bindings)])
 
-  defp value!({:call, "regex", arguments}, node, _bindings) do
-    case arguments do
-      [{:literal, pattern}] when is_binary(pattern) ->
-        regex!(node, pattern, "")
+  defp value!({:call, name, arguments}, node, _bindings) when Literal.is_constructor(name),
+    do: Literal.emit!(name, arguments, node)
 
-      [{:literal, pattern}, {:literal, options}] when is_binary(pattern) and is_binary(options) ->
-        regex!(node, pattern, options)
+  defp value!({:call, "struct", [{:reference, name}, {:map, _} = fields]}, node, bindings),
+    do: Literal.struct!(Enum.join(name, "."), call_arg!(fields, node, bindings), node)
 
-      _ ->
-        error!(node, "expected regex(pattern) or regex(pattern, flags) with strings")
-    end
-  end
+  defp value!({:call, "struct", _}, node, _bindings),
+    do: error!(node, "expected struct(ModuleName, %{fields})")
 
   defp value!({:call, "implementation", [{:reference, [name]}]}, node, bindings),
     do: Expression.binding!(name, node, bindings)
@@ -266,10 +262,13 @@ defmodule Ash.SparkFile.Declarations do
   defp value!(values, node, bindings) when is_list(values),
     do: Enum.map(values, &value!(&1, node, bindings))
 
-  defp value!(<<"-", _::binary>> = number, _node, _bindings), do: number!(number)
-
-  defp value!(<<digit, _::binary>> = number, _node, _bindings) when digit in ?0..?9,
-    do: number!(number)
+  defp value!(<<initial, _::binary>> = number, node, _bindings)
+       when initial == ?- or initial in ?0..?9 do
+    case Parser.number(number) do
+      {:ok, value} -> value
+      :error -> error!(node, "invalid numeric literal #{inspect(number)}")
+    end
+  end
 
   defp value!(<<letter, _::binary>> = module, node, _bindings) when letter in ?A..?Z,
     do: module!(node, module)
@@ -281,6 +280,12 @@ defmodule Ash.SparkFile.Declarations do
 
   defp call_arg!({:list, values}, node, bindings),
     do: Enum.map(values, &call_arg!(&1, node, bindings))
+
+  defp call_arg!({:tuple, [left, right]}, node, bindings),
+    do: {call_arg!(left, node, bindings), call_arg!(right, node, bindings)}
+
+  defp call_arg!({:tuple, values}, node, bindings),
+    do: {:{}, [], Enum.map(values, &call_arg!(&1, node, bindings))}
 
   defp call_arg!({:map, entries}, node, bindings),
     do: {:%{}, [], Enum.map(entries, &call_arg!(&1, node, bindings))}
@@ -313,16 +318,5 @@ defmodule Ash.SparkFile.Declarations do
     else
       error!(node, "expected a DSL name, got #{inspect(name)}")
     end
-  end
-
-  defp regex!(node, pattern, options) do
-    case Regex.compile(pattern, options) do
-      {:ok, _} -> {{:., [], [Regex, :compile!]}, [], [pattern, options]}
-      {:error, error} -> error!(node, "invalid regex: #{inspect(error)}")
-    end
-  end
-
-  defp number!(number) do
-    if String.contains?(number, "."), do: String.to_float(number), else: String.to_integer(number)
   end
 end

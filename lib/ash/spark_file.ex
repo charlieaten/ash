@@ -83,6 +83,19 @@ defmodule Ash.SparkFile do
   declared extension's sections available, including when the options block
   appears after the section.
 
+  Typed literals are available in options and expressions. For example:
+
+      attribute amount, decimal, default: decimal("10.10")
+      attribute expires, date, default: date("2026-12-04")
+      attribute delay, duration, default: duration(day: 1, microsecond: (1000, 6))
+      calculate tomorrow, date, expr(expires + duration(day: 1))
+
+  Other constructors include `time`, `naive_datetime`, `utc_datetime`,
+  `ci_string`, `regex`, and `struct(ModuleName, %{fields})`. Timestamps use
+  ISO 8601 strings, with an explicit offset for `utc_datetime`. Quote a
+  decimal to keep its exact precision. Use quoted symbols such as
+  `:"external-id"` and `=>` for map keys that are more than a bare option name.
+
   Share declarations through a Spark fragment. Attach the fragment under
   `use_options { fragments [MyApp.SharedFields] }` in a resource.
 

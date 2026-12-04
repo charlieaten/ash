@@ -11,10 +11,12 @@ defmodule Ash.SparkFile.Parser do
   end
 
   @word ~r/\A[A-Za-z_][A-Za-z_0-9.]*[?!]?\z/
-  @argument ~r/\A(?:[A-Za-z_][A-Za-z_0-9.]*[?!]?|-?[0-9]+(?:\.[0-9]+)?)\z/
+  @argument ~r/\A(?:[A-Za-z_][A-Za-z_0-9.]*[?!]?|-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)\z/
   alias Ash.SparkFile.Expression
 
-  @token ~r/"(?:[^"\\]|\\.)*"|#[^\r\n]*|[ \t]+|[A-Za-z_][A-Za-z_0-9.]*(?:[?!](?!=))?|[0-9]+(?:\.[0-9]+)?|=>|==|!=|>=|<=|<>|\|\||&&|./u
+  # A colon after a name or quoted key starts an option. Elsewhere, a colon
+  # immediately followed by a name or string starts a symbol token.
+  @token ~r/(?<![A-Za-z_0-9?!"]):(?:"(?:[^"\\]|\\.)*"|[A-Za-z_][A-Za-z_0-9.]*[?!]?|\*)|"(?:[^"\\]|\\.)*"|#[^\r\n]*|[ \t]+|[A-Za-z_][A-Za-z_0-9.]*(?:[?!](?!=))?|[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?|=>|==|!=|>=|<=|<>|\|\||&&|./u
 
   def parse!(file, source) do
     tokens =
@@ -29,6 +31,28 @@ defmodule Ash.SparkFile.Parser do
     {nodes, []} = declarations(tokens, file, nil, [])
     nodes
   end
+
+  def number(value) when is_binary(value) do
+    case Integer.parse(value) do
+      {number, ""} ->
+        {:ok, number}
+
+      _ ->
+        case Float.parse(value) do
+          {number, ""} -> {:ok, number}
+          _ -> :error
+        end
+    end
+  end
+
+  def symbol!(":\"" <> _ = token, file, line) do
+    case Jason.decode(binary_part(token, 1, byte_size(token) - 1)) do
+      {:ok, name} -> {:symbol, name}
+      {:error, _} -> error!(file, line, "invalid quoted symbol")
+    end
+  end
+
+  def symbol!(":" <> name, _file, _line), do: {:symbol, name}
 
   def error!(file, line, description) do
     raise CompileError, file: file, line: line, description: description
@@ -77,55 +101,62 @@ defmodule Ash.SparkFile.Parser do
     arguments(rest, file, [value | arguments])
   end
 
-  defp value([{name, line}, {"(", _} | rest], file) when is_binary(name) do
+  defp value(tokens, file) do
+    {left, rest} = plain_value(tokens, file)
+
+    case rest do
+      [{"=>", _} | rest] ->
+        {right, rest} = value(skip_lines(rest), file)
+        {{:map_entry, left, right}, rest}
+
+      _ ->
+        {left, rest}
+    end
+  end
+
+  defp plain_value([{name, line}, {"(", _} | rest], file) when is_binary(name) do
     if !Regex.match?(@word, name), do: error!(file, line, "expected a function name")
     Expression.parse_call!(name, rest, file, line)
   end
 
-  defp value([{"[", line} | rest], file), do: values(rest, "]", file, line)
+  defp plain_value([{"[", line} | rest], file), do: values(rest, "]", file, line)
 
-  defp value([{"(", line} | rest], file) do
+  defp plain_value([{"(", line} | rest], file) do
     {values, rest} = values(rest, ")", file, line)
     {{:tuple, values}, rest}
   end
 
-  defp value([{"%", line}, {"{", _} | rest], file) do
+  defp plain_value([{"%", line}, {"{", _} | rest], file) do
     {values, rest} = values(rest, "}", file, line)
     {{:map, values}, rest}
   end
 
-  defp value([{"-", line}, {number, _} | rest], file) do
-    if !(is_binary(number) and Regex.match?(~r/\A[0-9]+(?:\.[0-9]+)?\z/, number)),
-      do: error!(file, line, "expected a number after '-'")
+  defp plain_value([{"-", line}, {number, _} | rest], file) do
+    if !(is_binary(number) and
+           Regex.match?(~r/\A[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?\z/, number)),
+       do: error!(file, line, "expected a number after '-'")
 
     {"-" <> number, rest}
   end
 
-  defp value([{":", _}, {"*", _} | rest], _file), do: {{:symbol, "*"}, rest}
-
-  defp value([{":", line}, {name, _} | rest], file) do
-    if !(is_binary(name) and Regex.match?(@word, name)),
-      do: error!(file, line, "expected a symbol after ':'")
-
-    {{:symbol, name}, rest}
+  defp plain_value([{":" <> _ = symbol, line} | rest], file) when symbol != ":" do
+    {symbol!(symbol, file, line), rest}
   end
 
-  defp value([{key, line}, {delimiter, _} | rest], file)
-       when is_binary(key) and delimiter in [":", "=>"] do
-    {key, []} = value([{key, line}], file)
+  defp plain_value([{key, line}, {":", _} | rest], file) when is_binary(key) do
+    {key, []} = plain_value([{key, line}], file)
     {value, rest} = value(skip_lines(rest), file)
-    entry = if delimiter == "=>", do: :map_entry, else: :option
-    {{entry, key, value}, rest}
+    {{:option, key, value}, rest}
   end
 
-  defp value([{"\"" <> _ = string, line} | rest], file) do
+  defp plain_value([{"\"" <> _ = string, line} | rest], file) do
     case Jason.decode(string) do
       {:ok, value} -> {{:string, value}, rest}
       {:error, _} -> error!(file, line, "invalid string")
     end
   end
 
-  defp value([{value, line} | rest], file) do
+  defp plain_value([{value, line} | rest], file) do
     if !(is_binary(value) and Regex.match?(@argument, value)),
       do: error!(file, line, "unexpected token #{inspect(value)}")
 
@@ -138,6 +169,9 @@ defmodule Ash.SparkFile.Parser do
       tokens -> value_list(tokens, close, file, line, [])
     end
   end
+
+  defp value_list([{close, _} | rest], close, _file, _line, values),
+    do: {Enum.reverse(values), rest}
 
   defp value_list([], close, file, line, _values), do: error!(file, line, "expected '#{close}'")
 

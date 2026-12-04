@@ -6,7 +6,8 @@ defmodule Ash.SparkFile.Expression do
   @moduledoc false
 
   import Ash.SparkFile, only: [call: 2, error!: 2, name!: 2]
-  alias Ash.SparkFile.Parser
+  alias Ash.SparkFile.{Literal, Parser}
+  require Literal
 
   @operators %{
     "or" => {1, :or},
@@ -69,9 +70,18 @@ defmodule Ash.SparkFile.Expression do
 
   defp emit({:call, "cond", []}, {node, _}), do: error!(node, "expected at least one cond branch")
 
+  defp emit({:call, "struct", [{:reference, name}, {:map, _} = fields]}, {node, _} = context),
+    do: Literal.struct!(Enum.join(name, "."), emit(fields, context), node)
+
+  defp emit({:call, "struct", _}, {node, _}),
+    do: error!(node, "expected struct(ModuleName, %{fields})")
+
   defp emit({:call, "implementation", [{:reference, [name]}]}, {node, bindings}) do
     call(:^, [binding!(name, node, bindings)])
   end
+
+  defp emit({:call, name, arguments}, {node, _}) when Literal.is_constructor(name),
+    do: call(:^, [Literal.emit!(name, arguments, node)])
 
   defp emit({:call, name, args}, {node, _} = context) when is_map_key(@template_calls, name) do
     {function, arities} = Map.fetch!(@template_calls, name)
@@ -113,12 +123,15 @@ defmodule Ash.SparkFile.Expression do
   end
 
   defp emit({:list, values}, context), do: Enum.map(values, &emit(&1, context))
+  defp emit({:tuple, [left, right]}, context), do: {emit(left, context), emit(right, context)}
+
+  defp emit({:tuple, values}, context), do: {:{}, [], Enum.map(values, &emit(&1, context))}
+
   defp emit({:map, entries}, context), do: {:%{}, [], Enum.map(entries, &emit(&1, context))}
   defp emit({:option, key, value}, context), do: {String.to_atom(key), emit(value, context)}
   defp emit({:entry, key, value}, context), do: {emit(key, context), emit(value, context)}
   defp emit({:literal, value}, _), do: value
-  defp emit({:symbol, "*"}, _), do: :*
-  defp emit({:symbol, name}, {node, _}), do: name!(node, name)
+  defp emit({:symbol, name}, _), do: String.to_atom(name)
 
   defp emit({:reference, [scope | path]}, {node, _}) when scope in ["actor", "arg", "context"] do
     case {scope, path} do
@@ -150,7 +163,7 @@ defmodule Ash.SparkFile.Expression do
   defp pinned(function, arguments),
     do: call(:^, [{{:., [], [Ash.Expr, function]}, [], arguments}])
 
-  defp template_value!({:symbol, name}, {node, _}), do: name!(node, name)
+  defp template_value!({:symbol, name}, _), do: String.to_atom(name)
 
   defp template_value!({:list, values}, context),
     do: Enum.map(values, &template_value!(&1, context))
@@ -202,13 +215,16 @@ defmodule Ash.SparkFile.Expression do
     end
   end
 
+  defp argument_list([{close, _} | rest], close, _file, _line, arguments),
+    do: {Enum.reverse(arguments), rest}
+
   defp argument_list(tokens, close, file, line, arguments) do
     {argument, rest} = argument(tokens, file, line)
     arguments = [argument | arguments]
 
     case skip_lines(rest) do
       [{^close, _} | rest] -> {Enum.reverse(arguments), rest}
-      [{",", _} | rest] -> argument_list(rest, close, file, line, arguments)
+      [{",", _} | rest] -> argument_list(skip_lines(rest), close, file, line, arguments)
       [{_, location} | _] -> Parser.error!(file, location, "expected ',' or '#{close}'")
       [] -> Parser.error!(file, line, "expected '#{close}'")
     end
@@ -287,20 +303,20 @@ defmodule Ash.SparkFile.Expression do
     {expression, rest} = expression(rest, file, line, 1)
 
     case rest do
-      [{")", _} | rest] -> {expression, rest}
-      _ -> Parser.error!(file, line, "unclosed expression group")
+      [{")", _} | rest] ->
+        {expression, rest}
+
+      [{",", _} | rest] ->
+        {values, rest} = argument_list(skip_lines(rest), ")", file, line, [expression])
+        {{:tuple, values}, rest}
+
+      _ ->
+        Parser.error!(file, line, "unclosed expression group")
     end
   end
 
-  defp term([{":", _}, {"*", _} | rest], _file, _), do: {{:symbol, "*"}, rest}
-
-  defp term([{":", line}, {name, _} | rest], file, _) do
-    if is_binary(name) and Regex.match?(~r/\A[A-Za-z_][A-Za-z_0-9]*\z/, name) do
-      {{:symbol, name}, rest}
-    else
-      Parser.error!(file, line, "expected a symbol after ':'")
-    end
-  end
+  defp term([{":" <> _ = symbol, line} | rest], file, _) when symbol != ":",
+    do: {Parser.symbol!(symbol, file, line), rest}
 
   defp term([{"\"" <> _ = string, line} | rest], file, _) do
     case Jason.decode(string) do
@@ -312,8 +328,12 @@ defmodule Ash.SparkFile.Expression do
   defp term([{operator, _} | rest], file, line) when operator in ["not", "-"] do
     {operand, rest} = term(skip_lines(rest), file, line)
     {operand, rest} = access(operand, rest, file)
-    operator = if operator == "not", do: :not, else: :-
-    {{:unary, operator, operand}, rest}
+
+    case {operator, operand} do
+      {"-", {:literal, value}} when is_number(value) -> {{:literal, -value}, rest}
+      {"-", operand} -> {{:unary, :-, operand}, rest}
+      {"not", operand} -> {{:unary, :not, operand}, rest}
+    end
   end
 
   defp term([{value, _} | rest], _file, _) when value in ["true", "false", "nil"],
@@ -325,21 +345,15 @@ defmodule Ash.SparkFile.Expression do
   end
 
   defp term([{value, line} | rest], file, _) when is_binary(value) do
-    case Integer.parse(value) do
-      {number, ""} ->
+    case Parser.number(value) do
+      {:ok, number} ->
         {{:literal, number}, rest}
 
-      _ ->
-        case Float.parse(value) do
-          {number, ""} ->
-            {{:literal, number}, rest}
-
-          _ ->
-            if Regex.match?(@path, value) do
-              {{:reference, String.split(value, ".")}, rest}
-            else
-              Parser.error!(file, line, "expected an expression, got #{inspect(value)}")
-            end
+      :error ->
+        if Regex.match?(@path, value) do
+          {{:reference, String.split(value, ".")}, rest}
+        else
+          Parser.error!(file, line, "expected an expression, got #{inspect(value)}")
         end
     end
   end
