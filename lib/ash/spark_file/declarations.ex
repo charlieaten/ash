@@ -354,9 +354,15 @@ defmodule Ash.SparkFile.Declarations do
     end
   end
 
-  def type_options!(%Node{children: children} = declaration, required, keys, bindings) do
+  def type_options!(%Node{arguments: [_module | args]} = declaration, required, keys, bindings) do
+    node = inline_section_options(%{declaration | arguments: args})
+
+    if node.arguments != [] do
+      error!(node, "expected named #{declaration.name} options")
+    end
+
     options =
-      Enum.map(children, fn
+      Enum.map(node.children || [], fn
         %Node{name: name, arguments: [value], children: nil} = node ->
           key = identifier!(node, name)
 

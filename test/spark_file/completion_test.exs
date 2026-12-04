@@ -78,6 +78,25 @@ defmodule Ash.SparkFile.CompletionTest do
     assert labels(resource <> "use_options primary_read_warning?: ") == ["false", "true"]
   end
 
+  test "suggests named type options and valid subtype values" do
+    enum = "spark 1\nenum Example.Status"
+    type = "spark 1\nnew_type Example.Title"
+
+    assert labels(enum <> " ") == ["values"]
+    assert labels(enum <> " do\n  ") == ["values"]
+    assert labels(type <> " ") == ["constraints", "lazy_init?", "subtype_of"]
+
+    for suffix <- [" subtype_of: ", " do\n  subtype_of "] do
+      assert %{insertText: "string"} =
+               Enum.find(Completion.items(type <> suffix), &(&1.label == "string"))
+
+      assert "array" in labels(type <> suffix)
+    end
+
+    assert labels(type <> " lazy_init?: ") == ["false", "true"]
+    assert labels(type <> " do\n  lazy_init? ") == ["false", "true"]
+  end
+
   test "keeps the parent context after completed expressions and ignores comments" do
     prefix = """
     spark 1

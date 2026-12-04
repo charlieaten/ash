@@ -851,7 +851,9 @@ resource App.Next {}`;
   expect(namedTypes, "Legacy status", "string.quoted.double", "meta.tuple");
   expect(namedTypes, "label", "variable.parameter.option", "meta.list");
   expect(namedTypes, "SparkExamples.Types.Title", "entity.name.type");
-  expect(namedTypes, "subtype_of", "variable.parameter.option", "meta.block");
+  expect(namedTypes, "values", "variable.parameter.option");
+  expect(namedTypes, "subtype_of", "variable.parameter.option");
+  expect(namedTypes, "constraints", "variable.parameter.option", "meta.block");
 
   expect(simpleStorage, "storage", "keyword.control", "meta.block");
   expect(simpleStorage, "simple", "constant.language", "meta.block");

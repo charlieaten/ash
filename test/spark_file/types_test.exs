@@ -215,6 +215,19 @@ defmodule Ash.SparkFile.TypesTest do
     assert error.line == 2
   end
 
+  test "rejects duplicate named type options across inline and block forms" do
+    source = """
+    spark 1
+    new_type Example.Title subtype_of: string do
+        subtype_of integer
+    end
+    """
+
+    assert_raise CompileError, ~r/duplicate new_type option/, fn ->
+      Ash.SparkFile.compile!([{"types.spark", source}])
+    end
+  end
+
   test "declarations missing a required type option identify the Spark source" do
     error =
       assert_raise CompileError, ~r/new_type requires a 'subtype_of' option/, fn ->

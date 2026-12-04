@@ -12,13 +12,15 @@ defmodule Ash.SparkFile.Completion do
     "domain" => :domain,
     "typed_struct" => :typed_struct,
     "signals" => :signals,
-    "reactor" => :reactor
+    "reactor" => :reactor,
+    "enum" => :enum,
+    "new_type" => :new_type
   }
 
   def items(prefix, extensions \\ []) do
     case Parser.completion_context(prefix) do
       {:body, []} ->
-        Enum.map(Map.keys(@scopes) ++ ~w(spark fragment enum new_type), &item(&1, 9, &1 <> " "))
+        Enum.map(Map.keys(@scopes) ++ ~w(spark fragment), &item(&1, 9, &1 <> " "))
 
       {mode, [root | path]} ->
         {scope, path} = {scope(root), Enum.reject(path, &(&1.name == "dsl"))}
@@ -67,9 +69,15 @@ defmodule Ash.SparkFile.Completion do
   end
 
   defp value_items(types) do
-    for type <- types, value <- literal_values(type), text = literal_text(value), text do
-      item(text, 12, text)
-    end
+    Enum.flat_map(types, fn
+      :ash_type ->
+        type_items()
+
+      type ->
+        for value <- literal_values(type), text = literal_text(value), text do
+          item(text, 12, text)
+        end
+    end)
   end
 
   defp literal_values(:boolean), do: [true, false]
@@ -95,6 +103,13 @@ defmodule Ash.SparkFile.Completion do
 
   defp scope(%{name: "fragment", arguments: [_, "for", name]}), do: Map.get(@scopes, name)
   defp scope(%{name: name}), do: Map.get(@scopes, name)
+
+  defp root_container(_extensions, scope) when scope in [:enum, :new_type],
+    do: %{
+      schema: Ash.SparkFile.type_option_schema(Atom.to_string(scope)),
+      sections: [],
+      entities: []
+    }
 
   defp root_container(extensions, scope) do
     {top_level, named} =

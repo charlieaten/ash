@@ -15,16 +15,13 @@ resource SparkExamples.Types.Post do
         end
     end
 end
-enum SparkExamples.Types.Status do
-    values [
-        draft,
-        "awaiting review",
-        (SparkExamples.Types.Status, [label: "Legacy status"]),
-        published: [label: "Published post", description: "Shown publicly"],
-        :"ready-to-publish": [label: "Ready to publish"]
-    ]
-end
-new_type SparkExamples.Types.Title do
-    subtype_of string
+enum SparkExamples.Types.Status values: [
+    draft,
+    "awaiting review",
+    (SparkExamples.Types.Status, [label: "Legacy status"]),
+    published: [label: "Published post", description: "Shown publicly"],
+    :"ready-to-publish": [label: "Ready to publish"]
+]
+new_type SparkExamples.Types.Title subtype_of: string do
     constraints [min_length: 3, max_length: 50]
 end

@@ -101,6 +101,10 @@ defmodule Ash.SparkFile do
           constraints [min_length: 3]
       end
 
+  Named types can also put options on the declaration, for example
+  `new_type MyApp.Title subtype_of: string, constraints: [min_length: 3]`.
+  An inline declaration can still have a block for additional options.
+
   Use `(array, element_type)` for an array and parentheses for tuple values.
   Write `()` for an empty tuple and `(value,)` for a single-element tuple.
   In an expression, `(value)` groups the value. An array of named tuple
@@ -266,14 +270,30 @@ defmodule Ash.SparkFile do
     "reactor" => {:reactor, Ash.Reactor}
   }
   @type_declarations %{
-    "enum" => {Ash.Type.Enum, :values, [:values]},
-    "new_type" => {Ash.Type.NewType, :subtype_of, [:subtype_of, :constraints, :lazy_init?]}
+    "enum" =>
+      {Ash.Type.Enum, :values,
+       [values: [type: :list, doc: "Enum values and their labels or descriptions."]]},
+    "new_type" =>
+      {Ash.Type.NewType, :subtype_of,
+       [
+         subtype_of: [type: :ash_type, doc: "The Ash type to specialize."],
+         constraints: [type: :keyword_list, doc: "Constraints applied to the underlying type."],
+         lazy_init?: [type: :boolean, doc: "Initialize the underlying type at runtime."]
+       ]}
   }
   @fragment_hosts %{
     "resource" => {:resource, Ash.Resource},
     "domain" => {:domain, Ash.Domain},
     "signals" => {:signals, Ash.Signals}
   }
+
+  @doc false
+  def type_option_schema(name) do
+    case @type_declarations[name] do
+      {_, _, schema} -> schema
+      nil -> []
+    end
+  end
 
   @doc "Generates Elixir source from a list of `{filename, contents}` pairs."
   def compile!(sources, opts \\ []) do
@@ -521,9 +541,14 @@ defmodule Ash.SparkFile do
   def block(name, args, body), do: call(name, args ++ [[do: {:__block__, [], body}]])
 
   defp declaration_module!(%Node{name: kind, arguments: [name], children: children} = node)
-       when (kind in ["resource", "domain"] or is_map_key(@other_declarations, kind) or
-               is_map_key(@type_declarations, kind)) and
+       when (kind in ["resource", "domain"] or is_map_key(@other_declarations, kind)) and
               is_list(children),
+       do: module!(node, name)
+
+  defp declaration_module!(
+         %Node{name: kind, arguments: [name | options], children: children} = node
+       )
+       when is_map_key(@type_declarations, kind) and (is_list(children) or options != []),
        do: module!(node, name)
 
   defp declaration_module!(
@@ -773,8 +798,8 @@ defmodule Ash.SparkFile do
     do: "cannot order dependent Reactors: #{cycle}; check compose and recurse references"
 
   defp emit_type(node, bindings) do
-    {module, required, keys} = Map.fetch!(@type_declarations, node.name)
-    options = Declarations.type_options!(node, required, keys, bindings)
+    {module, required, schema} = Map.fetch!(@type_declarations, node.name)
+    options = Declarations.type_options!(node, required, Keyword.keys(schema), bindings)
     block(:defmodule, [declaration_module!(node)], [use(module, options, [])])
   end
 
