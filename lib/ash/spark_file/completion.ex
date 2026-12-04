@@ -19,7 +19,7 @@ defmodule Ash.SparkFile.Completion do
 
   @type_kind 22
 
-  def items(prefix, extensions \\ [], bindings \\ %{}, type_sources \\ fn -> [] end) do
+  def items(prefix, extensions \\ [], bindings \\ %{}, sources \\ fn -> [] end) do
     case Parser.completion_context(prefix) do
       {:binding, spelling} ->
         binding_items(bindings, spelling)
@@ -35,7 +35,7 @@ defmodule Ash.SparkFile.Completion do
         container
         |> path_items(path, mode)
         |> Enum.concat(root_options(scope, path, mode))
-        |> add_named_types(prefix, root, type_sources)
+        |> expand_project_names(prefix, root, sources)
         |> Enum.uniq_by(& &1.label)
         |> Enum.sort_by(& &1.label)
 
@@ -44,18 +44,29 @@ defmodule Ash.SparkFile.Completion do
     end
   end
 
-  defp add_named_types(items, prefix, root, type_sources) do
-    if Enum.any?(items, &(&1.kind == @type_kind)) do
-      types =
-        [prefix | type_sources.()]
-        |> Parser.type_names()
-        |> Enum.reject(&self_subtype?(&1, root))
-        |> Enum.map(&item(&1, @type_kind, &1))
+  defp expand_project_names(items, prefix, root, sources) do
+    {references, items} = Enum.split_with(items, &match?({:modules, _}, &1))
+    groups = Enum.map(references, &elem(&1, 1))
+    groups = if Enum.any?(items, &(&1.kind == @type_kind)), do: [:type | groups], else: groups
 
-      items ++ types
-    else
-      items
-    end
+    names =
+      if groups == [],
+        do: %{},
+        else: Parser.project_names([prefix | sources.()], Enum.uniq(groups))
+
+    items ++
+      Enum.flat_map(names, fn
+        {:type, types} ->
+          types
+          |> Enum.reject(&self_subtype?(&1, root))
+          |> Enum.map(&item(&1, @type_kind, &1))
+
+        {:resource, resources} when root.name == "resource" ->
+          Enum.map(["__MODULE__" | resources], &item(&1, 9, &1))
+
+        {_, modules} ->
+          Enum.map(modules, &item(&1, 9, &1))
+      end)
   end
 
   defp self_subtype?(name, %Parser.Node{name: "new_type", arguments: [name | _]}), do: true
@@ -128,6 +139,7 @@ defmodule Ash.SparkFile.Completion do
     case Enum.at(args, index) do
       :type -> true
       {:optional, :type, _} -> true
+      {:optional, :type} -> true
       _ -> false
     end
   end
@@ -142,22 +154,30 @@ defmodule Ash.SparkFile.Completion do
     end
   end
 
-  defp value_items(types) do
-    Enum.flat_map(types, fn
-      :ash_type ->
-        type_items()
+  defp value_items(types), do: Enum.flat_map(types, &value_items_for/1)
 
-      type ->
+  defp value_items_for(:ash_type), do: type_items()
+  defp value_items_for({:or, types}), do: value_items(types)
+
+  defp value_items_for(type) do
+    case module_group(type) do
+      nil ->
         for value <- literal_values(type), text = literal_text(value), text do
           item(text, 12, text)
         end
-    end)
+
+      group ->
+        [{:modules, group}]
+    end
   end
+
+  defp module_group({schema, Ash.Resource}) when schema in [:spark, :behaviour], do: :resource
+  defp module_group({schema, Ash.Domain}) when schema in [:spark, :behaviour], do: :domain
+  defp module_group(_), do: nil
 
   defp literal_values(:boolean), do: [true, false]
   defp literal_values({:literal, value}), do: [value]
   defp literal_values({:in, values}) when is_list(values), do: values
-  defp literal_values({:or, types}), do: Enum.flat_map(types, &literal_values/1)
   defp literal_values(_), do: []
 
   defp literal_text(value) when is_boolean(value) or is_nil(value) or is_number(value),
@@ -257,10 +277,17 @@ defmodule Ash.SparkFile.Completion do
     count = Enum.count(node.arguments, fn value -> !match?({:option, _, _}, value) end)
 
     case Enum.at(args, count) do
-      :type -> type_items()
-      {:optional, :type, _} -> type_items() ++ container_items(container, :options, nil)
-      name when is_atom(name) and not is_nil(name) -> []
-      _ -> container_items(container, :options, nil)
+      {:optional, arg, _} ->
+        argument_items(container, arg) ++ container_items(container, :options, nil)
+
+      {:optional, arg} ->
+        argument_items(container, arg) ++ container_items(container, :options, nil)
+
+      name when is_atom(name) and not is_nil(name) ->
+        argument_items(container, name)
+
+      _ ->
+        container_items(container, :options, nil)
     end
   end
 
@@ -291,6 +318,15 @@ defmodule Ash.SparkFile.Completion do
     end
   end
 
+  defp argument_items(_container, :type), do: type_items()
+
+  defp argument_items(container, name) do
+    case module_group(container.schema[name][:type]) do
+      nil -> []
+      group -> [{:modules, group}]
+    end
+  end
+
   defp type_items do
     array = item("array", @type_kind, "(array, ${1:string})") |> Map.put(:insertTextFormat, 2)
 
@@ -307,6 +343,9 @@ defmodule Ash.SparkFile.Completion do
 
   defp root_options(:resource, [%{name: "storage"}], {:block_value, "storage"}),
     do: Enum.map(Ash.SparkFile.storage_names(), &item(&1, 12, &1))
+
+  defp root_options(:resource, [%{name: "domain"}], {:block_value, "domain"}),
+    do: [item("nil", 12, "nil"), {:modules, :domain}]
 
   defp root_options(_, _, _), do: []
 

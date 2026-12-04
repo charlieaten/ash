@@ -84,6 +84,82 @@ defmodule Ash.SparkFile.CompletionTest do
            )
   end
 
+  test "suggests project resources in relationship and domain-registration slots" do
+    sources = fn ->
+      [
+        """
+        spark 1
+        resource Example.Author do
+            domain Example.Blog
+        end
+        resource Example.PostTag do
+            domain Example.Blog
+        end
+        domain Example.Explicit do
+        end
+        enum Example.Status values: [draft]
+        """
+      ]
+    end
+
+    resource = "spark 1\nresource Example.Post do\n  relationships do\n    "
+
+    for suffix <- [
+          "belongs_to :author, ",
+          "has_many(:tags, ",
+          "many_to_many :tags, Example.Tag, through: ",
+          "many_to_many :tags, Example.Tag do\n      through "
+        ] do
+      items = Completion.items(resource <> suffix, [], %{}, sources)
+
+      assert %{insertText: "Example.Author"} =
+               Enum.find(items, &(&1.label == "Example.Author"))
+
+      labels = Enum.map(items, & &1.label)
+      assert "Example.PostTag" in labels
+      assert "__MODULE__" in labels
+      refute "Example.Explicit" in labels
+      refute "Example.Status" in labels
+    end
+
+    items =
+      Completion.items(
+        "spark 1\ndomain Example.Blog do\n  resources do\n    resource ",
+        [],
+        %{},
+        sources
+      )
+
+    labels = Enum.map(items, & &1.label)
+    assert "Example.Author" in labels
+    refute "__MODULE__" in labels
+  end
+
+  test "suggests explicit and inferred domains in resource domain options" do
+    sources = fn ->
+      [
+        """
+        spark 1
+        resource Example.Author do
+          dsl do domain Example.Inferred end
+        end
+        domain Example.Explicit do
+        end
+        """
+      ]
+    end
+
+    prefix = "spark 1\nresource Example.Post do\n  "
+
+    for suffix <- ["domain ", "use_options domain: ", "use_options do\n    domain "] do
+      items = Completion.items(prefix <> suffix, [], %{}, sources)
+      names = Enum.map(items, & &1.label)
+      assert "Example.Inferred" in names
+      assert "Example.Explicit" in names
+      refute "Example.Author" in names
+    end
+  end
+
   test "suggests types inside array descriptors only when they are used as types" do
     prefix = "spark 1\nresource Example.Post do\n  attributes do\n    "
 

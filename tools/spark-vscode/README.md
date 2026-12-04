@@ -66,6 +66,9 @@ available in the current block, including type names where a type is expected.
 Type suggestions include enums, new types, typed structs, and embedded resources
 from the project's Spark sources and open Spark buffers. The same types are
 available inside array declarations such as `(array, Example.Status)`.
+Relationship targets and domain registrations suggest project resources.
+Domain options suggest domains declared in Spark, including those inferred
+from resource membership.
 Options with a fixed set of values also offer those values, such as `true`,
 `false`, and `:by_default` for `countable`. Inside `implementation(...)`, the
 editor suggests names from the project's `:spark_file_bindings` configuration.

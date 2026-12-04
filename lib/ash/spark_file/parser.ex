@@ -192,7 +192,7 @@ defmodule Ash.SparkFile.Parser do
     do: {:body, Enum.reverse(parents)}
 
   defp completion_at(%Node{arguments: [@completion_marker]} = node, :cursor, [_ | _] = parents),
-    do: {{:block_value, node.name}, Enum.reverse([node | parents])}
+    do: {{:block_value, node.name}, Enum.reverse([%{node | arguments: []} | parents])}
 
   defp completion_at(node, :cursor, parents) do
     path = Enum.reverse([node | parents])
@@ -255,25 +255,54 @@ defmodule Ash.SparkFile.Parser do
 
   defp completion_closers([_ | rest], stack), do: completion_closers(rest, stack)
 
-  def type_names(sources) do
+  def project_names(sources, groups) do
     token_lists = Enum.map(sources, &tokens/1)
-    names = Enum.flat_map(token_lists, &type_names(&1, []))
     declarations = Enum.flat_map(token_lists, &type_inventory/1)
+
+    Map.new(groups, fn group ->
+      {group, project_names(group, declarations, token_lists)}
+    end)
+  end
+
+  defp project_names(:domain, declarations, _token_lists) do
+    declared = declared_modules(declarations, "domain")
+
+    referenced =
+      for %Node{name: "resource", children: children} <- declarations,
+          is_list(children),
+          name = resource_options(children, %{})["domain"],
+          is_binary(name) and module_name?(name),
+          do: name
+
+    declared ++ referenced
+  end
+
+  defp project_names(:resource, declarations, _token_lists),
+    do: declared_modules(declarations, "resource")
+
+  defp project_names(:type, declarations, token_lists) do
+    names = Enum.flat_map(token_lists, &type_names(&1, []))
 
     fragments =
       for %Node{name: "fragment", arguments: [name, "for", "resource"], children: children} <-
             declarations,
           is_binary(name) and module_name?(name) and is_list(children),
           into: %{},
-          do: {name, type_options(children, %{})}
+          do: {name, resource_options(children, %{})}
 
     embedded =
       for %Node{name: "resource", arguments: [name], children: children} <- declarations,
           is_binary(name) and module_name?(name) and is_list(children),
-          embeds_type?(type_options(children, %{}), fragments, MapSet.new()),
+          embeds_type?(resource_options(children, %{}), fragments, MapSet.new()),
           do: name
 
     names ++ embedded
+  end
+
+  defp declared_modules(declarations, kind) do
+    for %Node{name: ^kind, arguments: [name], children: children} <- declarations,
+        is_binary(name) and module_name?(name) and is_list(children),
+        do: name
   end
 
   defp type_names(
@@ -305,7 +334,7 @@ defmodule Ash.SparkFile.Parser do
       |> root_starts()
       |> Enum.reduce({nil, []}, fn [{kind, {line, _}} | _] = tail, {next_line, nodes} ->
         nodes =
-          if kind in ["resource", "fragment"] do
+          if kind in ["resource", "domain", "fragment"] do
             declaration =
               if next_line do
                 Enum.take_while(tail, fn {_, {token_line, _}} -> token_line < next_line end)
@@ -337,32 +366,36 @@ defmodule Ash.SparkFile.Parser do
   defp module_name?(name),
     do: Regex.match?(~r/\A[A-Z][A-Za-z_0-9]*(?:\.[A-Z][A-Za-z_0-9]*)*\z/, name)
 
-  defp type_options(children, options) do
+  defp resource_options(children, options) do
     Enum.reduce(children, options, fn
       %Node{name: "storage", arguments: [value]}, options ->
         Map.put(options, "data_layer", value)
 
+      %Node{name: "domain", arguments: [value | _]}, options ->
+        Map.put(options, "domain", value)
+
       %Node{name: "use_options", arguments: inline, children: block}, options ->
-        Enum.reduce(inline ++ List.wrap(block), options, &type_option/2)
+        Enum.reduce(inline ++ List.wrap(block), options, &resource_option/2)
 
       %Node{name: "dsl", children: children}, options when is_list(children) ->
-        type_options(children, options)
+        resource_options(children, options)
 
       _, options ->
         options
     end)
   end
 
-  defp type_option({:option, {:symbol, key}, value}, options),
-    do: type_option({:option, key, value}, options)
+  defp resource_option({:option, {:symbol, key}, value}, options),
+    do: resource_option({:option, key, value}, options)
 
-  defp type_option({:option, key, value}, options) when key in ["data_layer", "fragments"],
-    do: Map.put(options, key, value)
+  defp resource_option({:option, key, value}, options)
+       when key in ["data_layer", "domain", "fragments"],
+       do: Map.put(options, key, value)
 
-  defp type_option(%Node{name: name, arguments: [value]}, options),
-    do: type_option({:option, name, value}, options)
+  defp resource_option(%Node{name: name, arguments: [value]}, options),
+    do: resource_option({:option, name, value}, options)
 
-  defp type_option(_, options), do: options
+  defp resource_option(_, options), do: options
 
   defp embeds_type?(%{"data_layer" => value}, _fragments, _visited),
     do: value in ["embedded", {:symbol, "embedded"}]
