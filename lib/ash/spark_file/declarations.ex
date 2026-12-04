@@ -56,10 +56,14 @@ defmodule Ash.SparkFile.Declarations do
     options = if fragments == [], do: options, else: Keyword.put(options, :fragments, fragments)
     inherited = inherited_extensions(scope, fragments, config.fragments)
 
-    Enum.map_reduce(sections, options, fn declaration, options ->
-      options = enable_section!(scope, host, options, available, inherited, declaration)
-      {emit_node(declaration, config.bindings), options}
-    end)
+    options =
+      Enum.reduce(sections, options, fn declaration, options ->
+        enable_section!(scope, host, options, available, inherited, declaration)
+      end)
+
+    options = enable_patches!(scope, host, options, available, inherited, sections)
+
+    {Enum.map(sections, &emit_node(&1, config.bindings)), options}
     |> then(fn {body, options} -> {options, body} end)
   end
 
@@ -153,11 +157,7 @@ defmodule Ash.SparkFile.Declarations do
   end
 
   defp enable_section!(scope, host, options, available, inherited, node) do
-    extensions =
-      Enum.uniq(
-        active_extensions(scope, host, options) ++
-          Enum.filter(inherited, &extension_module?/1)
-      )
+    extensions = enabled_extensions(scope, host, options, inherited)
 
     if section_available?(extensions, node.name) do
       options
@@ -188,6 +188,89 @@ defmodule Ash.SparkFile.Declarations do
           error!(node, "ambiguous #{scope} section '#{node.name}'; enabled by #{names}")
       end
     end
+  end
+
+  defp enabled_extensions(scope, host, options, inherited) do
+    Enum.uniq(
+      active_extensions(scope, host, options) ++ Enum.filter(inherited, &extension_module?/1)
+    )
+  end
+
+  # A registered extension can patch an existing section without owning its name.
+  # Resolve section ownership first so explicitly selected and inherited patches
+  # take precedence over discovery.
+  defp enable_patches!(scope, host, options, available, inherited, declarations) do
+    patches =
+      for extension <- Enum.uniq(available),
+          extension_module?(extension),
+          provider <- [extension | extension.add_extensions()],
+          %Spark.Dsl.Patch.AddEntity{section_path: path, entity: entity} <-
+            provider.dsl_patches(),
+          reduce: %{} do
+        patches ->
+          Map.update(
+            patches,
+            {path, Atom.to_string(entity.name)},
+            [{extension, entity}],
+            fn matches ->
+              [{extension, entity} | matches]
+            end
+          )
+      end
+
+    if map_size(patches) == 0 do
+      options
+    else
+      sections =
+        Enum.flat_map(enabled_extensions(scope, host, options, inherited), & &1.sections())
+
+      for {section, path, nodes} <- section_declarations(sections, declarations, []),
+          node <- nodes,
+          candidates = Map.get(patches, {path, node.name}),
+          reduce: options do
+        options ->
+          extensions = enabled_extensions(scope, host, options, inherited)
+
+          if section_member?(section, node.name) ||
+               patched_entity?(extensions, section, path, node.name) do
+            options
+          else
+            matching =
+              candidates
+              |> Enum.filter(fn {_extension, entity} -> patch_allowed?(section, entity) end)
+              |> Enum.map(&elem(&1, 0))
+              |> Enum.uniq()
+
+            case matching do
+              [extension] ->
+                put_option!(options, :extensions, extension, host, node)
+
+              [] ->
+                options
+
+              extensions ->
+                names = Enum.map_join(extensions, ", ", &inspect/1)
+                error!(node, "ambiguous #{scope} declaration '#{node.name}'; enabled by #{names}")
+            end
+          end
+      end
+    end
+  end
+
+  defp section_declarations(sections, nodes, parent_path) do
+    Enum.flat_map(sections, fn section ->
+      path = parent_path ++ [section.name]
+      name = Atom.to_string(section.name)
+
+      bodies =
+        for %Node{name: ^name, children: children} <- nodes, is_list(children), do: children
+
+      bodies = if section.top_level? and parent_path == [], do: [nodes | bodies], else: bodies
+
+      Enum.flat_map(bodies, fn children ->
+        [{section, path, children} | section_declarations(section.sections, children, path)]
+      end)
+    end)
   end
 
   def fragment_extensions(scope, options) do
@@ -278,26 +361,32 @@ defmodule Ash.SparkFile.Declarations do
       Enum.any?(extension.sections(), fn section ->
         Atom.to_string(section.name) == name or
           (section.top_level? == true &&
-             (Enum.any?(section.schema, fn {option, _} -> Atom.to_string(option) == name end) or
-                Enum.any?(section.sections, &(Atom.to_string(&1.name) == name)) or
-                Enum.any?(section.entities, &(Atom.to_string(&1.name) == name)) or
-                patched_entity?(extensions, section, name)))
+             (section_member?(section, name) ||
+                patched_entity?(extensions, section, [section.name], name)))
       end)
     end)
   end
 
-  defp patched_entity?(extensions, section, name) do
+  defp section_member?(section, name) do
+    Enum.any?(section.schema, fn {option, _} -> Atom.to_string(option) == name end) ||
+      Enum.any?(section.sections, &(Atom.to_string(&1.name) == name)) ||
+      Enum.any?(section.entities, &(Atom.to_string(&1.name) == name))
+  end
+
+  defp patched_entity?(extensions, section, path, name) do
     Enum.any?(extensions, fn extension ->
       Enum.any?(extension.dsl_patches(), fn
-        %Spark.Dsl.Patch.AddEntity{section_path: [target], entity: entity}
-        when target == section.name ->
-          Atom.to_string(entity.name) == name &&
-            (section.patchable? || Enum.any?(section.entities, &(&1.target == entity.target)))
+        %Spark.Dsl.Patch.AddEntity{section_path: ^path, entity: entity} ->
+          Atom.to_string(entity.name) == name && patch_allowed?(section, entity)
 
         _ ->
           false
       end)
     end)
+  end
+
+  defp patch_allowed?(section, entity) do
+    section.patchable? || Enum.any?(section.entities, &(&1.target == entity.target))
   end
 
   @doc false

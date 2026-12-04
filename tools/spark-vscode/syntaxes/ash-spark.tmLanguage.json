@@ -506,6 +506,17 @@
               }
             },
             {
+              "match": "(?:^|(?<=[{;}]))[ \\t]*([a-z_][A-Za-z_0-9]*)([ \\t]+)((?::\"(?:[^\"\\\\]|\\\\.)*\"|(?::[A-Za-z_][A-Za-z_0-9.]*|[A-Za-z_][A-Za-z_0-9]*)[?!]?))(?=[ \\t]*,)",
+              "captures": {
+                "1": {
+                  "name": "keyword.declaration.ash-spark"
+                },
+                "3": {
+                  "name": "variable.other.property.ash-spark"
+                }
+              }
+            },
+            {
               "include": "#body"
             }
           ]

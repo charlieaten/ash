@@ -27,6 +27,24 @@ defmodule Ash.SparkFile.DeclarationsTest do
     use Spark.Dsl.Extension, sections: [@ranking, @ranking_labels]
   end
 
+  defmodule ExternalKeys do
+    @attribute Ash.Resource.Dsl.sections()
+               |> Enum.find(&(&1.name == :attributes))
+               |> Map.fetch!(:entities)
+               |> Enum.find(&(&1.name == :attribute))
+
+    @patch %Spark.Dsl.Patch.AddEntity{
+      section_path: [:attributes],
+      entity: %{@attribute | name: :external_key}
+    }
+
+    use Spark.Dsl.Extension, dsl_patches: [@patch]
+  end
+
+  defmodule AlternateExternalKeys do
+    use Spark.Dsl.Extension, dsl_patches: ExternalKeys.dsl_patches()
+  end
+
   defmodule ExternalRankingFragment do
     use Spark.Dsl.Fragment, of: Ash.Resource, extensions: [RankingOptions]
 
@@ -97,6 +115,44 @@ defmodule Ash.SparkFile.DeclarationsTest do
     assert Spark.Dsl.Extension.get_opt(featured, [:ranking], :threshold) == 12
     assert RankingOptions in Spark.extensions(featured)
     refute RankingOptions in Spark.extensions(SparkExamples.Declarations.Unranked)
+  end
+
+  test "only resources that use a patched attribute enable its extension" do
+    fixture = Path.join([__DIR__, "fixtures", "patched_attributes.spark"])
+
+    modules =
+      [{fixture, File.read!(fixture)}]
+      |> Ash.SparkFile.compile!(extensions: [resource: [ExternalKeys]])
+      |> Code.compile_string("generated_patched_attributes.ex")
+
+    on_exit(fn ->
+      Enum.each(modules, fn {module, _binary} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    article = SparkExamples.PatchedAttributes.Article
+    assert ExternalKeys in Spark.extensions(article)
+    assert ExternalKeys not in Spark.extensions(SparkExamples.PatchedAttributes.StandardArticle)
+    assert %{source_id: "source-42"} = Ash.create!(article, %{source_id: "source-42"})
+
+    inherited = SparkExamples.PatchedAttributes.InheritedArticle
+    assert %{external_id: "external-42"} = Ash.create!(inherited, %{external_id: "external-42"})
+  end
+
+  test "ambiguous patched attributes report the declaration line" do
+    fixture = Path.join([__DIR__, "fixtures", "patched_attributes.spark"])
+
+    error =
+      assert_raise CompileError, ~r/ambiguous resource declaration 'external_key'/, fn ->
+        Ash.SparkFile.compile!([{fixture, File.read!(fixture)}],
+          extensions: [resource: [ExternalKeys, AlternateExternalKeys]]
+        )
+      end
+
+    assert error.file == fixture
+    assert error.line == 24
   end
 
   test "resource and domain fragments discover project extensions from their sections" do

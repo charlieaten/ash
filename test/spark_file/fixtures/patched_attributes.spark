@@ -1,0 +1,35 @@
+spark 1
+
+resource SparkExamples.PatchedAttributes.Article {
+    domain SparkExamples.PatchedAttributes
+    storage ets
+
+    attributes {
+        uuid_primary_key id
+        external_key source_id, string, public?: true, allow_nil?: false
+    }
+    actions { defaults [read, create: [source_id]] }
+}
+
+resource SparkExamples.PatchedAttributes.StandardArticle {
+    domain SparkExamples.PatchedAttributes
+    storage ets
+
+    attributes { uuid_primary_key id }
+    actions { defaults [read] }
+}
+
+fragment SparkExamples.PatchedAttributes.SharedFields for resource {
+    attributes {
+        external_key external_id, string, public?: true, allow_nil?: false
+    }
+}
+
+resource SparkExamples.PatchedAttributes.InheritedArticle {
+    domain SparkExamples.PatchedAttributes
+    storage ets
+    use_options { fragments [SparkExamples.PatchedAttributes.SharedFields] }
+
+    attributes { uuid_primary_key id }
+    actions { defaults [read, create: [external_id]] }
+}

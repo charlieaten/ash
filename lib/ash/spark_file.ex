@@ -193,9 +193,9 @@ defmodule Ash.SparkFile do
 
       config :ash, :spark_file_extensions, resource: [MyApp.Search]
 
-  A resource or resource fragment with a section owned by `MyApp.Search`
-  enables the extension. Domain fragments use the corresponding domain
-  registration. In Elixir, these modules must
+  A resource or resource fragment enables the extension by using a section
+  it owns or an entity it patches into an existing section. Domain fragments
+  use the corresponding domain registration. In Elixir, these modules must
   already be compiled when the generator runs.
 
   An application can register experimental section emitters through
