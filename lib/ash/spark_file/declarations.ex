@@ -27,6 +27,9 @@ defmodule Ash.SparkFile.Declarations do
     reactor: Reactor
   }
 
+  def use_option_schema(scope) when is_map_key(@hosts, scope), do: @hosts[scope].opt_schema()
+  def use_option_schema(_scope), do: []
+
   def prepare(scope, declarations, bindings, options) do
     host = Map.fetch!(@hosts, scope)
     {use_options, sections} = Enum.split_with(declarations, &(&1.name == "use_options"))
@@ -35,7 +38,9 @@ defmodule Ash.SparkFile.Declarations do
       if scope == :resource, do: Enum.map(sections, &ResourceSyntax.normalize/1), else: sections
 
     options =
-      Enum.reduce(use_options, options, fn
+      use_options
+      |> Enum.map(&inline_section_options/1)
+      |> Enum.reduce(options, fn
         %Node{arguments: [], children: children}, options when is_list(children) ->
           Enum.reduce(children, options, fn child, options ->
             {key, value} = use_option!(child, host, bindings)
@@ -43,7 +48,7 @@ defmodule Ash.SparkFile.Declarations do
           end)
 
         node, _options ->
-          error!(node, "expected a use_options block")
+          error!(node, "expected named use options or a use_options block")
       end)
 
     {sections, options}

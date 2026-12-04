@@ -63,6 +63,21 @@ defmodule Ash.SparkFile.CompletionTest do
            )
   end
 
+  test "suggests host-specific use options and their values" do
+    resource = "spark 1\nresource Example.Post do\n  "
+    domain = "spark 1\ndomain Example do\n  "
+    fragment = "spark 1\nfragment Example.PostFields for resource do\n  "
+
+    assert %{insertText: "use_options do\n\t$0\nend"} =
+             Enum.find(Completion.items(resource), &(&1.label == "use_options"))
+
+    assert "data_layer" in labels(resource <> "use_options ")
+    assert "data_layer" in labels(fragment <> "use_options do\n    ")
+    refute "data_layer" in labels(domain <> "use_options do\n    ")
+    assert "validate_config_inclusion?" in labels(domain <> "use_options do\n    ")
+    assert labels(resource <> "use_options primary_read_warning?: ") == ["false", "true"]
+  end
+
   test "keeps the parent context after completed expressions and ignores comments" do
     prefix = """
     spark 1

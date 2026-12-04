@@ -23,7 +23,7 @@ defmodule Ash.SparkFile.Completion do
       {mode, [root | path]} ->
         {scope, path} = {scope(root), Enum.reject(path, &(&1.name == "dsl"))}
         extensions = Declarations.completion_extensions(scope, extensions)
-        root = root_container(extensions)
+        root = root_container(extensions, scope)
 
         root
         |> path_items(path, mode)
@@ -96,15 +96,23 @@ defmodule Ash.SparkFile.Completion do
   defp scope(%{name: "fragment", arguments: [_, "for", name]}), do: Map.get(@scopes, name)
   defp scope(%{name: name}), do: Map.get(@scopes, name)
 
-  defp root_container(extensions) do
+  defp root_container(extensions, scope) do
     {top_level, named} =
       extensions
       |> Enum.flat_map(& &1.sections())
       |> Enum.split_with(& &1.top_level?)
 
+    sections = Enum.map(named, &section(&1, [], extensions))
+
+    sections =
+      case Declarations.use_option_schema(scope) do
+        [] -> sections
+        schema -> [%{name: :use_options, schema: schema, sections: [], entities: []} | sections]
+      end
+
     %{
       schema: Enum.flat_map(top_level, & &1.schema),
-      sections: Enum.map(named, &section(&1, [], extensions)),
+      sections: sections,
       entities:
         Enum.flat_map(top_level, &Declarations.section_entities(&1, [&1.name], extensions))
     }

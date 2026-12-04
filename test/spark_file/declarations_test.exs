@@ -331,6 +331,45 @@ defmodule Ash.SparkFile.DeclarationsTest do
     assert Ash.Resource.Info.domain(SparkExamples.Declarations.External.Note) == nil
   end
 
+  test "inline and block use options compile through the native DSL" do
+    source = """
+    spark 1
+    domain SparkExamples.Declarations.InlineOptions do
+        use_options validate_config_inclusion?: false
+        resources do
+            resource SparkExamples.Declarations.InlineOptions.Post
+        end
+    end
+    resource SparkExamples.Declarations.InlineOptions.Post do
+        use_options domain: SparkExamples.Declarations.InlineOptions, data_layer: Ash.DataLayer.Ets do
+            primary_read_warning? false
+        end
+        attributes do
+            uuid_primary_key id
+        end
+    end
+    """
+
+    modules =
+      [{"inline_options.spark", source}]
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string("generated_inline_options.ex")
+
+    on_exit(fn ->
+      Enum.each(modules, fn {module, _} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    domain = SparkExamples.Declarations.InlineOptions
+    resource = SparkExamples.Declarations.InlineOptions.Post
+    assert Ash.Resource.Info.domain(resource) == domain
+    assert Ash.Resource.Info.data_layer(resource) == Ash.DataLayer.Ets
+    assert resource in Ash.Domain.Info.resources(domain)
+    assert Spark.Dsl.Extension.get_persisted(resource, :primary_read_warning?) == false
+  end
+
   test "a domain use option cannot silently contradict a domain declaration" do
     source = """
     spark 1

@@ -79,7 +79,9 @@ defmodule Ash.SparkFile do
   at the end of a line. An opening `do` can follow its
   declaration on a new line. Ash validates the
   generated configuration and provides its usual defaults. Resources and domains
-  support `use_options`. Embedded resources can omit the domain with
+  support `use_options` as a block or inline. For example,
+  `use_options domain: nil, primary_read_warning?: false` sets two resource
+  options. Embedded resources can omit the domain with
   `storage embedded` or `use_options do data_layer embedded end`. Use
   `storage simple` for the data layer that reads supplied records in memory.
   Typed structs,
