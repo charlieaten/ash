@@ -166,6 +166,11 @@ async function main() {
   expect(nested, "attributes", "keyword.control.section");
 
   expect(literals, "attributes", "keyword.control.section", "meta.block");
+  const expressionSort = "prepare build(sort: [(calc(parent_score.points, type: integer), :desc)])";
+  expect(expressionSort, "calc", "support.function.expression", "meta.call");
+  expect(expressionSort, "points", "variable.other.property", "meta.call");
+  expect(expressionSort, "type", "variable.parameter.option", "meta.call");
+
   expect(literals, "array", "storage.type", "meta.tuple");
   expect(literals, "tuple", "storage.type", "meta.tuple");
   expect(literals, "items", "variable.parameter.option", "meta.list");

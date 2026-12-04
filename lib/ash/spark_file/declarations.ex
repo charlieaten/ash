@@ -251,7 +251,17 @@ defmodule Ash.SparkFile.Declarations do
     {positional, options} =
       Enum.split_while(args, fn value -> !match?({:option, _, _}, value) end)
 
-    positional = Enum.map(positional, &call_arg!(&1, node, bindings))
+    positional =
+      case {name, positional} do
+        {"calc", [expression | args]} ->
+          [
+            Expression.emit(expression, node, bindings)
+            | Enum.map(args, &call_arg!(&1, node, bindings))
+          ]
+
+        _ ->
+          Enum.map(positional, &call_arg!(&1, node, bindings))
+      end
 
     options =
       Enum.map(options, fn

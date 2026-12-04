@@ -10,6 +10,7 @@ defmodule Ash.SparkFile.ExpressionTest do
   resource SparkExamples.Expression.Score {
       domain SparkExamples.Expression
       storage ets
+      ets { private? true }
       dsl {
           relationships {
               belongs_to parent_score, SparkExamples.Expression.Score, attribute_type: integer
@@ -20,6 +21,10 @@ defmodule Ash.SparkFile.ExpressionTest do
           }
           actions {
               defaults [read]
+              read by_parent {
+                  filter expr(not is_nil(parent_score_id))
+                  prepare build(sort: [(calc(parent_score.points, type: integer), :desc)])
+              }
               create save {
                   accept [id, points, parent_score_id]
                   upsert? true
@@ -86,6 +91,19 @@ defmodule Ash.SparkFile.ExpressionTest do
     updated = save!(%{id: 4, points: 4})
     refute Ash.Resource.get_metadata(updated, :upsert_skipped)
     assert updated.points == 4
+  end
+
+  test "a read action sorts by a calculation on a related record" do
+    load_score!()
+
+    high = save!(%{id: 10, points: 10})
+    low = save!(%{id: 11, points: 1})
+
+    save!(%{id: 12, points: 1, parent_score_id: high.id})
+    save!(%{id: 13, points: 100, parent_score_id: low.id})
+
+    scores = Ash.read!(SparkExamples.Expression.Score, action: :by_parent)
+    assert Enum.map(scores, & &1.id) == [12, 13]
   end
 
   test "malformed branches report the Spark file" do

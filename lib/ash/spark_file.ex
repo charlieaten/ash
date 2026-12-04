@@ -130,6 +130,10 @@ defmodule Ash.SparkFile do
   `comment.bite.group.memberships`. The list form
   `[comment, bite, group, memberships]` is also available.
 
+  Use `calc(expression, type: type)` for an Ash expression calculation in a
+  sort, including relationship references. For example, a read action can use
+  `prepare build(sort: [(calc(author.name, type: string), :asc)])`.
+
   Expressions follow Ash's operator precedence and support function pipelines
   such as `expr(title |> string_downcase())` and conditional branches such as
   `expr(cond(points >= 10 => "high", true => "low"))`, template calls such

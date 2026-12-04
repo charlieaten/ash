@@ -60,6 +60,9 @@
           "include": "#typed-call"
         },
         {
+          "include": "#calculation-call"
+        },
+        {
           "include": "#call"
         },
         {
@@ -92,6 +95,9 @@
         },
         {
           "include": "#typed-call"
+        },
+        {
+          "include": "#calculation-call"
         },
         {
           "include": "#call"
@@ -241,7 +247,7 @@
           }
         },
         {
-          "match": "(?:^|(?<=[{;}]))[ \\t]*(?!(?:expr|implementation|date|time|naive_datetime|utc_datetime|decimal|ci_string|duration|regex|struct|bytes)[ \\t]*\\()([a-z_][A-Za-z_0-9]*[?!]?)(?=[ \\t]+(?!:[ \\t]+)[^ \\t;{}#,])",
+          "match": "(?:^|(?<=[{;}]))[ \\t]*(?!(?:expr|calc|implementation|date|time|naive_datetime|utc_datetime|decimal|ci_string|duration|regex|struct|bytes)[ \\t]*\\()([a-z_][A-Za-z_0-9]*[?!]?)(?=[ \\t]+(?!:[ \\t]+)[^ \\t;{}#,])",
           "captures": {
             "1": {
               "name": "variable.parameter.option.ash-spark"
@@ -298,6 +304,29 @@
           "name": "support.function.type.ash-spark"
         },
         "3": {
+          "name": "punctuation.section.call.begin.ash-spark"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.section.call.end.ash-spark"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#expression"
+        }
+      ]
+    },
+    "calculation-call": {
+      "name": "meta.call.ash-spark",
+      "begin": "\\b(calc)[ \\t]*(\\()",
+      "end": "\\)",
+      "beginCaptures": {
+        "1": {
+          "name": "support.function.expression.ash-spark"
+        },
+        "2": {
           "name": "punctuation.section.call.begin.ash-spark"
         }
       },
