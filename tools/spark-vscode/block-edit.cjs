@@ -1,4 +1,4 @@
-const literalStart = /(?<![\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}?!])f"|"""|"|~i"|~[rwWsScC](?:"""|'{3}|[\/"'|(\[{<])/u;
+const literalStart = /(?<![\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}?!])f"|"""|"|~[irwWsScC](?:"""|'{3}|[\/"'|(\[{<])/u;
 const character = /(?<![\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}])\?(?:\\[^\r]|[^\\\r]|\\(?![\s\S]))/u;
 const comment = /#[^\r\n]*/;
 const blockKeyword = /(?<![\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}.:])(do|end)(?![\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}.?!:])/;
@@ -100,7 +100,7 @@ function skipLiteral(text, opener, offset) {
   }
 
   const closer = sigilClosers[delimiter] ?? delimiter;
-  const end = skipQuoted(text, offset, closer, opener !== '~i"');
+  const end = skipQuoted(text, offset, closer, true);
   const modifiers = /[A-Za-z0-9]*/y;
   modifiers.lastIndex = end;
   modifiers.exec(text);

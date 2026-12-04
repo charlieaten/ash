@@ -86,6 +86,11 @@ defmodule Ash.SparkFile.LiteralTest do
         :ci_constructor,
         :ci_raw,
         :ci_label,
+        :ci_paired,
+        :ci_escape,
+        :ci_heredoc,
+        :ci_multiline,
+        :ci_nested,
         :alternate_tag
       ])
 
@@ -98,6 +103,17 @@ defmodule Ash.SparkFile.LiteralTest do
     assert record.ci_lower == expr(~i"Føø"l)
     assert record.ci_constructor == expr(~i"Føø"u)
     assert record.ci_raw == expr(~i"a\nb\"c")
+    assert record.ci_paired == expr(~i{é\}cho}l)
+    assert record.ci_escape == expr(~i/MiXeD\n/u)
+
+    assert record.ci_heredoc ==
+             expr(~i"""
+             FoO "quoted"
+               second line
+             """l)
+
+    assert record.ci_multiline == Ash.CiString.new("\nMiXeD\n", :upper)
+    assert record.ci_nested == "}#FØØ"
     assert record.ci_label == "}#FØØ"
     assert record.delay == Duration.new!(day: 1, microsecond: {1000, 6})
     assert record.tomorrow == ~D[2026-12-05]
@@ -382,6 +398,7 @@ defmodule Ash.SparkFile.LiteralTest do
   test "case-insensitive literal errors preserve their source range" do
     for {literal, message} <- [
           {~S|~i"#{foo}"|, "case-insensitive string literals require static text"},
+          {~S/~i|#{foo}|/, "case-insensitive string literals require static text"},
           {~S|~i"unfinished|, "unclosed case-insensitive string"}
         ] do
       source = """

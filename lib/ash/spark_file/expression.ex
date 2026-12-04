@@ -485,9 +485,6 @@ defmodule Ash.SparkFile.Expression do
        when Literal.is_static_sigil(kind),
        do: {Literal.static_sigil!(token, file, position), rest}
 
-  defp term([{~s|~i"| <> _ = token, position} | rest], file, _),
-    do: {Literal.ci_string_sigil!(token, file, position), rest}
-
   defp term([{<<"~", sigil, "[", _::binary>> = token, position} | rest], file, _)
        when sigil in [?D, ?T, ?N, ?U],
        do: {Literal.temporal_sigil!(token, file, position), rest}

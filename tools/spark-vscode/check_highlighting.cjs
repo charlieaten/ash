@@ -251,7 +251,7 @@ resource App.Next do end`;
     ["/", "/"], ['"', '"'], ["'", "'"], ["|", "|"], ["(", ")"],
     ["[", "]"], ["{", "}"], ["<", ">"], ['"""', '"""'], ["\x27\x27\x27", "\x27\x27\x27"],
   ];
-  for (const sigil of ["~r", "~s", "~S", "~c", "~C", "~w", "~W"]) {
+  for (const sigil of ["~i", "~r", "~s", "~S", "~c", "~C", "~w", "~W"]) {
     for (const [open, close] of sigilDelimiters) {
       const inside = `description ${sigil}${open}\n    do`;
       const closed = inside + `\n    end\n    ${close}`;
@@ -639,6 +639,12 @@ resource App.Next do end`;
   expect(String.raw`expr(~c<élan\n>)`, String.raw`\n`, "constant.character.escape", "string.quoted.other.sigil");
   expect('description ~S"""\n  Use # placeholders\n  """ # comment', "  Use # placeholders", "string.quoted.other.sigil");
   expect('accept ~w|title body|a # comment', "title body", "string.other.words");
+  expect(literals, "Føø", "string.quoted.other.ci", "meta.block");
+  expect(literals, String.raw`\}`, "constant.character.escape", "string.quoted.other.ci");
+  expect(literals, String.raw`\n`, "constant.character.escape", "string.quoted.other.ci");
+  expect(literals, '            FoO "quoted"', "string.quoted.other.ci", "meta.expression");
+  expect(literals, "MiXeD", "string.quoted.other.ci", "meta.expression");
+  expect(literals, "}#Føø", "string.quoted.other.ci", "meta.interpolation");
   expect(literals, '"u', "string.quoted.double.ci", "meta.block");
   expect(literals, '"l', "string.quoted.double.ci", "meta.expression");
   expect(literals, '}#Føø', "string.quoted.double.ci", "meta.interpolation");

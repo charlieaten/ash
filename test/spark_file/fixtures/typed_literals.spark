@@ -32,7 +32,7 @@ do
                 min: decimal("-0.99")
             ],
             default: decimal("10.10")
-        attribute title, ci_string, default: ~i"Føø"u
+        attribute title, ci_string, default: ~i|Føø|u
         attribute path, string, default: "/root/42"
         attribute delay, duration, default: duration(day: 1, microsecond: (1000, 6))
         attribute tag, SparkExamples.Literals.Tag, default: %SparkExamples.Literals.Tag{name: "base"}
@@ -174,6 +174,16 @@ Second line""")
         calculate ci_lower, term, expr(~i"Føø"l)
         calculate ci_constructor, term, expr(ci_string("Føø", :upper))
         calculate ci_raw, term, expr(~i"a\nb\"c")
+        calculate ci_paired, term, expr(~i{é\}cho}l)
+        calculate ci_escape, term, expr(~i|MiXeD\n|u)
+        calculate ci_heredoc, term, expr(~i"""
+            FoO "quoted"
+              second line
+            """l)
+        calculate ci_multiline, term, expr(~i{
+MiXeD
+}u)
+        calculate ci_nested, string, expr(f"#{type(~i|}#Føø|u, :string)}")
         calculate ci_label, string, expr(f"#{type(~i"}#Føø"u, :string)}")
         calculate word_strings, term, expr(~w(left\sright escaped\)delimiter))
         calculate word_raw, term, expr(~W{raw\sword unmatched[})

@@ -166,8 +166,9 @@ defmodule Ash.SparkFile do
 
   Other constructors include `time`, `naive_datetime`, `utc_datetime`,
   `ci_string`, `regex`, `bytes`, and `range`. Case-insensitive strings can use
-  `~i"Draft"`, with `l` or `u` to convert to lowercase or uppercase. The
-  constructor accepts the same casing, as in `ci_string("Draft", :lower)`.
+  `~i"Draft"` or `~i|Draft|`, including multiline sigils. Add `l` or `u` to
+  convert the text to lowercase or uppercase. The constructor accepts the same
+  casing, as in `ci_string("Draft", :lower)`.
   Static regex sigils accept Elixir's delimiters and modifiers, for example
   `~r/^draft/i` and `~r"^/posts/[^/]+$"`. Escape the closing delimiter
   or choose a delimiter that does not appear in the pattern.

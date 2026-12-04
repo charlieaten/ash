@@ -1231,14 +1231,7 @@
           "include": "#text-sigil"
         },
         {
-          "name": "string.quoted.double.ci.ash-spark",
-          "begin": "~i\"",
-          "end": "\"[A-Za-z]*|$",
-          "patterns": [
-            {
-              "include": "#string-escape"
-            }
-          ]
+          "include": "#ci-sigil"
         },
         {
           "match": "#.*$",
@@ -1460,6 +1453,52 @@
     "sigil-escape": {
       "match": "\\\\(?:[^\\r\\n]|$)",
       "name": "constant.character.escape.ash-spark"
+    },
+    "ci-sigil": {
+      "patterns": [
+        {
+          "begin": "~i(\"{3}|\\x27{3})[ \\t]*$",
+          "end": "^[ \\t]*\\1[A-Za-z0-9]*",
+          "name": "string.quoted.other.ci.ash-spark",
+          "patterns": [{ "include": "#sigil-escape" }]
+        },
+        {
+          "begin": "~i\"",
+          "end": "\"[A-Za-z0-9]*",
+          "name": "string.quoted.double.ci.ash-spark",
+          "patterns": [{ "include": "#sigil-escape" }]
+        },
+        {
+          "begin": "~i([/\\x27|])",
+          "end": "\\1[A-Za-z0-9]*",
+          "name": "string.quoted.other.ci.ash-spark",
+          "patterns": [{ "include": "#sigil-escape" }]
+        },
+        {
+          "begin": "~i\\(",
+          "end": "\\)[A-Za-z0-9]*",
+          "name": "string.quoted.other.ci.ash-spark",
+          "patterns": [{ "include": "#sigil-escape" }]
+        },
+        {
+          "begin": "~i\\[",
+          "end": "\\][A-Za-z0-9]*",
+          "name": "string.quoted.other.ci.ash-spark",
+          "patterns": [{ "include": "#sigil-escape" }]
+        },
+        {
+          "begin": "~i\\{",
+          "end": "\\}[A-Za-z0-9]*",
+          "name": "string.quoted.other.ci.ash-spark",
+          "patterns": [{ "include": "#sigil-escape" }]
+        },
+        {
+          "begin": "~i<",
+          "end": ">[A-Za-z0-9]*",
+          "name": "string.quoted.other.ci.ash-spark",
+          "patterns": [{ "include": "#sigil-escape" }]
+        }
+      ]
     },
     "text-sigil": {
       "patterns": [

@@ -22,8 +22,6 @@ defmodule Ash.SparkFile.Literal do
 
   @unescaped_interpolation ~r/\A(?:\\[\s\S]|[^\\])*?\#\{/
 
-  @ci_string_sigil ~r/\A((?:\\[^\r\n]|[^"\\\r\n])*)"([A-Za-z]*)\z/
-
   @character_escapes %{
     ?0 => 0,
     ?a => 7,
@@ -46,26 +44,8 @@ defmodule Ash.SparkFile.Literal do
     end
   end
 
-  def ci_string_sigil!(~s|~i"| <> body = token, file, position) do
-    case Regex.run(@ci_string_sigil, body, capture: :all_but_first) do
-      [value, modifiers] ->
-        if Regex.match?(@unescaped_interpolation, value) do
-          Ash.SparkFile.Parser.error!(
-            file,
-            {token, position},
-            "case-insensitive string literals require static text"
-          )
-        end
-
-        value = String.replace(value, ~S|\"|, ~s|"|)
-        {:literal, Ash.CiString.sigil_i(value, String.to_charlist(modifiers))}
-
-      nil ->
-        Ash.SparkFile.Parser.error!(file, {token, position}, "unclosed case-insensitive string")
-    end
-  end
-
   @sigil_names %{
+    ?i => "case-insensitive string",
     ?r => "regex",
     ?w => "word list",
     ?W => "word list",
@@ -95,7 +75,7 @@ defmodule Ash.SparkFile.Literal do
       )
     end
 
-    if kind in [?r, ?w, ?s, ?c] and Regex.match?(@unescaped_interpolation, body) do
+    if kind in [?i, ?r, ?w, ?s, ?c] and Regex.match?(@unescaped_interpolation, body) do
       dynamic =
         case kind do
           ?r -> "regex literals require a static pattern"
@@ -114,6 +94,13 @@ defmodule Ash.SparkFile.Literal do
       {:ok, _} ->
         Ash.SparkFile.Parser.error!(file, location, "expected a static #{name} literal")
 
+      {:error, {metadata, _, _} = reason} when kind == ?i ->
+        if Keyword.has_key?(metadata, :expected_delimiter) do
+          Ash.SparkFile.Parser.error!(file, location, "unclosed case-insensitive string")
+        else
+          invalid_literal!(file, location, name, reason)
+        end
+
       {:error, reason} ->
         invalid_literal!(file, location, name, reason)
     end
@@ -126,6 +113,9 @@ defmodule Ash.SparkFile.Literal do
         Exception.message(error)
       )
   end
+
+  defp static_sigil_value!(?i, _delimiter, text, modifiers, _file, _location),
+    do: {:literal, Ash.CiString.sigil_i(text, modifiers)}
 
   defp static_sigil_value!(?r, delimiter, pattern, flags, file, location) do
     source = Macro.unescape_string(pattern, &(&1 == :newline))

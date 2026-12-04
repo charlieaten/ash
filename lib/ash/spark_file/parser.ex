@@ -52,9 +52,8 @@ defmodule Ash.SparkFile.Parser do
     (?<triple_quote> """ [\s\S]*? """)
     (?<quoted_chars> (?: \\[^\r\n] | [^"\\\r\n] )*+ )
     (?<double_quote> "(?!"")(?&quoted_chars)")
-    (?<ci_string_sigil> ~i" (?&quoted_chars) "[A-Za-z]* )
     (?<static_sigil>
-      ~[rwWsScC](?: "{3} [ \t]* (?:\r\n|\n) [\s\S]*? (?m:^[ \t]*"{3})
+      ~[irwWsScC](?: "{3} [ \t]* (?:\r\n|\n) [\s\S]*? (?m:^[ \t]*"{3})
           | '{3} [ \t]* (?:\r\n|\n) [\s\S]*? (?m:^[ \t]*'{3})
           | / (?: \\[\s\S] | [^/\\] )*+ /
           | " (?! "{2}) (?: \\[\s\S] | [^"\\] )*+ "
@@ -70,7 +69,7 @@ defmodule Ash.SparkFile.Parser do
     (?<interpolation> \# (?&braces))
     (?<braces>
       \{ (?: (?&triple_quote) | (?&template) | (?&double_quote) | (?&static_sigil)
-           | (?&ci_string_sigil) | (?&character) | (?&braces)
+           | (?&character) | (?&braces)
            | \#[^\r\n]*+ | (?! f") [^{}"#] )* \}
     )
   )
@@ -86,11 +85,10 @@ defmodule Ash.SparkFile.Parser do
     | """[\s\S]*?(?:"""|\z)
     | (?<!#{@continue}|[?!"]):(?:"(?!"")(?:[^"\\\r\n]|\\[^\r\n])*"|#{@initial}(?:#{@continue}|\.)*[?!]?|\*)
     | "(?:[^"\\\r\n]|\\[^\r\n])*"
-    | (?&ci_string_sigil)
-    | ~i" (?&quoted_chars) \\? (?=\r|\n|\z)
     | (?&static_sigil)
+    | ~i" (?&quoted_chars) \\? (?=\r|\n|\z)
     | (?&character)
-    | ~[rwWsScC](?:"{3}|'{3}|[\/"'|(\[{<])
+    | ~[irwWsScC](?:"{3}|'{3}|[\/"'|(\[{<])
     | ~[DTNU]\[[^\]\r\n]*\]?
     | \#[^\r\n]*
     | [ \t]+
@@ -987,9 +985,6 @@ defmodule Ash.SparkFile.Parser do
   defp plain_value([{<<"~", kind, _::binary>> = token, position} | rest], file)
        when Literal.is_static_sigil(kind),
        do: {Literal.static_sigil!(token, file, position), rest}
-
-  defp plain_value([{~s|~i"| <> _ = token, position} | rest], file),
-    do: {Literal.ci_string_sigil!(token, file, position), rest}
 
   defp plain_value([{<<"~", sigil, "[", _::binary>> = token, position} | rest], file)
        when sigil in [?D, ?T, ?N, ?U],
