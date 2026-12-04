@@ -8,6 +8,7 @@ resource SparkExamples.Workflow.Publisher {
             run reactor(SparkExamples.Workflow.Parent, async?: false)
         }
         action repeat_preview, map {
+            primary? true
             argument title, string, allow_nil?: false
             run SparkExamples.Workflow.Repeat
         }
@@ -24,7 +25,7 @@ reactor SparkExamples.Workflow.Parent {
     compose build_payload, SparkExamples.Workflow.Payload {
         argument title, input(headline)
     }
-    action verify_payload, SparkExamples.Workflow.Publisher, repeat_preview {
+    action verify_payload, SparkExamples.Workflow.Publisher {
         inputs %{title: input(headline)}
     }
     collect published {

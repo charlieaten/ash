@@ -27,20 +27,22 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
       extension = unquote(extension)
       form = unquote(form)
 
-      declarations =
-        Enum.flat_map(extension.sections(), fn section ->
-          if section.top_level?,
-            do: section_children(section, form),
-            else: [section(section, form)]
-        end)
+      for argument_form <- [:all, :required] do
+        declarations =
+          Enum.flat_map(extension.sections(), fn section ->
+            if section.top_level?,
+              do: section_children(section, form, argument_form),
+              else: [section(section, form, argument_form)]
+          end)
 
-      patches =
-        for %Spark.Dsl.Patch.AddEntity{section_path: [:reactor], entity: entity} <-
-              extension.dsl_patches() do
-          entity(entity, form)
-        end
+        patches =
+          for %Spark.Dsl.Patch.AddEntity{section_path: [:reactor], entity: entity} <-
+                extension.dsl_patches() do
+            entity(entity, form, argument_form)
+          end
 
-      assert_converts(unquote(scope), declarations ++ patches)
+        assert_converts(unquote(scope), declarations ++ patches)
+      end
     end
   end
 
@@ -221,50 +223,59 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
 
     defp entity_probes(entities, scope, extension, ancestors) do
       Enum.flat_map(entities, fn entity ->
-        args = Enum.map(entity.args, fn _ -> ":sample" end)
-        label = "#{inspect(extension)} #{entity.name}"
-        head = Enum.join([entity.name, Enum.join(args, ", ")], " ") |> String.trim_trailing()
-
-        names =
-          case Enum.map(entity.args, &argument_name/1) do
-            [:name | _] ->
-              named_args = Enum.join(["example_name" | Enum.drop(args, 1)], ", ")
-
-              [
-                probe(
-                  "#{label} name",
-                  scope,
-                  ancestors,
-                  "#{entity.name} #{named_args}",
-                  :example_name,
-                  [
-                    "entity.name.function",
-                    "variable.other.property"
-                  ]
-                )
-              ]
-
-            _ ->
-              []
-          end
-
-        options =
-          for {key, _} <- entity_option_schema(entity), separator <- [":", " : "] do
-            options = Enum.join(args ++ ["#{key}#{separator}:sample"], ", ")
-
-            probe("#{label} option #{key}", scope, ancestors, "#{entity.name} #{options}", key, [
-              "variable.parameter.option"
-            ])
-          end
-
-        names ++
-          options ++
-          block_option_probes(entity_option_schema(entity), label, scope, [head | ancestors]) ++
-          Enum.flat_map(entity.entities, fn {_key, children} ->
-            entity_probes(children, scope, extension, [head | ancestors])
-          end)
+        entity
+        |> argument_forms()
+        |> Enum.flat_map(&entity_form_probes(entity, &1, scope, extension, ancestors))
       end)
     end
+
+    defp entity_form_probes(entity, arguments, scope, extension, ancestors) do
+      args = Enum.map(arguments, fn _ -> ":sample" end)
+      label = "#{inspect(extension)} #{entity.name}"
+      head = Enum.join([entity.name, Enum.join(args, ", ")], " ") |> String.trim_trailing()
+
+      names =
+        case Enum.map(arguments, &argument_name/1) do
+          [:name | _] ->
+            named_args = Enum.join(["example_name" | Enum.drop(args, 1)], ", ")
+
+            [
+              probe(
+                "#{label} name",
+                scope,
+                ancestors,
+                "#{entity.name} #{named_args}",
+                :example_name,
+                [
+                  "entity.name.function",
+                  "variable.other.property"
+                ]
+              )
+            ]
+
+          _ ->
+            []
+        end
+
+      options =
+        for {key, _} <- entity_option_schema(entity), separator <- [":", " : "] do
+          options = Enum.join(args ++ ["#{key}#{separator}:sample"], ", ")
+
+          probe("#{label} option #{key}", scope, ancestors, "#{entity.name} #{options}", key, [
+            "variable.parameter.option"
+          ])
+        end
+
+      names ++
+        options ++
+        block_option_probes(entity_option_schema(entity), label, scope, [head | ancestors]) ++
+        Enum.flat_map(entity.entities, fn {_key, children} ->
+          entity_probes(children, scope, extension, [head | ancestors])
+        end)
+    end
+
+    defp argument_forms(entity),
+      do: Enum.uniq(Enum.map([:all, :required], &arguments(entity, &1)))
 
     defp block_option_probes(schema, label, scope, ancestors) do
       for {key, schema} <- schema do
@@ -351,20 +362,26 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
 
   defp module_body({:defmodule, _, [_module, [do: {:__block__, _, body}]]}), do: body
 
-  defp section(section, form), do: {section.name, [], section_children(section, form)}
+  defp section(section, form, argument_form),
+    do: {section.name, [], section_children(section, form, argument_form)}
 
-  defp section_children(section, form) do
+  defp section_children(section, form, argument_form) do
     options(section.schema) ++
-      Enum.map(section.entities, &entity(&1, form)) ++
-      Enum.map(section.sections, &section(&1, form))
+      Enum.map(section.entities, &entity(&1, form, argument_form)) ++
+      Enum.map(section.sections, &section(&1, form, argument_form))
   end
 
-  defp entity(entity, form) do
-    args = Enum.map(entity.args, fn _ -> :sample end)
+  defp arguments(entity, :all), do: entity.args
+  defp arguments(entity, :required), do: Enum.filter(entity.args, &is_atom/1)
+
+  defp entity(entity, form, argument_form) do
+    args = Enum.map(arguments(entity, argument_form), &:"sample_#{argument_name(&1)}")
     option_schema = entity_option_schema(entity)
 
     nested =
-      Enum.flat_map(entity.entities, fn {_key, items} -> Enum.map(items, &entity(&1, form)) end)
+      Enum.flat_map(entity.entities, fn {_key, items} ->
+        Enum.map(items, &entity(&1, form, argument_form))
+      end)
 
     {inline, block} =
       case form do

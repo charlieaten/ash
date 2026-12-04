@@ -98,6 +98,7 @@ defmodule Ash.SparkFile.WorkflowTest do
              Reactor.run(SparkExamples.Workflow.CountToThree, %{count: -5})
 
     publisher = SparkExamples.Workflow.Publisher
+    assert Ash.Resource.Info.primary_action!(publisher, :action).name == :repeat_preview
 
     preview = %{title: "Preview", state: :published}
 
