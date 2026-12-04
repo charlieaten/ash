@@ -247,6 +247,28 @@
           }
         },
         {
+          "match": "(?:(?:^|(?<=[{;}]))[ \\t]*(through)[ \\t]+|\\b(through)(?::[ \\t]*|[ \\t]+:[ \\t]+))([a-z_][A-Za-z_0-9]*(?:\\.[a-z_][A-Za-z_0-9]*)+[?!]?)(?![A-Za-z_0-9?!:.])",
+          "captures": {
+            "1": {
+              "name": "variable.parameter.option.ash-spark"
+            },
+            "2": {
+              "name": "variable.parameter.option.ash-spark"
+            },
+            "3": {
+              "name": "meta.relationship.path.ash-spark",
+              "patterns": [
+                {
+                  "include": "#path"
+                },
+                {
+                  "include": "#tokens"
+                }
+              ]
+            }
+          }
+        },
+        {
           "match": "(?:^|(?<=[{;}]))[ \\t]*(?!(?:expr|calc|implementation|date|time|naive_datetime|utc_datetime|decimal|ci_string|duration|regex|struct|bytes)[ \\t]*\\()([a-z_][A-Za-z_0-9]*[?!]?)(?=[ \\t]+(?!:[ \\t]+)[^ \\t;{}#,])",
           "captures": {
             "1": {

@@ -51,6 +51,8 @@ async function main() {
 
   const externalDomain = fs.readFileSync(path.join(fixtures, "external_domain.spark"), "utf8");
 
+  const tags = fs.readFileSync(path.join(fixtures, "ordered_tags.spark"), "utf8");
+
   let checks = 0;
 
   function tokenize(source) {
@@ -314,8 +316,16 @@ async function main() {
   expect("resource App.Post { domain none }", "none", "constant.language", "meta.block");
   expect("resource App.Post { use_options { domain nil } }", "nil", "constant.language", "meta.block");
 
+  expect(tags, "through", "variable.parameter.option", "meta.block");
+  expect(tags, "first_post_tags", "variable.other.property", "meta.relationship.path");
+  expect(tags, "post_tags", "variable.other.property", "meta.relationship.path");
+  expect(tags, "tag", "variable.other.property", "meta.relationship.path");
+  expect(tags, "SparkExamples.OrderedTags.PostTag", "support.type", "meta.block");
+  expect(tags, "calc", "support.function.expression", "meta.call");
+  expect(tags, "parent", "support.function", "meta.call");
+  expect(tags, "position", "variable.other.property", "meta.call");
   for (const fixture of [
-    commentLike, literals, embeddedTypes, temporal, reactor, policyFields, interfaces, tenants, externalDomain,
+    commentLike, literals, embeddedTypes, temporal, reactor, policyFields, interfaces, tenants, externalDomain, tags,
   ]) {
     assert.equal(tokenize(fixture).ruleStack.depth, 1, "Expected fixture to finish at the root scope");
     checks++;

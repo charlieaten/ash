@@ -48,6 +48,28 @@ defmodule Ash.SparkFile.ResourceSyntax do
     %{node | arguments: [name, target | options]}
   end
 
+  defp relationship(%Node{name: kind, arguments: arguments, children: children} = node)
+       when kind in ["has_one", "has_many"] do
+    arguments =
+      Enum.map(arguments, fn
+        {:option, "through", value} -> {:option, "through", relationship_path(value)}
+        argument -> argument
+      end)
+
+    children =
+      if is_list(children) do
+        Enum.map(children, fn
+          %Node{name: "through", arguments: [value]} = option ->
+            %{option | arguments: [relationship_path(value)]}
+
+          option ->
+            option
+        end)
+      end
+
+    %{node | arguments: arguments, children: children}
+  end
+
   defp relationship(node), do: node
 
   defp aggregate(%Node{name: kind, arguments: [name, path | options]} = node)

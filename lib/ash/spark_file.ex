@@ -127,8 +127,9 @@ defmodule Ash.SparkFile do
       }
 
   Aggregates and their `join_filter` declarations accept dotted paths such as
-  `comment.bite.group.memberships`. The list form
-  `[comment, bite, group, memberships]` is also available.
+  `comment.bite.group.memberships`. Use the same syntax in a `through` option
+  on a `has_one` or `has_many` relationship, for example
+  `through post_tags.tag`. The equivalent list forms are also available.
 
   Use `calc(expression, type: type)` for an Ash expression calculation in a
   sort, including relationship references. For example, a read action can use

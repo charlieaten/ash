@@ -1,0 +1,60 @@
+spark 1
+
+resource SparkExamples.OrderedTags.Post {
+    domain SparkExamples.OrderedTags
+    storage ets
+    ets { private? true }
+
+    attributes { id uuid primary_key }
+    actions { defaults [read, create: []] }
+
+    relationships {
+        has_many post_tags, SparkExamples.OrderedTags.PostTag {
+            sort [position]
+        }
+        has_many first_post_tags, SparkExamples.OrderedTags.PostTag {
+            filter expr(position == 1)
+        }
+        has_many first_tags, SparkExamples.OrderedTags.Tag {
+            through first_post_tags.tag
+        }
+        has_many all_tags, SparkExamples.OrderedTags.Tag, through: post_tags.tag
+        has_one top_post_tag, SparkExamples.OrderedTags.PostTag {
+            from_many? true
+            sort [position]
+        }
+        has_one top_tag, SparkExamples.OrderedTags.Tag, through: top_post_tag.tag
+        many_to_many tags, SparkExamples.OrderedTags.Tag {
+            through SparkExamples.OrderedTags.PostTag
+            join_relationship post_tags
+            source_attribute_on_join_resource post_id
+            destination_attribute_on_join_resource tag_id
+            sort [calc(parent(post_tags.position), type: integer)]
+        }
+    }
+}
+
+resource SparkExamples.OrderedTags.Tag {
+    domain SparkExamples.OrderedTags
+    storage ets
+    ets { private? true }
+
+    attributes {
+        id uuid primary_key
+        label string required
+    }
+    actions { defaults [read, create: [label]] }
+}
+
+resource SparkExamples.OrderedTags.PostTag {
+    domain SparkExamples.OrderedTags
+    storage ets
+    ets { private? true }
+
+    attributes { position integer required }
+    relationships {
+        belongs_to post, SparkExamples.OrderedTags.Post required primary_key
+        belongs_to tag, SparkExamples.OrderedTags.Tag required primary_key
+    }
+    actions { defaults [read, create: [post_id, tag_id, position]] }
+}
