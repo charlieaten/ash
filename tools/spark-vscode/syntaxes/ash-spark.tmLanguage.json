@@ -367,7 +367,7 @@
           "name": "keyword.control.ash-spark"
         },
         {
-          "match": "\\b(?:atom|binary|boolean|ci_string|date|datetime|decimal|duration|float|integer|map|naive_datetime|string|time|time_usec|union|utc_datetime|utc_datetime_usec|uuid|uuid_v7)\\b",
+          "match": "\\b(?:array|atom|binary|boolean|ci_string|date|datetime|decimal|duration|duration_name|file|float|function|integer|keyword|map|module|naive_datetime|range|string|struct|term|time|time_usec|tuple|union|url_encoded_binary|utc_datetime|utc_datetime_usec|uuid|uuid_v7|vector)\\b",
           "name": "storage.type.ash-spark"
         },
         {

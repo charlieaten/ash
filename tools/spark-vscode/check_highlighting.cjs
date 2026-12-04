@@ -150,6 +150,9 @@ async function main() {
   expect(nested, "attributes", "keyword.control.section");
 
   expect(literals, "attributes", "keyword.control.section", "meta.block");
+  expect(literals, "array", "storage.type", "meta.tuple");
+  expect(literals, "tuple", "storage.type", "meta.tuple");
+  expect(literals, "items", "variable.parameter.option", "meta.list");
   expect(literals, "balance", "variable.other.property");
   expect(literals, "constraints", "variable.parameter.option", "meta.block");
   expect(literals, "microsecond", "variable.parameter.option", "meta.call");

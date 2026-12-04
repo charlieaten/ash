@@ -26,6 +26,12 @@ resource SparkExamples.Literals.Entry
         attribute tag, SparkExamples.Literals.Tag, default: struct(SparkExamples.Literals.Tag, %{name: "base"})
         attribute rate, float, default: 2.5e-4
         attribute enabled?, boolean, default: true
+        attribute checkpoints, (array, tuple),
+            constraints: [items: [fields: [
+                label: [type: string, allow_nil?: false],
+                votes: [type: integer, allow_nil?: false]
+            ]]],
+            default: [("draft", 1)]
         attribute extra, map, default: % {
             :"external-id" => " AbC ",
             -1 => "negative",
@@ -34,7 +40,7 @@ resource SparkExamples.Literals.Entry
         }
     }
     actions {
-        defaults [read, create: [balance]]
+        defaults [read, create: [balance, checkpoints]]
     }
     calculations {
         calculate total, decimal, expr(balance + decimal("0.20"))

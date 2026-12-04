@@ -118,11 +118,6 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
-  defp plain_value([{name, line}, {"(", _} | rest], file) when is_binary(name) do
-    if !Regex.match?(@word, name), do: error!(file, line, "expected a function name")
-    Expression.parse_call!(name, rest, file, line)
-  end
-
   defp plain_value([{"[", line} | rest], file), do: values(rest, "]", file, line)
 
   defp plain_value([{"(", line} | rest], file) do
@@ -158,6 +153,11 @@ defmodule Ash.SparkFile.Parser do
       {:ok, value} -> {{:string, value}, rest}
       {:error, _} -> error!(file, line, "invalid string")
     end
+  end
+
+  defp plain_value([{name, line}, {"(", _} | rest], file) when is_binary(name) do
+    if !Regex.match?(@word, name), do: error!(file, line, "expected a function name")
+    Expression.parse_call!(name, rest, file, line)
   end
 
   defp plain_value([{value, line} | rest], file) do

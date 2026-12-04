@@ -77,6 +77,14 @@ defmodule Ash.SparkFile do
           constraints [min_length: 3]
       }
 
+  Use `(array, element_type)` for an array and parentheses for tuple
+  values. An array of named tuple fields can declare constraints and a
+  literal default.
+
+      attribute checkpoints, (array, tuple),
+          constraints: [items: [fields: [label: [type: string], votes: [type: integer]]]],
+          default: [("draft", 1)]
+
   Resources can use these names as attribute, argument, or calculation types.
   Generated embedded resources can also be used as types, regardless of
   declaration order.

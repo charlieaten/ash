@@ -41,10 +41,7 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
   end
 
   test "the editor grammar lists every core DSL section" do
-    grammar =
-      Path.expand("../../tools/spark-vscode/syntaxes/ash-spark.tmLanguage.json", __DIR__)
-      |> File.read!()
-      |> Jason.decode!()
+    grammar = editor_grammar()
 
     section_patterns =
       for %{
@@ -64,6 +61,40 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
              ),
              "Missing editor section scope for #{inspect(extension)}.#{section}"
     end
+  end
+
+  test "all core type aliases lower as bare values and have an editor scope" do
+    grammar = editor_grammar()
+
+    type_patterns =
+      for %{"name" => "storage.type.ash-spark", "match" => pattern} <-
+            get_in(grammar, ["repository", "tokens", "patterns"]) do
+        Regex.compile!(pattern)
+      end
+
+    aliases = Keyword.keys(Ash.Type.Registry.builtin_short_names())
+
+    for type <- [:array | aliases] do
+      assert Enum.any?(type_patterns, &(Regex.run(&1, to_string(type)) == [to_string(type)])),
+             "Missing editor type scope for #{type}"
+    end
+
+    attributes = Enum.map_join(aliases, "\n", &"attribute #{&1}, #{&1}")
+    source = "spark 1\nresource Surface {\ndomain Scope\nattributes {\n#{attributes}\n}\n}"
+
+    [_use, {:attributes, _, _} = attributes] =
+      [{"type_aliases.spark", source}]
+      |> Ash.SparkFile.compile!()
+      |> Code.string_to_quoted!()
+      |> module_body()
+
+    assert shape(attributes) == {:attributes, [], Enum.map(aliases, &{:attribute, [&1, &1], nil})}
+  end
+
+  defp editor_grammar do
+    Path.expand("../../tools/spark-vscode/syntaxes/ash-spark.tmLanguage.json", __DIR__)
+    |> File.read!()
+    |> Jason.decode!()
   end
 
   defp sections(sections) do

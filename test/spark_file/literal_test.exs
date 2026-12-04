@@ -23,6 +23,12 @@ defmodule Ash.SparkFile.LiteralTest do
     resource = SparkExamples.Literals.Entry
     assert {:error, %Ash.Error.Invalid{}} = Ash.create(resource, %{balance: "-1.00"})
 
+    assert {:error, %Ash.Error.Invalid{}} =
+             Ash.create(resource, %{checkpoints: [{"draft", nil}]})
+
+    assert {:ok, %{checkpoints: [{"reviewed", 2}]}} =
+             Ash.create(resource, %{checkpoints: [{"reviewed", "2"}]})
+
     record =
       resource
       |> Ash.create!(%{})
@@ -50,6 +56,7 @@ defmodule Ash.SparkFile.LiteralTest do
     assert Decimal.equal?(record.total, Decimal.new("10.30"))
     assert record.on_time
     assert record.enabled_flag
+    assert record.checkpoints == [{"draft", 1}]
     assert record.external_id == " AbC "
     assert record.canonical_id == "abc"
     assert_in_delta record.rounded, 0.025, 0.00001
