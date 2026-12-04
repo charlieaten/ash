@@ -47,6 +47,14 @@ defmodule Ash.SparkFile.ExpressionTest do
                   argument factor, integer
               }
               calculate doubled, integer, expr(call(:range, factor: 2))
+              calculate :"review-count", integer, expr(points * arg.factor) {
+                  argument factor, integer
+              }
+              calculate :"review.count", integer, expr(points * arg.factor) {
+                  argument factor, integer
+              }
+              calculate hyphenated, integer, expr(call(:"review-count", factor: 3))
+              calculate dotted, integer, expr(call(:"review.count", factor: 4))
               calculate parent_doubled, integer, expr(
                   parent_score. # Use the parent calculation.
                       range(factor: 2)
@@ -94,6 +102,8 @@ defmodule Ash.SparkFile.ExpressionTest do
                :value_map,
                :score_from_map,
                :doubled,
+               :hyphenated,
+               :dotted,
                :parent_doubled
              ])
 
@@ -104,6 +114,8 @@ defmodule Ash.SparkFile.ExpressionTest do
     assert high.value_map == %{"score" => 10, score: 11, label: "high"}
     assert high.score_from_map == 10
     assert middle.doubled == 6
+    assert middle.hyphenated == 9
+    assert middle.dotted == 12
     assert middle.parent_doubled == 20
   end
 

@@ -158,6 +158,8 @@ defmodule Ash.SparkFile do
   as `ref(:field)`, and conflict references such as `upsert_conflict(:title)`.
   To call an Ash expression whose name overlaps a Spark literal constructor,
   pass the name as a symbol, as in `expr(call(:range, factor: 2))`.
+  Quote a symbol to call a calculation with punctuation in its name, for
+  example `expr(call(:"review-count", factor: 2))`.
   In a pipeline, `value |> call(:type, :string)` passes `value` as the
   first argument to `type`.
   Within `expr(...)`, subscripts and the two words of `not in` can span lines,

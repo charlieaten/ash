@@ -124,6 +124,8 @@ async function main() {
   expect(explicitCall, "call", "support.function.expression", "meta.call");
   expect(explicitCall, ":range", "constant.other.symbol", "meta.call");
   expect(explicitCall, "factor", "variable.parameter.option", "meta.call");
+  expect('expr(call(:"review-count", factor: 3))', "review-count", "constant.other.symbol", "meta.call");
+  expect('expr(call(:"review.count", factor: 4))', "review.count", "constant.other.symbol", "meta.call");
   expect(commentLike, "first", "keyword.declaration", "meta.block");
   expect(commentLike, ':"reviewed-comment-id"', "variable.other.property", "meta.block");
   expect('actions { create :"publish-item" {} }', ':"publish-item"', "entity.name.function");

@@ -53,8 +53,9 @@ defmodule Ash.SparkFile.Expression do
   defp emit({:unary, operator, operand}, context),
     do: call(operator, [emit(operand, context)])
 
-  defp emit({:operator, :|>, left, {:call, "call", [{:symbol, name} | arguments]}}, context),
-    do: emit_ash_call(name, [left | arguments], context)
+  defp emit({:operator, :|>, left, {:call, "call", [{kind, _} = target | arguments]}}, context)
+       when kind in [:symbol, :quoted_call_target],
+       do: emit_explicit_call(target, [left | arguments], context)
 
   defp emit({:operator, :|>, left, {:call, name, arguments}}, context),
     do: emit({:call, name, [left | arguments]}, context)
@@ -71,8 +72,9 @@ defmodule Ash.SparkFile.Expression do
     call(operator, [emit(left, context), emit(right, context)])
   end
 
-  defp emit({:call, "call", [{:symbol, name} | arguments]}, context),
-    do: emit_ash_call(name, arguments, context)
+  defp emit({:call, "call", [{kind, _} = target | arguments]}, context)
+       when kind in [:symbol, :quoted_call_target],
+       do: emit_explicit_call(target, arguments, context)
 
   defp emit({:call, "call", _}, {node, _}),
     do: error!(node, "expected call(:name, ...) with an Ash expression name")
@@ -169,6 +171,25 @@ defmodule Ash.SparkFile.Expression do
     do: Ash.SparkFile.module!(node, Enum.join(path, "."))
 
   defp emit({:reference, path}, {node, _}), do: reference(path, node)
+
+  defp emit_explicit_call({:symbol, name}, arguments, context),
+    do: emit_ash_call(name, arguments, context)
+
+  defp emit_explicit_call({:quoted_call_target, name}, arguments, context) do
+    if Regex.match?(@call_name, name) do
+      emit_ash_call(name, arguments, context)
+    else
+      name = String.to_atom(name)
+      args = emit_arguments(arguments, context)
+
+      call(:^, [
+        quote do
+          require Ash.Expr
+          %Ash.Query.Call{name: unquote(name), args: Ash.Expr.expr(unquote(args))}
+        end
+      ])
+    end
+  end
 
   defp emit_ash_call(name, args, {node, _} = context) do
     {path, [function]} = name |> String.split(".") |> Enum.split(-1)
@@ -411,6 +432,18 @@ defmodule Ash.SparkFile.Expression do
 
   defp term([{value, _} | rest], _file, _) when value in ["true", "false", "nil"],
     do: {{:literal, String.to_existing_atom(value)}, rest}
+
+  defp term([{"call", line}, {"(", _} | rest], file, _) do
+    tokens = skip_lines(rest)
+
+    case {tokens, parse_call!("call", tokens, file, line)} do
+      {[{":\"" <> _, _} | _], {{:call, "call", [{:symbol, name} | args]}, rest}} ->
+        {{:call, "call", [{:quoted_call_target, name} | args]}, rest}
+
+      {_, parsed} ->
+        parsed
+    end
+  end
 
   defp term([{name, line}, {"(", _} | rest], file, _) do
     if !Regex.match?(@path, name), do: Parser.error!(file, line, "expected a function name")
