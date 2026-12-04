@@ -30,7 +30,7 @@ defmodule Ash.SparkFile.Expression do
     "/" => {9, :/}
   }
   @name ~r/\A[A-Za-z_][A-Za-z_0-9]*[?!]?\z/
-  @path ~r/\A[A-Za-z_][A-Za-z_0-9]*(?:\.[A-Za-z_][A-Za-z_0-9]*)*\z/
+  @path ~r/\A[A-Za-z_][A-Za-z_0-9]*(?:\.[A-Za-z_][A-Za-z_0-9]*)*[?!]?\z/
 
   def parse_call!(name, tokens, file, line) do
     {arguments, rest} = arguments(tokens, ")", file, line)

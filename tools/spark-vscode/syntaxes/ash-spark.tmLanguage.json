@@ -201,13 +201,19 @@
     },
     "call": {
       "name": "meta.call.ash-spark",
-      "begin": "\\b([a-z_][A-Za-z_0-9]*[?!]?)([ \\t]*)(\\()",
+      "begin": "\\b(?:([a-z_][A-Za-z_0-9]*(?:\\.[a-z_][A-Za-z_0-9]*)*)(\\.))?([a-z_][A-Za-z_0-9]*[?!]?)[ \\t]*(\\()",
       "end": "\\)",
       "beginCaptures": {
         "1": {
-          "name": "support.function.ash-spark"
+          "name": "variable.other.property.ash-spark"
+        },
+        "2": {
+          "name": "punctuation.separator.ash-spark"
         },
         "3": {
+          "name": "support.function.ash-spark"
+        },
+        "4": {
           "name": "punctuation.section.call.begin.ash-spark"
         }
       },
@@ -224,7 +230,7 @@
     },
     "map": {
       "name": "meta.map.ash-spark",
-      "begin": "%\\{",
+      "begin": "%[ \\t]*\\{",
       "end": "\\}",
       "beginCaptures": {
         "0": {
@@ -319,7 +325,7 @@
           "name": "variable.parameter.option.ash-spark"
         },
         {
-          "match": "(?<![A-Za-z_0-9?!\"]):(?:\\*|[A-Za-z_][A-Za-z_0-9]*[?!]?)",
+          "match": "(?<![A-Za-z_0-9?!\"]):(?:\\*|[A-Za-z_][A-Za-z_0-9.]*[?!]?)",
           "name": "constant.other.symbol.ash-spark"
         },
         {
@@ -359,7 +365,7 @@
     "path": {
       "patterns": [
         {
-          "match": "\\b[a-z_][A-Za-z_0-9]*(?=\\.[a-z_])|(?<=\\.)[a-z_][A-Za-z_0-9]*[?!]?",
+          "match": "\\b[a-z_][A-Za-z_0-9]*(?=\\.[a-z_])|(?<=\\.)[a-z_][A-Za-z_0-9]*[?!]?|\\b[a-z_][A-Za-z_0-9]*[?!](?![=A-Za-z_0-9])",
           "name": "variable.other.property.ash-spark"
         }
       ]

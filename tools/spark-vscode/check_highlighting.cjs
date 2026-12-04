@@ -141,6 +141,12 @@ async function main() {
   expect(literals, "balance", "variable.other.property");
   expect(literals, "constraints", "variable.parameter.option", "meta.block");
   expect(literals, "microsecond", "variable.parameter.option", "meta.call");
+  expect(literals, "% {", "punctuation.section.map.begin", "meta.map");
+  expect(literals, ":app.mode", "constant.other.symbol", "meta.list");
+  expect(literals, "enabled?", "variable.other.property", "meta.call");
+  expect("expr(review.enabled?)", "enabled?", "variable.other.property", "meta.call");
+  expect("expr(enabled!=true)", "!=", "keyword.operator", "meta.call");
+  expect("expr(review.required!(title, %{name: :title}))", "required!", "support.function", "meta.call");
   expect(literals, "external-id", "constant.other.symbol", "meta.map");
   expect(literals, "alternate_tag", "variable.other.property", "meta.block");
   expect(literals, "# Keep the decimal type on its own line.", "comment.line.number-sign");

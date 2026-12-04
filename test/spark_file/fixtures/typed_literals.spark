@@ -25,11 +25,12 @@ resource SparkExamples.Literals.Entry
         attribute delay, duration, default: duration(day: 1, microsecond: (1000, 6))
         attribute tag, SparkExamples.Literals.Tag, default: struct(SparkExamples.Literals.Tag, %{name: "base"})
         attribute rate, float, default: 2.5e-4
-        attribute extra, map, default: %{
+        attribute enabled?, boolean, default: true
+        attribute extra, map, default: % {
             :"external-id" => " AbC ",
             -1 => "negative",
             date("2026-12-04") => "scheduled",
-            mode: [:"with space", :*],
+            mode: [:"with space", :*, :app.mode],
         }
     }
     actions {
@@ -47,6 +48,7 @@ resource SparkExamples.Literals.Entry
             |> string_trim()
             |> string_downcase()
         )
+        calculate enabled_flag, boolean, expr(enabled?)
         calculate rounded, float, expr(1e2 * rate)
         calculate tomorrow, date, expr(expires + duration(day: 1))
         calculate alternate_tag,

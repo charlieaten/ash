@@ -251,7 +251,7 @@ defmodule Ash.SparkFile do
 
   @doc false
   def name!(node, value) do
-    if is_binary(value) and Regex.match?(~r/\A[A-Za-z_][A-Za-z_0-9]*\z/, value) do
+    if is_binary(value) and Regex.match?(~r/\A[A-Za-z_][A-Za-z_0-9]*[?!]?\z/, value) do
       String.to_atom(value)
     else
       error!(node, "expected a name, got #{inspect(value)}")

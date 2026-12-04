@@ -32,6 +32,7 @@ defmodule Ash.SparkFile.LiteralTest do
         :external_id,
         :canonical_id,
         :rounded,
+        :enabled_flag,
         :tomorrow,
         :alternate_tag
       ])
@@ -48,12 +49,13 @@ defmodule Ash.SparkFile.LiteralTest do
     assert Decimal.equal?(record.balance, Decimal.new("10.10"))
     assert Decimal.equal?(record.total, Decimal.new("10.30"))
     assert record.on_time
+    assert record.enabled_flag
     assert record.external_id == " AbC "
     assert record.canonical_id == "abc"
     assert_in_delta record.rounded, 0.025, 0.00001
     assert record.extra[-1] == "negative"
     assert record.extra[~D[2026-12-04]] == "scheduled"
-    assert record.extra.mode == [:"with space", :*]
+    assert record.extra.mode == [:"with space", :*, :"app.mode"]
   end
 
   test "invalid declarative literals report their Spark source" do

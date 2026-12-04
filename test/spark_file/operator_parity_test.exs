@@ -26,6 +26,20 @@ defmodule Ash.SparkFile.OperatorParityTest do
     end
   end
 
+  test "predicate fields and bang calls lower like the native forms" do
+    assert without_metadata(emit("a!=b")) == without_metadata(Code.string_to_quoted!("a != b"))
+
+    for source <- [
+          "enabled?",
+          "review.enabled?",
+          "required!(title, %{name: :title})",
+          "review.required!(title, %{name: :title})"
+        ] do
+      generated = source |> emit() |> Macro.to_string() |> Code.string_to_quoted!()
+      assert without_metadata(generated) == without_metadata(Code.string_to_quoted!(source))
+    end
+  end
+
   test "Ash evaluates Spark pipelines in the same order as their native equivalents" do
     for source <- [
           ~s{"  HeLLo  " |> string_trim() |> string_downcase()},
