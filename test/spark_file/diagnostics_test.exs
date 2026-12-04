@@ -14,6 +14,43 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert message =~ "unclosed block"
   end
 
+  test "reports syntax and header errors from each source in the batch" do
+    sources = [
+      {"three.spark", "spark 1\nresource Example.Unclosed do"},
+      {"two.spark", "spark 1\nresource Example.Valid do\n  domain none\nend"},
+      {"one.spark", "spark 2\nresource Example.Version do\nend"}
+    ]
+
+    assert [
+             %{file: "one.spark", line: 1, severity: :error, message: header},
+             %{file: "three.spark", line: 2, severity: :error, message: unclosed}
+           ] = Diagnostics.check(sources)
+
+    assert header == "expected 'spark 1' at the start of the file"
+    assert unclosed == "unclosed block; expected 'end'"
+
+    assert_raise CompileError, ~r/unclosed block/, fn ->
+      Ash.SparkFile.compile!(sources)
+    end
+  end
+
+  test "points to an unknown declaration after another entry on the same line" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.SameLine do
+      storage embedded
+      attributes do
+        attribute title, string; foobar :other
+      end
+    end
+    """
+
+    assert [%{line: 5, column: 29, end_column: 35, message: message}] =
+             Diagnostics.check([{"same_line.spark", source}])
+
+    assert message == "Unknown declaration 'foobar' in the 'attributes' section"
+  end
+
   test "all unknown entries in a Spark section are reported together" do
     source = """
     spark 1
@@ -162,13 +199,21 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     resource SparkDiagnostics.BadType do
       storage embedded
       attributes do
-        attribute label, :not_a_real_type
+        attribute title, string; attribute label, :not_a_real_type
       end
     end
     """
 
-    assert [%{file: "invalid_type.spark", line: 6, severity: :error, message: message}] =
-             Diagnostics.check([{"invalid_type.spark", source}])
+    assert [
+             %{
+               file: "invalid_type.spark",
+               line: 6,
+               column: 29,
+               end_column: 38,
+               severity: :error,
+               message: message
+             }
+           ] = Diagnostics.check([{"invalid_type.spark", source}])
 
     assert message =~ ":not_a_real_type"
   end

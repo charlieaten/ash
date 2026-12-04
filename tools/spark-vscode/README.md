@@ -50,11 +50,12 @@ The server runs Mix non-interactively. When Mix cannot find Hex and Hex is
 already installed under `~/.mix/archives`, it retries with that archive path.
 Compiler startup failures appear in the **Ash Spark** output channel.
 
-Parse and lowering errors point to their Spark source lines. The server reports
-unknown declarations in known DSL sections and entity blocks together before compiling the
-generated Elixir. Unknown inline options are underlined on the option key.
-Errors and warnings from compiling generated Elixir point to the affected Spark entry when the
-compiler provides a location, or to the originating declaration otherwise.
+The server reports the first syntax or file-header error from each affected
+Spark file. Once the sources parse, it checks DSL declarations together so
+references to domains, resources, and fragments resolve across files. Unknown
+declarations and inline options are underlined at their source. Compiler errors
+and warnings point to the affected Spark entry when the compiler provides a
+location, or to the originating declaration otherwise.
 Diagnostics compile the modules in a separate Mix process without writing
 generated source files into the project.
 

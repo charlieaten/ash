@@ -15,6 +15,7 @@ defmodule Ash.SparkFile.Parser do
       :line,
       :column,
       :end_column,
+      inline_option?: false,
       option_locations: []
     ]
   end
@@ -299,7 +300,7 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
-  defp declarations([{name, {line, _}} | rest], file, block, nodes) do
+  defp declarations([{name, {line, column}} | rest], file, block, nodes) do
     if name == "do" or !Regex.match?(@word, name),
       do: error!(file, line, "expected a declaration, got #{inspect(name)}")
 
@@ -317,6 +318,8 @@ defmodule Ash.SparkFile.Parser do
       children: children,
       file: file,
       line: line,
+      column: column,
+      end_column: column + utf16_length(name),
       option_locations: option_locations
     }
 

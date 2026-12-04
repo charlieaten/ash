@@ -277,7 +277,7 @@ defmodule Ash.SparkFile do
 
   @doc "Generates Elixir source from a list of `{filename, contents}` pairs."
   def compile!(sources, opts \\ []) do
-    modules = compile_modules!(sources, opts)
+    modules = sources |> Enum.flat_map(&parse_source!/1) |> compile_modules!(opts)
 
     @header <>
       Enum.map_join(modules, "\n\n", fn {_node, form} -> Macro.to_string(form) end) <> "\n"
@@ -285,8 +285,31 @@ defmodule Ash.SparkFile do
 
   @doc false
   def compile_with_locations!(sources, opts \\ []) do
-    modules = compile_modules!(sources, Keyword.put(opts, :check_declarations?, true))
+    {declarations, diagnostics} =
+      Enum.map_reduce(sources, [], fn source, diagnostics ->
+        try do
+          {parse_source!(source), diagnostics}
+        rescue
+          error in CompileError -> {[], [compile_error_diagnostic(error) | diagnostics]}
+        end
+      end)
 
+    if diagnostics == [] do
+      declarations
+      |> Enum.concat()
+      |> compile_modules!(Keyword.put(opts, :check_declarations?, true))
+      |> render_diagnostics()
+    else
+      {:invalid, sort_diagnostics(diagnostics)}
+    end
+  end
+
+  @doc false
+  def compile_error_diagnostic(error) do
+    %{file: error.file, line: error.line, severity: :error, message: error.description}
+  end
+
+  defp render_diagnostics(modules) do
     diagnostics =
       Enum.flat_map(modules, fn {_node, form} ->
         {_, diagnostics} =
@@ -304,9 +327,12 @@ defmodule Ash.SparkFile do
     if diagnostics == [] do
       render_with_locations(modules)
     else
-      {:invalid, Enum.sort_by(diagnostics, &{&1.file, &1.line, Map.get(&1, :column, 0)})}
+      {:invalid, sort_diagnostics(diagnostics)}
     end
   end
+
+  defp sort_diagnostics(diagnostics),
+    do: Enum.sort_by(diagnostics, &{&1.file, &1.line, Map.get(&1, :column, 0)})
 
   defp render_with_locations(modules) do
     {forms, {_next_line, locations}} =
@@ -315,7 +341,16 @@ defmodule Ash.SparkFile do
         size = length(:binary.matches(source, "\n")) + 1
         parsed = Code.string_to_quoted!(source, line: first, token_metadata: true)
         {:defmodule, _, [module, _]} = form
-        location = %{first: first, last: first + size - 1, file: node.file, line: node.line}
+
+        location = %{
+          first: first,
+          last: first + size - 1,
+          file: node.file,
+          line: node.line,
+          column: node.column,
+          end_column: node.end_column
+        }
+
         entries = entry_locations(form, parsed, node.file)
 
         {source,
@@ -337,14 +372,24 @@ defmodule Ash.SparkFile do
       |> Enum.zip(block_entries(generated_args))
       |> Enum.flat_map(fn {original, generated} -> entry_locations(original, generated, file) end)
 
-    case original_meta[:spark_line] do
+    case original_meta[:spark_range] do
       nil ->
         children
 
-      line ->
+      {line, column, end_column} ->
         first = generated_meta[:line]
         last = generated_meta[:end][:line] || generated_meta[:closing][:line] || first
-        children ++ [%{first: first, last: last, file: file, line: line}]
+
+        location = %{
+          first: first,
+          last: last,
+          file: file,
+          line: line,
+          column: column,
+          end_column: end_column
+        }
+
+        children ++ [location]
     end
   end
 
@@ -364,7 +409,20 @@ defmodule Ash.SparkFile do
 
   defp block_entries(_), do: []
 
-  defp compile_modules!(sources, opts) do
+  defp parse_source!({file, source}) do
+    case Parser.parse!(file, source) do
+      [%Node{name: "spark", arguments: ["1"], children: nil} | declarations] ->
+        declarations
+
+      [node | _] ->
+        error!(node, "expected 'spark 1' at the start of the file")
+
+      [] ->
+        Parser.error!(file, 1, "expected 'spark 1' at the start of the file")
+    end
+  end
+
+  defp compile_modules!(declarations, opts) do
     config = %{
       sections: Map.merge(@sections, Keyword.get(opts, :sections, %{})),
       extensions: Keyword.get(opts, :extensions, []),
@@ -372,20 +430,6 @@ defmodule Ash.SparkFile do
       check_declarations?: Keyword.get(opts, :check_declarations?, false),
       fragments: %{}
     }
-
-    declarations =
-      Enum.flat_map(sources, fn {file, source} ->
-        case Parser.parse!(file, source) do
-          [%Node{name: "spark", arguments: ["1"], children: nil} | declarations] ->
-            declarations
-
-          [node | _] ->
-            error!(node, "expected 'spark 1' at the start of the file")
-
-          [] ->
-            Parser.error!(file, 1, "expected 'spark 1' at the start of the file")
-        end
-      end)
 
     reject_duplicates!(declarations, &declaration_module!/1, "module")
     {ash_modules, other} = Enum.split_with(declarations, &(&1.name in ["resource", "domain"]))

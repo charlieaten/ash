@@ -14,7 +14,7 @@ defmodule Ash.SparkFile.Diagnostics do
     end
   rescue
     error in CompileError ->
-      [%{file: error.file, line: error.line, severity: :error, message: error.description}]
+      [Ash.SparkFile.compile_error_diagnostic(error)]
   end
 
   defp compile(source, locations) do
@@ -75,7 +75,9 @@ defmodule Ash.SparkFile.Diagnostics do
   defp contains_line?(location, line), do: line >= location.first && line <= location.last
 
   defp diagnostic(location, severity, message) do
-    %{file: location.file, line: location.line, severity: severity, message: message}
+    location
+    |> Map.take([:file, :line, :column, :end_column])
+    |> Map.merge(%{severity: severity, message: message})
   end
 
   defp line({line, _column}), do: line

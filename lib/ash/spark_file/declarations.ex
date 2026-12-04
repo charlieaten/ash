@@ -134,7 +134,8 @@ defmodule Ash.SparkFile.Declarations do
             file: node.file,
             line: line,
             column: column,
-            end_column: end_column
+            end_column: end_column,
+            inline_option?: true
           }
         end)
 
@@ -175,7 +176,7 @@ defmodule Ash.SparkFile.Declarations do
         end)
 
       Enum.flat_map(children, fn
-        %Node{column: column} = option when is_integer(column) ->
+        %Node{inline_option?: true} = option ->
           if Enum.any?(candidates, &schema_member?(&1.schema, option.name)),
             do: [],
             else: [unknown_declaration(option, List.last(path), "section")]
@@ -252,24 +253,21 @@ defmodule Ash.SparkFile.Declarations do
 
   defp entity_block_diagnostics(_node, _entities, _imports, _recursive), do: []
 
-  defp unknown_declaration(%Node{column: column} = node, name, "section")
-       when is_integer(column) do
+  defp unknown_declaration(node, name, kind) do
+    message =
+      if node.inline_option? do
+        "Unknown option '#{node.name}' on the '#{name}' #{kind}"
+      else
+        "Unknown declaration '#{node.name}' in the '#{name}' #{kind}"
+      end
+
     %{
       file: node.file,
       line: node.line,
-      column: column,
+      column: node.column,
       end_column: node.end_column,
       severity: :error,
-      message: "Unknown option '#{node.name}' on the '#{name}' section"
-    }
-  end
-
-  defp unknown_declaration(node, name, kind) do
-    %{
-      file: node.file,
-      line: node.line,
-      severity: :error,
-      message: "Unknown declaration '#{node.name}' in the '#{name}' #{kind}"
+      message: message
     }
   end
 
@@ -657,7 +655,7 @@ defmodule Ash.SparkFile.Declarations do
       end
 
     arguments = if options == [], do: positional, else: positional ++ [options]
-    {name, [spark_line: node.line], arguments}
+    {name, [spark_range: {node.line, node.column, node.end_column}], arguments}
   end
 
   defp value!({:string, value}, _node, _bindings), do: value
