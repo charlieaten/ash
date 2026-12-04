@@ -41,11 +41,16 @@ fragment SparkExamples.Interface.BlogInterfaces for domain {
     resources {
         resource SparkExamples.Interface.Post {
             namespace Posts
-            define publish, action: # Call the default create action.
-                create, args: [title]
-            define_calculation render, calculation:
-                :headline, namespace: Formatting,
-                args: [(ref, title), (arg, suffix)]
+            define publish # Call the default create action.
+            {
+                action create
+                args [title]
+            }
+            define_calculation render {
+                calculation :headline
+                namespace Formatting
+                args [(ref, title), (arg, suffix)]
+            }
         }
     }
 }

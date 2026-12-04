@@ -10,6 +10,17 @@
     }
   ],
   "injections": {
+    "L:meta.interface.definition.ash-spark meta.block.ash-spark - string - comment": {
+      "match": "(?:^|(?<=[{;}]))[ \\t]*(action|calculation)[ \\t]+((?::\"(?:[^\"\\\\]|\\\\.)*\"|(?::[A-Za-z_][A-Za-z_0-9.]*|[A-Za-z_][A-Za-z_0-9]*)[?!]?))(?=[ \\t]*(?:[;}#]|$))",
+      "captures": {
+        "1": {
+          "name": "variable.parameter.option.ash-spark"
+        },
+        "2": {
+          "name": "variable.function.ash-spark"
+        }
+      }
+    },
     "L:meta.expression.ash-spark - string - comment - constant.other.symbol - variable.parameter.option - meta.relationship.path - meta.module.path - meta.call.binding": {
       "match": "\\b(?!(?:and|or|not|in|true|false|nil)(?![A-Za-z_0-9]|[?!](?!=)))(?>[a-z_][A-Za-z_0-9]*(?:[?!](?!=))?)(?!\\.|:|[ \\t]*(?:\\(|:(?![A-Za-z_*\\\"])))",
       "name": "variable.other.property.ash-spark"
@@ -95,6 +106,9 @@
       "patterns": [
         {
           "include": "#string-and-comment"
+        },
+        {
+          "include": "#interface-definition"
         },
         {
           "include": "#declarations"
@@ -679,6 +693,27 @@
     "string-escape": {
       "match": "\\\\(?:[\"\\\\/bfnrt]|u[0-9a-fA-F]{4})",
       "name": "constant.character.escape.ash-spark"
+    },
+    "interface-definition": {
+      "name": "meta.interface.definition.ash-spark",
+      "begin": "(?:^|(?<=[{;}]))[ \\t]*(define|define_calculation)[ \\t]+((?::\"(?:[^\"\\\\]|\\\\.)*\"|(?::[A-Za-z_][A-Za-z_0-9.]*|[A-Za-z_][A-Za-z_0-9]*)[?!]?))(?=[ \\t]*(?:\\{|#|$))",
+      "end": "(?<=\\})|(?=[^ \\t#\\r\\n{])",
+      "beginCaptures": {
+        "1": {
+          "name": "keyword.declaration.ash-spark"
+        },
+        "2": {
+          "name": "entity.name.function.ash-spark"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#string-and-comment"
+        },
+        {
+          "include": "#block"
+        }
+      ]
     },
     "interface-reference": {
       "begin": "\\b(action|calculation)(?::|[ \\t]+:(?![A-Za-z_*\"]))",

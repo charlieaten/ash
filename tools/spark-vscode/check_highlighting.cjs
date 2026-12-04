@@ -480,9 +480,16 @@ async function main() {
   expect(interfaces, "SparkExamples.Interface.BlogInterfaces", "support.type", "meta.list");
   expect(interfaces, "publish", "entity.name.function", "meta.block");
   expect(interfaces, "render", "entity.name.function", "meta.block");
-  expect(interfaces, "create", "variable.function", "meta.block");
+  expect(interfaces, "action", "variable.parameter.option", "meta.interface.definition");
+  expect(interfaces, "create", "variable.function", "meta.interface.definition");
+  expect(interfaces, "calculation", "variable.parameter.option", "meta.interface.definition");
   expect(interfaces, "headline", "variable.function", "meta.block");
-  expect(interfaces, ":headline", "variable.function", "meta.block");
+  expect(interfaces, ":headline", "variable.function", "meta.interface.definition");
+  expect('code_interface { define :"read-post" { action :"read-by-id" } }',
+    ':"read-by-id"', "variable.function", "meta.interface.definition");
+  expect("code_interface { define no_target }\nresource App.Next {}", "App.Next", "entity.name.type");
+  expect("code_interface { define no_target\n}\nresource App.Next {}", "App.Next", "entity.name.type");
+  expect("actions { action publish, :boolean {} }", "publish", "entity.name.function", "meta.block");
   expect(interfaces, "# Call the default create action.", "comment.line.number-sign", "meta.block");
   expect(literals, "expr", "support.function", "meta.call");
   expect("define read_post, action:\r\n  :\"read-post\"", ':"read-post"', "variable.function");
