@@ -8,7 +8,16 @@ defmodule Ash.SparkFile.Diagnostics do
   # Run in a short-lived compiler process. Compiling a project can load its
   # modules and run Ash and Spark compile-time hooks.
   def check(sources, opts \\ []) do
-    {source, locations} = Ash.SparkFile.compile_with_locations!(sources, opts)
+    case Ash.SparkFile.compile_with_locations!(sources, opts) do
+      {:invalid, diagnostics} -> diagnostics
+      {source, locations} -> compile(source, locations)
+    end
+  rescue
+    error in CompileError ->
+      [%{file: error.file, line: error.line, severity: :error, message: error.description}]
+  end
+
+  defp compile(source, locations) do
     generated = Path.expand("ash_spark_diagnostics.ex")
 
     {failure, messages} =
@@ -38,9 +47,6 @@ defmodule Ash.SparkFile.Diagnostics do
     else
       diagnostics
     end
-  rescue
-    error in CompileError ->
-      [%{file: error.file, line: error.line, severity: :error, message: error.description}]
   end
 
   defp reported_location(%{file: generated, position: position}, generated, locations),

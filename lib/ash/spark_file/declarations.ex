@@ -63,8 +63,86 @@ defmodule Ash.SparkFile.Declarations do
 
     options = enable_patches!(scope, host, options, available, inherited, sections)
 
-    {Enum.map(sections, &emit_node(&1, config.bindings)), options}
-    |> then(fn {body, options} -> {options, body} end)
+    body = Enum.map(sections, &emit_node(&1, config.bindings))
+
+    body =
+      if config.check_declarations? && body != [] do
+        extensions = enabled_extensions(scope, host, options, inherited)
+        diagnostics = section_diagnostics(host, extensions, sections)
+
+        List.update_at(body, 0, fn {name, meta, arguments} ->
+          {name, Keyword.put(meta, :spark_diagnostics, diagnostics), arguments}
+        end)
+      else
+        body
+      end
+
+    {options, body}
+  end
+
+  defp section_diagnostics(host, extensions, nodes) do
+    sections = Enum.flat_map(extensions, & &1.sections())
+
+    global_imports =
+      [Kernel, Kernel.SpecialForms, host | Enum.flat_map(extensions, & &1.module_imports())]
+      |> imported_names()
+
+    global_imports =
+      Enum.reduce(sections, global_imports, fn section, imports ->
+        names =
+          if section.top_level?, do: Enum.map(section.entities, & &1.name), else: [section.name]
+
+        Enum.reduce(names, imports, &MapSet.put(&2, Atom.to_string(&1)))
+      end)
+
+    sections
+    |> section_declarations(nodes, [])
+    |> Enum.reject(fn
+      {%{top_level?: true}, [_], ^nodes} -> true
+      _ -> false
+    end)
+    |> Enum.group_by(fn {_section, path, children} -> {path, children} end, &elem(&1, 0))
+    |> Enum.flat_map(fn {{path, children}, candidates} ->
+      imports = section_imports(sections, path, global_imports)
+
+      for node <- children,
+          !MapSet.member?(imports, node.name),
+          !Enum.any?(candidates, fn section ->
+            section_member?(section, node.name) ||
+              patched_entity?(extensions, section, path, node.name)
+          end) do
+        %{
+          file: node.file,
+          line: node.line,
+          severity: :error,
+          message: "Unknown declaration '#{node.name}' in the '#{List.last(path)}' section"
+        }
+      end
+    end)
+    |> Enum.uniq()
+  end
+
+  defp section_imports(sections, [name | rest], imports) do
+    Enum.reduce(sections, imports, fn
+      %{name: ^name} = section, imports ->
+        imports = MapSet.union(imports, imported_names(section.imports))
+        section_imports(section.sections, rest, imports)
+
+      _, imports ->
+        imports
+    end)
+  end
+
+  defp section_imports(_sections, [], imports), do: imports
+
+  defp imported_names(modules) do
+    for module <- Enum.uniq(modules),
+        Code.ensure_loaded?(module),
+        function_exported?(module, :__info__, 1),
+        {name, _arity} <- module.__info__(:functions) ++ module.__info__(:macros),
+        into: MapSet.new() do
+      Atom.to_string(name)
+    end
   end
 
   defp expand_fragments(fragments, scope, known) do

@@ -340,13 +340,11 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
     prefix = if scope == "resource", do: "domain Scope\n", else: ""
     source = "spark 1\n#{scope} Surface do\n#{prefix}#{render(declarations)}\nend"
 
-    module_body =
-      [{"schema.spark", source}]
-      |> Ash.SparkFile.compile!()
-      |> Code.string_to_quoted!()
-      |> module_body()
+    sources = [{"schema.spark", source}]
+    generated = Ash.SparkFile.compile!(sources)
+    assert {^generated, _locations} = Ash.SparkFile.compile_with_locations!(sources)
 
-    [_use | body] = module_body
+    [_use | body] = generated |> Code.string_to_quoted!() |> module_body()
 
     assert Enum.map(body, &shape/1) == declarations
   end

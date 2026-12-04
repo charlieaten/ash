@@ -14,6 +14,27 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert message =~ "unclosed block"
   end
 
+  test "all unknown entries in a Spark section are reported together" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.UnknownEntries do
+      storage embedded
+      attributes do
+        foobar :title, required: true
+        attribute label, string
+        foobar :content, required: true
+      end
+    end
+    """
+
+    assert [
+             %{file: "unknown.spark", line: 5, severity: :error, message: message},
+             %{file: "unknown.spark", line: 7, severity: :error, message: message}
+           ] = Diagnostics.check([{"unknown.spark", source}])
+
+    assert message == "Unknown declaration 'foobar' in the 'attributes' section"
+  end
+
   test "native Ash errors point back to the affected Spark entry" do
     source = """
     spark 1

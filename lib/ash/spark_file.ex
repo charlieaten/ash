@@ -276,9 +276,32 @@ defmodule Ash.SparkFile do
 
   @doc false
   def compile_with_locations!(sources, opts \\ []) do
+    modules = compile_modules!(sources, Keyword.put(opts, :check_declarations?, true))
+
+    diagnostics =
+      Enum.flat_map(modules, fn {_node, form} ->
+        {_, diagnostics} =
+          Macro.prewalk(form, [], fn
+            {_, meta, _} = ast, diagnostics when is_list(meta) ->
+              {ast, Keyword.get(meta, :spark_diagnostics, []) ++ diagnostics}
+
+            ast, diagnostics ->
+              {ast, diagnostics}
+          end)
+
+        diagnostics
+      end)
+
+    if diagnostics == [] do
+      render_with_locations(modules)
+    else
+      {:invalid, Enum.sort_by(diagnostics, &{&1.file, &1.line})}
+    end
+  end
+
+  defp render_with_locations(modules) do
     {forms, {_next_line, locations}} =
-      Enum.map_reduce(compile_modules!(sources, opts), {2, []}, fn {node, form},
-                                                                   {first, locations} ->
+      Enum.map_reduce(modules, {2, []}, fn {node, form}, {first, locations} ->
         source = Macro.to_string(form)
         size = length(:binary.matches(source, "\n")) + 1
         parsed = Code.string_to_quoted!(source, line: first, token_metadata: true)
@@ -337,6 +360,7 @@ defmodule Ash.SparkFile do
       sections: Map.merge(@sections, Keyword.get(opts, :sections, %{})),
       extensions: Keyword.get(opts, :extensions, []),
       bindings: Keyword.get(opts, :bindings, %{}),
+      check_declarations?: Keyword.get(opts, :check_declarations?, false),
       fragments: %{}
     }
 
@@ -820,6 +844,7 @@ defmodule Ash.SparkFile do
   end
 
   defp emit_prepared_sections({scope, options, declarations, custom}, config) do
+    config = if custom == [], do: config, else: %{config | check_declarations?: false}
     {options, body} = Declarations.emit(scope, declarations, config, options)
     sections = config.sections
 

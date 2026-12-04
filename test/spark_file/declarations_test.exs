@@ -120,6 +120,13 @@ defmodule Ash.SparkFile.DeclarationsTest do
   test "only resources that use a patched attribute enable its extension" do
     fixture = Path.join([__DIR__, "fixtures", "patched_attributes.spark"])
 
+    assert {generated, _locations} =
+             Ash.SparkFile.compile_with_locations!([{fixture, File.read!(fixture)}],
+               extensions: [resource: [ExternalKeys]]
+             )
+
+    assert generated =~ "external_key"
+
     modules =
       [{fixture, File.read!(fixture)}]
       |> Ash.SparkFile.compile!(extensions: [resource: [ExternalKeys]])
