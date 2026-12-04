@@ -141,6 +141,12 @@ defmodule Ash.SparkFile.DeclarationsTest do
       end)
     end)
 
+    assert SparkExamples.FragmentInheritance.Ranking.opts()[:extensions] == [RankingOptions]
+
+    assert SparkExamples.FragmentInheritance.ExternalRanking.opts()[:extensions] == [
+             RankingOptions
+           ]
+
     for {module, label, threshold} <- [
           {SparkExamples.FragmentInheritance.LocalPost, "Local feature", 10},
           {SparkExamples.FragmentInheritance.ExternalPost, "External feature", 20},

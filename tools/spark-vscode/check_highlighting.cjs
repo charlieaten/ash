@@ -496,6 +496,7 @@ async function main() {
   expect(extensionFragments, "ranking", "entity.name.section", "meta.block");
   expect(extensionFragments, "threshold", "variable.parameter.option", "meta.block");
 
+  expect(inheritedExtensions, "SparkExamples.FragmentInheritance.ExternalRanking", "entity.name.type");
   expect(inheritedExtensions, "ranking_labels", "entity.name.section", "meta.block");
   expect(inheritedExtensions, "featured", "variable.parameter.option", "meta.block");
   expect(inheritedExtensions, "Ash.SparkFile.DeclarationsTest.ExternalRankingFragment", "support.type", "meta.list");

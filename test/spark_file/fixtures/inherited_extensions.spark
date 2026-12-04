@@ -17,7 +17,7 @@ resource SparkExamples.FragmentInheritance.LocalPost {
 resource SparkExamples.FragmentInheritance.ExternalPost {
     domain SparkExamples.FragmentInheritance
     storage ets
-    use_options { fragments [Ash.SparkFile.DeclarationsTest.ExternalRankingFragment] }
+    use_options { fragments [SparkExamples.FragmentInheritance.ExternalRanking] }
     ranking_labels { featured "External feature" }
     attributes { id uuid primary_key }
     actions { defaults [read] }
@@ -35,4 +35,8 @@ fragment SparkExamples.FragmentInheritance.BaseRanking for resource {
 fragment SparkExamples.FragmentInheritance.DomainRanking for domain {
     use_options { extensions [Ash.SparkFile.DeclarationsTest.RankingOptions] }
     ranking { threshold 30 }
+}
+
+fragment SparkExamples.FragmentInheritance.ExternalRanking for resource {
+    use_options { fragments [Ash.SparkFile.DeclarationsTest.ExternalRankingFragment] }
 }

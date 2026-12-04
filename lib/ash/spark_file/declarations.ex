@@ -153,7 +153,11 @@ defmodule Ash.SparkFile.Declarations do
   end
 
   defp enable_section!(scope, host, options, available, inherited, node) do
-    extensions = Enum.uniq(active_extensions(scope, host, options) ++ inherited)
+    extensions =
+      Enum.uniq(
+        active_extensions(scope, host, options) ++
+          Enum.filter(inherited, &extension_module?/1)
+      )
 
     if section_available?(extensions, node.name) do
       options
@@ -186,8 +190,11 @@ defmodule Ash.SparkFile.Declarations do
     end
   end
 
-  def extensions(scope, options),
-    do: active_extensions(scope, Map.fetch!(@hosts, scope), options)
+  def fragment_extensions(scope, options) do
+    @hosts
+    |> Map.fetch!(scope)
+    |> fragment_option_extensions(options)
+  end
 
   def inherited_extensions(scope, fragments, known) do
     host = Map.fetch!(@hosts, scope)
@@ -205,7 +212,7 @@ defmodule Ash.SparkFile.Declarations do
 
   defp loaded_fragment_extensions(module, host) do
     if loaded_fragment?(module, host) do
-      Enum.flat_map(module.extensions(), &[&1 | &1.add_extensions()])
+      fragment_option_extensions(host, module.opts())
     else
       []
     end
@@ -216,9 +223,38 @@ defmodule Ash.SparkFile.Declarations do
       function_exported?(module, :opts, 0) && module.opts()[:of] == host
   end
 
-  defp active_extensions(scope, host, options) do
-    defaults = host.default_extension_kinds()
+  defp fragment_option_extensions(host, options) do
+    host
+    |> option_extensions(options, [])
+    |> Enum.flat_map(fn extension ->
+      cond do
+        extension_module?(extension) ->
+          [extension | extension.add_extensions()]
 
+        # A built-in emitter can name an optional extension that is only
+        # loaded when the generated Elixir source is compiled.
+        is_atom(extension) and String.starts_with?(Atom.to_string(extension), "Elixir.") ->
+          [extension]
+
+        true ->
+          []
+      end
+    end)
+    |> Enum.uniq()
+  end
+
+  defp active_extensions(scope, host, options) do
+    extensions = option_extensions(host, options, host.default_extension_kinds())
+    extensions = if scope == :reactor, do: [Ash.Reactor | extensions], else: extensions
+
+    extensions
+    |> Enum.flat_map(fn extension ->
+      if extension_module?(extension), do: [extension | extension.add_extensions()], else: []
+    end)
+    |> Enum.uniq()
+  end
+
+  defp option_extensions(host, options, defaults) do
     single =
       for kind <- host.single_extension_kinds() do
         Keyword.get(options, kind, defaults[kind])
@@ -229,14 +265,7 @@ defmodule Ash.SparkFile.Declarations do
         List.wrap(options[kind]) ++ List.wrap(defaults[kind])
       end)
 
-    extensions =
-      if scope == :reactor, do: [Ash.Reactor | multiple ++ single], else: multiple ++ single
-
-    extensions
-    |> Enum.flat_map(fn extension ->
-      if extension_module?(extension), do: [extension | extension.add_extensions()], else: []
-    end)
-    |> Enum.uniq()
+    multiple ++ single
   end
 
   defp extension_module?(module) when is_atom(module),

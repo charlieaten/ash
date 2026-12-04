@@ -459,7 +459,7 @@ defmodule Ash.SparkFile do
         node: node,
         scope: scope,
         form: form,
-        extensions: Declarations.extensions(scope, options),
+        extensions: Declarations.fragment_extensions(scope, options),
         attachments: attachments
       }
 

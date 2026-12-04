@@ -98,6 +98,8 @@ defmodule Ash.SparkFileTest do
     assert generated =~
              "use Spark.Dsl.Fragment, of: Ash.Resource, extensions: [AshGraphql.Resource]"
 
+    refute generated =~ "Ash.DataLayer.Simple"
+    refute generated =~ "Ash.Resource.Dsl"
     assert generated =~ "fragments: [SparkExamples.GraphQL.BlogQueries]"
 
     assert generated =~
