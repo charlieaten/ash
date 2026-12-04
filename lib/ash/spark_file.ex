@@ -121,10 +121,11 @@ defmodule Ash.SparkFile do
   Share declarations through a Spark fragment. Attach the fragment under
   `use_options { fragments [MyApp.SharedFields] }` in a resource. Attached
   fragments also make their extensions available to the host's sections.
-  A Spark fragment can attach fragments of the same kind within the same
-  generation batch. The generator includes each attachment once, following
-  the declared order and expanding nested attachments as it encounters them.
-  Elixir-authored fragments must be compiled when the generator runs.
+  A Spark fragment can attach fragments of the same kind. The generator
+  includes each attachment once, following the declared order and expanding
+  nested attachments as it encounters them. Fragments from a separate
+  generation batch and Elixir-authored fragments must be compiled before
+  generating their consumers.
 
       fragment MyApp.SharedFields for resource {
           attributes {
@@ -400,8 +401,10 @@ defmodule Ash.SparkFile do
     if Map.has_key?(config.fragments, module) do
       config
     else
+      attachments = List.wrap(options[:fragments])
+
       config =
-        Enum.reduce(List.wrap(options[:fragments]), config, fn child, config ->
+        Enum.reduce(attachments, config, fn child, config ->
           case Map.get(by_module, child) do
             nil ->
               config
@@ -415,10 +418,19 @@ defmodule Ash.SparkFile do
         end)
 
       {options, statements, extensions} = emit_prepared_sections(fragment.sections, config)
-      {attachments, options} = Keyword.pop(options, :fragments, [])
-      inherited = Declarations.inherited_extensions(scope, attachments, config.fragments)
+      {expanded_attachments, options} = Keyword.pop(options, :fragments, [])
+
+      if module in expanded_attachments do
+        error!(
+          node,
+          "circular fragment attachment through a compiled fragment: #{inspect(module)}"
+        )
+      end
+
+      inherited = Declarations.inherited_extensions(scope, expanded_attachments, config.fragments)
       options = with_extensions(options, extensions ++ inherited)
-      form = block(:defmodule, [module], [use(Spark.Dsl.Fragment, options, []) | statements])
+      body = [use(Spark.Dsl.Fragment, options, []) | statements] ++ fragment_metadata(attachments)
+      form = block(:defmodule, [module], body)
 
       fragment = %{
         node: node,
@@ -430,6 +442,17 @@ defmodule Ash.SparkFile do
 
       %{config | fragments: Map.put(config.fragments, module, fragment)}
     end
+  end
+
+  defp fragment_metadata([]), do: []
+
+  defp fragment_metadata(attachments) do
+    [
+      quote do
+        @doc false
+        def __ash_spark_fragment_attachments__, do: unquote(attachments)
+      end
+    ]
   end
 
   defp emit_named_type(%Node{name: "typed_struct"} = node, config),

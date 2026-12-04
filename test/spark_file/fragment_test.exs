@@ -97,6 +97,40 @@ defmodule Ash.SparkFile.FragmentTest do
     assert {:ok, "Spark?"} = apply(Module.concat(resource, Local), :render, ["Spark", "?"])
   end
 
+  test "nested fragments can be compiled before their consumer batch" do
+    fixture = Path.join([__DIR__, "fixtures", "domain_interfaces.spark"])
+    [consumers, fragments] = String.split(File.read!(fixture), "\nfragment ", parts: 2)
+    consumer_source = String.replace(consumers, ", SparkExamples.Interface.BlogInterfaces]", "]")
+    fragment_source = "spark 1\nfragment " <> fragments
+
+    compiled_fragments =
+      [{"domain_fragments.spark", fragment_source}]
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string("generated_domain_fragments.ex")
+
+    on_exit(fn ->
+      Enum.each(compiled_fragments, fn {module, _binary} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    compiled_consumers =
+      [{"domain_consumers.spark", consumer_source}]
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string("generated_domain_consumers.ex")
+
+    on_exit(fn ->
+      Enum.each(compiled_consumers, fn {module, _binary} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    assert {:ok, %{title: "From separate batches"}} =
+             apply(SparkExamples.Interface.Posts, :publish, ["From separate batches"])
+  end
+
   test "fragments also attach to signal modules" do
     source = """
     spark 1
@@ -144,6 +178,36 @@ defmodule Ash.SparkFile.FragmentTest do
       end
 
     assert error.file == "fragment_cycle.spark"
+    assert error.line == 2
+  end
+
+  test "a compiled fragment cannot close a cycle into the current batch" do
+    first =
+      "spark 1\nfragment SparkExamples.Fragment.Compiled for resource { use_options { fragments [SparkExamples.Fragment.Current] } }"
+
+    modules =
+      [{"compiled_fragment.spark", first}]
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string("generated_precompiled_fragment.ex")
+
+    on_exit(fn ->
+      Enum.each(modules, fn {module, _binary} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    second =
+      "spark 1\nfragment SparkExamples.Fragment.Current for resource { use_options { fragments [SparkExamples.Fragment.Compiled] } }"
+
+    error =
+      assert_raise CompileError,
+                   ~r/circular fragment attachment through a compiled fragment/,
+                   fn ->
+                     Ash.SparkFile.compile!([{"current_fragment.spark", second}])
+                   end
+
+    assert error.file == "current_fragment.spark"
     assert error.line == 2
   end
 

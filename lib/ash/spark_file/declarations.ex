@@ -64,15 +64,44 @@ defmodule Ash.SparkFile.Declarations do
   end
 
   defp expand_fragments(fragments, scope, known) do
-    fragments
-    |> List.wrap()
-    |> Enum.flat_map(fn module ->
-      case Map.get(known, module) do
-        %{scope: ^scope, attachments: attachments} -> [module | attachments]
-        _ -> [module]
+    host = Map.fetch!(@hosts, scope)
+
+    {expanded, _seen} =
+      collect_fragments(List.wrap(fragments), {[], MapSet.new()}, scope, host, known)
+
+    Enum.reverse(expanded)
+  end
+
+  defp collect_fragments(fragments, acc, scope, host, known) do
+    Enum.reduce(fragments, acc, fn module, {expanded, seen} = acc ->
+      if MapSet.member?(seen, module) do
+        acc
+      else
+        attachments =
+          case Map.fetch(known, module) do
+            {:ok, %{scope: ^scope, attachments: attachments}} -> attachments
+            {:ok, _other_scope} -> []
+            :error -> loaded_fragment_attachments(module, host)
+          end
+
+        collect_fragments(
+          attachments,
+          {[module | expanded], MapSet.put(seen, module)},
+          scope,
+          host,
+          known
+        )
       end
     end)
-    |> Enum.uniq()
+  end
+
+  defp loaded_fragment_attachments(module, host) do
+    if loaded_fragment?(module, host) &&
+         function_exported?(module, :__ash_spark_fragment_attachments__, 0) do
+      module.__ash_spark_fragment_attachments__()
+    else
+      []
+    end
   end
 
   def type_options!(%Node{children: children} = declaration, required, keys, bindings) do
@@ -174,16 +203,18 @@ defmodule Ash.SparkFile.Declarations do
     |> Enum.uniq()
   end
 
-  defp loaded_fragment_extensions(module, host) when is_atom(module) do
-    if Code.ensure_loaded?(module) && function_exported?(module, :extensions, 0) &&
-         function_exported?(module, :opts, 0) && module.opts()[:of] == host do
+  defp loaded_fragment_extensions(module, host) do
+    if loaded_fragment?(module, host) do
       Enum.flat_map(module.extensions(), &[&1 | &1.add_extensions()])
     else
       []
     end
   end
 
-  defp loaded_fragment_extensions(_module, _host), do: []
+  defp loaded_fragment?(module, host) do
+    is_atom(module) && Code.ensure_loaded?(module) && function_exported?(module, :extensions, 0) &&
+      function_exported?(module, :opts, 0) && module.opts()[:of] == host
+  end
 
   defp active_extensions(scope, host, options) do
     defaults = host.default_extension_kinds()
