@@ -40,6 +40,36 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
     end
   end
 
+  test "the editor grammar lists every core DSL section" do
+    grammar =
+      Path.expand("../../tools/spark-vscode/syntaxes/ash-spark.tmLanguage.json", __DIR__)
+      |> File.read!()
+      |> Jason.decode!()
+
+    section_patterns =
+      for %{
+            "captures" => %{"1" => %{"name" => "keyword.control.section.ash-spark"}},
+            "match" => pattern
+          } <-
+            get_in(grammar, ["repository", "declarations", "patterns"]) do
+        Regex.compile!(pattern)
+      end
+
+    for {_scope, extension} <- @schemas, section <- sections(extension.sections()) do
+      assert Enum.any?(
+               section_patterns,
+               &(Regex.run(&1, "    #{section} {", capture: :all_but_first) == [
+                   to_string(section)
+                 ])
+             ),
+             "Missing editor section scope for #{inspect(extension)}.#{section}"
+    end
+  end
+
+  defp sections(sections) do
+    Enum.flat_map(sections, fn section -> [section.name | sections(section.sections)] end)
+  end
+
   defp assert_converts(scope, declarations) do
     prefix = if scope == "resource", do: "domain Scope\n", else: ""
     source = "spark 1\n#{scope} Surface {\n#{prefix}#{render(declarations)}\n}"

@@ -4,6 +4,10 @@ resource SparkExamples.Reviews.CommentLike {
     domain SparkExamples.Reviews
     storage mnesia
 
+    resource {
+        description "A like on a review comment."
+    }
+
     attributes {
         timestamps
     }

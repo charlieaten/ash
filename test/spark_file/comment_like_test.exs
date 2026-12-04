@@ -75,6 +75,7 @@ defmodule Ash.SparkFile.CommentLikeTest do
     assert liked.user_id == ctx.active.id
     assert liked.comment_id == ctx.private.id
     assert liked.inserted_at
+    assert Ash.Resource.Info.description(CommentLike) == "A like on a review comment."
 
     assert %{kind: :first, relationship_path: [:comment], field: :id} =
              Ash.Resource.Info.aggregate(CommentLike, :"reviewed-comment-id")

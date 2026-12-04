@@ -3,10 +3,45 @@
   "scopeName": "source.ash-spark",
   "patterns": [
     {
+      "include": "#root-declarations"
+    },
+    {
       "include": "#body"
     }
   ],
   "repository": {
+    "root-declarations": {
+      "patterns": [
+        {
+          "match": "(?:^|(?<=[;}]))[ \\t]*(fragment)[ \\t]+([A-Z][A-Za-z_0-9]*(?:\\.[A-Z][A-Za-z_0-9]*)*)[ \\t]+(for)[ \\t]+(resource|domain|signals)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.declaration.ash-spark"
+            },
+            "2": {
+              "name": "entity.name.type.ash-spark"
+            },
+            "3": {
+              "name": "keyword.control.ash-spark"
+            },
+            "4": {
+              "name": "keyword.control.ash-spark"
+            }
+          }
+        },
+        {
+          "match": "(?:^|(?<=[;}]))[ \\t]*(resource|domain|typed_struct|signals|reactor|enum|new_type)[ \\t]+([A-Z][A-Za-z_0-9]*(?:\\.[A-Z][A-Za-z_0-9]*)*)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.declaration.ash-spark"
+            },
+            "2": {
+              "name": "entity.name.type.ash-spark"
+            }
+          }
+        }
+      ]
+    },
     "body": {
       "patterns": [
         {
@@ -89,17 +124,6 @@
           }
         },
         {
-          "match": "\\b(resource|domain|typed_struct|signals|reactor|fragment|enum|new_type)\\s+([A-Z][A-Za-z_0-9]*(?:\\.[A-Z][A-Za-z_0-9]*)*)\\b",
-          "captures": {
-            "1": {
-              "name": "keyword.declaration.ash-spark"
-            },
-            "2": {
-              "name": "entity.name.type.ash-spark"
-            }
-          }
-        },
-        {
           "match": "(?:^|(?<=[{;}]))[ \\t]*(attribute|argument|field|calculate|identity|belongs_to|has_one|has_many|many_to_many|metadata|custom_input|uuid_primary_key|uuid_v7_primary_key|integer_primary_key|create_timestamp|update_timestamp|count|first|sum|avg|max|min|exists|custom|list)([ \\t]+)((?::\"(?:[^\"\\\\]|\\\\.)*\"|(?::[A-Za-z_][A-Za-z_0-9.]*|[A-Za-z_][A-Za-z_0-9]*)[?!]?)(?![A-Za-z_0-9?!:.]))",
           "captures": {
             "1": {
@@ -130,8 +154,12 @@
           }
         },
         {
-          "match": "\\b(?:actions|aggregates|attributes|authorization|calculations|changes|code_interface|dsl|ets|execution|field_policies|graphql|identities|mnesia|multitenancy|pagination|pipelines|policies|pub_sub|preparations|reactor|relationships|resources|signals|signals_in|temporal|typed_struct|use_options|validations)(?=[ \\t]*(?:\\{|#|$))",
-          "name": "keyword.control.section.ash-spark"
+          "match": "(?:^|(?<=[{;}]))[ \\t]*(actions|aggregates|ash|attributes|authorization|calculations|changes|code_interface|domain|dsl|ets|execution|field_policies|graphql|identities|middlewares|mnesia|multitenancy|pagination|pipelines|policies|pub_sub|preparations|reactor|relationships|resource|resources|signals|signals_in|temporal|typed_struct|use_options|validations)(?=[ \\t]*(?:\\{|#|$))",
+          "captures": {
+            "1": {
+              "name": "keyword.control.section.ash-spark"
+            }
+          }
         },
         {
           "match": "\\b([a-z_][A-Za-z_0-9]*[?!]?)(?=[ \\t]*\\{)",

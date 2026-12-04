@@ -67,6 +67,18 @@ async function main() {
   }
 
   expect(commentLike, "SparkExamples.Reviews.CommentLike", "entity.name.type");
+  expect(commentLike, "resource", "keyword.control.section", "meta.block");
+  expect(commentLike, "SparkExamples.Reviews", "support.type", "meta.block");
+  expect("domain Fixture { domain { description \"A domain\" } }", "domain", "keyword.control.section");
+  expect("domain Fixture { resources { resource App.Post } }", "App.Post", "support.type", "meta.block");
+  expect("reactor Fixture { ash { default_domain App.Domain }; middlewares {} }", "ash", "keyword.control.section");
+  expect("reactor Fixture { ash { default_domain App.Domain }; middlewares {} }", "middlewares", "keyword.control.section");
+  expect("fragment App.Shared for resource", "resource", "keyword.control");
+  const sectionValue = "resource App.Post { attributes { attribute kind, atom, default: domain\n} }";
+  assert(!tokenize(sectionValue).tokens.some(token =>
+    token.text === "domain" && token.scopes.includes("keyword.control.section.ash-spark")
+  ), "Section names used as option values must stay ordinary values");
+  checks++;
   expect(commentLike, "user", "variable.other.property");
   expect(commentLike, "first", "keyword.declaration", "meta.block");
   expect(commentLike, ':"reviewed-comment-id"', "variable.other.property", "meta.block");
