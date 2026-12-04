@@ -50,6 +50,7 @@ defmodule Ash.SparkFile.LiteralTest do
         :nonstandard_capacity,
         :matches_magic,
         :enabled_flag,
+        :labeled,
         :literal_state,
         :module_state,
         :tomorrow,
@@ -80,6 +81,7 @@ defmodule Ash.SparkFile.LiteralTest do
     assert record.magic == <<0, 255, 65>>
     assert record.matches_magic
     assert record.enabled_flag
+    assert record.labeled == %{"display-name": "Spark", flag: true}
 
     with_context = Ash.load!(record, :context_range, context: %{context: %{range: 42}})
     assert with_context.context_range == 42

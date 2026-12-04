@@ -577,7 +577,7 @@
         },
         {
           "name": "variable.parameter.option.ash-spark",
-          "begin": "\"(?=(?:[^\"\\\\]|\\\\.)*\"(?::|[ \\t]+:(?![A-Za-z_*\"])))",
+          "begin": "(?:(?<![A-Za-z_0-9?!\"]):)?\"(?=(?:[^\"\\\\]|\\\\.)*\"(?::|[ \\t]+:(?![A-Za-z_*\"])))",
           "end": "\"",
           "patterns": [
             {
@@ -635,6 +635,10 @@
       "patterns": [
         {
           "match": "\\b[A-Za-z_][A-Za-z_0-9]*[?!]?(?=:|[ \\t]+:(?![A-Za-z_*\"]))",
+          "name": "variable.parameter.option.ash-spark"
+        },
+        {
+          "match": "(?<![A-Za-z_0-9?!\"]):[A-Za-z_][A-Za-z_0-9.]*[?!]?(?=:|[ \\t]+:(?![A-Za-z_*\"]))",
           "name": "variable.parameter.option.ash-spark"
         },
         {

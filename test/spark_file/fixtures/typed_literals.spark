@@ -43,7 +43,7 @@ resource SparkExamples.Literals.Entry
             ]]],
             default: [("draft", 1)]
         attribute extra, map, default: % {
-            :"external-id" => " AbC ",
+            :"external-id": " AbC ",
             "external-id": "string key",
             -1 => "negative",
             date("2026-12-04") => "scheduled",
@@ -86,6 +86,7 @@ resource SparkExamples.Literals.Entry
             |> call(:string_downcase)
         )
         calculate enabled_flag, boolean, expr(enabled?)
+        calculate labeled, map, expr(%{:"display-name": "Spark", :flag: true})
         calculate context_range, integer, expr(context.context.
             range
         )

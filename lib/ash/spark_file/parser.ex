@@ -91,6 +91,11 @@ defmodule Ash.SparkFile.Parser do
 
   def symbol!(":" <> name, _file, _line), do: {:symbol, name}
 
+  def symbol_key!(token, file, line) do
+    {:symbol, name} = symbol = symbol!(token, file, line)
+    if Regex.match?(~r/\A[A-Za-z_][A-Za-z_0-9]*[?!]?\z/, name), do: name, else: symbol
+  end
+
   def error!(file, line, description) do
     raise CompileError, file: file, line: line, description: description
   end
@@ -172,6 +177,12 @@ defmodule Ash.SparkFile.Parser do
       do: error!(file, line, "expected a number after '-'")
 
     {"-" <> number, rest}
+  end
+
+  defp plain_value([{":" <> _ = token, line}, {":", _} | rest], file) when token != ":" do
+    key = symbol_key!(token, file, line)
+    {value, rest} = value(skip_lines(rest), file)
+    {{:option, key, value}, rest}
   end
 
   defp plain_value([{":" <> _ = symbol, line} | rest], file) when symbol != ":" do

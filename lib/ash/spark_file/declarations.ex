@@ -347,7 +347,7 @@ defmodule Ash.SparkFile.Declarations do
 
     options =
       Enum.map(options, fn
-        {:option, key, value} -> {identifier!(node, key), call_arg!(value, node, bindings)}
+        {:option, key, value} -> {option_name!(key, node), call_arg!(value, node, bindings)}
         _ -> error!(node, "expected an option after a named argument")
       end)
 
@@ -395,7 +395,7 @@ defmodule Ash.SparkFile.Declarations do
     do: {key, call_arg!(value, node, bindings)}
 
   defp call_arg!({:option, name, value}, node, bindings),
-    do: {identifier!(node, name), call_arg!(value, node, bindings)}
+    do: {option_name!(name, node), call_arg!(value, node, bindings)}
 
   defp call_arg!({:literal, literal}, _node, _bindings), do: literal
   defp call_arg!(value, node, bindings), do: value!(value, node, bindings)
@@ -409,9 +409,12 @@ defmodule Ash.SparkFile.Declarations do
     do: {key, value!(value, node, bindings)}
 
   defp pair!({:option, key, value}, node, bindings),
-    do: {identifier!(node, key), value!(value, node, bindings)}
+    do: {option_name!(key, node), value!(value, node, bindings)}
 
   defp pair!(_entry, node, _bindings), do: error!(node, "expected a named option")
+
+  defp option_name!({:symbol, name}, _node), do: String.to_atom(name)
+  defp option_name!(name, node), do: identifier!(node, name)
 
   defp identifier!(node, name) do
     if is_binary(name) and Regex.match?(~r/\A[A-Za-z_][A-Za-z_0-9]*[?!]?\z/, name) do

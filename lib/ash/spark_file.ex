@@ -121,7 +121,9 @@ defmodule Ash.SparkFile do
   ISO 8601 strings, with an explicit offset for `utc_datetime`. Quote a
   decimal to keep its exact precision. In maps, `"external-id": value` and
   `"external-id" => value` use a string key. Use `:"external-id" => value`
-  for a symbol key.
+  for a symbol key. A symbol can also precede the colon, as in
+  `:"external-id": value`. This form works in keyword lists such as an enum’s
+  `values` list.
 
   Share declarations through a Spark fragment. Attach the fragment under
   `use_options { fragments [MyApp.SharedFields] }` in a resource. Attached

@@ -280,6 +280,9 @@ async function main() {
     token.scopes.includes("variable.parameter.option.ash-spark")
   ), "A standalone option scope must not leak into expressions");
   checks++;
+  expect(literals, "display-name", "variable.parameter.option", "meta.map");
+  expect(literals, ":flag", "variable.parameter.option", "meta.map");
+  expect('values [:"ready-to-publish": [label: "Ready"]]', "ready-to-publish", "variable.parameter.option", "meta.list");
   expect(literals, "read", "variable.parameter.option", "meta.map");
   expect(literals, "range", "variable.parameter.option", "meta.map");
   expect(literals, "delete", "variable.parameter.option", "meta.map");
@@ -298,7 +301,7 @@ async function main() {
   expect("expr(review.enabled?)", "enabled?", "variable.other.property", "meta.call");
   expect("expr(enabled!=true)", "!=", "keyword.operator", "meta.call");
   expect("expr(review.required!(title, %{name: :title}))", "required!", "support.function", "meta.call");
-  expect(literals, "external-id", "constant.other.symbol", "meta.map");
+  expect('expr(%{:"external-id" => "value"})', "external-id", "constant.other.symbol", "meta.map");
   expect(literals, "external-id", "variable.parameter.option", "meta.map");
   expect(literals, "source-key", "variable.parameter.option", "meta.map");
   expect(String.raw`expr(%{"escaped\"key": true})`, String.raw`\"`,

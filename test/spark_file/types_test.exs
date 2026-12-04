@@ -25,7 +25,11 @@ defmodule Ash.SparkFile.TypesTest do
         }
     }
     enum SparkExamples.Types.Status {
-        values [draft, published: [label: "Published post", description: "Shown publicly"]]
+        values [
+            draft,
+            published: [label: "Published post", description: "Shown publicly"],
+            :"ready-to-publish": [label: "Ready to publish"]
+        ]
     }
     new_type SparkExamples.Types.Title {
         subtype_of string
@@ -46,12 +50,14 @@ defmodule Ash.SparkFile.TypesTest do
     end)
 
     enum = SparkExamples.Types.Status
-    assert apply(enum, :values, []) == [:draft, :published]
+    assert apply(enum, :values, []) == [:draft, :published, :"ready-to-publish"]
 
     assert apply(enum, :details, [:published]) == %{
              label: "Published post",
              description: "Shown publicly"
            }
+
+    assert apply(enum, :label, [:"ready-to-publish"]) == "Ready to publish"
 
     resource = SparkExamples.Types.Post
     cast = fn input -> resource |> Ash.Changeset.for_create(:publish, input) |> Ash.create() end
@@ -61,6 +67,9 @@ defmodule Ash.SparkFile.TypesTest do
 
     assert {:ok, %{title: "Hello", status: :published, tags: ["news"]}} =
              cast.(%{title: "Hello", status: "PUBLISHED", tags: ["news"]})
+
+    assert {:ok, %{status: :"ready-to-publish"}} =
+             cast.(%{title: "Hello", status: "ready-to-publish"})
 
     assert {:ok, %{status: :draft}} = cast.(%{title: "Hello"})
   end
