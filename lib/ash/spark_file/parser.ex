@@ -248,8 +248,12 @@ defmodule Ash.SparkFile.Parser do
        when name in @sort_options,
        do: {{:expression, [{:sort_fields, []}]}, Enum.reverse([node | parents])}
 
-  defp completion_at(%Node{arguments: [@completion_marker]} = node, :cursor, [_ | _] = parents),
-    do: {{:block_value, node.name}, Enum.reverse([%{node | arguments: []} | parents])}
+  defp completion_at(%Node{arguments: [@completion_marker]} = node, :cursor, [_ | _] = parents) do
+    path = Enum.reverse([node | parents])
+
+    declared_aggregate_completion(@completion_marker, {:argument, 0}, path) ||
+      {{:block_value, node.name}, Enum.reverse([%{node | arguments: []} | parents])}
+  end
 
   defp completion_at(node, :cursor, parents) do
     path = Enum.reverse([node | parents])
@@ -261,7 +265,8 @@ defmodule Ash.SparkFile.Parser do
         {{:expression, [{:sort_fields, []}]}, path}
 
       {{:option, key, @completion_marker}, _} ->
-        {{:value, key}, path}
+        declared_aggregate_completion(@completion_marker, {:option, key}, path) ||
+          {{:value, key}, path}
 
       {{:option, key, value}, _} ->
         argument_completion(value, {:option, key}, path)
@@ -288,6 +293,9 @@ defmodule Ash.SparkFile.Parser do
 
   defp argument_completion(value, position, path) do
     cond do
+      aggregate = declared_aggregate_completion(value, position, path) ->
+        aggregate
+
       sort = structured_sort_cursor(value, position, List.last(path)) ->
         {{:expression, [sort]}, path}
 
@@ -307,6 +315,70 @@ defmodule Ash.SparkFile.Parser do
         expression_or_binding(value, path)
     end
   end
+
+  @declared_aggregates Enum.map(Ash.Expr.aggregate_kinds(), &Atom.to_string/1)
+  @positional_aggregate_fields ~w(first sum list max min avg)
+
+  defp declared_aggregate_completion(value, position, path) do
+    case Enum.reject(path, &(&1.name == "dsl")) do
+      [_root, %Node{name: "aggregates"}, %Node{name: name} = aggregate | tail]
+      when name in @declared_aggregates ->
+        declared_aggregate_slot(value, position, aggregate, tail, path)
+
+      _ ->
+        nil
+    end
+  end
+
+  defp declared_aggregate_slot(value, {:argument, 1}, _aggregate, [], path) do
+    case aggregate_target_cursor(value) do
+      [{:aggregate_target, relationships, spelling}] ->
+        {{:declared_aggregate_target, relationships, spelling}, path}
+
+      nil ->
+        nil
+    end
+  end
+
+  defp declared_aggregate_slot(value, {:argument, 2}, %Node{name: kind}, [], path)
+       when kind in @positional_aggregate_fields do
+    if aggregate_placeholder?(value), do: {{:expression, [:aggregate_field]}, path}
+  end
+
+  defp declared_aggregate_slot(value, {:option, key}, aggregate, [], path),
+    do: declared_aggregate_option(value, key, aggregate, path)
+
+  defp declared_aggregate_slot(
+         value,
+         {:argument, 0},
+         %Node{arguments: [_, target | _]},
+         [%Node{name: "join_filter"}],
+         path
+       ) do
+    with {:path, relationships} <- expression_target(target),
+         [{:aggregate_target, prefix, spelling}] <- aggregate_target_cursor(value),
+         true <- Enum.take(relationships, length(prefix)) == prefix,
+         next when is_binary(next) <- Enum.at(relationships, length(prefix)) do
+      {{:expression, [{:join_target, next, spelling}]}, path}
+    else
+      _ -> nil
+    end
+  end
+
+  defp declared_aggregate_slot(value, {:argument, 0}, aggregate, [%Node{name: key}], path),
+    do: declared_aggregate_option(value, key, aggregate, path)
+
+  defp declared_aggregate_slot(_value, _position, _aggregate, _tail, _path), do: nil
+
+  defp declared_aggregate_option(value, "field", %Node{name: kind}, path) when kind != "exists" do
+    if aggregate_placeholder?(value), do: {{:expression, [:aggregate_field]}, path}
+  end
+
+  defp declared_aggregate_option(value, "read_action", _aggregate, path) do
+    if aggregate_placeholder?(value), do: {{:expression, [:aggregate_read_action]}, path}
+  end
+
+  defp declared_aggregate_option(_value, _key, _aggregate, _path), do: nil
 
   defp structured_sort_cursor(value, {:argument, 0}, %Node{name: name})
        when name in @sort_options,
@@ -481,12 +553,7 @@ defmodule Ash.SparkFile.Parser do
       end
   end
 
-  @inline_aggregates [
-    "custom_aggregate"
-    | Ash.Expr.aggregate_kinds()
-      |> Enum.reject(&(&1 in [:exists, :custom]))
-      |> Enum.map(&Atom.to_string/1)
-  ]
+  @inline_aggregates ["custom_aggregate" | @declared_aggregates -- ["exists", "custom"]]
 
   defp field_cursor({:call, name, [target | options]}) when name in @inline_aggregates do
     aggregate_target_cursor(target) ||
@@ -549,6 +616,10 @@ defmodule Ash.SparkFile.Parser do
     if aggregate_placeholder?(value), do: [:aggregate_field]
   end
 
+  defp aggregate_option_cursor({:option, "read_action", value}) do
+    if aggregate_placeholder?(value), do: [:aggregate_read_action]
+  end
+
   defp aggregate_option_cursor({:option, key, value})
        when key in [
               "uniq?",
@@ -569,10 +640,14 @@ defmodule Ash.SparkFile.Parser do
 
   defp aggregate_target_cursor({:reference, parts}), do: aggregate_path_cursor(parts, :bare)
 
-  defp aggregate_target_cursor({:symbol, path}),
-    do: aggregate_path_cursor(String.split(path, "."), :symbol)
+  defp aggregate_target_cursor({:symbol, path}), do: aggregate_path_cursor([path], :symbol)
 
-  defp aggregate_target_cursor({:list, values}) do
+  defp aggregate_target_cursor(path) when is_binary(path),
+    do: aggregate_path_cursor(String.split(path, "."), :bare)
+
+  defp aggregate_target_cursor({:list, values}), do: aggregate_target_cursor(values)
+
+  defp aggregate_target_cursor(values) when is_list(values) do
     with {cursor, prefix} <- List.pop_at(values, -1),
          true <- aggregate_placeholder?(cursor) do
       case prefix do
@@ -598,7 +673,12 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp aggregate_placeholder?(value),
-    do: value in [{:reference, [@completion_marker]}, {:symbol, @completion_marker}]
+    do:
+      value in [
+        @completion_marker,
+        {:reference, [@completion_marker]},
+        {:symbol, @completion_marker}
+      ]
 
   defp aggregate_option_keys(options) do
     for {:option, key, _} <- options, is_binary(key), do: key

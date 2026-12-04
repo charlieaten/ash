@@ -37,6 +37,12 @@ defmodule Ash.SparkFile.Completion.Fields do
           bindings
         )
 
+      {{:join_target, name, spelling}, _scope} ->
+        [relationship_target(name, spelling)]
+
+      {:aggregate_read_action, scope} ->
+        aggregate_read_actions(root, path, scope, sources, registered_extensions, bindings)
+
       {:aggregate_field, scope} ->
         aggregate_fields(root, path, scope, sources, registered_extensions, bindings)
 
@@ -112,6 +118,76 @@ defmodule Ash.SparkFile.Completion.Fields do
       _ -> []
     end
   end
+
+  defp aggregate_read_actions(root, path, scope, sources, extensions, bindings) do
+    with {:ok, module} <- resource_name(root),
+         {:ok, scope} <- expression_scope(path, scope) do
+      {modules, schemas} = field_inventory(root, module, sources, extensions, bindings)
+
+      [module]
+      |> resource_at(scope, modules, schemas, :expression)
+      |> read_actions_for(modules, MapSet.new())
+      |> Enum.uniq()
+      |> Enum.sort()
+      |> Enum.map(&symbol_item/1)
+    else
+      _ -> []
+    end
+  end
+
+  defp read_actions_for(module, modules, visited) do
+    with false <- MapSet.member?(visited, module),
+         {:ok, %Node{children: children} = declaration} <- Map.fetch(modules, module) do
+      visited = MapSet.put(visited, module)
+
+      read_actions(children) ++
+        Enum.flat_map(
+          Parser.resource_fragments(declaration),
+          &read_actions_for(&1, modules, visited)
+        )
+    else
+      _ -> []
+    end
+  end
+
+  defp read_actions(nodes) when is_list(nodes) do
+    Enum.flat_map(nodes, fn
+      %Node{name: "dsl", children: children} ->
+        read_actions(children)
+
+      %Node{name: "actions", children: children} = actions ->
+        defaults = option(actions, "defaults", [])
+
+        default_reads =
+          if is_list(defaults) and Enum.any?(defaults, &(field_name(&1) == "read")),
+            do: ["read"],
+            else: []
+
+        default_reads ++ Enum.flat_map(List.wrap(children), &read_action_names/1)
+
+      _ ->
+        []
+    end)
+  end
+
+  defp read_actions(_), do: []
+
+  defp read_action_names(%Node{name: "read", arguments: [name | _], children: children}) do
+    required? =
+      Enum.any?(List.wrap(children), fn
+        %Node{name: "argument"} = argument ->
+          option(argument, "allow_nil?", true) in ["false", false] and
+            option(argument, "default", nil) in ["nil", nil]
+
+        _ ->
+          false
+      end)
+
+    name = field_name(name)
+    if !required? and is_binary(name), do: [name], else: []
+  end
+
+  defp read_action_names(_), do: []
 
   defp aggregate_options(name, selected) do
     internal = [:agg_name, :path, :resource, :related?]
@@ -444,30 +520,37 @@ defmodule Ash.SparkFile.Completion.Fields do
 
   defp expression_scope(_, segments), do: {:ok, segments}
 
-  defp fields_at(stack, path, modules, schemas, mode \\ :expression)
+  defp fields_at(stack, path, modules, schemas, mode \\ :expression) do
+    case resource_at(stack, path, modules, schemas, mode) do
+      nil -> %{}
+      module -> fields_for(module, modules, schemas, MapSet.new(), mode)
+    end
+  end
 
-  defp fields_at([_current, parent | ancestors], [:parent | rest], modules, schemas, mode),
-    do: fields_at([parent | ancestors], rest, modules, schemas, mode)
+  defp resource_at([_current, parent | ancestors], [:parent | rest], modules, schemas, mode),
+    do: resource_at([parent | ancestors], rest, modules, schemas, mode)
 
-  defp fields_at([_current | _], [:parent | _], _modules, _schemas, _mode), do: %{}
+  defp resource_at([_current | _], [:parent | _], _modules, _schemas, _mode), do: nil
 
-  defp fields_at(stack, [{:enter, {:module, target}} | rest], modules, schemas, mode),
-    do: fields_at([target | stack], rest, modules, schemas, mode)
+  defp resource_at(stack, [{:enter, {:module, target}} | rest], modules, schemas, mode),
+    do: resource_at([target | stack], rest, modules, schemas, mode)
 
-  defp fields_at([current | _] = stack, [{:enter, {:path, path}} | rest], modules, schemas, mode) do
+  defp resource_at(
+         [current | _] = stack,
+         [{:enter, {:path, path}} | rest],
+         modules,
+         schemas,
+         mode
+       ) do
     # Entering a relationship's query scope is separate from sorting through it.
     case related_module(current, path, modules, schemas, :expression) do
-      nil -> %{}
-      destination -> fields_at([destination | stack], rest, modules, schemas, mode)
+      nil -> nil
+      destination -> resource_at([destination | stack], rest, modules, schemas, mode)
     end
   end
 
-  defp fields_at([current | _], path, modules, schemas, mode) do
-    case related_module(current, path, modules, schemas, mode) do
-      nil -> %{}
-      destination -> fields_for(destination, modules, schemas, MapSet.new(), mode)
-    end
-  end
+  defp resource_at([current | _], path, modules, schemas, mode),
+    do: related_module(current, path, modules, schemas, mode)
 
   defp related_module(module, [segment | rest], modules, schemas, mode) do
     case Map.get(fields_for(module, modules, schemas, MapSet.new(), mode), segment) do

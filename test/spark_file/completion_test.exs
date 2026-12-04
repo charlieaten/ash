@@ -705,6 +705,106 @@ defmodule Ash.SparkFile.CompletionTest do
     end
   end
 
+  test "declared aggregates complete targets, fields, join paths, and eligible read actions" do
+    prefix = """
+    spark 1
+    resource Example.Post do
+        attributes do attribute :title, :string end
+        relationships do has_many :comments, Example.Comment end
+        dsl do
+            aggregates do
+    """
+
+    sources = fn ->
+      [
+        """
+        spark 1
+        resource Example.Comment do
+            use_options fragments: [Example.CommentReads]
+            attributes do attribute :body, :string end
+            relationships do belongs_to :author, Example.Author end
+            actions do
+                defaults [read]
+                read :with_required_argument do
+                    argument :search, :string, allow_nil?: false
+                end
+                read :with_default do
+                    argument :search, :string, allow_nil?: false, default: ""
+                end
+                read :with_block_default do
+                    argument :search, :string do
+                        allow_nil? false
+                        default "any"
+                    end
+                end
+                create :new_comment
+            end
+        end
+        resource Example.Author do
+            attributes do attribute :name, :string end
+            actions defaults: [read]
+        end
+        fragment Example.CommentReads for resource do
+            actions do read :approved end
+        end
+        """
+      ]
+    end
+
+    items = fn suffix -> Completion.items(prefix <> suffix, [], %{}, sources) end
+    labels = fn suffix -> Enum.map(items.(suffix), & &1.label) end
+
+    assert "comments" in labels.("count :total, ")
+    assert "Example.Comment" in labels.("count :total, ")
+    refute "Example.CommentReads" in labels.("count :total, ")
+    assert labels.("count :total, comments.") == ["author"]
+    assert labels.("count :total, [:comments, ") == [":author"]
+
+    for suffix <- [
+          "first :first_body, :comments, ",
+          "count :total, :comments, field: ",
+          "count :total, :comments do\n  field "
+        ] do
+      assert ":body" in labels.(suffix)
+      assert ":author_id" in labels.(suffix)
+      refute ":title" in labels.(suffix)
+      refute ":author" in labels.(suffix)
+    end
+
+    assert labels.("first :author, comments.author, ") == [":name"]
+    assert labels.("first :some_author, Example.Author, ") == [":name"]
+    refute ":body" in labels.("custom :position, :comments, ")
+
+    assert labels.("count :total, comments.author do\n  join_filter ") == ["comments"]
+
+    assert labels.("count :total, comments.author do\n  join_filter [:comments, ") ==
+             [":author"]
+
+    assert labels.("count :total, comments.author do\n  join_filter comments.") == ["author"]
+
+    for suffix <- [
+          "count :total, :comments, read_action: ",
+          "count :total, :comments do\n  read_action "
+        ] do
+      assert labels.(suffix) == [":approved", ":read", ":with_block_default", ":with_default"]
+    end
+
+    assert labels.("count :total, Example.Author, read_action: ") == [":read"]
+
+    assert Completion.items(
+             "spark 1\nresource Example.Post do\n  relationships do has_many :comments, Example.Comment end\n  calculations do\n    calculate :total, :integer, expr(count(comments, read_action: ",
+             [],
+             %{},
+             sources
+           )
+           |> Enum.map(& &1.label) == [
+             ":approved",
+             ":read",
+             ":with_block_default",
+             ":with_default"
+           ]
+  end
+
   test "inline aggregate completion knows targets, field values, and option keys" do
     prefix = """
     spark 1

@@ -21,6 +21,13 @@ resource SparkExamples.OrderedTags.Post do
         end
     end
 
+    aggregates do
+        first :declared_latest_position, :post_tags, :position do
+            read_action :ordered
+            sort [position: :desc]
+        end
+    end
+
     calculations do
         calculate :priority_count, :integer, expr(
             count(SparkExamples.OrderedTags.PostTag, query: [filter: expr do
@@ -108,5 +115,8 @@ resource SparkExamples.OrderedTags.PostTag do
         belongs_to post, SparkExamples.OrderedTags.Post required primary_key
         belongs_to tag, SparkExamples.OrderedTags.Tag required primary_key
     end
-    actions do defaults [read, destroy, create: [post_id, tag_id, position]] end
+    actions do
+        defaults [read, destroy, create: [post_id, tag_id, position]]
+        read :ordered
+    end
 end

@@ -82,7 +82,10 @@ calculations, aggregates, and relationships. After a relationship name
 and a dot, suggestions follow the relationship to its destination resource.
 Inline aggregates such as `count(MyApp.Comment, ...)` suggest relationship
 paths and project resources as targets. Their `field:`, `filter:`, and
-`query:` options suggest fields or settings for the aggregate target. Inside relationship and aggregate filters,
+`query:` options suggest fields or settings for the aggregate target.
+Declared aggregates suggest targets, fields, and read actions that can run
+without required arguments. A `join_filter` completes the next relationship
+on the aggregate's path. Inside relationship and aggregate filters,
 `parent(...)` switches suggestions to the parent resource. Join filters follow the parent chain at each join.
 Keyword and map filters also suggest field names, including in nested
 relationships and inline aggregate `query:` options. Inside a field's predicate list, for example

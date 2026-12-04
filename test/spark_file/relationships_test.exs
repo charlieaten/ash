@@ -88,6 +88,7 @@ defmodule Ash.SparkFile.RelationshipsTest do
                related_priority_count: 1,
                global_priority_count: 1,
                latest_position: 2,
+               declared_latest_position: 2,
                zebra_count: 1
              },
              %{
@@ -96,6 +97,7 @@ defmodule Ash.SparkFile.RelationshipsTest do
                related_priority_count: 0,
                global_priority_count: 1,
                latest_position: 4,
+               declared_latest_position: 4,
                zebra_count: 1
              }
            ] =
@@ -105,8 +107,12 @@ defmodule Ash.SparkFile.RelationshipsTest do
                :related_priority_count,
                :global_priority_count,
                :latest_position,
+               :declared_latest_position,
                :zebra_count
              ])
+
+    assert %{read_action: :ordered} =
+             Ash.Resource.Info.aggregate(post_resource, :declared_latest_position)
 
     assert %{sort: [%Ash.Query.Calculation{opts: opts}, :label]} =
              Ash.Resource.Info.relationship(post_resource, :tags)

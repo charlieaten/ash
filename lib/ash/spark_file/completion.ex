@@ -31,6 +31,16 @@ defmodule Ash.SparkFile.Completion do
       {{:expression, segments}, [root | path]} ->
         Fields.items(root, path, segments, sources, extensions, bindings)
 
+      {{:declared_aggregate_target, relationships, spelling}, [root | _path]} ->
+        Fields.items(
+          root,
+          [],
+          [{:aggregate_target, relationships, spelling}],
+          sources,
+          extensions,
+          bindings
+        )
+
       {{:filter_keys, selectors}, [root | path]} ->
         Fields.filter_items(root, path, selectors, sources, extensions, bindings)
 
