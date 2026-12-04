@@ -696,7 +696,7 @@
     },
     "interface-definition": {
       "name": "meta.interface.definition.ash-spark",
-      "begin": "(?:^|(?<=[{;}]))[ \\t]*(define|define_calculation)[ \\t]+((?::\"(?:[^\"\\\\]|\\\\.)*\"|(?::[A-Za-z_][A-Za-z_0-9.]*|[A-Za-z_][A-Za-z_0-9]*)[?!]?))(?=[ \\t]*(?:\\{|#|$))",
+      "begin": "(?:^|(?<=[{;}]))[ \\t]*(define|define_calculation)[ \\t]+((?::\"(?:[^\"\\\\]|\\\\.)*\"|(?::[A-Za-z_][A-Za-z_0-9.]*|[A-Za-z_][A-Za-z_0-9]*)[?!]?))(?=[ \\t]*(?:,|\\{|#|$)|[ \\t]+[^ \\t;{}#])",
       "end": "(?<=\\})|(?=[^ \\t#\\r\\n{])",
       "beginCaptures": {
         "1": {
@@ -708,12 +708,39 @@
       },
       "patterns": [
         {
+          "begin": "\\G(?=[ \\t]*[^ \\t;{}#\\r\\n])",
+          "end": "(?=[{};]|$)",
+          "patterns": [
+            {
+              "include": "#interface-reference"
+            },
+            {
+              "begin": "([,:])(?=[ \\t]*(?:#|$))",
+              "end": "^(?=[ \\t]*[^ \\t#\\r\\n])",
+              "beginCaptures": {
+                "1": {
+                  "name": "punctuation.separator.ash-spark"
+                }
+              },
+              "patterns": [
+                {
+                  "include": "#string-and-comment"
+                }
+              ]
+            },
+            {
+              "include": "#expression"
+            }
+          ]
+        },
+        {
           "include": "#string-and-comment"
         },
         {
           "include": "#block"
         }
-      ]
+      ],
+      "applyEndPatternLast": true
     },
     "interface-reference": {
       "begin": "\\b(action|calculation)(?::|[ \\t]+:(?![A-Za-z_*\"]))",

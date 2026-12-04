@@ -485,6 +485,24 @@ async function main() {
   expect(interfaces, "calculation", "variable.parameter.option", "meta.interface.definition");
   expect(interfaces, "headline", "variable.function", "meta.block");
   expect(interfaces, ":headline", "variable.function", "meta.interface.definition");
+  expect(interfaces, "Formatting", "support.type", "meta.interface.definition");
+  expect(interfaces, "# Continue the definition.", "comment.line.number-sign", "meta.interface.definition");
+  const mixedInterface = `code_interface {
+  define :"read-post", args: [%{title: "literal brace }"}],
+    get?: # Continue after the option separator.
+      true { action :"read-by-id" }
+  define plain
+}
+resource App.Next {}`;
+  expect(mixedInterface, "title", "variable.parameter.option", "meta.map");
+  expect(mixedInterface, "true", "constant.language", "meta.interface.definition");
+  expect(mixedInterface, ':"read-by-id"', "variable.function", "meta.interface.definition");
+  expect(mixedInterface, "plain", "entity.name.function", "meta.interface.definition");
+  expect(mixedInterface, "App.Next", "entity.name.type");
+  expect("code_interface { define read_post get?: true { action read } }",
+    "read", "variable.function", "meta.interface.definition");
+  assert.equal(tokenize(mixedInterface).ruleStack.depth, 1);
+  checks++;
   expect('code_interface { define :"read-post" { action :"read-by-id" } }',
     ':"read-by-id"', "variable.function", "meta.interface.definition");
   expect("code_interface { define no_target }\nresource App.Next {}", "App.Next", "entity.name.type");

@@ -46,10 +46,10 @@ fragment SparkExamples.Interface.BlogInterfaces for domain {
                 action create
                 args [title]
             }
-            define_calculation render {
+            define_calculation render, namespace: Formatting, # Continue the definition.
+                args: [(ref, title), (arg, suffix)]
+            {
                 calculation :headline
-                namespace Formatting
-                args [(ref, title), (arg, suffix)]
             }
         }
     }

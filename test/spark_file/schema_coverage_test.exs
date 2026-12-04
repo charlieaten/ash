@@ -22,7 +22,7 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
     {"reactor", Ash.Reactor}
   ]
 
-  for {scope, extension} <- @schemas, form <- [:block, :inline] do
+  for {scope, extension} <- @schemas, form <- [:block, :inline, :mixed] do
     test "#{inspect(extension)} declarations lower at #{scope} scope with #{form} options" do
       extension = unquote(extension)
       form = unquote(form)
@@ -210,14 +210,15 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
     nested =
       Enum.flat_map(entity.entities, fn {_key, items} -> Enum.map(items, &entity(&1, form)) end)
 
-    case form do
-      :inline ->
-        inline_options = Keyword.new(option_schema, fn {key, _} -> {key, :sample} end)
-        {entity.name, append_options(args, inline_options), nested}
+    {inline, block} =
+      case form do
+        :inline -> {option_schema, []}
+        :block -> {[], option_schema}
+        :mixed -> Enum.split(option_schema, div(length(option_schema) + 1, 2))
+      end
 
-      :block ->
-        {entity.name, args, options(option_schema) ++ nested}
-    end
+    inline_options = Keyword.new(inline, fn {key, _} -> {key, :sample} end)
+    {entity.name, append_options(args, inline_options), options(block) ++ nested}
   end
 
   defp entity_option_schema(entity),
