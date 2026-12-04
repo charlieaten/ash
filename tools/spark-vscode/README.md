@@ -79,8 +79,9 @@ Domain options suggest domains declared in Spark, including those inferred
 from resource membership. Expressions suggest declared attributes,
 calculations, aggregates, and relationships. After a relationship name
 and a dot, suggestions follow the relationship to its destination resource.
-Inside relationship and aggregate filters, `parent(...)` switches suggestions
-to the parent resource. Join filters follow the parent chain at each join.
+Filters in inline aggregate expressions such as `count(MyApp.Comment, ...)`
+suggest the target resource's fields. Inside relationship and aggregate filters,
+`parent(...)` switches suggestions to the parent resource. Join filters follow the parent chain at each join.
 Inside an action or calculation, `arg(...)` and `arg.` suggest its declared
 arguments, including declarations below the cursor.
 Options with a fixed set of values also offer those values, such as `true`,

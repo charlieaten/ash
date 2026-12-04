@@ -419,6 +419,43 @@ defmodule Ash.SparkFile.CompletionTest do
     end
   end
 
+  test "inline aggregate filters complete in the target resource and its parent" do
+    prefix = """
+    spark 1
+    resource Example.Post do
+        attributes do attribute :title, :string end
+        relationships do has_many :comments, Example.Comment end
+        calculations do
+    """
+
+    sources = fn ->
+      [
+        """
+        spark 1
+        resource Example.Comment do
+            attributes do attribute :body, :string end
+        end
+        resource Example.Author do
+            attributes do attribute :name, :string end
+        end
+        """
+      ]
+    end
+
+    for {target, expected} <- [{"comments", "body"}, {"Example.Author", "name"}],
+        filter <- ["filter: expr(", "query: [filter: expr(", "query: [filter: expr do\n"] do
+      source = prefix <> "calculate :matches, :integer, expr(count(#{target}, #{filter}"
+
+      candidates = fn suffix ->
+        Completion.items(source <> suffix, [], %{}, sources) |> Enum.map(& &1.label)
+      end
+
+      assert candidates.("") == [expected]
+      assert "title" in candidates.("parent(")
+      refute expected in candidates.("parent(")
+    end
+  end
+
   test "suggests explicit and inferred domains in resource domain options" do
     sources = fn ->
       [

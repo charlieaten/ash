@@ -81,6 +81,16 @@ defmodule Ash.SparkFile.RelationshipsTest do
       assert Enum.sort(Enum.map(tags, & &1.label)) == ["Apple", "Zebra"]
     end
 
+    assert [
+             %{priority_count: 1, priority_exists: true, related_priority_count: 1},
+             %{priority_count: 0, priority_exists: false, related_priority_count: 0}
+           ] =
+             Ash.load!([post, other_post], [
+               :priority_count,
+               :priority_exists,
+               :related_priority_count
+             ])
+
     assert %{sort: [%Ash.Query.Calculation{opts: opts}, :label]} =
              Ash.Resource.Info.relationship(post_resource, :tags)
 

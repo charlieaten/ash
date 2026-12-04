@@ -395,13 +395,6 @@ defmodule Ash.SparkFile.Expression do
     {{:option, key, value}, rest}
   end
 
-  defp argument([{"expr", position} | rest] = tokens, file, line) do
-    case skip_lines(rest) do
-      [{"do", _} | rest] -> parse_block!(rest, file, position)
-      _ -> expression_argument(tokens, file, line)
-    end
-  end
-
   defp argument(tokens, file, line), do: expression_argument(tokens, file, line)
 
   defp expression_argument(tokens, file, line) do
@@ -605,6 +598,13 @@ defmodule Ash.SparkFile.Expression do
   defp term([{name, line}, {"(", _} | rest], file, _) do
     if !Regex.match?(@path, name), do: Parser.error!(file, line, "expected a function name")
     parse_call!(name, rest, file, line)
+  end
+
+  defp term([{"expr", position} | rest], file, _) do
+    case skip_lines(rest) do
+      [{"do", _} | body] -> parse_block!(body, file, position)
+      _ -> {{:reference, ["expr"]}, rest}
+    end
   end
 
   defp term([{value, line} | rest], file, _) when is_binary(value) do

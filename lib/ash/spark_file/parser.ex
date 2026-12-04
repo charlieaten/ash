@@ -282,6 +282,18 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
+  @inline_aggregates Ash.Expr.aggregate_kinds()
+                     |> Enum.reject(&(&1 == :exists))
+                     |> Enum.map(&Atom.to_string/1)
+
+  defp field_cursor({:call, name, [target | [{:option, _, _} | _] = options]})
+       when name in @inline_aggregates do
+    case expression_target(target) do
+      nil -> nil
+      target -> scoped_cursor(Enum.filter(options, &aggregate_query_option?/1), {:enter, target})
+    end
+  end
+
   defp field_cursor({:call, name, [target, expr] = arguments}) do
     if String.ends_with?(name, ".exists") do
       with {:path, path} <- expression_target(target) do
@@ -302,6 +314,9 @@ defmodule Ash.SparkFile.Parser do
   defp field_cursor(value) when is_tuple(value), do: value |> Tuple.to_list() |> field_cursor()
 
   defp field_cursor(_), do: nil
+
+  defp aggregate_query_option?({:option, name, _}), do: name in ["filter", "query", "sort"]
+  defp aggregate_query_option?(_), do: false
 
   defp scoped_cursor(expression, scope) do
     case field_cursor(expression) do

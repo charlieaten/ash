@@ -837,6 +837,8 @@ resource App.Next {}`;
   expect(tenants, "parse_attribute", "variable.parameter.option", "meta.block");
   expect(tenants, "tenant:parse-organization", "variable.other.binding", "meta.call.binding");
   expect(tenants, "tenant_from_attribute", "variable.parameter.option", "meta.block");
+  expect(tags, "SparkExamples.OrderedTags.PostTag", "support.type", "meta.expression");
+  expect(tags, "post_id", "variable.other.property", "meta.expression");
   expect(tenants, "Ash.SparkFile.MultitenancyTest", "support.type", "meta.tuple");
   expect('temporal { strategy :context }', ':context', "constant.language", "meta.block");
 
