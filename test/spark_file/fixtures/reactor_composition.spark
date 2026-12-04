@@ -1,13 +1,35 @@
 spark 1
 
+resource SparkExamples.Workflow.Publisher {
+    domain SparkExamples.Workflow
+    actions {
+        action publish_preview, map {
+            argument headline, string, allow_nil?: false
+            run reactor(SparkExamples.Workflow.Parent, async?: false)
+        }
+        action repeat_preview, map {
+            argument title, string, allow_nil?: false
+            run SparkExamples.Workflow.Repeat
+        }
+    }
+    code_interface {
+        define publish_preview, args: [headline]
+        define repeat_preview, args: [title]
+    }
+}
+
 reactor SparkExamples.Workflow.Parent {
     input headline
 
     compose build_payload, SparkExamples.Workflow.Payload {
         argument title, input(headline)
     }
+    action verify_payload, SparkExamples.Workflow.Publisher, repeat_preview {
+        inputs %{title: input(headline)}
+    }
     collect published {
         argument payload, result(build_payload)
+        argument verified, result(verify_payload)
     }
     return published
 }

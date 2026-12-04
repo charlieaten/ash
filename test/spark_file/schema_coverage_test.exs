@@ -91,6 +91,26 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
     assert shape(attributes) == {:attributes, [], Enum.map(aliases, &{:attribute, [&1, &1], nil})}
   end
 
+  test "the editor grammar scopes the names of all Ash Reactor steps" do
+    name_patterns =
+      for %{
+            "captures" => %{"3" => %{"name" => "entity.name.function.ash-spark"}},
+            "match" => pattern
+          } <- get_in(editor_grammar(), ["repository", "declarations", "patterns"]) do
+        Regex.compile!(pattern)
+      end
+
+    for %Spark.Dsl.Patch.AddEntity{entity: %{name: step, args: [:name | _]}} <-
+          Ash.Reactor.dsl_patches() do
+      assert Enum.any?(name_patterns, fn pattern ->
+               Regex.run(pattern, "    #{step} example_step, App.Post", capture: [3]) == [
+                 "example_step"
+               ]
+             end),
+             "Missing editor step name scope for #{step}"
+    end
+  end
+
   defp editor_grammar do
     Path.expand("../../tools/spark-vscode/syntaxes/ash-spark.tmLanguage.json", __DIR__)
     |> File.read!()

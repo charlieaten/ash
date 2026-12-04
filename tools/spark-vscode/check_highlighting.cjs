@@ -244,6 +244,19 @@ async function main() {
   expect(reactor, "input", "keyword.declaration", "meta.block");
   expect(reactor, "headline", "variable.other.property", "meta.block");
   expect(reactor, "build_payload", "entity.name.function", "meta.block");
+  expect(reactor, "publish_preview", "entity.name.function", "meta.block");
+  expect(reactor, "verify_payload", "entity.name.function", "meta.block");
+  expect(reactor, "run", "variable.parameter.option", "meta.block");
+  expect(reactor, "reactor", "support.function", "meta.call");
+  expect(reactor, "async?", "variable.parameter.option", "meta.call");
+  expect("reactor App.Workflow { bulk_create save_all, App.Post }", "save_all", "entity.name.function");
+  expect("reactor App.Workflow { read_one fetch, App.Post }", "fetch", "entity.name.function");
+  expect("reactor App.Workflow { change stamp, set_attribute(state, :published) }",
+    "stamp", "entity.name.function");
+  expect("reactor App.Workflow { load hydrated, result(source), [:author] }",
+    "hydrated", "entity.name.function");
+  expect(commentLike, "change", "keyword.control", "meta.block");
+  expect("reactor App.Workflow { transaction publish, [App.Post] {} }", "publish", "entity.name.function");
   expect(reactor, "repeat_payload", "entity.name.function", "meta.block");
   expect(reactor, "published", "entity.name.function", "meta.block");
   expect(reactor, "input", "support.function", "meta.call");

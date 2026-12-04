@@ -89,7 +89,7 @@ defmodule Ash.SparkFile.WorkflowTest do
     assert [%{article_id: ^id, title: "Spark"}] = Ash.read!(SparkExamples.Workflow.Log)
   end
 
-  test "composed and recursed Reactors can be declared after their callers" do
+  test "generic actions call Reactors defined in the same batch" do
     fixture = Path.join([__DIR__, "fixtures", "reactor_composition.spark"])
 
     modules =
@@ -104,11 +104,23 @@ defmodule Ash.SparkFile.WorkflowTest do
       end)
     end)
 
-    assert {:ok, %{payload: %{title: "Spark", state: :published}}} =
+    payload = %{title: "Spark", state: :published}
+
+    assert {:ok, %{payload: ^payload, verified: ^payload}} =
              Reactor.run(SparkExamples.Workflow.Parent, %{headline: "Spark"})
 
     assert {:ok, %{title: "Spark", state: :published}} =
              Reactor.run(SparkExamples.Workflow.Repeat, %{title: "Spark"})
+
+    publisher = SparkExamples.Workflow.Publisher
+
+    preview = %{title: "Preview", state: :published}
+
+    assert {:ok, %{payload: ^preview, verified: ^preview}} =
+             apply(publisher, :publish_preview, ["Preview"])
+
+    assert {:ok, %{title: "Preview", state: :published}} =
+             apply(publisher, :repeat_preview, ["Preview"])
   end
 
   test "circular Reactor composition reports its Spark source" do
