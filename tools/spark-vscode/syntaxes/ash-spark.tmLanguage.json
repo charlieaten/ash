@@ -1346,6 +1346,114 @@
         }
       ]
     },
+    "regex": {
+      "patterns": [
+        {
+          "begin": "~r\"\"\"[ \\t]*$",
+          "end": "^[ \\t]*\"\"\"[A-Za-z0-9]*",
+          "name": "string.regexp.ash-spark",
+          "patterns": [
+            {
+              "include": "#regex-escape"
+            }
+          ]
+        },
+        {
+          "begin": "~r'''[ \\t]*$",
+          "end": "^[ \\t]*'''[A-Za-z0-9]*",
+          "name": "string.regexp.ash-spark",
+          "patterns": [
+            {
+              "include": "#regex-escape"
+            }
+          ]
+        },
+        {
+          "begin": "~r/",
+          "end": "/[A-Za-z0-9]*",
+          "name": "string.regexp.ash-spark",
+          "patterns": [
+            {
+              "include": "#regex-escape"
+            }
+          ]
+        },
+        {
+          "begin": "~r\"",
+          "end": "\"[A-Za-z0-9]*",
+          "name": "string.regexp.ash-spark",
+          "patterns": [
+            {
+              "include": "#regex-escape"
+            }
+          ]
+        },
+        {
+          "begin": "~r'",
+          "end": "'[A-Za-z0-9]*",
+          "name": "string.regexp.ash-spark",
+          "patterns": [
+            {
+              "include": "#regex-escape"
+            }
+          ]
+        },
+        {
+          "begin": "~r\\|",
+          "end": "\\|[A-Za-z0-9]*",
+          "name": "string.regexp.ash-spark",
+          "patterns": [
+            {
+              "include": "#regex-escape"
+            }
+          ]
+        },
+        {
+          "begin": "~r\\(",
+          "end": "\\)[A-Za-z0-9]*",
+          "name": "string.regexp.ash-spark",
+          "patterns": [
+            {
+              "include": "#regex-escape"
+            }
+          ]
+        },
+        {
+          "begin": "~r\\[",
+          "end": "\\][A-Za-z0-9]*",
+          "name": "string.regexp.ash-spark",
+          "patterns": [
+            {
+              "include": "#regex-escape"
+            }
+          ]
+        },
+        {
+          "begin": "~r\\{",
+          "end": "\\}[A-Za-z0-9]*",
+          "name": "string.regexp.ash-spark",
+          "patterns": [
+            {
+              "include": "#regex-escape"
+            }
+          ]
+        },
+        {
+          "begin": "~r<",
+          "end": ">[A-Za-z0-9]*",
+          "name": "string.regexp.ash-spark",
+          "patterns": [
+            {
+              "include": "#regex-escape"
+            }
+          ]
+        }
+      ]
+    },
+    "regex-escape": {
+      "match": "\\\\(?:[^\\r\\n]|$)",
+      "name": "constant.character.escape.ash-spark"
+    },
     "tokens": {
       "patterns": [
         {
@@ -1382,15 +1490,7 @@
           ]
         },
         {
-          "begin": "~r/",
-          "end": "/[A-Za-z]*|$",
-          "name": "string.regexp.ash-spark",
-          "patterns": [
-            {
-              "match": "\\\\[^\\r\\n]",
-              "name": "constant.character.escape.ash-spark"
-            }
-          ]
+          "include": "#regex"
         },
         {
           "match": "~[DTNU]\\[[^\\]\\r\\n]*\\]?",

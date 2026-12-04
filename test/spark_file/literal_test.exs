@@ -256,12 +256,76 @@ defmodule Ash.SparkFile.LiteralTest do
     end
   end
 
+  test "native regex delimiters and multiline patterns survive Ash action argument defaults" do
+    patterns = [
+      {~S'~r"^/posts/[^/]+$"i', ~r"^/posts/[^/]+$"i},
+      {~S|~r'^/posts/#tag$'|, ~r'^/posts/#tag$'},
+      {~S/~r|a\|b|/, ~r|a\|b|},
+      {~S|~r(^/posts/#tag$)|, ~r(^/posts/#tag$)},
+      {~S|~r[^a\]b$]|, ~r[^a\]b$]},
+      {~S|~r{^a\}b$}|, ~r{^a\}b$}},
+      {~S|~r<^/posts/#tag$>|, ~r<^/posts/#tag$>},
+      {"~r//", ~r//},
+      {~S|~r/^a\\/|, ~r/^a\\/},
+      {"~r/^first\nsecond$/", Regex.compile!("^first\nsecond$")},
+      {"~r/^first\\\nsecond$/", ~r/^firstsecond$/},
+      {"~r\"\"\"\n    ^first$\n    \"\"\"i", Regex.compile!("^first$\n", "i")},
+      {"~r'''\n    ^first$\n    '''x", Regex.compile!("^first$\n", "x")}
+    ]
+
+    defaults =
+      patterns
+      |> Enum.with_index()
+      |> Enum.map_join("\n", fn {{literal, _expected}, index} ->
+        "argument :pattern_#{index}, :term, default: #{literal}"
+      end)
+
+    source = """
+    spark 1
+    resource SparkExamples.Literals.RegexDelimiters do
+        storage embedded
+        actions do
+            action :probe, :term do
+                #{defaults}
+                run implementation(regex_probe)
+            end
+        end
+    end
+    """
+
+    modules =
+      [{"regex_delimiters.spark", source}]
+      |> Ash.SparkFile.compile!(bindings: %{"regex_probe" => &__MODULE__.regex_probe/2})
+      |> Code.compile_string("generated_regex_delimiters.ex")
+
+    on_exit(fn ->
+      Enum.each(modules, fn {module, _binary} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    action = Ash.Resource.Info.action(SparkExamples.Literals.RegexDelimiters, :probe)
+
+    assert length(action.arguments) == length(patterns)
+
+    for {argument, {_literal, expected}} <- Enum.zip(action.arguments, patterns) do
+      assert Regex.source(argument.default) == Regex.source(expected)
+      assert Regex.opts(argument.default) == Regex.opts(expected)
+    end
+  end
+
+  def regex_probe(_, _), do: {:ok, nil}
+
   test "invalid static regex literals report their source line" do
     for {literal, error} <- [
           {"~r/[a/", "invalid regex literal"},
           {"~r/abc/q", "invalid regex literal"},
+          {"~r/abc/1", "invalid regex literal"},
           {~S(~r/abc#{value}/), "regex literals require a static pattern"},
-          {"~r/abc", "unclosed regex literal"}
+          {"~r/abc", "unclosed regex literal"},
+          {"~r<abc", "unclosed regex literal; expected '>'"},
+          {~S|~r"abc#{value}"|, "regex literals require a static pattern"}
         ] do
       source = """
       spark 1

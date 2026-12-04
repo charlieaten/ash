@@ -557,6 +557,19 @@ resource App.Next do end`;
   expect(literals, String.raw`\p`, "constant.character.escape", "string.regexp");
   expect("validate match(:path, ~r/root/i) # note", "/i", "string.regexp", "meta.call");
   expect("validate match(:path, ~r/root/i) # note", "# note", "comment.line.number-sign");
+  const alternateRegexes = [
+    '~r"^/path/#tag$"i', "~r'^/path/#tag$'i", "~r|^/path/#tag$|i",
+    "~r(^/path/#tag$)i", "~r[^/path/#tag$]i", "~r{^/path/#tag$}i", "~r<^/path/#tag$>i",
+  ];
+  for (const literal of alternateRegexes) {
+    const line = `validate match(:path, ${literal}) # after regex`;
+    expect(line, "^/path/#tag$", "string.regexp", "meta.call");
+    expect(line, "# after regex", "comment.line.number-sign");
+  }
+  expect(String.raw`validate match(:path, ~r{a\}b})`, String.raw`\}`, "constant.character.escape", "string.regexp");
+  expect('validate match(:path, ~r"^first\nsecond$"i) # after regex', "second$", "string.regexp", "meta.call");
+  expect('validate match(:path, ~r"""\n  ^/path$\n  """i) # note', "  ^/path$", "string.regexp", "meta.call");
+  expect(String.raw`expr(f"#{if matches?(path, ~r{#\}tag}) do path end}")`, "tag", "string.regexp", "meta.interpolation");
   expect(literals, '"u', "string.quoted.double.ci", "meta.block");
   expect(literals, '"l', "string.quoted.double.ci", "meta.expression");
   expect(literals, '}#Føø', "string.quoted.double.ci", "meta.interpolation");

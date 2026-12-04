@@ -20,7 +20,6 @@ defmodule Ash.SparkFile.Literal do
 
   defguard is_constructor(name) when name in @constructors
 
-  @regex_sigil ~r/\A((?:\\[^\r\n]|[^\/\\\r\n])*)\/([A-Za-z]*)\z/
   @unescaped_interpolation ~r/\A(?:\\[\s\S]|[^\\])*?\#\{/
 
   @ci_string_sigil ~r/\A((?:\\[^\r\n]|[^"\\\r\n])*)"([A-Za-z]*)\z/
@@ -96,29 +95,43 @@ defmodule Ash.SparkFile.Literal do
     end
   end
 
-  def regex_sigil!("~r/" <> body = token, file, position) do
+  @regex_delimiters %{?( => ?), ?[ => ?], ?{ => ?}, ?< => ?>}
+
+  def regex_sigil!(<<"~r", open, body::binary>> = token, file, position) do
     location = {token, position}
 
-    case Regex.run(@regex_sigil, body, capture: :all_but_first) do
-      [pattern, flags] ->
-        if Regex.match?(@unescaped_interpolation, pattern) do
-          Ash.SparkFile.Parser.error!(file, location, "regex literals require a static pattern")
-        end
+    if body in ["", ~s|""|, ~s|''|] do
+      close = Map.get(@regex_delimiters, open, open)
+      delimiter = String.duplicate(<<close>>, byte_size(body) + 1)
 
-        pattern = String.replace(pattern, "\\/", "/")
+      Ash.SparkFile.Parser.error!(
+        file,
+        location,
+        "unclosed regex literal; expected '#{delimiter}'"
+      )
+    end
 
-        case Regex.compile(pattern, flags) do
-          {:ok, _regex} -> {:regex_sigil, pattern, flags}
+    if Regex.match?(@unescaped_interpolation, body) do
+      Ash.SparkFile.Parser.error!(file, location, "regex literals require a static pattern")
+    end
+
+    # The host tokenizer handles delimiter escapes before Kernel compiles the pattern.
+    case Code.string_to_quoted(token) do
+      {:ok, {:sigil_r, metadata, [{:<<>>, _, [pattern]}, flags]}} when is_binary(pattern) ->
+        source = Macro.unescape_string(pattern, &(&1 == :newline))
+
+        case Regex.compile(source, List.to_string(flags)) do
+          {:ok, _regex} -> {:regex_sigil, metadata[:delimiter], pattern, flags}
           {:error, reason} -> invalid_literal!(file, location, "regex", reason)
         end
 
-      nil ->
-        Ash.SparkFile.Parser.error!(file, location, "unclosed regex literal; expected '/'")
+      {:error, reason} ->
+        invalid_literal!(file, location, "regex", reason)
     end
   end
 
-  def emit_regex_sigil({:regex_sigil, pattern, flags}) do
-    {:sigil_r, [delimiter: "/"], [{:<<>>, [], [pattern]}, String.to_charlist(flags)]}
+  def emit_regex_sigil({:regex_sigil, delimiter, pattern, flags}) do
+    {:sigil_r, [delimiter: delimiter], [{:<<>>, [], [pattern]}, flags]}
   end
 
   def temporal_sigil!(<<"~", sigil, "[", body::binary>> = token, file, position) do

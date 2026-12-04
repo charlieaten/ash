@@ -164,8 +164,9 @@ defmodule Ash.SparkFile do
   `ci_string`, `regex`, `bytes`, and `range`. Case-insensitive strings can use
   `~i"Draft"`, with `l` or `u` to convert to lowercase or uppercase. The
   constructor accepts the same casing, as in `ci_string("Draft", :lower)`.
-  A static regular expression can
-  also use `~r/^draft/i`. Escape a literal slash as `\\/`.
+  Static regex sigils accept Elixir's delimiters and modifiers, for example
+  `~r/^draft/i` and `~r"^/posts/[^/]+$"`. Escape the closing delimiter
+  or choose a delimiter that does not appear in the pattern.
   Write a struct literal as
   `%MyApp.Tag{name: "featured"}` or `struct(MyApp.Tag, %{name: "featured"})`.
   Underscores can separate digits in numeric literals, as in `1_000_000`.

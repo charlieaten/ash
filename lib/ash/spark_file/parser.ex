@@ -54,8 +54,18 @@ defmodule Ash.SparkFile.Parser do
              | \[ (?: \\[\s\S] | [^\]\\] )*+ \]
              | \{ (?: \\[\s\S] | [^}\\] )*+ \} )[A-Za-z0-9]*
     )
-    (?<regex_chars> (?: \\[^\r\n] | [^/\\\r\n] )*+ )
-    (?<regex_sigil> ~r/ (?&regex_chars) /[A-Za-z]* )
+    (?<regex_sigil>
+      ~r(?: "{3} [ \t]* (?:\r\n|\n) [\s\S]*? (?m:^[ \t]*"{3})
+          | '{3} [ \t]* (?:\r\n|\n) [\s\S]*? (?m:^[ \t]*'{3})
+          | / (?: \\[\s\S] | [^/\\] )*+ /
+          | " (?! "{2}) (?: \\[\s\S] | [^"\\] )*+ "
+          | ' (?! '{2}) (?: \\[\s\S] | [^'\\] )*+ '
+          | \| (?: \\[\s\S] | [^|\\] )*+ \|
+          | \( (?: \\[\s\S] | [^)\\] )*+ \)
+          | \[ (?: \\[\s\S] | [^\]\\] )*+ \]
+          | \{ (?: \\[\s\S] | [^}\\] )*+ \}
+          | < (?: \\[\s\S] | [^>\\] )*+ > )[A-Za-z0-9]*
+    )
     (?<template> f"(?:\\[^\r\n]|(?&interpolation)|[^"\\#\r\n]|\#(?!\{))*")
     (?<interpolation> \# (?&braces))
     (?<braces>
@@ -81,7 +91,7 @@ defmodule Ash.SparkFile.Parser do
     | (?&ci_string_sigil)
     | ~i" (?&quoted_chars) \\? (?=\r|\n|\z)
     | (?&regex_sigil)
-    | ~r\/ (?&regex_chars) \\? (?=\r|\n|\z)
+    | ~r(?:"{3}|'{3}|[\/"'|(\[{<])
     | ~[DTNU]\[[^\]\r\n]*\]?
     | \#[^\r\n]*
     | [ \t]+
@@ -628,7 +638,7 @@ defmodule Ash.SparkFile.Parser do
   defp tokenize([~s|"""| <> _ = text], position),
     do: {[{text, position}], advance(text, position)}
 
-  defp tokenize([<<"~", kind, _::binary>> = text], position) when kind in [?w, ?W],
+  defp tokenize([<<"~", kind, _::binary>> = text], position) when kind in [?w, ?W, ?r],
     do: {[{text, position}], advance(text, position)}
 
   defp tokenize([text], {line, column} = position) do
@@ -979,7 +989,7 @@ defmodule Ash.SparkFile.Parser do
   defp plain_value([{~s|~i"| <> _ = token, position} | rest], file),
     do: {Literal.ci_string_sigil!(token, file, position), rest}
 
-  defp plain_value([{"~r/" <> _ = token, position} | rest], file),
+  defp plain_value([{"~r" <> _ = token, position} | rest], file),
     do: {Literal.regex_sigil!(token, file, position), rest}
 
   defp plain_value([{<<"~", sigil, "[", _::binary>> = token, position} | rest], file)
