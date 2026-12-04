@@ -143,6 +143,26 @@ defmodule Ash.SparkFile.Literal do
   defp sigil_text(kind, text) when kind in [?w, ?s, ?c], do: Macro.unescape_string(text)
   defp sigil_text(_kind, text), do: text
 
+  def emit_bitstring({:bitstring, segments}) do
+    {:<<>>, [], Enum.map(segments, &emit_bitstring_segment/1)}
+  end
+
+  defp emit_bitstring_segment({value, specs}) do
+    value = if match?({:bitstring, _}, value), do: emit_bitstring(value), else: value
+
+    case Enum.map(specs, &emit_bitstring_specifier/1) do
+      [] ->
+        value
+
+      [first | rest] ->
+        spec = Enum.reduce(rest, first, fn next, previous -> {:-, [], [previous, next]} end)
+        {:"::", [], [value, spec]}
+    end
+  end
+
+  defp emit_bitstring_specifier({name, args}), do: {name, [], args}
+  defp emit_bitstring_specifier(size), do: size
+
   def emit_regex_sigil({:regex_sigil, delimiter, pattern, flags}) do
     {:sigil_r, [delimiter: delimiter], [{:<<>>, [], [pattern]}, flags]}
   end

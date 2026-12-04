@@ -827,6 +827,9 @@ defmodule Ash.SparkFile.Declarations do
     {name, [spark_range: {node.line, node.column, node.end_column}], arguments}
   end
 
+  defp value!({:bitstring, _} = bitstring, _node, _bindings),
+    do: Literal.emit_bitstring(bitstring)
+
   defp value!({:regex_sigil, _, _, _} = sigil, _node, _bindings),
     do: Literal.emit_regex_sigil(sigil)
 

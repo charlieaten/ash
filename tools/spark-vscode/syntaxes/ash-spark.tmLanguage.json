@@ -32,7 +32,7 @@
         }
       }
     },
-    "L:meta.expression.ash-spark - string - comment - constant.other.symbol - variable.parameter.option - meta.relationship.path - meta.module.path - meta.call.binding": {
+    "L:meta.expression.ash-spark - string - comment - constant.other.symbol - variable.parameter.option - meta.relationship.path - meta.module.path - meta.call.binding - meta.bitstring.ash-spark": {
       "include": "#expression-field"
     }
   },
@@ -1537,8 +1537,31 @@
         }
       ]
     },
+    "bitstring": {
+      "name": "meta.bitstring.ash-spark",
+      "begin": "<<",
+      "end": ">>",
+      "beginCaptures": {
+        "0": { "name": "punctuation.section.bitstring.begin.ash-spark" }
+      },
+      "endCaptures": {
+        "0": { "name": "punctuation.section.bitstring.end.ash-spark" }
+      },
+      "patterns": [
+        { "include": "#string-and-comment" },
+        { "match": "::", "name": "punctuation.separator.ash-spark" },
+        {
+          "match": "\\b(?:integer|float|binary|bytes|bitstring|bits|utf8|utf16|utf32|signed|unsigned|big|little|native|size|unit)\\b",
+          "name": "storage.modifier.bitstring.ash-spark"
+        },
+        { "include": "#tokens" }
+      ]
+    },
     "tokens": {
       "patterns": [
+        {
+          "include": "#bitstring"
+        },
         {
           "include": "#word-sigil"
         },

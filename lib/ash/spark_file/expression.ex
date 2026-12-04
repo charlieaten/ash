@@ -214,6 +214,10 @@ defmodule Ash.SparkFile.Expression do
 
   defp emit({:option, key, value}, context), do: {String.to_atom(key), emit(value, context)}
   defp emit({:entry, key, value}, context), do: {emit(key, context), emit(value, context)}
+  # Ash treats binary syntax inside expressions as string concatenation.
+  defp emit({:bitstring, _} = bitstring, _context),
+    do: call(:^, [Literal.emit_bitstring(bitstring)])
+
   defp emit({:regex_sigil, _, _, _} = sigil, _context), do: Literal.emit_regex_sigil(sigil)
   defp emit({:literal, value}, _), do: Macro.escape(value)
   defp emit({:symbol, name}, _), do: String.to_atom(name)
@@ -487,6 +491,8 @@ defmodule Ash.SparkFile.Expression do
   defp term([{<<"~", sigil, "[", _::binary>> = token, position} | rest], file, _)
        when sigil in [?D, ?T, ?N, ?U],
        do: {Literal.temporal_sigil!(token, file, position), rest}
+
+  defp term([{"<<", position} | rest], file, _), do: Parser.bitstring!(rest, file, position)
 
   defp term([{"[", line} | rest], file, _) do
     {values, rest} = arguments(rest, "]", file, line)

@@ -92,7 +92,7 @@ defmodule Ash.SparkFile.Parser do
     | [A-Za-z_][A-Za-z_0-9.]*(?:[?!](?!=))?
     | #{@unsigned_number}(?![A-Za-z_0-9]|\.[0-9])
     | [0-9][A-Za-z_0-9]*(?:\.[0-9][A-Za-z_0-9]*)?
-    | =>|->|==|!=|>=|<=|<>|\|\||\|>|&&
+    | =>|->|==|!=|>=|<=|<>|<<|>>|\|\||\|>|&&
     | \r\n|\n|\r
     | .
   /ux
@@ -987,6 +987,8 @@ defmodule Ash.SparkFile.Parser do
        when sigil in [?D, ?T, ?N, ?U],
        do: {Literal.temporal_sigil!(token, file, position), rest}
 
+  defp plain_value([{"<<", position} | rest], file), do: bitstring!(rest, file, position)
+
   defp plain_value([{"[", line} | rest], file), do: values(rest, "]", file, line)
 
   defp plain_value([{open, line} | rest], file) when open in ["(", "{"] do
@@ -1043,6 +1045,116 @@ defmodule Ash.SparkFile.Parser do
       do: error!(file, token, "unexpected token #{inspect(value)}")
 
     {value, rest}
+  end
+
+  def bitstring!(tokens, file, position) do
+    {segments, rest} = bitstring_segments(skip_lines(tokens), file, position, [])
+    {{:bitstring, segments}, rest}
+  end
+
+  defp bitstring_segments([{">>", _} | rest], _file, _opening, segments),
+    do: {Enum.reverse(segments), rest}
+
+  defp bitstring_segments([], file, opening, _segments),
+    do: error!(file, {"<<", opening}, "expected '>>' to close the bitstring")
+
+  defp bitstring_segments(tokens, file, opening, segments) do
+    {value, rest} = bitstring_value(tokens, file)
+    {specifiers, rest} = bitstring_specifiers(skip_lines(rest), file)
+    segments = [{value, specifiers} | segments]
+
+    case skip_lines(rest) do
+      [{">>", _} | rest] ->
+        {Enum.reverse(segments), rest}
+
+      [{",", _} | rest] ->
+        bitstring_segments(skip_lines(rest), file, opening, segments)
+
+      [unexpected | _] ->
+        error!(file, unexpected, "expected ',' or '>>' after the bitstring segment")
+
+      [] ->
+        error!(file, {"<<", opening}, "expected '>>' to close the bitstring")
+    end
+  end
+
+  defp bitstring_value([{"<<", position} | rest], file), do: bitstring!(rest, file, position)
+
+  defp bitstring_value([{~s|"| <> _ = string, position} | rest], file),
+    do: {string!(string, file, position), rest}
+
+  defp bitstring_value([{<<"~", kind, _::binary>> = token, position} | rest], file)
+       when kind in [?s, ?S] do
+    {:literal, value} = Literal.static_sigil!(token, file, position)
+    {value, rest}
+  end
+
+  defp bitstring_value([{"-", _}, {digits, _} = token | rest], file) when is_binary(digits),
+    do: {-bitstring_number(token, file), rest}
+
+  defp bitstring_value([token | rest], file),
+    do: {bitstring_number(token, file), rest}
+
+  defp bitstring_number({digits, _} = token, file) do
+    case is_binary(digits) && number(digits) do
+      {:ok, value} -> value
+      _ -> error!(file, token, "expected a static number or string in the bitstring")
+    end
+  end
+
+  # Elsewhere, adjacent colons can be the separator and a symbol's prefix.
+  defp bitstring_specifiers([{":", _}, {":" <> name, {line, column}} | rest], file) do
+    tokens = if name == "", do: skip_lines(rest), else: [{name, {line, column + 1}} | rest]
+    {spec, rest} = bitstring_specifier(tokens, file, {line, column})
+    bitstring_specifier_tail(rest, file, [spec])
+  end
+
+  defp bitstring_specifiers(tokens, _file), do: {[], tokens}
+
+  defp bitstring_specifier_tail([{"-", position} | rest], file, specs) do
+    {spec, rest} = bitstring_specifier(skip_lines(rest), file, position)
+    bitstring_specifier_tail(rest, file, [spec | specs])
+  end
+
+  defp bitstring_specifier_tail(tokens, _file, specs), do: {Enum.reverse(specs), tokens}
+
+  @bitstring_specifiers Map.new(
+                          ~w(integer float binary bytes bitstring bits utf8 utf16 utf32
+                             signed unsigned big little native)a,
+                          &{Atom.to_string(&1), &1}
+                        )
+
+  defp bitstring_specifier([{name, position}, {"(", _} | rest], file, _)
+       when name in ["size", "unit"] do
+    with [number | rest] <- skip_lines(rest),
+         [{")", _} | rest] <- skip_lines(rest) do
+      {{String.to_existing_atom(name), [bitstring_size(number, file)]}, rest}
+    else
+      _ -> error!(file, {name, position}, "expected a literal integer in #{name}(...)")
+    end
+  end
+
+  defp bitstring_specifier([{text, _} = token | rest], file, _) do
+    case is_binary(text) && number(text) do
+      {:ok, _} ->
+        {bitstring_size(token, file), rest}
+
+      _ ->
+        case @bitstring_specifiers[text] do
+          nil -> error!(file, token, "expected a bitstring type, size, or modifier")
+          name -> {{name, nil}, rest}
+        end
+    end
+  end
+
+  defp bitstring_specifier([], file, position),
+    do: error!(file, position, "expected a bitstring type, size, or modifier")
+
+  defp bitstring_size({digits, _} = token, file) do
+    case is_binary(digits) && number(digits) do
+      {:ok, value} when is_integer(value) and value >= 0 -> value
+      _ -> error!(file, token, "expected a non-negative integer bitstring size")
+    end
   end
 
   defp values(tokens, close, file, line) do

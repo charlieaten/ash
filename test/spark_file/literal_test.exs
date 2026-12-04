@@ -53,6 +53,9 @@ defmodule Ash.SparkFile.LiteralTest do
         :remaining,
         :nonstandard_capacity,
         :matches_magic,
+        :matches_bit_header,
+        :multipart_binary,
+        :empty_binary,
         :marker_pattern,
         :marker_label,
         :snapshot,
@@ -122,7 +125,15 @@ defmodule Ash.SparkFile.LiteralTest do
     assert %Ash.Range{lower: 10, upper: 20, bounds: :"[)"} = record.limited_window
     assert Ash.Range.empty?(record.empty_window)
     assert record.magic == <<0, 255, 65>>
+    assert record.native_magic == record.magic
     assert record.matches_magic
+    assert record.bit_header == <<1::1, 2::size(2)>>
+    assert record.matches_bit_header
+
+    assert record.multipart_binary ==
+             <<0x1234::little-16, 0xE9::utf16-little, -2::signed-size(8), "end">>
+
+    assert record.empty_binary == <<>>
     assert Regex.match?(record.marker_pattern, "#}/É")
     refute Regex.match?(record.marker_pattern, "#}/123")
     assert record.marker_label == "marker"
@@ -433,6 +444,33 @@ defmodule Ash.SparkFile.LiteralTest do
       assert [%{file: "words.spark", line: 6, severity: :error, message: ^message}] =
                Ash.SparkFile.Diagnostics.check([{"words.spark", source}])
     end
+  end
+
+  test "bitstring syntax errors point to the invalid segment or delimiter" do
+    for {literal, message} <- [
+          {"<<external_value>>", "expected a static number or string in the bitstring"},
+          {"<<1::size(external_width)>>", "expected a non-negative integer bitstring size"},
+          {"<<1::custom>>", "expected a bitstring type, size, or modifier"},
+          {"<<1 2>>", "expected ',' or '>>' after the bitstring segment"}
+        ] do
+      source = """
+      spark 1
+      resource Example.Binary do
+          domain nil
+          attributes do
+              attribute :value, :term, default: #{literal}
+          end
+      end
+      """
+
+      assert [%{line: 5, severity: :error, message: ^message}] =
+               Ash.SparkFile.Diagnostics.check([{"bitstring.spark", source}])
+    end
+
+    assert [%{line: 3, message: "expected '>>' to close the bitstring"}] =
+             Ash.SparkFile.Diagnostics.check([
+               {"bitstring.spark", "spark 1\nresource Example.Binary do\n  description <<1"}
+             ])
   end
 
   test "invalid range bounds report their Spark source" do

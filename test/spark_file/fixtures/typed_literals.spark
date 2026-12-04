@@ -43,6 +43,8 @@ Path C:\scratch and "quotes".
         attribute capacity, integer, default: 0
         attribute offset, integer, default: -0x2_F
         attribute magic, binary, default: bytes(0b0, 0xFF, 0o101)
+        attribute native_magic, binary, default: <<0b0, 0xFF, "A">>
+        attribute bit_header, term, default: <<1::1, 2::size(2)>>
         attribute enabled?, boolean, default: true
         attribute read, boolean, default: true
         attribute integer, integer, default: 3
@@ -147,7 +149,15 @@ Second line""")
         calculate snapshot_shapes, term, expr({{}, {enabled?}, {expires, magic}})
         calculate marker_pattern, term, expr(~r/^#}\/\p{L}+$/iu)
         calculate marker_label, string, expr(f"#{if(is_nil(~r{[#\}]}), do: "missing", else: "marker")}")
-        calculate matches_magic, boolean, expr(magic == bytes(0, 255, 65))
+        calculate matches_magic, boolean, expr(magic == native_magic and native_magic == <<0, 0xFF, "A">>)
+        calculate matches_bit_header, boolean, expr(bit_header == <<6::3>>)
+        calculate multipart_binary, binary, expr(<<
+            0x1234::little-16,
+            0xE9::utf16-little,
+            -2::signed-size(8),
+            <<~S|end|>>::binary,
+        >>)
+        calculate empty_binary, binary, expr(<<>>)
         calculate rounded, float, expr(1e2 * rate)
         calculate remaining, integer, expr(capacity -0x10)
         calculate nonstandard_capacity, boolean, expr(

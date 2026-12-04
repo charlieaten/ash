@@ -173,7 +173,10 @@ defmodule Ash.SparkFile do
   `%MyApp.Tag{name: "featured"}` or `struct(MyApp.Tag, %{name: "featured"})`.
   Underscores can separate digits in numeric literals, as in `1_000_000`.
   Integers can also use `0b`, `0o`, and `0x` prefixes for binary, octal, and
-  hexadecimal. Use `bytes(0, 0xFF, 65)` for binary data with arbitrary byte values.
+  hexadecimal. Use `bytes(0, 0xFF, 65)` or `<<0, 0xFF, "A">>` for binary data.
+  Static bitstring segments can use Elixir's type, width, and endianness
+  specifiers, for example `<<0x1234::little-16, 1::1>>`. Segment values must
+  be literal numbers, strings, or nested bitstrings.
   `range(date("2026-12-01"), date("2026-12-04"), bounds: "[]")` gives an
   inclusive date range. Ranges default to `"[)"` bounds, accept `nil` for an
   unbounded endpoint, and use `range(:empty)` for an empty range.

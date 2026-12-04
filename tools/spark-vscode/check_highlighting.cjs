@@ -591,6 +591,17 @@ resource App.Next do end`;
   expect('accept [:read, :"delete"]', "delete", "constant.other.symbol", "meta.list");
   expect('define delete_post, action ::destroy', ":destroy", "variable.function");
   expect(literals, "constraints", "variable.parameter.option", "meta.block");
+  expect(literals, "<<", "punctuation.section.bitstring.begin", "meta.expression");
+  expect(literals, ">>", "punctuation.section.bitstring.end", "meta.expression");
+  expect(literals, "0x1234", "constant.numeric", "meta.bitstring");
+  expect(literals, "utf16", "storage.modifier.bitstring", "meta.bitstring");
+  expect(literals, "size", "storage.modifier.bitstring", "meta.bitstring");
+  expect(literals, "::", "punctuation.separator", "meta.bitstring");
+  for (const offset of [0, 3]) {
+    assert(tokenMetadata("<<1>>", offset) & (1 << 10));
+    checks++;
+  }
+  expect("expr(1 < 2 and 2 > 1)", ">", "keyword.operator", "meta.expression");
   expect(literals, "microsecond", "variable.parameter.option", "meta.call");
   expect(literals, "^#}", "string.regexp", "meta.expression");
   expect(literals, String.raw`\p`, "constant.character.escape", "string.regexp");
