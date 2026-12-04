@@ -41,6 +41,8 @@ async function main() {
 
   const temporal = fs.readFileSync(path.join(fixtures, "temporal.spark"), "utf8");
 
+  const reactor = fs.readFileSync(path.join(fixtures, "reactor_composition.spark"), "utf8");
+
   let checks = 0;
 
   function tokenize(source) {
@@ -239,7 +241,15 @@ async function main() {
   expect(temporal, "recorded_at", "variable.parameter.option", "meta.block");
   expect(temporal, "now", "support.function", "meta.call");
 
-  for (const fixture of [commentLike, literals, embeddedTypes, temporal]) {
+  expect(reactor, "input", "keyword.declaration", "meta.block");
+  expect(reactor, "headline", "variable.other.property", "meta.block");
+  expect(reactor, "build_payload", "entity.name.function", "meta.block");
+  expect(reactor, "repeat_payload", "entity.name.function", "meta.block");
+  expect(reactor, "published", "entity.name.function", "meta.block");
+  expect(reactor, "input", "support.function", "meta.call");
+  expect(reactor, "result", "support.function", "meta.call");
+
+  for (const fixture of [commentLike, literals, embeddedTypes, temporal, reactor]) {
     assert.equal(tokenize(fixture).ruleStack.depth, 1, "Expected fixture to finish at the root scope");
     checks++;
   }

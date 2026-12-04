@@ -89,6 +89,44 @@ defmodule Ash.SparkFile.WorkflowTest do
     assert [%{article_id: ^id, title: "Spark"}] = Ash.read!(SparkExamples.Workflow.Log)
   end
 
+  test "composed and recursed Reactors can be declared after their callers" do
+    fixture = Path.join([__DIR__, "fixtures", "reactor_composition.spark"])
+
+    modules =
+      [{fixture, File.read!(fixture)}]
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string("generated_reactor_composition.ex")
+
+    on_exit(fn ->
+      Enum.each(modules, fn {module, _binary} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    assert {:ok, %{payload: %{title: "Spark", state: :published}}} =
+             Reactor.run(SparkExamples.Workflow.Parent, %{headline: "Spark"})
+
+    assert {:ok, %{title: "Spark", state: :published}} =
+             Reactor.run(SparkExamples.Workflow.Repeat, %{title: "Spark"})
+  end
+
+  test "circular Reactor composition reports its Spark source" do
+    source = """
+    spark 1
+    reactor First { compose second, Second }
+    reactor Second { compose first, First }
+    """
+
+    error =
+      assert_raise CompileError, ~r/cannot order dependent Reactors: First, Second/, fn ->
+        Ash.SparkFile.compile!([{"reactor_cycle.spark", source}])
+      end
+
+    assert error.file == "reactor_cycle.spark"
+    assert error.line == 2
+  end
+
   defmodule PubSub do
     def broadcast(topic, event, notification) do
       send(self(), {:broadcast, topic, event, notification})

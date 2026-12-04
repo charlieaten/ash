@@ -28,8 +28,8 @@ resources, actions, relationship names, and multiline policy expressions.
 
 Run **Ash Spark: Check syntax highlighting** in the same workspace. The check
 uses the installed editor's TextMate and Oniguruma libraries. It tests the
-comment-like, typed-literal, embedded-resource, and temporal fixtures compiled by
-Ash.
+comment-like, typed-literal, embedded-resource, temporal, and Reactor fixtures
+compiled by Ash.
 It also checks multiline expressions and recovery to resource declarations after
 nested calls. Outside the workspace,
 run `node check_highlighting.cjs` from this directory. If your editor is

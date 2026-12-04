@@ -64,7 +64,8 @@ defmodule Ash.SparkFile do
   generated configuration and provides its usual defaults. Resources and domains
   support `use_options`. Embedded resources can use `storage embedded`
   without a domain. Typed structs, signal modules, and Reactors have top-level
-  declarations with the same schema-driven syntax.
+  declarations with the same schema-driven syntax. Reactors can compose another
+  Reactor declared later in the same batch of Spark files.
 
   Declarative Ash types can also be named and reused by multiple resources:
 
@@ -241,8 +242,10 @@ defmodule Ash.SparkFile do
         Enum.map(early_fragments, &{&1, emit_fragment(&1, bindings)}) ++
         Enum.map(supporting, &{&1, emit_other(&1, bindings)}) ++ embedded
 
+    reactor_modules = Enum.map(reactors, &{&1, emit_other(&1, bindings)})
+
     modules =
-      order_early_modules(early_modules) ++
+      order_modules(early_modules, &compile_dependencies/2, :types) ++
         Enum.map(persisted, &elem(&1, 1)) ++
         Enum.map(domain_fragments, &emit_fragment(&1, bindings)) ++
         Enum.map(Enum.sort(domain_names), fn name ->
@@ -252,7 +255,7 @@ defmodule Ash.SparkFile do
             Map.get(memberships, name, []),
             config
           )
-        end) ++ Enum.map(reactors, &emit_other(&1, bindings))
+        end) ++ order_modules(reactor_modules, &reactor_dependencies/2, :reactors)
 
     @header <> Enum.map_join(modules, "\n\n", &Macro.to_string/1) <> "\n"
   end
@@ -360,15 +363,15 @@ defmodule Ash.SparkFile do
        ),
        do: options[:data_layer] == :embedded
 
-  defp order_early_modules(modules) do
+  defp order_modules(modules, dependencies_for, kind) do
     names = MapSet.new(modules, fn {node, _form} -> declaration_module!(node) end)
 
     dependencies =
       Enum.map(modules, fn {node, {:defmodule, _, [name, [do: body]]} = form} ->
-        {node, form, name, compile_dependencies(body, names)}
+        {node, form, name, dependencies_for.(body, names)}
       end)
 
-    order_early_modules(dependencies, MapSet.new())
+    emit_in_dependency_order(dependencies, MapSet.new(), kind)
   end
 
   defp compile_dependencies({:__block__, _, [{:use, _, [Ash.Type.NewType, options]}]}, names) do
@@ -378,6 +381,21 @@ defmodule Ash.SparkFile do
   end
 
   defp compile_dependencies(body, names), do: referenced_modules(body, names)
+
+  defp reactor_dependencies(body, names) do
+    {_body, dependencies} =
+      Macro.prewalk(body, MapSet.new(), fn
+        {step, _, [_, target | _]} = node, dependencies when step in [:compose, :recurse] ->
+          if MapSet.member?(names, target),
+            do: {node, MapSet.put(dependencies, target)},
+            else: {node, dependencies}
+
+        node, dependencies ->
+          {node, dependencies}
+      end)
+
+    dependencies
+  end
 
   defp referenced_modules(body, names) do
     {_body, dependencies} =
@@ -405,9 +423,9 @@ defmodule Ash.SparkFile do
     dependencies
   end
 
-  defp order_early_modules([], _compiled), do: []
+  defp emit_in_dependency_order([], _compiled, _kind), do: []
 
-  defp order_early_modules(modules, compiled) do
+  defp emit_in_dependency_order(modules, compiled, kind) do
     {available, pending} =
       Enum.split_with(modules, fn {_node, _form, _name, dependencies} ->
         MapSet.subset?(dependencies, compiled)
@@ -417,17 +435,21 @@ defmodule Ash.SparkFile do
       [{node, _, _, _} | _] = pending
       cycle = Enum.map_join(pending, ", ", fn {_, _, name, _} -> inspect(name) end)
 
-      error!(
-        node,
-        "cannot order dependent types: #{cycle}; check type references or use lazy initialization for recursive new types"
-      )
+      error!(node, dependency_error(kind, cycle))
     end
 
     compiled =
       Enum.reduce(available, compiled, fn {_, _, name, _}, acc -> MapSet.put(acc, name) end)
 
-    Enum.map(available, &elem(&1, 1)) ++ order_early_modules(pending, compiled)
+    Enum.map(available, &elem(&1, 1)) ++ emit_in_dependency_order(pending, compiled, kind)
   end
+
+  defp dependency_error(:types, cycle),
+    do:
+      "cannot order dependent types: #{cycle}; check type references or use lazy initialization for recursive new types"
+
+  defp dependency_error(:reactors, cycle),
+    do: "cannot order dependent Reactors: #{cycle}; check compose and recurse references"
 
   defp emit_type(node, bindings) do
     {module, required, keys} = Map.fetch!(@type_declarations, node.name)

@@ -1,0 +1,33 @@
+spark 1
+
+reactor SparkExamples.Workflow.Parent {
+    input headline
+
+    compose build_payload, SparkExamples.Workflow.Payload {
+        argument title, input(headline)
+    }
+    collect published {
+        argument payload, result(build_payload)
+    }
+    return published
+}
+
+reactor SparkExamples.Workflow.Repeat {
+    input title
+
+    recurse repeat_payload, SparkExamples.Workflow.Payload {
+        argument title, input(title)
+        max_iterations 1
+    }
+    return repeat_payload
+}
+
+reactor SparkExamples.Workflow.Payload {
+    input title
+
+    collect payload {
+        argument title, input(title)
+        argument state, value(:published)
+    }
+    return payload
+}
