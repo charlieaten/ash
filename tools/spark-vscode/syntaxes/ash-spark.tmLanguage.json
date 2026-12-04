@@ -124,6 +124,14 @@
           }
         },
         {
+          "match": "(?:^|(?<=[{;}]))[ \\t]*(attribute)(?=[ \\t]+(?::\"(?:[^\"\\\\]|\\\\.)*\"|(?::[A-Za-z_][A-Za-z_0-9.]*|[A-Za-z_][A-Za-z_0-9]*)[?!]?)[ \\t]*(?:[;}#]|$))",
+          "captures": {
+            "1": {
+              "name": "variable.parameter.option.ash-spark"
+            }
+          }
+        },
+        {
           "match": "(?:^|(?<=[{;}]))[ \\t]*(attribute|argument|field|calculate|identity|belongs_to|has_one|has_many|many_to_many|metadata|custom_input|uuid_primary_key|uuid_v7_primary_key|integer_primary_key|create_timestamp|update_timestamp|count|first|sum|avg|max|min|exists|custom|list)([ \\t]+)((?::\"(?:[^\"\\\\]|\\\\.)*\"|(?::[A-Za-z_][A-Za-z_0-9.]*|[A-Za-z_][A-Za-z_0-9]*)[?!]?)(?![A-Za-z_0-9?!:.]))",
           "captures": {
             "1": {

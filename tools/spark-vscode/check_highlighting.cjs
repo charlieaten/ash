@@ -39,6 +39,8 @@ async function main() {
   const literals = fs.readFileSync(path.join(fixtures, "typed_literals.spark"), "utf8");
   const embeddedTypes = fs.readFileSync(path.join(fixtures, "embedded_types.spark"), "utf8");
 
+  const temporal = fs.readFileSync(path.join(fixtures, "temporal.spark"), "utf8");
+
   let checks = 0;
 
   function tokenize(source) {
@@ -225,7 +227,15 @@ async function main() {
     checks++;
   }
 
-  for (const fixture of [commentLike, literals, embeddedTypes]) {
+  expect(temporal, "temporal", "keyword.control.section", "meta.block");
+  expect(temporal, "attribute", "variable.parameter.option", "meta.block");
+  expect('multitenancy { attribute :"org.id" }', "attribute", "variable.parameter.option", "meta.block");
+  expect("attributes { attribute status,\n  string\n}", "attribute", "keyword.declaration", "meta.block");
+  expect(temporal, "body", "variable.other.property", "meta.block");
+  expect(temporal, "recorded_at", "variable.parameter.option", "meta.block");
+  expect(temporal, "now", "support.function", "meta.call");
+
+  for (const fixture of [commentLike, literals, embeddedTypes, temporal]) {
     assert.equal(tokenize(fixture).ruleStack.depth, 1, "Expected fixture to finish at the root scope");
     checks++;
   }

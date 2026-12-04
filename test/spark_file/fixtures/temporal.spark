@@ -1,0 +1,34 @@
+spark 1
+
+resource SparkExamples.Temporal.Comment {
+    domain SparkExamples.Temporal
+    storage ets
+
+    ets {
+        private? true
+    }
+
+    temporal {
+        strategy context
+        attribute effective_at
+        recorded_at recorded_at
+    }
+
+    attributes {
+        id uuid primary_key
+        attribute body, string, allow_nil?: false
+        create_timestamp inserted_at
+    }
+
+    actions {
+        defaults [read, create: [body]]
+        update edit {
+            primary? true
+            accept [body]
+        }
+    }
+
+    calculations {
+        calculate read_at, utc_datetime_usec, expr(now())
+    }
+}
