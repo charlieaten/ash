@@ -88,6 +88,7 @@ with ZipFile(output, "w", compression=ZIP_DEFLATED) as archive:
         "package.json",
         "language-configuration.json",
         "extension.cjs",
+        "block-edit.cjs",
         "lsp-server.cjs",
         "lsp-transport.cjs",
     ]:

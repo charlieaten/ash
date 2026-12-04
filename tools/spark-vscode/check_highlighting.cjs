@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const {blockEnd} = require("./block-edit.cjs");
 
 const schemaMode = process.argv[2] === "--schema";
 const schemaFile = schemaMode ? process.argv[3] : undefined;
@@ -189,6 +190,33 @@ resource App.Next do end`;
     assert(!decreaseIndent.test(line), `Unexpected outdent on ${line}`);
     checks += 2;
   }
+
+  const blockCases = [
+    ["resource App.Post do|", "resource App.Post do\n    |\nend"],
+    ["resource App.Post do\n    attributes do|\nend", "resource App.Post do\n    attributes do\n        |\n    end\nend"],
+    ["resource App.Post do|\nend", undefined],
+    ["  attributes do|\n    attribute title, string\nend", undefined],
+    ["    # do|", undefined],
+    ['    default: """\n    do|\n    """', undefined],
+    ['    default: """\n    do|', undefined],
+    ['    default: "do|', undefined],
+    ["    switch(:do|)", undefined],
+    ["    cond do|)", "    cond do\n        |\n    end)"],
+    ["    do # a note|", "    do # a note\n        |\n    end"],
+    ["    else|", undefined]
+  ];
+  for (const [sample, expected] of blockCases) {
+    const offset = sample.indexOf("|");
+    const source = sample.replace("|", "");
+    const insertion = blockEnd(source, offset, "    ", "\n");
+    const result = insertion &&
+      source.slice(0, offset) + insertion.text.slice(0, insertion.cursor - offset) + "|" +
+        insertion.text.slice(insertion.cursor - offset) + source.slice(offset);
+    assert.equal(result, expected, sample);
+    checks++;
+  }
+  assert.deepEqual(blockEnd("\tdo", 3, "\t", "\r\n"), {text: "\r\n\t\t\r\n\tend", cursor: 7});
+  checks++;
 
   const optionSample = 'expr(if(active?, do: "end", else: :do))';
   for (const offset of [optionSample.indexOf("do:"), optionSample.indexOf('end"'), optionSample.indexOf(":do") + 1]) {

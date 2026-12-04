@@ -2,8 +2,18 @@ const path = require("node:path");
 const {fork} = require("node:child_process");
 const vscode = require("vscode");
 const {connect} = require("./lsp-transport.cjs");
+const {blockEnd} = require("./block-edit.cjs");
 
 function activate(context) {
+  context.subscriptions.push(
+    vscode.commands.registerCommand("ashSpark.insertBlockEnd", insertBlockEnd),
+    vscode.window.onDidChangeActiveTextEditor(updateBlockContext),
+    vscode.window.onDidChangeTextEditorSelection(updateBlockContext),
+    vscode.workspace.onDidChangeTextDocument(({document}) => {
+      if (document === vscode.window.activeTextEditor?.document) updateBlockContext();
+    })
+  );
+  updateBlockContext();
   let started = false;
   function start() {
     if (started || !vscode.workspace.isTrusted) return;
@@ -126,6 +136,40 @@ function activate(context) {
 
   context.subscriptions.push(vscode.workspace.onDidGrantWorkspaceTrust(start));
   start();
+}
+
+function blockEdit(editor) {
+  if (editor?.document.languageId !== "ash-spark" || editor.selections.length !== 1 ||
+      !editor.selection.isEmpty) return;
+
+  const {document, selection, options} = editor;
+  const before = document.lineAt(selection.active.line).text.slice(0, selection.active.character);
+  if (!/(?:^|[ \t])do[ \t]*(?:#.*)?$/.test(before)) return;
+
+  const offset = document.offsetAt(selection.active);
+  const unit = options.insertSpaces ? " ".repeat(Number(options.tabSize) || 4) : "\t";
+  const newline = document.eol === vscode.EndOfLine.CRLF ? "\r\n" : "\n";
+  return blockEnd(document.getText(), offset, unit, newline);
+}
+
+function updateBlockContext() {
+  vscode.commands.executeCommand("setContext", "ashSpark.canCloseBlock",
+    Boolean(blockEdit(vscode.window.activeTextEditor)));
+}
+
+async function insertBlockEnd() {
+  const editor = vscode.window.activeTextEditor;
+  const insertion = blockEdit(editor);
+  if (!insertion) {
+    await vscode.commands.executeCommand("type", {text: "\n"});
+    return;
+  }
+
+  const inserted = await editor.edit(builder => builder.insert(editor.selection.active, insertion.text));
+  if (inserted) {
+    const position = editor.document.positionAt(insertion.cursor);
+    editor.selection = new vscode.Selection(position, position);
+  }
 }
 
 module.exports = {activate};

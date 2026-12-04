@@ -2,7 +2,7 @@
   "name": "ash-spark",
   "displayName": "Ash Spark",
   "description": "Syntax highlighting, autocomplete, and diagnostics for Ash .spark files.",
-  "version": "0.1.10",
+  "version": "0.1.11",
   "publisher": "ash-local",
   "license": "MIT",
   "engines": {
@@ -18,6 +18,16 @@
     }
   },
   "contributes": {
+    "commands": [
+      {"command": "ashSpark.insertBlockEnd", "title": "Ash Spark: Insert Block End"}
+    ],
+    "keybindings": [
+      {
+        "key": "enter",
+        "command": "ashSpark.insertBlockEnd",
+        "when": "editorTextFocus && editorLangId == ash-spark && !editorReadonly && (!suggestWidgetVisible || ashSpark.canCloseBlock) && !inSnippetMode"
+      }
+    ],
     "configuration": {
       "title": "Ash Spark",
       "properties": {
