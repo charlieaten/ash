@@ -86,6 +86,33 @@ defmodule Ash.SparkFile.DeclarationsTest do
     refute RankingOptions in Spark.extensions(SparkExamples.Declarations.Unranked)
   end
 
+  test "resource and domain fragments discover project extensions from their sections" do
+    fixture = Path.join([__DIR__, "fixtures", "extension_fragments.spark"])
+
+    modules =
+      [{fixture, File.read!(fixture)}]
+      |> Ash.SparkFile.compile!(
+        extensions: [domain: [RankingOptions], resource: [RankingOptions]]
+      )
+      |> Code.compile_string("generated_extension_fragments.ex")
+
+    on_exit(fn ->
+      Enum.each(modules, fn {module, _binary} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    domain = SparkExamples.FragmentRanking
+    resource = SparkExamples.FragmentRanking.Post
+
+    assert Ash.Domain.Info.resources(domain) == [resource]
+    assert RankingOptions in Spark.extensions(domain)
+    assert RankingOptions in Spark.extensions(resource)
+    assert Spark.Dsl.Extension.get_opt(domain, [:ranking], :threshold) == 20
+    assert Spark.Dsl.Extension.get_opt(resource, [:ranking], :threshold) == 12
+  end
+
   test "native Ash forms and Spark shorthands can share one resource" do
     fixture = Path.join([__DIR__, "fixtures", "policy_fields.spark"])
 

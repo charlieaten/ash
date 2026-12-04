@@ -53,6 +53,8 @@ async function main() {
 
   const tags = fs.readFileSync(path.join(fixtures, "ordered_tags.spark"), "utf8");
 
+  const extensionFragments = fs.readFileSync(path.join(fixtures, "extension_fragments.spark"), "utf8");
+
   let checks = 0;
 
   function tokenize(source) {
@@ -87,7 +89,7 @@ async function main() {
   expect("domain Fixture { resources { resource App.Post } }", "App.Post", "support.type", "meta.block");
   expect("reactor Fixture { ash { default_domain App.Domain }; middlewares {} }", "ash", "keyword.control.section");
   expect("reactor Fixture { ash { default_domain App.Domain }; middlewares {} }", "middlewares", "keyword.control.section");
-  expect("fragment App.Shared for resource", "resource", "keyword.control");
+  expect("fragment App.Shared for resource", "resource", "storage.type.fragment");
   const sectionValue = "resource App.Post { attributes { attribute kind, atom, default: domain\n} }";
   assert(!tokenize(sectionValue).tokens.some(token =>
     token.text === "domain" && token.scopes.includes("keyword.control.section.ash-spark")
@@ -333,8 +335,15 @@ async function main() {
   expect(tags, "calc", "support.function.expression", "meta.call");
   expect(tags, "parent", "support.function", "meta.call");
   expect(tags, "position", "variable.other.property", "meta.call");
+  expect(extensionFragments, "SparkExamples.FragmentRanking.DomainSettings", "entity.name.type");
+  expect(extensionFragments, "SparkExamples.FragmentRanking.ResourceSettings", "support.type", "meta.list");
+  expect(extensionFragments, "domain", "storage.type.fragment");
+  expect(extensionFragments, "resource", "storage.type.fragment");
+  expect(extensionFragments, "ranking", "entity.name.section", "meta.block");
+  expect(extensionFragments, "threshold", "variable.parameter.option", "meta.block");
+
   for (const fixture of [
-    commentLike, literals, embeddedTypes, temporal, reactor, policyFields, interfaces, tenants, externalDomain, tags,
+    commentLike, literals, embeddedTypes, temporal, reactor, policyFields, interfaces, tenants, externalDomain, tags, extensionFragments,
   ]) {
     assert.equal(tokenize(fixture).ruleStack.depth, 1, "Expected fixture to finish at the root scope");
     checks++;

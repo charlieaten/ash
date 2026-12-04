@@ -25,7 +25,7 @@
               "name": "keyword.control.ash-spark"
             },
             "4": {
-              "name": "keyword.control.ash-spark"
+              "name": "storage.type.fragment.ash-spark"
             }
           }
         },

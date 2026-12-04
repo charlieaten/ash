@@ -161,8 +161,9 @@ defmodule Ash.SparkFile do
 
       config :ash, :spark_file_extensions, resource: [MyApp.Search]
 
-  A resource with a section owned by `MyApp.Search` enables the extension.
-  Other resources use their normal defaults. In Elixir, these modules must
+  A resource or resource fragment with a section owned by `MyApp.Search`
+  enables the extension. Domain fragments use the corresponding domain
+  registration. In Elixir, these modules must
   already be compiled when the generator runs.
 
   An application can register experimental section emitters through
@@ -255,7 +256,7 @@ defmodule Ash.SparkFile do
 
     early_modules =
       Enum.map(types, &{&1, emit_named_type(&1, bindings)}) ++
-        Enum.map(early_fragments, &{&1, emit_fragment(&1, bindings)}) ++
+        Enum.map(early_fragments, &{&1, emit_fragment(&1, config)}) ++
         Enum.map(supporting, &{&1, emit_other(&1, bindings)}) ++
         Enum.map(embedded, &{&1.node, &1.form})
 
@@ -264,7 +265,7 @@ defmodule Ash.SparkFile do
     modules =
       order_modules(early_modules, &compile_dependencies/2, :types) ++
         Enum.map(persisted, & &1.form) ++
-        Enum.map(domain_fragments, &emit_fragment(&1, bindings)) ++
+        Enum.map(domain_fragments, &emit_fragment(&1, config)) ++
         Enum.map(Enum.sort(domain_names), fn name ->
           emit_domain(
             name,
@@ -366,13 +367,14 @@ defmodule Ash.SparkFile do
     do:
       error!(node, "expected 'domain ModuleName', 'domain ModuleName external', or 'domain none'")
 
-  defp emit_fragment(%Node{arguments: [_, _, kind]} = declaration, bindings) do
+  defp emit_fragment(%Node{arguments: [_, _, kind]} = declaration, config) do
     {scope, host} = Map.fetch!(@fragment_hosts, kind)
-    {options, statements} = Declarations.emit(scope, %{declaration | arguments: []}, bindings)
-    options = [of: host] ++ options
+
+    {options, statements, extensions} =
+      emit_sections(scope, declaration.children, config, of: host)
 
     block(:defmodule, [declaration_module!(declaration)], [
-      use(Spark.Dsl.Fragment, options, []) | statements
+      use(Spark.Dsl.Fragment, options, extensions) | statements
     ])
   end
 
