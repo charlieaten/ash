@@ -110,6 +110,21 @@ async function main() {
     token.text === "domain" && token.scopes.includes("keyword.control.section.ash-spark")
   ), "Section names used as option values must stay ordinary values");
   checks++;
+  expect(commentLike, "user_id", "variable.other.property", "meta.expression");
+  const fieldReferences = 'expr((price * quantity, %{total: subtotal, items: [tax]}))';
+  expect(fieldReferences, "price", "variable.other.property", "meta.tuple");
+  expect(fieldReferences, "quantity", "variable.other.property", "meta.expression");
+  expect(fieldReferences, "total", "variable.parameter.option", "meta.map");
+  expect(fieldReferences, "subtotal", "variable.other.property", "meta.map");
+  expect(fieldReferences, "tax", "variable.other.property", "meta.list");
+  expect(tags, "position", "variable.other.property", "meta.expression");
+  expect('expr(note == "draft review")', "draft review", "string.quoted.double", "meta.expression");
+  expect("expr(price # base price\n  * quantity)", "# base price", "comment.line.number-sign",
+    "meta.expression");
+  assert(!tokenize("accept [price]").tokens.some(token =>
+    token.text === "price" && token.scopes.includes("variable.other.property.ash-spark")
+  ), "Bare values outside expr must keep their existing scopes");
+  checks++;
   expect(commentLike, "group", "variable.other.property", "meta.relationship.path");
   expect(commentLike, "memberships", "variable.other.property", "meta.relationship.path");
   expect(commentLike, "# Follow the group through this comment's bite.", "comment.line.number-sign",

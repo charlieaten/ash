@@ -9,6 +9,12 @@
       "include": "#body"
     }
   ],
+  "injections": {
+    "R:meta.expression.ash-spark - string - comment - constant.other.symbol - variable.parameter.option": {
+      "match": "\\b[a-z_][A-Za-z_0-9]*(?:[?!](?!=))?(?![A-Za-z_0-9])",
+      "name": "variable.other.property.ash-spark"
+    }
+  },
   "repository": {
     "root-declarations": {
       "patterns": [
@@ -103,6 +109,9 @@
           "include": "#typed-call"
         },
         {
+          "include": "#ash-expression-call"
+        },
+        {
           "include": "#expression-helper-call"
         },
         {
@@ -144,6 +153,9 @@
         },
         {
           "include": "#typed-call"
+        },
+        {
+          "include": "#ash-expression-call"
         },
         {
           "include": "#expression-helper-call"
@@ -457,9 +469,28 @@
         }
       ]
     },
+    "ash-expression-call": {
+      "name": "meta.call.ash-spark",
+      "contentName": "meta.expression.ash-spark",
+      "begin": "\\b(?:(expr)|(where|or_where))[ \\t]*(\\()",
+      "end": "\\)",
+      "beginCaptures": {
+        "1": { "name": "support.function.ash-spark" },
+        "2": { "name": "support.function.expression.ash-spark" },
+        "3": { "name": "punctuation.section.call.begin.ash-spark" }
+      },
+      "endCaptures": {
+        "0": { "name": "punctuation.section.call.end.ash-spark" }
+      },
+      "patterns": [
+        {
+          "include": "#expression"
+        }
+      ]
+    },
     "expression-helper-call": {
       "name": "meta.call.ash-spark",
-      "begin": "\\b(calc|where|or_where|call)[ \\t]*(\\()",
+      "begin": "\\b(calc|call)[ \\t]*(\\()",
       "end": "\\)",
       "beginCaptures": {
         "1": {
