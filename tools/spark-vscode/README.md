@@ -68,7 +68,9 @@ Options with a fixed set of values also offer those values, such as `true`,
 editor suggests names from the project's `:spark_file_bindings` configuration.
 The language server reads the core
 schemas and extensions registered by the Mix project. It uses the live editor buffer,
-so suggestions work while you are typing inside an unfinished block.
+so suggestions work while you are typing inside an unfinished block. If
+an earlier declaration has a syntax error, completion can resume at the next
+file-level declaration at the same indentation.
 
 ## Check the grammar
 

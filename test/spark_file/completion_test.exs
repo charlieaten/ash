@@ -154,5 +154,83 @@ resource Example.Post do
     assert [] == Completion.items(prefix <> "      # ")
   end
 
+  test "recovers the current declaration after malformed syntax in an earlier resource" do
+    prefix = """
+    spark 1
+      resource Example.Broken do
+        attributes do
+          attribute title, string, description: "unfinished
+        end
+      end
+      resource Example.Valid do
+        attributes do
+    """
+
+    assert "attribute" in labels(prefix <> "      ")
+    assert "string" in labels(prefix <> "      attribute(:title, ")
+    assert "allow_nil?" in labels(prefix <> "      attribute title, string, ")
+
+    assert_raise CompileError, ~r/syntax|invalid string|unexpected token/, fn ->
+      Ash.SparkFile.compile!([{"broken.spark", prefix <> "end\nend"}])
+    end
+  end
+
+  test "recovers after an unmatched delimiter from a preceding declaration" do
+    prefix = """
+    spark 1
+    resource Example.Broken do
+      attributes do
+        attribute payload, map, default: %{
+      }
+      }
+      end
+    end
+    domain Example.Valid do
+    """
+
+    assert "resources" in labels(prefix <> "  ")
+    refute "attributes" in labels(prefix <> "  ")
+  end
+
+  test "a missing end does not make the next root look like a nested section" do
+    prefix = """
+    spark 1
+    resource Example.MissingEnd do
+      attributes do
+        uuid_primary_key id
+      end
+    resource Example.Valid do
+    domain Example
+      actions do
+    """
+
+    assert "create" in labels(prefix <> "    ")
+  end
+
+  test "a resource registration inside a domain stays in its original scope" do
+    prefix = """
+    spark 1
+    domain Example do
+    resources do
+    resource Example.Post do
+    """
+
+    assert "define" in labels(prefix <> "  ")
+    refute "attributes" in labels(prefix <> "  ")
+  end
+
+  test "a heading inside a multiline string is not a completion recovery point" do
+    prefix = """
+    spark 1
+    resource Example.Broken do
+        resource do
+            description \"\"\"
+    resource Example.NotADeclaration do
+        attributes do
+    """
+
+    assert [] == labels(prefix <> "        ")
+  end
+
   defp labels(prefix), do: Enum.map(Completion.items(prefix), & &1.label)
 end

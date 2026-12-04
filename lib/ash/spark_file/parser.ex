@@ -72,6 +72,7 @@ defmodule Ash.SparkFile.Parser do
   end
 
   @completion_marker "__ash_spark_completion__"
+  @root_declarations ~w(resource domain typed_struct signals reactor enum new_type fragment)
 
   def completion_context(prefix) do
     completion_path(prefix <> @completion_marker, :cursor) ||
@@ -83,17 +84,94 @@ defmodule Ash.SparkFile.Parser do
   defp completion_path(source, mode) do
     tokens = tokens(source)
 
+    case completion_from(tokens, mode) do
+      {:ok, {_, [root | path]} = context} ->
+        if buried_root?(path, root, root.column),
+          do: recover_completion(tokens, mode) || context,
+          else: context
+
+      {:ok, context} ->
+        context
+
+      :invalid ->
+        recover_completion(tokens, mode)
+    end
+  end
+
+  defp completion_from(tokens, mode) do
     with {:ok, closers} <- completion_closers(tokens, []) do
       position = {1, 0}
       suffix = [{:end_line, position} | Enum.map(closers, &{&1, position})]
       {nodes, []} = declarations(tokens ++ suffix, "completion.spark", nil, [])
-      find_completion(nodes, mode, [])
-    else
-      :invalid -> nil
+      {:ok, find_completion(nodes, mode, [])}
     end
   rescue
-    CompileError -> nil
+    CompileError -> :invalid
   end
+
+  # Synthetic closers can also make a later file-level declaration look nested
+  # when a block above it is missing its end.
+  defp buried_root?(
+         [
+           %Node{
+             name: kind,
+             arguments: [<<initial, _::binary>> | _],
+             column: column,
+             children: children
+           } = node
+           | rest
+         ],
+         parent,
+         root_column
+       )
+       when kind in @root_declarations and initial in ?A..?Z and column <= root_column and
+              (is_list(children) or kind in ["new_type", "enum"]) do
+    (kind != "resource" or parent.name != "resources") || buried_root?(rest, node, root_column)
+  end
+
+  defp buried_root?([node | rest], _parent, root_column),
+    do: buried_root?(rest, node, root_column)
+
+  defp buried_root?([], _parent, _root_column), do: false
+
+  defp recover_completion(tokens, mode) do
+    # The shallowest declaration indentation identifies likely file-level headings
+    # without treating an indented registration or text inside a string as a restart.
+    start = completion_restart([{:end_line, {0, 0}} | tokens], nil)
+
+    with {_indent, tail} <- start,
+         {:ok, context} <- completion_from(tail, mode) do
+      context
+    else
+      _ -> nil
+    end
+  end
+
+  defp completion_restart(
+         [
+           {:end_line, _}
+           | [{kind, {line, indent}}, {<<initial, _::binary>>, {line, _}} | rest] = tail
+         ],
+         restart
+       )
+       when kind in @root_declarations and initial in ?A..?Z do
+    restart =
+      if root_heading?(kind, rest) and (is_nil(restart) or indent <= elem(restart, 0)),
+        do: {indent, tail},
+        else: restart
+
+    completion_restart(rest, restart)
+  end
+
+  defp completion_restart([_ | rest], restart), do: completion_restart(rest, restart)
+  defp completion_restart([], restart), do: restart
+
+  defp root_heading?(kind, _tokens) when kind in ["new_type", "enum"], do: true
+  defp root_heading?("fragment", [{"for", _}, {_scope, _} | rest]), do: block_header?(rest)
+  defp root_heading?(_kind, tokens), do: block_header?(tokens)
+
+  defp block_header?(tokens),
+    do: match?([{word, _} | _] when word in ["do", "{"], skip_lines(tokens))
 
   defp find_completion(nodes, mode, parents) do
     Enum.find_value(nodes, fn node ->
