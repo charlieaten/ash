@@ -45,6 +45,8 @@ edit, including changes you have yet to save. The language server runs `mix ash.
 project, using that project's Spark source globs, extension registrations, and
 bindings. Build project dependencies first so Mix can load Ash and the host
 modules used by the DSL. Use `ashSpark.mixPath` for a custom Mix executable.
+The server runs Mix non-interactively. When Mix cannot find Hex and Hex is
+already installed under `~/.mix/archives`, it retries with that archive path.
 Compiler startup failures appear in the **Ash Spark** output channel.
 
 Parse and lowering errors point to their Spark source lines. The server reports

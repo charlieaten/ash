@@ -47,6 +47,10 @@ function activate(context) {
         }));
       } else if (message.method === "window/logMessage") {
         output.appendLine(message.params.message);
+      } else if (message.method === "window/showMessage") {
+        vscode.window.showWarningMessage(message.params.message, "Show Output").then(action => {
+          if (action === "Show Output") output.show();
+        });
       }
     });
 

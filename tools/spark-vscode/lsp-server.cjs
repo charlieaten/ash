@@ -1,5 +1,5 @@
 const {execFile} = require("node:child_process");
-const {existsSync} = require("node:fs");
+const {existsSync, readdirSync} = require("node:fs");
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
@@ -36,6 +36,28 @@ function schedule(root) {
   project.timeout = setTimeout(() => check(root, project), 300);
 }
 
+async function runMix(root, args, signal) {
+  function execute(env) {
+    const execution = run(mix, args, {cwd: root, env, signal, timeout: 60000});
+    execution.child.stdin?.end();
+    return execution;
+  }
+
+  try {
+    await execute(process.env);
+  } catch (error) {
+    const archives = path.join(os.homedir(), ".mix", "archives");
+    const missingHex = [error.stdout, error.stderr].some(output =>
+      output?.includes("Mix requires the Hex package manager"));
+    if (!missingHex || process.env.MIX_ARCHIVES === archives ||
+        !existsSync(archives) || !readdirSync(archives).some(name => name.startsWith("hex-"))) {
+      throw error;
+    }
+
+    await execute({...process.env, MIX_ARCHIVES: archives});
+  }
+}
+
 async function check(root, project) {
   const revision = project.revision;
   const open = [...documents].filter(([, document]) => document.root === root);
@@ -49,11 +71,10 @@ async function check(root, project) {
     const input = path.join(directory, "buffers.json");
     const buffers = Object.fromEntries(open.map(([, {file, text}]) => [file, text]));
     await fs.writeFile(input, JSON.stringify(buffers));
-    await run(mix, ["ash.spark.diagnostics", "--input", input, "--output", result], {
-      cwd: root,
-      signal: project.controller.signal
-    });
+    await runMix(root, ["ash.spark.diagnostics", "--input", input, "--output", result],
+      project.controller.signal);
     const diagnostics = JSON.parse(await fs.readFile(result, "utf8"));
+    project.failed = false;
 
     if (revision === project.revision && !shutdown) {
       for (const [uri, {file, text}] of open) {
@@ -80,6 +101,10 @@ async function check(root, project) {
       }
       const detail = error.stderr?.trim() || error.message;
       send({method: "window/logMessage", params: {type: 1, message: detail}});
+      if (!project.failed) {
+        project.failed = true;
+        send({method: "window/showMessage", params: {type: 2, message: "Ash Spark could not run compiler diagnostics."}});
+      }
     }
   } finally {
     if (directory) await fs.rm(directory, {recursive: true, force: true});
