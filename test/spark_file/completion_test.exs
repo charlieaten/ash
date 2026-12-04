@@ -405,6 +405,7 @@ defmodule Ash.SparkFile.CompletionTest do
     for expr <- [
           "exists(comments.author, ",
           "exists([:comments, :author], ",
+          "exists(~w(comments author)a, ",
           "comments.exists(author, ",
           "exists(Example.Author, "
         ] do

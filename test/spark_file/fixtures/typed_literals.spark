@@ -70,7 +70,10 @@ Path C:\scratch and "quotes".
         defaults [read]
         create create do
             primary? true
-            accept [balance, checkpoints, path]
+            accept ~w[
+                balance checkpoints
+                path
+            ]a
             validate match(:path, ~r/^\/root\/\d+$/i)
             change set_context(%{"source-key": "typed literals"})
             change {Ash.Resource.Change.SetAttribute, [attribute: :capacity, value: 1_000_000]}
@@ -146,6 +149,10 @@ Second line""")
         calculate ci_constructor, term, expr(ci_string("Føø", :upper))
         calculate ci_raw, term, expr(~i"a\nb\"c")
         calculate ci_label, string, expr(f"#{type(~i"}#Føø"u, :string)}")
+        calculate word_strings, term, expr(~w(left\sright escaped\)delimiter))
+        calculate word_raw, term, expr(~W{raw\sword unmatched[})
+        calculate word_chars, term, expr(~w[a b]c)
+        calculate actor_word_path, atom, expr(actor(~w{profile state}a))
         calculate native_tag,
             SparkExamples.Literals.Tag,
             expr(%SparkExamples.Literals.Tag{name: "native"})

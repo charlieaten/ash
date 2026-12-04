@@ -49,13 +49,18 @@ defmodule Ash.SparkFile.Parser do
     (?<quoted_chars> (?: \\[^\r\n] | [^"\\\r\n] )*+ )
     (?<double_quote> "(?!"")(?&quoted_chars)")
     (?<ci_string_sigil> ~i" (?&quoted_chars) "[A-Za-z]* )
+    (?<word_sigil>
+      ~[wW](?: \( (?: \\[\s\S] | [^)\\] )*+ \)
+             | \[ (?: \\[\s\S] | [^\]\\] )*+ \]
+             | \{ (?: \\[\s\S] | [^}\\] )*+ \} )[A-Za-z0-9]*
+    )
     (?<regex_chars> (?: \\[^\r\n] | [^/\\\r\n] )*+ )
     (?<regex_sigil> ~r/ (?&regex_chars) /[A-Za-z]* )
     (?<template> f"(?:\\[^\r\n]|(?&interpolation)|[^"\\#\r\n]|\#(?!\{))*")
     (?<interpolation> \# (?&braces))
     (?<braces>
       \{ (?: (?&triple_quote) | (?&template) | (?&double_quote) | (?&regex_sigil)
-           | (?&ci_string_sigil) | (?&braces)
+           | (?&ci_string_sigil) | (?&word_sigil) | (?&braces)
            | \#[^\r\n]*+ | (?! f") [^{}"#] )* \}
     )
   )
@@ -71,6 +76,8 @@ defmodule Ash.SparkFile.Parser do
     | """[\s\S]*?(?:"""|\z)
     | (?<![A-Za-z_0-9?!"]):(?:"(?!"")(?:[^"\\\r\n]|\\[^\r\n])*"|[A-Za-z_][A-Za-z_0-9.]*[?!]?|\*)
     | "(?:[^"\\\r\n]|\\[^\r\n])*"
+    | (?&word_sigil)
+    | ~[wW][(\[{]
     | (?&ci_string_sigil)
     | ~i" (?&quoted_chars) \\? (?=\r|\n|\z)
     | (?&regex_sigil)
@@ -371,6 +378,10 @@ defmodule Ash.SparkFile.Parser do
   def expression_target({:symbol, name}), do: {:path, [name]}
   def expression_target({:list, values}), do: expression_target(values)
 
+  def expression_target({:literal, [_ | _] = values}) do
+    if Enum.all?(values, &is_atom/1), do: {:path, Enum.map(values, &Atom.to_string/1)}
+  end
+
   def expression_target([_ | _] = values) do
     path =
       Enum.map(values, fn
@@ -603,6 +614,9 @@ defmodule Ash.SparkFile.Parser do
     do: {[{text, position}], advance(text, position)}
 
   defp tokenize([~s|"""| <> _ = text], position),
+    do: {[{text, position}], advance(text, position)}
+
+  defp tokenize([<<"~", kind, _::binary>> = text], position) when kind in [?w, ?W],
     do: {[{text, position}], advance(text, position)}
 
   defp tokenize([text], {line, column} = position) do
@@ -902,6 +916,10 @@ defmodule Ash.SparkFile.Parser do
       tokens -> declaration_value(tokens, file, key, [])
     end
   end
+
+  defp plain_value([{<<"~", kind, _::binary>> = token, position} | rest], file)
+       when kind in [?w, ?W],
+       do: {Literal.word_sigil!(token, file, position), rest}
 
   defp plain_value([{~s|~i"| <> _ = token, position} | rest], file),
     do: {Literal.ci_string_sigil!(token, file, position), rest}

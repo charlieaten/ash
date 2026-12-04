@@ -1302,6 +1302,39 @@
     "tokens": {
       "patterns": [
         {
+          "name": "string.other.words.ash-spark",
+          "begin": "~[wW]\\(",
+          "end": "\\)[A-Za-z0-9]*",
+          "patterns": [
+            {
+              "match": "\\\\.",
+              "name": "constant.character.escape.ash-spark"
+            }
+          ]
+        },
+        {
+          "name": "string.other.words.ash-spark",
+          "begin": "~[wW]\\[",
+          "end": "\\][A-Za-z0-9]*",
+          "patterns": [
+            {
+              "match": "\\\\.",
+              "name": "constant.character.escape.ash-spark"
+            }
+          ]
+        },
+        {
+          "name": "string.other.words.ash-spark",
+          "begin": "~[wW]\\{",
+          "end": "\\}[A-Za-z0-9]*",
+          "patterns": [
+            {
+              "match": "\\\\.",
+              "name": "constant.character.escape.ash-spark"
+            }
+          ]
+        },
+        {
           "begin": "~r/",
           "end": "/[A-Za-z]*|$",
           "name": "string.regexp.ash-spark",

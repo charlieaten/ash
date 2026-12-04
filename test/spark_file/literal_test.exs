@@ -66,6 +66,9 @@ defmodule Ash.SparkFile.LiteralTest do
         :module_state,
         :tomorrow,
         :native_tag,
+        :word_strings,
+        :word_raw,
+        :word_chars,
         :ci_lower,
         :ci_constructor,
         :ci_raw,
@@ -86,6 +89,9 @@ defmodule Ash.SparkFile.LiteralTest do
     assert record.delay == Duration.new!(day: 1, microsecond: {1000, 6})
     assert record.tomorrow == ~D[2026-12-05]
     assert record.tag == %{__struct__: SparkExamples.Literals.Tag, name: "base"}
+    assert record.word_strings == expr(~w(left\sright escaped\)delimiter))
+    assert record.word_raw == expr(~W{raw\sword unmatched[})
+    assert record.word_chars == expr(~w[a b]c)
     assert record.native_tag == %{__struct__: SparkExamples.Literals.Tag, name: "native"}
     assert record.alternate_tag == %{__struct__: SparkExamples.Literals.Tag, name: "derived"}
     assert Decimal.equal?(record.balance, Decimal.new("10.10"))
@@ -119,10 +125,12 @@ defmodule Ash.SparkFile.LiteralTest do
     assert with_context.context_range == 42
     assert record.literal_state == :archived
     assert record.module_state == :draft
-    actor = %{"state" => :draft, state: :reviewed}
+    actor = %{"state" => :draft, state: :reviewed, profile: %{state: :archived}}
 
-    assert %{actor_state: :reviewed, actor_string_state: :draft} =
-             Ash.load!(record, [:actor_state, :actor_string_state], actor: actor)
+    assert %{actor_state: :reviewed, actor_string_state: :draft, actor_word_path: :archived} =
+             Ash.load!(record, [:actor_state, :actor_string_state, :actor_word_path],
+               actor: actor
+             )
 
     assert record.checkpoints == [{"draft", 1}]
     assert record.external_id == " AbC "
@@ -301,6 +309,29 @@ defmodule Ash.SparkFile.LiteralTest do
                  message: ^message
                }
              ] = Ash.SparkFile.Diagnostics.check([{"ci_string.spark", source}])
+    end
+  end
+
+  test "word-list modifiers, dynamic interpolation, and closers report source errors" do
+    for {literal, message} <- [
+          {"~w[one two]as", "expected word list modifier a, s, or c"},
+          {~S|~w(one #{variable})a|, "word lists require static text"},
+          {"~w{one two", "unclosed word list; expected '}'"}
+        ] do
+      source = """
+      spark 1
+      resource Example.Literal do
+          domain nil
+          actions do
+              create :publish do
+                  accept #{literal}
+              end
+          end
+      end
+      """
+
+      assert [%{file: "words.spark", line: 6, severity: :error, message: ^message}] =
+               Ash.SparkFile.Diagnostics.check([{"words.spark", source}])
     end
   end
 

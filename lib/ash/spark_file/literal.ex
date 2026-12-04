@@ -21,9 +21,60 @@ defmodule Ash.SparkFile.Literal do
   defguard is_constructor(name) when name in @constructors
 
   @regex_sigil ~r/\A((?:\\[^\r\n]|[^\/\\\r\n])*)\/([A-Za-z]*)\z/
-  @unescaped_interpolation ~r/\A(?:\\[^\r\n]|[^\\])*?\#\{/
+  @unescaped_interpolation ~r/\A(?:\\[\s\S]|[^\\])*?\#\{/
 
   @ci_string_sigil ~r/\A((?:\\[^\r\n]|[^"\\\r\n])*)"([A-Za-z]*)\z/
+
+  @word_delimiters %{?( => ")", ?[ => "]", ?{ => "}"}
+
+  def word_sigil!(<<"~", kind, open, body::binary>> = token, file, position) do
+    close = Map.fetch!(@word_delimiters, open)
+    location = {token, position}
+
+    case List.last(:binary.matches(body, close)) do
+      {index, 1} ->
+        <<content::binary-size(index), _close, modifiers::binary>> = body
+
+        if kind == ?w and Regex.match?(@unescaped_interpolation, content),
+          do: Ash.SparkFile.Parser.error!(file, location, "word lists require static text")
+
+        words =
+          content |> String.replace("\\" <> close, close) |> word_list(kind) |> String.split()
+
+        values =
+          case modifiers do
+            "" ->
+              words
+
+            "s" ->
+              words
+
+            "a" ->
+              Enum.map(words, &String.to_atom/1)
+
+            "c" ->
+              Enum.map(words, &String.to_charlist/1)
+
+            _ ->
+              Ash.SparkFile.Parser.error!(
+                file,
+                location,
+                "expected word list modifier a, s, or c"
+              )
+          end
+
+        {:literal, values}
+
+      nil ->
+        Ash.SparkFile.Parser.error!(file, location, "unclosed word list; expected '#{close}'")
+    end
+  rescue
+    error in ArgumentError ->
+      invalid_literal!(file, {token, position}, "word list", Exception.message(error))
+  end
+
+  defp word_list(text, ?w), do: Macro.unescape_string(text)
+  defp word_list(text, ?W), do: text
 
   def ci_string_sigil!(~s|~i"| <> body = token, file, position) do
     case Regex.run(@ci_string_sigil, body, capture: :all_but_first) do

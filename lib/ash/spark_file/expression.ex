@@ -286,6 +286,13 @@ defmodule Ash.SparkFile.Expression do
   defp template_value!({:list, values}, function, context),
     do: Enum.map(values, &template_value!(&1, function, context))
 
+  defp template_value!({:literal, values}, function, context) when is_list(values) do
+    Enum.map(values, fn
+      value when is_atom(value) -> value
+      value -> template_value!({:literal, value}, function, context)
+    end)
+  end
+
   defp template_value!({:call, "implementation", [argument]}, _function, {node, bindings}),
     do: binding!(argument, node, bindings)
 
@@ -463,6 +470,10 @@ defmodule Ash.SparkFile.Expression do
     do: {:unary, :not, {:operator, :in, operand, right}}
 
   defp infix(operator, left, right), do: {:operator, operator, left, right}
+
+  defp term([{<<"~", kind, _::binary>> = token, position} | rest], file, _)
+       when kind in [?w, ?W],
+       do: {Literal.word_sigil!(token, file, position), rest}
 
   defp term([{~s|~i"| <> _ = token, position} | rest], file, _),
     do: {Literal.ci_string_sigil!(token, file, position), rest}

@@ -82,7 +82,11 @@ defmodule Ash.SparkFile do
   declares a public attribute.
 
   Values include strings, numbers, booleans, symbols, module references, lists,
-  tuples, and maps. Triple double quotes delimit multiline strings and
+  tuples, and maps. For word lists, `~w(title body)a` gives symbols and
+  `~w[title body]` gives strings. Word lists can span lines and use parentheses,
+  brackets, or braces. The optional `s`, `a`, and `c` modifiers produce strings,
+  symbols, and lists of character code points. `~W` keeps backslash escapes
+  literal. Triple double quotes delimit multiline strings and
   preserve the characters between the delimiters, including indentation,
   line breaks, backslashes, and `#` characters. Inline options use `name: value`. Continue a declaration
   on the next line after a comma. An identifier path can continue after a dot

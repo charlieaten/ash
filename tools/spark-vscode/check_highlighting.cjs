@@ -221,6 +221,8 @@ resource App.Next do end`;
       '    actions do\n        |\n    end\ncalculate value, term, expr(~r/ end /)'],
     ['    actions do|\ncalculate value, string, expr(f"#{if(is_nil(~r/[#}]/), do: "end", else: "do")}")',
       '    actions do\n        |\n    end\ncalculate value, string, expr(f"#{if(is_nil(~r/[#}]/), do: "end", else: "do")}")'],
+    ["    actions do|\ncalculate values, term, expr(~w[ end ])",
+      "    actions do\n        |\n    end\ncalculate values, term, expr(~w[ end ])"],
     ["    else|", undefined]
   ];
   for (const [sample, expected] of blockCases) {
@@ -558,6 +560,10 @@ resource App.Next do end`;
   expect(literals, '"u', "string.quoted.double.ci", "meta.block");
   expect(literals, '"l', "string.quoted.double.ci", "meta.expression");
   expect(literals, '}#Føø', "string.quoted.double.ci", "meta.interpolation");
+  expect(literals, "                balance checkpoints", "string.other.words", "meta.block");
+  expect(literals, "]a", "string.other.words", "meta.block");
+  expect(literals, String.raw`\)`, "constant.character.escape", "string.other.words");
+  expect(literals, "]c", "string.other.words", "meta.expression");
   expect(literals, "~D[2026-12-04]", "constant.other.temporal", "meta.block");
   expect(literals, "~T[08:30:00]", "constant.other.temporal", "meta.block");
   expect(literals, "~N[2026-12-04 17:30:00]", "constant.other.temporal", "meta.block");
