@@ -170,9 +170,19 @@ defmodule Ash.SparkFile.DeclarationsTest do
     domain = SparkExamples.Declarations.Native
     resource = SparkExamples.Declarations.Native.Post
 
-    assert {:ok, %{status: "published"}} = apply(domain, :publish, [%{title: "Native"}])
+    assert [%Ash.Policy.Policy{description: "Suspended actors cannot use this domain"}] =
+             Ash.Policy.Info.policies(domain)
+
+    assert {:error, %Ash.Error.Forbidden{}} =
+             apply(domain, :publish, [%{title: "Blocked"}, [actor: %{suspended?: true}]])
+
+    assert {:ok, %{status: "published"}} =
+             apply(domain, :publish, [%{title: "Native"}, [actor: %{suspended?: false}]])
 
     query = Ash.Query.for_read(resource, :list)
+
+    assert {:ok, %Ash.Page.Offset{results: []}} =
+             Ash.read(query, page: [limit: 1], authorize?: true, actor: %{suspended?: true})
 
     assert %Ash.Page.Offset{results: [%{title: "Native", secret: %Ash.ForbiddenField{}}]} =
              Ash.read!(query, page: [limit: 1], authorize?: true)

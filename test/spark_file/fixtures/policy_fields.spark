@@ -1,6 +1,14 @@
 spark 1
 domain SparkExamples.Declarations.Native {
     execution { timeout 5000 }
+    policies {
+        policy actor_attribute_equals(
+            suspended?, true
+        ) {
+            description "Suspended actors cannot use this domain"
+            forbid_if always()
+        }
+    }
     resources {
         resource SparkExamples.Declarations.Native.Post {
             define publish, action: publish

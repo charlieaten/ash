@@ -403,6 +403,8 @@ async function main() {
   expect(policyFields, "bypass", "keyword.control", "meta.block");
   expect("policies { policy { authorize_if always() } }", "policy", "keyword.control", "meta.block");
   expect("policies {\n policy # no condition\n { authorize_if always() }\n}", "policy", "keyword.control", "meta.block");
+  expect(policyFields, "suspended?", "variable.other.property", "meta.call");
+  expect(policyFields, "Suspended actors cannot use this domain", "string.quoted.double", "meta.block");
   expect(policyFields, "policy_group", "keyword.control", "meta.block");
   expect(policyFields, "field_policy_bypass", "keyword.control", "meta.block");
   expect(policyFields, "actor_attribute_equals", "support.function", "meta.call");
