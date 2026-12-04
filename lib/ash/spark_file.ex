@@ -119,7 +119,9 @@ defmodule Ash.SparkFile do
   for a symbol key.
 
   Share declarations through a Spark fragment. Attach the fragment under
-  `use_options { fragments [MyApp.SharedFields] }` in a resource.
+  `use_options { fragments [MyApp.SharedFields] }` in a resource. Attached
+  fragments also make their extensions available to the host's sections.
+  Elixir-authored fragments must be compiled when the generator runs.
 
       fragment MyApp.SharedFields for resource {
           attributes {
@@ -206,10 +208,9 @@ defmodule Ash.SparkFile do
     config = %{
       sections: Map.merge(@sections, Keyword.get(opts, :sections, %{})),
       extensions: Keyword.get(opts, :extensions, []),
-      bindings: Keyword.get(opts, :bindings, %{})
+      bindings: Keyword.get(opts, :bindings, %{}),
+      fragment_extensions: %{}
     }
-
-    bindings = config.bindings
 
     declarations =
       Enum.flat_map(sources, fn {file, source} ->
@@ -227,6 +228,12 @@ defmodule Ash.SparkFile do
 
     reject_duplicates!(declarations, &declaration_module!/1, "module")
     {ash_modules, other} = Enum.split_with(declarations, &(&1.name in ["resource", "domain"]))
+    {fragment_nodes, other} = Enum.split_with(other, &(&1.name == "fragment"))
+    fragments = Enum.map(fragment_nodes, &emit_fragment(&1, config))
+
+    fragment_extensions = Map.new(fragments, &{&1.module, {&1.scope, &1.extensions}})
+    config = %{config | fragment_extensions: fragment_extensions}
+
     {resource_nodes, domains} = Enum.split_with(ash_modules, &(&1.name == "resource"))
     resources = Enum.map(resource_nodes, &emit_resource(&1, config))
 
@@ -239,10 +246,7 @@ defmodule Ash.SparkFile do
     declared_domains = Map.new(domains, &{declaration_module!(&1), &1})
     domain_names = Enum.uniq(Map.keys(memberships) ++ Map.keys(declared_domains))
 
-    {fragments, other} = Enum.split_with(other, &(&1.name == "fragment"))
-
-    {domain_fragments, early_fragments} =
-      Enum.split_with(fragments, &match?(%Node{arguments: [_, _, "domain"]}, &1))
+    {domain_fragments, early_fragments} = Enum.split_with(fragments, &(&1.scope == :domain))
 
     {types, other} =
       Enum.split_with(
@@ -255,17 +259,17 @@ defmodule Ash.SparkFile do
     {embedded, persisted} = Enum.split_with(resources, & &1.embedded?)
 
     early_modules =
-      Enum.map(types, &{&1, emit_named_type(&1, bindings)}) ++
-        Enum.map(early_fragments, &{&1, emit_fragment(&1, config)}) ++
-        Enum.map(supporting, &{&1, emit_other(&1, bindings)}) ++
+      Enum.map(types, &{&1, emit_named_type(&1, config)}) ++
+        Enum.map(early_fragments, &{&1.node, &1.form}) ++
+        Enum.map(supporting, &{&1, emit_other(&1, config)}) ++
         Enum.map(embedded, &{&1.node, &1.form})
 
-    reactor_modules = Enum.map(reactors, &{&1, emit_other(&1, bindings)})
+    reactor_modules = Enum.map(reactors, &{&1, emit_other(&1, config)})
 
     modules =
       order_modules(early_modules, &compile_dependencies/2, :types) ++
         Enum.map(persisted, & &1.form) ++
-        Enum.map(domain_fragments, &emit_fragment(&1, config)) ++
+        Enum.map(domain_fragments, & &1.form) ++
         Enum.map(Enum.sort(domain_names), fn name ->
           emit_domain(
             name,
@@ -373,15 +377,24 @@ defmodule Ash.SparkFile do
     {options, statements, extensions} =
       emit_sections(scope, declaration.children, config, of: host)
 
-    block(:defmodule, [declaration_module!(declaration)], [
-      use(Spark.Dsl.Fragment, options, extensions) | statements
-    ])
+    module = declaration_module!(declaration)
+    options = with_extensions(options, extensions)
+
+    form = block(:defmodule, [module], [use(Spark.Dsl.Fragment, options, []) | statements])
+
+    %{
+      node: declaration,
+      module: module,
+      scope: scope,
+      form: form,
+      extensions: Declarations.extensions(scope, options)
+    }
   end
 
-  defp emit_named_type(%Node{name: "typed_struct"} = node, bindings),
-    do: emit_other(node, bindings)
+  defp emit_named_type(%Node{name: "typed_struct"} = node, config),
+    do: emit_other(node, config)
 
-  defp emit_named_type(node, bindings), do: emit_type(node, bindings)
+  defp emit_named_type(node, config), do: emit_type(node, config.bindings)
 
   defp order_modules(modules, dependencies_for, kind) do
     names = MapSet.new(modules, fn {node, _form} -> declaration_module!(node) end)
@@ -477,11 +490,13 @@ defmodule Ash.SparkFile do
     block(:defmodule, [declaration_module!(node)], [use(module, options, [])])
   end
 
-  defp emit_other(declaration, bindings) do
+  defp emit_other(declaration, config) do
     {scope, module} = Map.fetch!(@other_declarations, declaration.name)
-    scope_block = %{declaration | arguments: []}
-    {options, statements} = Declarations.emit(scope, scope_block, bindings)
-    block(:defmodule, [declaration_module!(declaration)], [use(module, options, []) | statements])
+    {options, statements, extensions} = emit_sections(scope, declaration.children, config, [])
+
+    block(:defmodule, [declaration_module!(declaration)], [
+      use(module, options, extensions) | statements
+    ])
   end
 
   defp emit_domain(name, declaration, resources, config) do
@@ -581,9 +596,8 @@ defmodule Ash.SparkFile do
       Declarations.emit(
         scope,
         %Node{arguments: [], children: declarations},
-        config.bindings,
-        options,
-        Keyword.get(config.extensions, scope, [])
+        config,
+        options
       )
 
     {extensions, custom_body} =
@@ -600,10 +614,12 @@ defmodule Ash.SparkFile do
     call(:use, if(options == [], do: [module], else: [module, options]))
   end
 
-  defp use(module, options, extensions) do
-    options = Keyword.update(options, :extensions, extensions, &Enum.uniq(&1 ++ extensions))
-    call(:use, [module, options])
-  end
+  defp use(module, options, extensions), do: use(module, with_extensions(options, extensions), [])
+
+  defp with_extensions(options, []), do: options
+
+  defp with_extensions(options, extensions),
+    do: Keyword.update(options, :extensions, extensions, &Enum.uniq(&1 ++ extensions))
 
   defp reject_duplicates!(nodes, key, description) do
     Enum.reduce(nodes, MapSet.new(), fn node, seen ->

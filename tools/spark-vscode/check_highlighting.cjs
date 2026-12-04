@@ -55,6 +55,8 @@ async function main() {
 
   const extensionFragments = fs.readFileSync(path.join(fixtures, "extension_fragments.spark"), "utf8");
 
+  const inheritedExtensions = fs.readFileSync(path.join(fixtures, "inherited_extensions.spark"), "utf8");
+
   let checks = 0;
 
   function tokenize(source) {
@@ -342,8 +344,12 @@ async function main() {
   expect(extensionFragments, "ranking", "entity.name.section", "meta.block");
   expect(extensionFragments, "threshold", "variable.parameter.option", "meta.block");
 
+  expect(inheritedExtensions, "ranking_labels", "entity.name.section", "meta.block");
+  expect(inheritedExtensions, "featured", "variable.parameter.option", "meta.block");
+  expect(inheritedExtensions, "Ash.SparkFile.DeclarationsTest.ExternalRankingFragment", "support.type", "meta.list");
+
   for (const fixture of [
-    commentLike, literals, embeddedTypes, temporal, reactor, policyFields, interfaces, tenants, externalDomain, tags, extensionFragments,
+    commentLike, literals, embeddedTypes, temporal, reactor, policyFields, interfaces, tenants, externalDomain, tags, extensionFragments, inheritedExtensions,
   ]) {
     assert.equal(tokenize(fixture).ruleStack.depth, 1, "Expected fixture to finish at the root scope");
     checks++;

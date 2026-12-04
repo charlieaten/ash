@@ -27,11 +27,11 @@ defmodule Ash.SparkFile.Declarations do
     reactor: Reactor
   }
 
-  def emit(scope, node, bindings, options \\ [], available \\ [])
-
-  def emit(scope, %Node{arguments: [], children: declarations}, bindings, options, available)
+  def emit(scope, %Node{arguments: [], children: declarations}, config, options)
       when is_list(declarations) do
     host = Map.fetch!(@hosts, scope)
+    bindings = config.bindings
+    available = Keyword.get(config.extensions, scope, [])
     {use_options, sections} = Enum.split_with(declarations, &(&1.name == "use_options"))
 
     sections =
@@ -49,14 +49,16 @@ defmodule Ash.SparkFile.Declarations do
           error!(node, "expected a use_options block")
       end)
 
+    inherited = fragment_extensions(scope, host, options, config.fragment_extensions)
+
     Enum.map_reduce(sections, options, fn declaration, options ->
-      options = enable_section!(scope, host, options, available, declaration)
+      options = enable_section!(scope, host, options, available, inherited, declaration)
       {emit_node(declaration, bindings), options}
     end)
     |> then(fn {body, options} -> {options, body} end)
   end
 
-  def emit(_scope, node, _bindings, _options, _available),
+  def emit(_scope, node, _config, _options),
     do: error!(node, "expected a dsl block")
 
   def type_options!(%Node{children: children} = declaration, required, keys, bindings) do
@@ -107,8 +109,8 @@ defmodule Ash.SparkFile.Declarations do
     end
   end
 
-  defp enable_section!(scope, host, options, available, node) do
-    extensions = active_extensions(scope, host, options)
+  defp enable_section!(scope, host, options, available, inherited, node) do
+    extensions = Enum.uniq(active_extensions(scope, host, options) ++ inherited)
 
     if section_available?(extensions, node.name) do
       options
@@ -140,6 +142,38 @@ defmodule Ash.SparkFile.Declarations do
       end
     end
   end
+
+  def extensions(scope, options),
+    do: active_extensions(scope, Map.fetch!(@hosts, scope), options)
+
+  defp fragment_extensions(scope, host, options, known) do
+    if Keyword.has_key?(options, :of) do
+      []
+    else
+      options
+      |> Keyword.get(:fragments)
+      |> List.wrap()
+      |> Enum.flat_map(fn module ->
+        case Map.fetch(known, module) do
+          {:ok, {^scope, extensions}} -> extensions
+          {:ok, _other_scope} -> []
+          :error -> loaded_fragment_extensions(module, host)
+        end
+      end)
+      |> Enum.uniq()
+    end
+  end
+
+  defp loaded_fragment_extensions(module, host) when is_atom(module) do
+    if Code.ensure_loaded?(module) && function_exported?(module, :extensions, 0) &&
+         function_exported?(module, :opts, 0) && module.opts()[:of] == host do
+      Enum.flat_map(module.extensions(), &[&1 | &1.add_extensions()])
+    else
+      []
+    end
+  end
+
+  defp loaded_fragment_extensions(_module, _host), do: []
 
   defp active_extensions(scope, host, options) do
     defaults = host.default_extension_kinds()

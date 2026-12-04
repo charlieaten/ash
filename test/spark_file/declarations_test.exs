@@ -19,7 +19,20 @@ defmodule Ash.SparkFile.DeclarationsTest do
       schema: [threshold: [type: :non_neg_integer, required: true]]
     }
 
-    use Spark.Dsl.Extension, sections: [@ranking]
+    @ranking_labels %Spark.Dsl.Section{
+      name: :ranking_labels,
+      schema: [featured: [type: :string, required: true]]
+    }
+
+    use Spark.Dsl.Extension, sections: [@ranking, @ranking_labels]
+  end
+
+  defmodule ExternalRankingFragment do
+    use Spark.Dsl.Fragment, of: Ash.Resource, extensions: [RankingOptions]
+
+    ranking do
+      threshold(20)
+    end
   end
 
   test "schema discovery uses explicitly selected extensions before lowering any sections" do
@@ -111,6 +124,32 @@ defmodule Ash.SparkFile.DeclarationsTest do
     assert RankingOptions in Spark.extensions(resource)
     assert Spark.Dsl.Extension.get_opt(domain, [:ranking], :threshold) == 20
     assert Spark.Dsl.Extension.get_opt(resource, [:ranking], :threshold) == 12
+  end
+
+  test "consumers can declare sections supplied by attached fragments" do
+    fixture = Path.join([__DIR__, "fixtures", "inherited_extensions.spark"])
+
+    modules =
+      [{fixture, File.read!(fixture)}]
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string("generated_inherited_extensions.ex")
+
+    on_exit(fn ->
+      Enum.each(modules, fn {module, _binary} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    for {module, label, threshold} <- [
+          {SparkExamples.FragmentInheritance.LocalPost, "Local feature", 10},
+          {SparkExamples.FragmentInheritance.ExternalPost, "External feature", 20},
+          {SparkExamples.FragmentInheritance, "Domain feature", 30}
+        ] do
+      assert RankingOptions in Spark.extensions(module)
+      assert Spark.Dsl.Extension.get_opt(module, [:ranking_labels], :featured) == label
+      assert Spark.Dsl.Extension.get_opt(module, [:ranking], :threshold) == threshold
+    end
   end
 
   test "native Ash forms and Spark shorthands can share one resource" do

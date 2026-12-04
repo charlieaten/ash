@@ -1,0 +1,34 @@
+spark 1
+
+domain SparkExamples.FragmentInheritance {
+    use_options { fragments [SparkExamples.FragmentInheritance.DomainRanking] }
+    ranking_labels { featured "Domain feature" }
+}
+
+resource SparkExamples.FragmentInheritance.LocalPost {
+    domain SparkExamples.FragmentInheritance
+    storage ets
+    use_options { fragments [SparkExamples.FragmentInheritance.Ranking] }
+    ranking_labels { featured "Local feature" }
+    attributes { id uuid primary_key }
+    actions { defaults [read] }
+}
+
+resource SparkExamples.FragmentInheritance.ExternalPost {
+    domain SparkExamples.FragmentInheritance
+    storage ets
+    use_options { fragments [Ash.SparkFile.DeclarationsTest.ExternalRankingFragment] }
+    ranking_labels { featured "External feature" }
+    attributes { id uuid primary_key }
+    actions { defaults [read] }
+}
+
+fragment SparkExamples.FragmentInheritance.Ranking for resource {
+    use_options { extensions [Ash.SparkFile.DeclarationsTest.RankingOptions] }
+    ranking { threshold 10 }
+}
+
+fragment SparkExamples.FragmentInheritance.DomainRanking for domain {
+    use_options { extensions [Ash.SparkFile.DeclarationsTest.RankingOptions] }
+    ranking { threshold 30 }
+}
