@@ -24,6 +24,9 @@ defmodule Ash.SparkFile.LiteralTest do
              Ash.TypedStruct.Info.field(SparkExamples.Literals.Tag, :name)
 
     resource = SparkExamples.Literals.Entry
+    changeset = Ash.Changeset.for_create(resource, :create, %{})
+    assert changeset.context["source-key"] == "typed literals"
+
     assert {:error, %Ash.Error.Invalid{}} = Ash.create(resource, %{balance: "-1.00"})
 
     assert {:error, %Ash.Error.Invalid{}} =
@@ -61,6 +64,7 @@ defmodule Ash.SparkFile.LiteralTest do
     assert record.enabled_flag
     assert record.checkpoints == [{"draft", 1}]
     assert record.external_id == " AbC "
+    assert record.extra["external-id"] == "string key"
     assert record.canonical_id == "abc"
     assert_in_delta record.rounded, 0.025, 0.00001
     assert record.extra[-1] == "negative"

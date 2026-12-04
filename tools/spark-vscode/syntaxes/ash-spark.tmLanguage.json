@@ -345,13 +345,22 @@
           "name": "comment.line.number-sign.ash-spark"
         },
         {
+          "name": "variable.parameter.option.ash-spark",
+          "begin": "\"(?=(?:[^\"\\\\]|\\\\.)*\"(?::|[ \\t]+:(?=[ \\t#]|$)))",
+          "end": "\"",
+          "patterns": [
+            {
+              "include": "#string-escape"
+            }
+          ]
+        },
+        {
           "name": "string.quoted.double.ash-spark",
           "begin": "\"",
           "end": "\"|$",
           "patterns": [
             {
-              "match": "\\\\(?:[\"\\\\/bfnrt]|u[0-9a-fA-F]{4})",
-              "name": "constant.character.escape.ash-spark"
+              "include": "#string-escape"
             }
           ]
         },
@@ -361,17 +370,20 @@
           "end": "\"|$",
           "patterns": [
             {
-              "match": "\\\\(?:[\"\\\\/bfnrt]|u[0-9a-fA-F]{4})",
-              "name": "constant.character.escape.ash-spark"
+              "include": "#string-escape"
             }
           ]
         }
       ]
     },
+    "string-escape": {
+      "match": "\\\\(?:[\"\\\\/bfnrt]|u[0-9a-fA-F]{4})",
+      "name": "constant.character.escape.ash-spark"
+    },
     "tokens": {
       "patterns": [
         {
-          "match": "\\b[A-Za-z_][A-Za-z_0-9]*[?!]?(?=:|[ \\t]+:[ \\t]+)",
+          "match": "\\b[A-Za-z_][A-Za-z_0-9]*[?!]?(?=:|[ \\t]+:(?=[ \\t#]|$))",
           "name": "variable.parameter.option.ash-spark"
         },
         {

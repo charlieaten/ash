@@ -37,13 +37,19 @@ resource SparkExamples.Literals.Entry
             default: [("draft", 1)]
         attribute extra, map, default: % {
             :"external-id" => " AbC ",
+            "external-id": "string key",
             -1 => "negative",
             date("2026-12-04") => "scheduled",
             mode: [:"with space", :*, :app.mode],
         }
     }
     actions {
-        defaults [read, create: [balance, checkpoints]]
+        defaults [read]
+        create create {
+            primary? true
+            accept [balance, checkpoints]
+            change set_context(%{"source-key": "typed literals"})
+        }
     }
     calculations {
         calculate total, decimal, expr(balance + decimal("0.20"))

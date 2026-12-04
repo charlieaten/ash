@@ -296,6 +296,9 @@ defmodule Ash.SparkFile.Declarations do
   defp call_arg!({:entry, key, value}, node, bindings),
     do: {call_arg!(key, node, bindings), call_arg!(value, node, bindings)}
 
+  defp call_arg!({:option, {:string, key}, value}, node, bindings),
+    do: {key, call_arg!(value, node, bindings)}
+
   defp call_arg!({:option, name, value}, node, bindings),
     do: {identifier!(node, name), call_arg!(value, node, bindings)}
 

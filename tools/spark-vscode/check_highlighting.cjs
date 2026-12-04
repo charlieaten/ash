@@ -185,6 +185,16 @@ async function main() {
   expect("expr(enabled!=true)", "!=", "keyword.operator", "meta.call");
   expect("expr(review.required!(title, %{name: :title}))", "required!", "support.function", "meta.call");
   expect(literals, "external-id", "constant.other.symbol", "meta.map");
+  expect(literals, "external-id", "variable.parameter.option", "meta.map");
+  expect(literals, "source-key", "variable.parameter.option", "meta.map");
+  expect(String.raw`expr(%{"escaped\"key": true})`, String.raw`\"`,
+    "constant.character.escape", "variable.parameter.option");
+  expect('expr(%{"score": points, "note" => "plain string"})',
+    "score", "variable.parameter.option", "meta.map");
+  expect('expr(%{"score": points, "note" => "plain string"})',
+    "plain string", "string.quoted.double", "meta.map");
+  expect('attribute data, map, default: %{"key" : # continue on the next line\n value}',
+    "key", "variable.parameter.option", "meta.map");
   expect(literals, "alternate_tag", "variable.other.property", "meta.block");
   expect(literals, "# Keep the decimal type on its own line.", "comment.line.number-sign");
 

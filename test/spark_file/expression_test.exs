@@ -36,7 +36,7 @@ defmodule Ash.SparkFile.ExpressionTest do
               calculate adjusted, integer, expr(fragment(implementation("scores:increment"), points))
               calculate boosted, integer, expr(fragment(implementation("scores:boost"), points))
               calculate threshold, integer, expr(lazy(implementation("scores:threshold")))
-              calculate value_map, map, expr(%{"score" => points, label: band})
+              calculate value_map, map, expr(%{"score": points, :"score" => points + 1, label: band})
               calculate score_from_map, integer, expr(value_map["score"])
               calculate scale, integer, expr(points * arg.factor) {
                   argument factor, integer
@@ -71,7 +71,7 @@ defmodule Ash.SparkFile.ExpressionTest do
     assert high.adjusted == 11
     assert high.threshold == 10
     assert high.boosted == 15
-    assert high.value_map == %{"score" => 10, label: "high"}
+    assert high.value_map == %{"score" => 10, score: 11, label: "high"}
     assert high.score_from_map == 10
     assert middle.doubled == 6
     assert middle.parent_doubled == 20

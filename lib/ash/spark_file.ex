@@ -105,8 +105,9 @@ defmodule Ash.SparkFile do
   Other constructors include `time`, `naive_datetime`, `utc_datetime`,
   `ci_string`, `regex`, and `struct(ModuleName, %{fields})`. Timestamps use
   ISO 8601 strings, with an explicit offset for `utc_datetime`. Quote a
-  decimal to keep its exact precision. Use quoted symbols such as
-  `:"external-id"` and `=>` for map keys that are more than a bare option name.
+  decimal to keep its exact precision. In maps, `"external-id": value` and
+  `"external-id" => value` use a string key. Use `:"external-id" => value`
+  for a symbol key.
 
   Share declarations through a Spark fragment. Attach the fragment under
   `use_options { fragments [MyApp.SharedFields] }` in a resource.

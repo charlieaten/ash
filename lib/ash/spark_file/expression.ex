@@ -144,6 +144,7 @@ defmodule Ash.SparkFile.Expression do
   defp emit({:tuple, values}, context), do: {:{}, [], Enum.map(values, &emit(&1, context))}
 
   defp emit({:map, entries}, context), do: {:%{}, [], Enum.map(entries, &emit(&1, context))}
+  defp emit({:option, {:string, key}, value}, context), do: {key, emit(value, context)}
   defp emit({:option, key, value}, context), do: {String.to_atom(key), emit(value, context)}
   defp emit({:entry, key, value}, context), do: {emit(key, context), emit(value, context)}
   defp emit({:literal, value}, _), do: value
@@ -205,7 +206,7 @@ defmodule Ash.SparkFile.Expression do
     else
       options =
         Enum.map(options, fn
-          {:option, _, _} = entry -> emit(entry, context)
+          {:option, key, _} = entry when is_binary(key) -> emit(entry, context)
           _ -> error!(node, "expected a named option")
         end)
 
@@ -251,6 +252,12 @@ defmodule Ash.SparkFile.Expression do
       [{_, location} | _] -> Parser.error!(file, location, "expected ',' or '#{close}'")
       [] -> Parser.error!(file, line, "expected '#{close}'")
     end
+  end
+
+  defp argument([{"\"" <> _ = key, key_line}, {":", _} | rest], file, line) do
+    {{:literal, key}, []} = term([{key, key_line}], file, key_line)
+    {value, rest} = expression(rest, file, line, 1)
+    {{:option, {:string, key}, value}, rest}
   end
 
   defp argument([{key, _}, {":", _} | rest], file, line) when is_binary(key) do
