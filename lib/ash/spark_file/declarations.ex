@@ -301,20 +301,80 @@ defmodule Ash.SparkFile.Declarations do
   def section_entities(section, path, extensions),
     do: section.entities ++ patched_entities(extensions, section, path)
 
-  def completion_extensions(scope, registered) do
+  def completion_extensions(scope, registered, roots, project, bindings) do
     with {:ok, host} <- Map.fetch(@hosts, scope) do
+      options = Enum.map(roots, &completion_options(&1, host, bindings))
+      extra = Enum.flat_map(options, &configured_extensions(host, &1))
+      attachments = Enum.flat_map(options, &List.wrap(&1[:fragments]))
+
+      inherited =
+        if attachments == [] do
+          []
+        else
+          known = completion_fragments(scope, host, project, bindings)
+          fragments = expand_fragments(attachments, scope, known)
+          inherited_extensions(scope, fragments, known)
+        end
+
       candidates =
         active_extensions(scope, host, []) ++
           Enum.map(Map.get(@implicit_extensions, scope, []), &elem(&1, 0)) ++
           List.wrap(Graphql.extension(scope)) ++ Keyword.get(registered, scope, [])
 
-      candidates
-      |> Enum.filter(&extension_module?/1)
-      |> Enum.flat_map(&[&1 | &1.add_extensions()])
-      |> Enum.uniq()
+      available =
+        candidates
+        |> Enum.filter(&extension_module?/1)
+        |> Enum.flat_map(&[&1 | &1.add_extensions()])
+
+      Enum.uniq(Enum.filter(extra ++ inherited ++ available, &extension_module?/1))
     else
       :error -> []
     end
+  end
+
+  defp completion_fragments(scope, host, project, bindings) do
+    for %Node{name: "fragment", arguments: [name, "for", target]} = node <- project,
+        is_binary(name) and target == Atom.to_string(scope),
+        into: %{} do
+      options = completion_options(node, host, bindings)
+
+      {Module.concat([name]),
+       %{
+         scope: scope,
+         attachments: List.wrap(options[:fragments]),
+         extensions: configured_extensions(host, options)
+       }}
+    end
+  end
+
+  defp completion_options(%Node{children: children}, host, bindings) when is_list(children) do
+    completion_options(children, host, bindings, [])
+  end
+
+  defp completion_options(_node, _host, _bindings), do: []
+
+  defp completion_options(children, host, bindings, options) do
+    Enum.reduce(children, options, fn
+      %Node{name: "dsl", children: nested}, options when is_list(nested) ->
+        completion_options(nested, host, bindings, options)
+
+      %Node{name: "use_options"} = node, options ->
+        node = inline_section_options(node)
+
+        Enum.reduce(List.wrap(node.children), options, fn child, options ->
+          completion_option(child, host, bindings, options)
+        end)
+
+      _, options ->
+        options
+    end)
+  end
+
+  defp completion_option(child, host, bindings, options) do
+    {key, value} = use_option!(child, host, bindings)
+    put_option!(options, key, value, host, child)
+  rescue
+    CompileError -> options
   end
 
   defp expand_fragments(fragments, scope, known) do

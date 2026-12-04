@@ -20,7 +20,7 @@ defmodule Ash.SparkFile.Completion do
 
   @type_kind 22
 
-  def items(prefix, extensions \\ [], bindings \\ %{}, sources \\ fn -> [] end) do
+  def items(prefix, extensions \\ [], bindings \\ %{}, sources \\ fn -> [] end, document \\ nil) do
     case Parser.completion_context(prefix) do
       {:binding, spelling} ->
         binding_items(bindings, spelling)
@@ -29,12 +29,13 @@ defmodule Ash.SparkFile.Completion do
         Enum.map(Map.keys(@scopes) ++ ~w(spark fragment), &item(&1, 9, &1 <> " "))
 
       {{:expression, segments}, [root | path]} ->
-        Fields.items(root, path, segments, sources, extensions)
+        Fields.items(root, path, segments, sources, extensions, bindings)
 
       {mode, [root | path]} ->
         {scope, path} = {scope(root), Enum.reject(path, &(&1.name == "dsl"))}
-        extensions = Declarations.completion_extensions(scope, extensions)
-        container = root_container(extensions, scope)
+
+        container =
+          declaration_container(scope, root, path, extensions, bindings, sources, document)
 
         container
         |> path_items(path, mode)
@@ -46,6 +47,30 @@ defmodule Ash.SparkFile.Completion do
       _ ->
         []
     end
+  end
+
+  defp declaration_container(scope, root, path, extensions, bindings, sources, document) do
+    document_nodes = if document, do: Parser.project_declarations([document]), else: []
+    roots = [root | matching_declarations(root, document_nodes)]
+
+    available =
+      Declarations.completion_extensions(scope, extensions, roots, document_nodes, bindings)
+
+    container = root_container(available, scope)
+
+    if Enum.any?(roots, &(Parser.resource_fragments(&1) != [])) or
+         containers(container, path) == [] do
+      project = Parser.project_declarations(sources.())
+      roots = roots ++ matching_declarations(root, project)
+      available = Declarations.completion_extensions(scope, extensions, roots, project, bindings)
+      root_container(available, scope)
+    else
+      container
+    end
+  end
+
+  defp matching_declarations(root, nodes) do
+    Enum.filter(nodes, &(&1.name == root.name and &1.arguments == root.arguments))
   end
 
   defp expand_project_names(items, prefix, root, sources) do

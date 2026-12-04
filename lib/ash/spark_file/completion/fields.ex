@@ -13,10 +13,10 @@ defmodule Ash.SparkFile.Completion.Fields do
 
   @actions ~w(read create update destroy action)
 
-  def items(root, path, segments, sources, registered_extensions) do
+  def items(root, path, segments, sources, registered_extensions, bindings) do
     case List.last(segments) do
       {:argument, spelling} -> argument_items(root, path, sources, spelling)
-      _ -> field_items(root, path, segments, sources, registered_extensions)
+      _ -> field_items(root, path, segments, sources, registered_extensions, bindings)
     end
   end
 
@@ -92,16 +92,26 @@ defmodule Ash.SparkFile.Completion.Fields do
 
   defp argument_item(name, insert), do: %{label: name, kind: 6, insertText: insert}
 
-  defp field_items(root, path, segments, sources, registered_extensions) do
+  defp field_items(root, path, segments, sources, registered_extensions, bindings) do
     with {:ok, module} <- resource_name(root),
          {:ok, segments} <- expression_scope(path, segments) do
+      project = Parser.project_declarations(sources.())
+
       modules =
-        for node <- Parser.project_declarations(sources.()),
+        for node <- [root | project],
             {:ok, name} <- [resource_name(node)],
             into: %{module => root},
             do: {name, node}
 
-      extensions = Declarations.completion_extensions(:resource, registered_extensions)
+      extensions =
+        Declarations.completion_extensions(
+          :resource,
+          registered_extensions,
+          Map.values(modules),
+          project,
+          bindings
+        )
+
       fields = fields_at([module], segments, modules, field_schemas(extensions))
 
       for name <- fields |> Map.keys() |> Enum.sort(),

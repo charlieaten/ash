@@ -7,6 +7,94 @@ defmodule Ash.SparkFile.CompletionTest do
 
   alias Ash.SparkFile.Completion
 
+  defmodule LocalExtension do
+    @section %Spark.Dsl.Section{name: :ranking, schema: [threshold: [type: :integer]]}
+    @attribute Ash.Resource.Dsl.sections()
+               |> Enum.find(&(&1.name == :attributes))
+               |> Map.fetch!(:entities)
+               |> Enum.find(&(&1.name == :attribute))
+    @patch %Spark.Dsl.Patch.AddEntity{
+      section_path: [:attributes],
+      entity: %{@attribute | name: :ranking_field}
+    }
+
+    use Spark.Dsl.Extension, sections: [@section], dsl_patches: [@patch]
+  end
+
+  defmodule CompiledFragment do
+    use Spark.Dsl.Fragment, of: Ash.Resource, extensions: [LocalExtension]
+  end
+
+  test "completion sees extensions selected by the current declaration" do
+    prefix = """
+    spark 1
+    resource Example.Post do
+        use_options extensions: [#{inspect(LocalExtension)}]
+    """
+
+    assert "ranking" in labels(prefix <> "    ")
+    assert "threshold" in labels(prefix <> "    ranking do\n        ")
+    assert "ranking_field" in labels(prefix <> "    attributes do\n        ")
+    refute "ranking" in labels("spark 1\nresource Example.Other do\n    ")
+  end
+
+  test "completion follows extension selections through fragments and later options" do
+    source = """
+    spark 1
+    fragment Example.RankSettings for resource do
+        use_options do extensions [#{inspect(LocalExtension)}] end
+    end
+    fragment Example.Local for resource do
+        use_options fragments: [Example.RankSettings]
+    end
+    resource Example.Post do
+        ranking do threshold 10 end
+        use_options fragments: [Example.Local]
+    end
+    """
+
+    prefix = """
+    spark 1
+    resource Example.Post do
+        ranking do
+    """
+
+    assert "threshold" in (Completion.items(prefix <> "        ", [], %{}, fn -> [source] end)
+                           |> Enum.map(& &1.label))
+
+    for fragment <- ["Example.Local", inspect(CompiledFragment)] do
+      prefix = "spark 1\nresource Example.Post do\n    use_options fragments: [#{fragment}]\n    "
+
+      assert "ranking" in (Completion.items(prefix, [], %{}, fn -> [source] end)
+                           |> Enum.map(& &1.label))
+    end
+  end
+
+  test "top-level suggestions see later use options in the current editor buffer" do
+    prefix = "spark 1\nresource Example.Post do\n    "
+
+    document = prefix <> "use_options extensions: [#{inspect(LocalExtension)}]\nend"
+    sources = fn -> flunk("The current editor buffer has the needed extension options") end
+
+    assert "ranking" in Enum.map(Completion.items(prefix, [], %{}, sources, document), & &1.label)
+  end
+
+  test "fields from locally selected extensions complete inside expressions" do
+    source = """
+    spark 1
+    resource Example.Post do
+        use_options extensions: [#{inspect(LocalExtension)}]
+        attributes do
+            ranking_field :rank, :integer
+        end
+        actions do
+            read :list do
+                filter expr(
+    """
+
+    assert ["rank"] == labels(source)
+  end
+
   test "suggests the declarations in an unfinished core DSL block" do
     assert "resource" in labels("spark 1\n")
     assert "attributes" in labels("spark 1\nresource Example.Post do\n")

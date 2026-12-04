@@ -63,15 +63,7 @@ defmodule Mix.Tasks.Compile.AshSpark do
 
   @doc false
   def source_contents(extra_paths, buffer_file) do
-    buffers =
-      if buffer_file do
-        buffer_file
-        |> File.read!()
-        |> Jason.decode!()
-        |> Map.new(fn {file, contents} -> {Path.expand(file), contents} end)
-      else
-        %{}
-      end
+    buffers = read_buffers(buffer_file)
 
     (sources() ++ extra_paths ++ Map.keys(buffers))
     |> Enum.map(&Path.expand/1)
@@ -81,6 +73,16 @@ defmodule Mix.Tasks.Compile.AshSpark do
       Path.extname(file) == ".spark" && (Map.has_key?(buffers, file) || File.regular?(file))
     end)
     |> Enum.map(fn file -> {file, Map.get_lazy(buffers, file, fn -> File.read!(file) end)} end)
+  end
+
+  @doc false
+  def read_buffers(nil), do: %{}
+
+  def read_buffers(buffer_file) do
+    buffer_file
+    |> File.read!()
+    |> Jason.decode!()
+    |> Map.new(fn {file, contents} -> {Path.expand(file), contents} end)
   end
 
   defp sources(options) do

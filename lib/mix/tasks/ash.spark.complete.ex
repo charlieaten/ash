@@ -18,10 +18,26 @@ defmodule Mix.Tasks.Ash.Spark.Complete do
     prefix = opts |> Keyword.fetch!(:input) |> File.read!()
     config = Mix.Tasks.Ash.Spark.Generate.compiler_options()
 
+    buffers = Mix.Tasks.Compile.AshSpark.read_buffers(opts[:buffers])
+
+    document =
+      case Enum.filter(Map.values(buffers), &String.starts_with?(&1, prefix)) do
+        [contents] -> contents
+        _ -> nil
+      end
+
+    project_sources = fn ->
+      [] |> Mix.Tasks.Compile.AshSpark.source_contents(opts[:buffers]) |> Enum.map(&elem(&1, 1))
+    end
+
     suggestions =
-      Ash.SparkFile.Completion.items(prefix, config[:extensions], config[:bindings], fn ->
-        [] |> Mix.Tasks.Compile.AshSpark.source_contents(opts[:buffers]) |> Enum.map(&elem(&1, 1))
-      end)
+      Ash.SparkFile.Completion.items(
+        prefix,
+        config[:extensions],
+        config[:bindings],
+        project_sources,
+        document
+      )
 
     File.write!(Keyword.fetch!(opts, :output), Jason.encode!(suggestions))
   end

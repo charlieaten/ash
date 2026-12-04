@@ -33,7 +33,8 @@ defmodule Ash.SparkFile.Literal do
 
     case List.last(:binary.matches(body, close)) do
       {index, 1} ->
-        <<content::binary-size(index), _close, modifiers::binary>> = body
+        content = binary_part(body, 0, index)
+        modifiers = binary_part(body, index + 1, byte_size(body) - index - 1)
 
         if kind == ?w and Regex.match?(@unescaped_interpolation, content),
           do: Ash.SparkFile.Parser.error!(file, location, "word lists require static text")
