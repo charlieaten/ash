@@ -63,8 +63,9 @@ generated source files into the project.
 
 Use **Trigger Suggest** in a Spark file to see the declarations or options
 available in the current block, including type names where a type is expected.
-Type suggestions include enums, new types, and typed structs from the project's
-Spark sources and open Spark buffers.
+Type suggestions include enums, new types, typed structs, and embedded resources
+from the project's Spark sources and open Spark buffers. The same types are
+available inside array declarations such as `(array, Example.Status)`.
 Options with a fixed set of values also offer those values, such as `true`,
 `false`, and `:by_default` for `countable`. Inside `implementation(...)`, the
 editor suggests names from the project's `:spark_file_bindings` configuration.

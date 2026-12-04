@@ -84,6 +84,65 @@ defmodule Ash.SparkFile.CompletionTest do
            )
   end
 
+  test "suggests types inside array descriptors only when they are used as types" do
+    prefix = "spark 1\nresource Example.Post do\n  attributes do\n    "
+
+    for suffix <- [
+          "attribute :statuses, (array, ",
+          "attribute(:statuses, (:array, ",
+          "attribute :statuses, (array, (array, "
+        ] do
+      suggestions =
+        Completion.items(prefix <> suffix, [], %{}, fn ->
+          ["spark 1\nenum Example.Status values: [draft]"]
+        end)
+
+      assert "Example.Status" in Enum.map(suggestions, & &1.label)
+      assert "string" in Enum.map(suggestions, & &1.label)
+    end
+
+    assert "string" in labels("spark 1\nnew_type Example.List subtype_of: (array, ")
+    assert "string" in labels("spark 1\nnew_type Example.List do\n  subtype_of (array, ")
+    assert [] == labels(prefix <> "attribute :example, :tuple, default: (array, ")
+  end
+
+  test "suggests embedded resource types and excludes persisted resources" do
+    source = """
+    spark 1
+    resource Example.EmbeddedDirect do
+        storage embedded
+    end
+    resource Example.EmbeddedOptions do
+        use_options data_layer: :embedded
+    end
+    resource Example.Incomplete do
+        attributes do
+            attribute :values, (array,
+        end
+    end
+    resource Example.EmbeddedBlock do
+        dsl do
+            use_options do data_layer embedded end
+        end
+    end
+    resource Example.Persisted do
+        domain Example
+        storage ets
+    end
+    """
+
+    items =
+      Completion.items("spark 1\nnew_type Example.Values subtype_of: (array, ", [], %{}, fn ->
+        [source]
+      end)
+
+    labels = Enum.map(items, & &1.label)
+    assert "Example.EmbeddedDirect" in labels
+    assert "Example.EmbeddedOptions" in labels
+    assert "Example.EmbeddedBlock" in labels
+    refute "Example.Persisted" in labels
+  end
+
   test "distinguishes a block option from an inline option" do
     prefix = "spark 1\nresource Example.Post do\n  attributes do\n    attribute title, string"
 

@@ -137,9 +137,7 @@ defmodule Ash.SparkFile.Parser do
   defp recover_completion(tokens, mode) do
     # The shallowest declaration indentation identifies likely file-level headings
     # without treating an indented registration or text inside a string as a restart.
-    start = completion_restart([{:end_line, {0, 0}} | tokens], nil)
-
-    with {_indent, tail} <- start,
+    with [tail | _] <- root_starts(tokens),
          {:ok, context} <- completion_from(tail, mode) do
       context
     else
@@ -147,24 +145,34 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
-  defp completion_restart(
+  defp root_starts(tokens), do: root_starts([{:end_line, {0, 0}} | tokens], nil, [])
+
+  defp root_starts(
          [
            {:end_line, _}
            | [{kind, {line, indent}}, {<<initial, _::binary>>, {line, _}} | rest] = tail
          ],
-         restart
+         shallowest,
+         starts
        )
        when kind in @root_declarations and initial in ?A..?Z do
-    restart =
-      if root_heading?(kind, rest) and (is_nil(restart) or indent <= elem(restart, 0)),
-        do: {indent, tail},
-        else: restart
+    cond do
+      not root_heading?(kind, rest) ->
+        root_starts(rest, shallowest, starts)
 
-    completion_restart(rest, restart)
+      is_nil(shallowest) or indent < shallowest ->
+        root_starts(rest, indent, [tail])
+
+      indent == shallowest ->
+        root_starts(rest, indent, [tail | starts])
+
+      true ->
+        root_starts(rest, shallowest, starts)
+    end
   end
 
-  defp completion_restart([_ | rest], restart), do: completion_restart(rest, restart)
-  defp completion_restart([], restart), do: restart
+  defp root_starts([_ | rest], shallowest, starts), do: root_starts(rest, shallowest, starts)
+  defp root_starts([], _shallowest, starts), do: starts
 
   defp root_heading?(kind, _tokens) when kind in ["new_type", "enum"], do: true
   defp root_heading?("fragment", [{"for", _}, {_scope, _} | rest]), do: block_header?(rest)
@@ -187,9 +195,21 @@ defmodule Ash.SparkFile.Parser do
     do: {{:block_value, node.name}, Enum.reverse([node | parents])}
 
   defp completion_at(node, :cursor, parents) do
-    Enum.find_value(node.arguments, fn
-      {:option, key, @completion_marker} -> {{:value, key}, Enum.reverse([node | parents])}
-      argument -> binding_completion(argument)
+    path = Enum.reverse([node | parents])
+
+    node.arguments
+    |> Enum.with_index()
+    |> Enum.find_value(fn
+      {{:option, key, @completion_marker}, _} ->
+        {{:value, key}, path}
+
+      {{:option, key, value}, _} ->
+        if array_cursor?(value), do: {{:array_option, key}, path}, else: binding_completion(value)
+
+      {value, index} ->
+        if array_cursor?(value),
+          do: {{:array_argument, index}, path},
+          else: binding_completion(value)
     end)
   end
 
@@ -197,6 +217,11 @@ defmodule Ash.SparkFile.Parser do
     if Enum.any?(node.option_locations, &match?({@completion_marker, _, _, _}, &1)),
       do: {:options, Enum.reverse([node | parents])}
   end
+
+  defp array_cursor?({:tuple, [array, element]}) when array in ["array", {:symbol, "array"}],
+    do: element == @completion_marker or array_cursor?(element)
+
+  defp array_cursor?(_), do: false
 
   defp binding_completion({:call, "implementation", [{:reference, [@completion_marker]} | _]}),
     do: {:binding, :bare}
@@ -231,9 +256,8 @@ defmodule Ash.SparkFile.Parser do
   defp completion_closers([_ | rest], stack), do: completion_closers(rest, stack)
 
   def type_names(source) do
-    source
-    |> tokens()
-    |> type_names([])
+    tokens = tokens(source)
+    type_names(tokens, []) ++ embedded_type_names(tokens)
   end
 
   defp type_names(
@@ -242,16 +266,93 @@ defmodule Ash.SparkFile.Parser do
        )
        when kind in ["enum", "new_type", "typed_struct"] and is_binary(name) do
     names =
-      if Regex.match?(~r/\A[A-Z][A-Za-z_0-9]*(?:\.[A-Z][A-Za-z_0-9]*)*\z/, name) and
-           root_heading?(kind, rest),
-         do: [name | names],
-         else: names
+      if module_name?(name) and root_heading?(kind, rest),
+        do: [name | names],
+        else: names
 
     type_names(rest, names)
   end
 
   defp type_names([_ | rest], names), do: type_names(rest, names)
   defp type_names([], names), do: names
+
+  defp embedded_type_names(tokens) do
+    case parse_type_inventory(tokens) do
+      {:ok, nodes} -> embedded_names(nodes)
+      :invalid -> recover_embedded_types(tokens)
+    end
+  end
+
+  defp recover_embedded_types(tokens) do
+    {_, names} =
+      tokens
+      |> root_starts()
+      |> Enum.reduce({nil, []}, fn [{kind, {line, _}} | _] = tail, {next_line, names} ->
+        names =
+          if kind == "resource" do
+            declaration =
+              if next_line do
+                Enum.take_while(tail, fn {_, {token_line, _}} -> token_line < next_line end)
+              else
+                tail
+              end
+
+            case parse_type_inventory(declaration) do
+              {:ok, nodes} -> embedded_names(nodes) ++ names
+              :invalid -> names
+            end
+          else
+            names
+          end
+
+        {line, names}
+      end)
+
+    names
+  end
+
+  defp parse_type_inventory(tokens) do
+    {nodes, []} = declarations(tokens, "completion.spark", nil, [])
+    {:ok, nodes}
+  rescue
+    CompileError -> :invalid
+  end
+
+  defp embedded_names(nodes) do
+    for %Node{name: "resource", arguments: [name], children: children} <- nodes,
+        is_binary(name) and module_name?(name),
+        is_list(children) and embedded_resource?(children),
+        do: name
+  end
+
+  defp module_name?(name),
+    do: Regex.match?(~r/\A[A-Z][A-Za-z_0-9]*(?:\.[A-Z][A-Za-z_0-9]*)*\z/, name)
+
+  defp embedded_resource?(children) do
+    Enum.any?(children, fn
+      %Node{name: "storage", arguments: ["embedded"]} ->
+        true
+
+      %Node{name: "use_options", arguments: options, children: children} ->
+        Enum.any?(options ++ List.wrap(children), &embedded_data_layer?/1)
+
+      %Node{name: "dsl", children: children} when is_list(children) ->
+        embedded_resource?(children)
+
+      _ ->
+        false
+    end)
+  end
+
+  defp embedded_data_layer?({:option, key, value}),
+    do:
+      key in ["data_layer", {:symbol, "data_layer"}] and
+        value in ["embedded", {:symbol, "embedded"}]
+
+  defp embedded_data_layer?(%Node{name: "data_layer", arguments: [value]}),
+    do: value in ["embedded", {:symbol, "embedded"}]
+
+  defp embedded_data_layer?(_), do: false
 
   def expression_tokens(source, position), do: tokens(source, position)
 
@@ -482,12 +583,19 @@ defmodule Ash.SparkFile.Parser do
     {left, rest} = plain_value(tokens, file)
 
     case rest do
-      [{"=>", _} | rest] ->
-        {right, rest} = value(skip_lines(rest), file)
+      [{"=>", position} | rest] ->
+        {right, rest} = continued_value(rest, file, position)
         {{:map_entry, left, right}, rest}
 
       _ ->
         {left, rest}
+    end
+  end
+
+  defp continued_value(tokens, file, position) do
+    case skip_lines(tokens) do
+      [] -> error!(file, position, "expected a value")
+      tokens -> value(tokens, file)
     end
   end
 
@@ -512,7 +620,7 @@ defmodule Ash.SparkFile.Parser do
 
   defp plain_value([{":" <> _ = token, line}, {":", _} | rest], file) when token != ":" do
     key = symbol_key!(token, file, line)
-    {value, rest} = value(skip_lines(rest), file)
+    {value, rest} = continued_value(rest, file, line)
     {{:option, key, value}, rest}
   end
 
@@ -522,7 +630,7 @@ defmodule Ash.SparkFile.Parser do
 
   defp plain_value([{key, line}, {":", _} | rest], file) when is_binary(key) do
     {key, []} = plain_value([{key, line}], file)
-    {value, rest} = value(skip_lines(rest), file)
+    {value, rest} = continued_value(rest, file, line)
     {{:option, key, value}, rest}
   end
 

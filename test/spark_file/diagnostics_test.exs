@@ -14,6 +14,13 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert message =~ "unclosed block"
   end
 
+  test "an unfinished option reports a syntax error at the option" do
+    source = "spark 1\nnew_type Example.Title subtype_of: "
+
+    assert [%{file: "unfinished.spark", line: 2, severity: :error, message: "expected a value"}] =
+             Diagnostics.check([{"unfinished.spark", source}])
+  end
+
   test "reports syntax and header errors from each source in the batch" do
     sources = [
       {"three.spark", "spark 1\nresource Example.Unclosed do"},

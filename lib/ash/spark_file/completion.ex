@@ -99,11 +99,40 @@ defmodule Ash.SparkFile.Completion do
     |> value_items()
   end
 
+  defp path_items(root, path, {:array_option, key}) do
+    if :ash_type in option_types(containers(root, path), key), do: type_items(), else: []
+  end
+
+  defp path_items(root, path, {:array_argument, index}) do
+    containers = containers(root, path)
+
+    if Enum.any?(containers, &type_argument?(&1, index)) or array_type_setter?(root, path, index),
+      do: type_items(),
+      else: []
+  end
+
   defp path_items(root, path, mode) do
     root
     |> containers(path)
     |> Enum.flat_map(&container_items(&1, mode, List.last(path)))
   end
+
+  defp array_type_setter?(root, [_ | _] = path, 0) do
+    parents = containers(root, Enum.drop(path, -1))
+    :ash_type in option_types(parents, List.last(path).name)
+  end
+
+  defp array_type_setter?(_root, _path, _index), do: false
+
+  defp type_argument?(%{args: args}, index) do
+    case Enum.at(args, index) do
+      :type -> true
+      {:optional, :type, _} -> true
+      _ -> false
+    end
+  end
+
+  defp type_argument?(_container, _index), do: false
 
   defp option_types(containers, key) do
     for container <- containers,
