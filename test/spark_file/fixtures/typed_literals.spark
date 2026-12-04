@@ -70,10 +70,11 @@ Path C:\scratch and "quotes".
     end
     calculations do
         calculate total, decimal, expr(balance + decimal("0.20"))
-        calculate on_time, boolean, expr(if(expires >= date("2026-12-01"),
-            do: true,
-            else: false,
-        ))
+        calculate on_time, boolean, expr(if(expires >= date("2026-12-01")) do
+            true
+        else
+            false
+        end)
         calculate within_cutoff, boolean,
             expr(range_contains(range(nil, date("2026-12-05")), expires))
         calculate external_id, string, expr(

@@ -169,8 +169,18 @@ defmodule Ash.SparkFile do
 
   Expressions follow Ash's operator precedence and support function pipelines
   such as `expr(title |> string_downcase())` and conditional branches such as
-  `expr(cond(points >= 10 => "high", true => "low"))`, template calls such
-  as `ref(:field)`, and conflict references such as `upsert_conflict(:title)`.
+  `expr(cond(points >= 10 => "high", true => "low"))`. Conditionals can also
+  use blocks:
+
+      calculate band, string, expr(cond do
+          points >= 10 -> "high"
+          true -> "low"
+      end)
+
+  Use `if(condition) do value else other_value end` for a two-way branch, or
+  omit `else` to return `nil` when the condition is false. Expressions also
+  accept template calls such as `ref(:field)` and conflict references such
+  as `upsert_conflict(:title)`.
   To call an Ash expression whose name overlaps a Spark literal constructor,
   pass the name as a symbol, as in `expr(call(:range, factor: 2))`.
   Quote a symbol to call a calculation with punctuation in its name, for

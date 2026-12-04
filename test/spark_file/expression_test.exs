@@ -33,11 +33,15 @@ defmodule Ash.SparkFile.ExpressionTest do
               }
           }
           calculations {
-              calculate band, string, expr(cond(
-                  ref(:points) >= 10 => "high",
-                  points not in [0, 1] => "middle",
-                  true => "low"
-              ))
+              calculate band, string, expr(cond do
+                  ref(:points) >= 10 -> "high"
+                  true ->
+                      if(points not in [0, 1]) do
+                          "middle"
+                      else
+                          "low"
+                      end
+              end)
               calculate adjusted, integer, expr(fragment(implementation("scores:increment"), points))
               calculate boosted, integer, expr(fragment(implementation("scores:boost"), points))
               calculate threshold, integer, expr(lazy(implementation("scores:threshold")))
@@ -144,10 +148,10 @@ defmodule Ash.SparkFile.ExpressionTest do
   end
 
   test "malformed branches report the Spark file" do
-    source = String.replace(@source, "true => \"low\"", "true")
+    source = String.replace(@source, "true ->", "true")
 
     error =
-      assert_raise CompileError, ~r/expected a cond branch in the form condition => result/, fn ->
+      assert_raise CompileError, ~r/expected '->' after the cond condition/, fn ->
         Ash.SparkFile.compile!([{"score.spark", source}])
       end
 

@@ -589,6 +589,21 @@ resource App.Next {}`;
   const continuedCalculation = "calculations {\n calculate fixed, integer, calculation: # expression follows\n\n  expr(42)\n}";
   expect(continuedCalculation, "expr", "support.function", "meta.call");
   expect(continuedCalculation, "42", "constant.numeric", "meta.call");
+  const conditional = `expr(cond do
+    score >= 10 -> "high"
+    true -> if(score > 1) do
+      "middle"
+    else
+      "low"
+    end
+  end)`;
+  expect(conditional, "cond", "keyword.control.conditional", "meta.conditional");
+  expect(conditional, "->", "keyword.operator", "meta.conditional");
+  expect(conditional, "else", "keyword.control.conditional", "meta.conditional");
+  expect(conditional, "end", "keyword.control.block.end", "meta.conditional");
+  expect(conditional, "score", "variable.other.property", "meta.conditional");
+  assert.equal(tokenize(conditional).ruleStack.depth, 1);
+  checks++;
   expect("code_interface { define no_target, action:\n}\nresource App.Next {}", "App.Next", "entity.name.type");
   expect(interfaces, "namespace", "variable.parameter.option", "meta.block");
   expect('define read_post, action: :"read-post"', ':"read-post"', "variable.function");

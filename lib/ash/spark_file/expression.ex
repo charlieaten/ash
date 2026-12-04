@@ -428,6 +428,23 @@ defmodule Ash.SparkFile.Expression do
     end
   end
 
+  defp term([{"cond", line} | rest], file, _) do
+    case skip_lines(rest) do
+      [{"do", _} | tokens] -> cond_block(skip_lines(tokens), file, line, [])
+      [{"(", _} | tokens] -> parse_call!("cond", tokens, file, line)
+      _ -> {{:reference, ["cond"]}, rest}
+    end
+  end
+
+  defp term([{"if", line}, {"(", _} | tokens], file, _) do
+    {{:call, "if", args} = call, rest} = parse_call!("if", tokens, file, line)
+
+    case skip_lines(rest) do
+      [{"do", _} | tokens] -> if_block(args, tokens, file, line)
+      _ -> {call, rest}
+    end
+  end
+
   defp term([{name, line}, {"(", _} | rest], file, _) do
     if !Regex.match?(@path, name), do: Parser.error!(file, line, "expected a function name")
     parse_call!(name, rest, file, line)
@@ -448,6 +465,58 @@ defmodule Ash.SparkFile.Expression do
   end
 
   defp term(_, file, line), do: Parser.error!(file, line, "expected an expression")
+
+  defp if_block([condition], tokens, file, line) do
+    {body, rest} = expression(tokens, file, line, 1)
+    args = [condition, {:option, "do", body}]
+
+    case rest do
+      [{"end", _} | rest] ->
+        {{:call, "if", args}, rest}
+
+      [{"else", _} | tokens] ->
+        {body, rest} = expression(tokens, file, line, 1)
+
+        case rest do
+          [{"end", _} | rest] -> {{:call, "if", args ++ [{:option, "else", body}]}, rest}
+          _ -> Parser.error!(file, line, "expected 'end' to close if")
+        end
+
+      _ ->
+        Parser.error!(file, line, "expected 'else' or 'end' after the if branch")
+    end
+  end
+
+  defp if_block(_args, _tokens, file, line),
+    do: Parser.error!(file, line, "expected one condition before the if block")
+
+  defp cond_block([{"end", _} | _], file, line, []),
+    do: Parser.error!(file, line, "expected at least one cond branch")
+
+  defp cond_block([{"end", _} | rest], _file, _line, branches),
+    do: {{:call, "cond", Enum.reverse(branches)}, rest}
+
+  defp cond_block([], file, line, _branches),
+    do: Parser.error!(file, line, "expected 'end' to close cond")
+
+  defp cond_block([{closer, _} | _], file, line, _branches) when closer in [")", "]", "}"],
+    do: Parser.error!(file, line, "expected 'end' to close cond")
+
+  defp cond_block([{";", _} | rest], file, line, branches),
+    do: cond_block(skip_lines(rest), file, line, branches)
+
+  defp cond_block([{_, branch_line} | _] = tokens, file, line, branches) do
+    {condition, rest} = expression(tokens, file, branch_line, 1)
+
+    case rest do
+      [{arrow, _} | rest] when arrow in ["->", "=>"] ->
+        {result, rest} = expression(rest, file, branch_line, 1)
+        cond_block(rest, file, line, [{:entry, condition, result} | branches])
+
+      _ ->
+        Parser.error!(file, branch_line, "expected '->' after the cond condition")
+    end
+  end
 
   defp parenthesized([{")", _} | rest], _file, _line), do: {{:tuple, []}, rest}
 

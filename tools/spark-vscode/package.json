@@ -2,7 +2,7 @@
   "name": "ash-spark",
   "displayName": "Ash Spark",
   "description": "Syntax highlighting for Ash .spark resources and domains.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "publisher": "ash-local",
   "license": "MIT",
   "engines": {

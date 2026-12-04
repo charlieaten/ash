@@ -33,7 +33,7 @@
       }
     },
     "L:meta.expression.ash-spark - string - comment - constant.other.symbol - variable.parameter.option - meta.relationship.path - meta.module.path - meta.call.binding": {
-      "match": "\\b(?!(?:and|or|not|in|true|false|nil)(?![A-Za-z_0-9]|[?!](?!=)))(?>[a-z_][A-Za-z_0-9]*(?:[?!](?!=))?)(?!\\.|:|[ \\t]*(?:\\(|:(?![A-Za-z_*\\\"])))",
+      "match": "\\b(?!(?:and|or|not|in|true|false|nil|else|end)(?![A-Za-z_0-9]|[?!](?!=))|cond[ \\t]+do(?![A-Za-z_0-9.?!:]))(?>[a-z_][A-Za-z_0-9]*(?:[?!](?!=))?)(?!\\.|:|[ \\t]*(?:\\(|:(?![A-Za-z_*\\\"])))",
       "name": "variable.other.property.ash-spark"
     }
   },
@@ -179,6 +179,9 @@
     },
     "expression": {
       "patterns": [
+        {
+          "include": "#conditional-expression"
+        },
         {
           "include": "#string-and-comment"
         },
@@ -649,6 +652,36 @@
         }
       ]
     },
+    "conditional-expression": {
+      "name": "meta.conditional.ash-spark",
+      "begin": "(?:\\b(cond)[ \\t]+(do)|(?<=\\))[ \\t]*(do))(?![A-Za-z_0-9.?!:])",
+      "end": "(?<![A-Za-z_0-9.:])(end)(?![A-Za-z_0-9.?!:])|(?=\\))",
+      "beginCaptures": {
+        "1": {
+          "name": "keyword.control.conditional.ash-spark"
+        },
+        "2": {
+          "name": "keyword.control.block.begin.ash-spark"
+        },
+        "3": {
+          "name": "keyword.control.block.begin.ash-spark"
+        }
+      },
+      "endCaptures": {
+        "1": {
+          "name": "keyword.control.block.end.ash-spark"
+        }
+      },
+      "patterns": [
+        {
+          "match": "(?<![A-Za-z_0-9.:])else(?![A-Za-z_0-9.?!:])",
+          "name": "keyword.control.conditional.ash-spark"
+        },
+        {
+          "include": "#expression"
+        }
+      ]
+    },
     "ash-expression-call": {
       "name": "meta.call.ash-spark",
       "contentName": "meta.expression.ash-spark",
@@ -1007,7 +1040,7 @@
           "name": "constant.numeric.ash-spark"
         },
         {
-          "match": "\\b(?:and|or|not|in)\\b|&&|\\|\\||\\|>|=>|==|!=|>=|<=|\\+|-|\\*|/|<>|>|<",
+          "match": "\\b(?:and|or|not|in)\\b|&&|\\|\\||\\|>|=>|->|==|!=|>=|<=|\\+|-|\\*|/|<>|>|<",
           "name": "keyword.operator.ash-spark"
         },
         {
