@@ -15,10 +15,35 @@ function activate(context) {
       env: {...process.env, ELECTRON_RUN_AS_NODE: "1"},
       stdio: ["pipe", "pipe", "pipe", "ipc"]
     });
+    const completions = new Map();
+    let nextRequest = 3;
     const send = connect(server.stdout, server.stdin, message => {
       if (message.id === 1) {
         send({method: "initialized", params: {}});
         context.subscriptions.push(
+          vscode.languages.registerCompletionItemProvider({language: "ash-spark", scheme: "file"}, {
+            provideCompletionItems(document, position, token) {
+              return new Promise(resolve => {
+                if (!server.connected || token.isCancellationRequested) {
+                  resolve([]);
+                  return;
+                }
+
+                const id = nextRequest++;
+                const cancelled = token.onCancellationRequested(() => {
+                  if (server.connected) send({method: "$/cancelRequest", params: {id}});
+                  completions.delete(id);
+                  cancelled.dispose();
+                  resolve([]);
+                });
+                completions.set(id, {resolve, cancelled});
+                send({id, method: "textDocument/completion", params: {
+                  textDocument: {uri: document.uri.toString()},
+                  position: {line: position.line, character: position.character}
+                }});
+              });
+            }
+          }, ","),
           vscode.workspace.onDidOpenTextDocument(document => open(document)),
           vscode.workspace.onDidChangeTextDocument(({document, contentChanges}) => {
             if (contentChanges.length) {
@@ -33,6 +58,19 @@ function activate(context) {
         for (const document of vscode.workspace.textDocuments) open(document);
       } else if (message.id === 2) {
         send({method: "exit"});
+      } else if (completions.has(message.id)) {
+        const {resolve, cancelled} = completions.get(message.id);
+        completions.delete(message.id);
+        cancelled.dispose();
+        resolve((message.result || []).map(item => {
+          const completion = new vscode.CompletionItem(item.label, item.kind - 1);
+          const {start, end} = item.textEdit.range;
+          completion.range = new vscode.Range(start.line, start.character, end.line, end.character);
+          completion.insertText = item.insertTextFormat === 2 ?
+            new vscode.SnippetString(item.textEdit.newText) : item.textEdit.newText;
+          completion.documentation = item.documentation;
+          return completion;
+        }));
       } else if (message.method === "textDocument/publishDiagnostics") {
         const {uri, diagnostics: items} = message.params;
         diagnostics.set(vscode.Uri.parse(uri), items.map(item => {
@@ -63,6 +101,13 @@ function activate(context) {
       notify("didOpen", document, {languageId: document.languageId, version: document.version, text: document.getText()});
     }
 
+    server.on("exit", () => {
+      for (const {resolve, cancelled} of completions.values()) {
+        cancelled.dispose();
+        resolve([]);
+      }
+      completions.clear();
+    });
     server.on("error", error => output.appendLine(error.message));
     server.stderr.on("data", chunk => output.append(chunk.toString("utf8")));
     server.stdin.on("error", error => output.appendLine(error.message));

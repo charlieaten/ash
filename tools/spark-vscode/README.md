@@ -57,6 +57,14 @@ compiler provides a location, or to the originating declaration otherwise.
 Diagnostics compile the modules in a separate Mix process without writing
 generated source files into the project.
 
+## Autocomplete
+
+Use **Trigger Suggest** in a Spark file to see the declarations or options
+available in the current block, including type names where a type is expected.
+The language server reads the core schemas
+and extensions registered by the Mix project. It uses the live editor buffer,
+so suggestions work while you are typing inside an unfinished block.
+
 ## Check the grammar
 
 Run **Ash Spark: Check syntax highlighting** in the same workspace. The check

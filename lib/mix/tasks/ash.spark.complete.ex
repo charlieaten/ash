@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: 2019 ash contributors <https://github.com/ash-project/ash/graphs/contributors>
+#
+# SPDX-License-Identifier: MIT
+
+defmodule Mix.Tasks.Ash.Spark.Complete do
+  use Mix.Task
+
+  @shortdoc "Writes Spark DSL completion suggestions as JSON"
+
+  @impl Mix.Task
+  def run(args) do
+    {opts, []} = OptionParser.parse!(args, strict: [input: :string, output: :string])
+    Mix.Task.run("loadpaths")
+    Mix.Task.run("loadconfig")
+
+    prefix = opts |> Keyword.fetch!(:input) |> File.read!()
+    extensions = Mix.Tasks.Ash.Spark.Generate.compiler_options()[:extensions]
+    suggestions = Ash.SparkFile.Completion.items(prefix, extensions)
+    File.write!(Keyword.fetch!(opts, :output), Jason.encode!(suggestions))
+  end
+end

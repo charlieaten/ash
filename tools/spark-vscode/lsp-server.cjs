@@ -10,6 +10,7 @@ const {connect} = require("./lsp-transport.cjs");
 const run = promisify(execFile);
 const documents = new Map();
 const projects = new Map();
+const completions = new Map();
 let shutdown = false;
 let mix = "mix";
 
@@ -113,11 +114,58 @@ async function check(root, project) {
   }
 }
 
+async function complete(id, params) {
+  const document = documents.get(params.textDocument.uri);
+  if (!document) {
+    send({id, result: []});
+    return;
+  }
+
+  const {line, character} = params.position;
+  const lines = document.text.split(/(\r\n|\n|\r)/);
+  const before = lines[line * 2]?.slice(0, character);
+  if (before === undefined) {
+    send({id, result: []});
+    return;
+  }
+
+  const partial = /[A-Za-z_0-9?!]*$/.exec(before)[0];
+  const prefix = lines.slice(0, line * 2).join("") + before.slice(0, character - partial.length);
+  const range = {start: {line, character: character - partial.length}, end: {line, character}};
+  const controller = new AbortController();
+  completions.set(id, controller);
+  let directory;
+
+  try {
+    directory = await fs.mkdtemp(path.join(os.tmpdir(), "ash-spark-complete-"));
+    const input = path.join(directory, "prefix.spark");
+    const output = path.join(directory, "items.json");
+    await fs.writeFile(input, prefix);
+    await runMix(document.root, ["ash.spark.complete", "--input", input, "--output", output], controller.signal);
+    const suggestions = JSON.parse(await fs.readFile(output, "utf8"));
+    send({id, result: suggestions.map(item => ({
+      ...item,
+      textEdit: {range, newText: item.insertText}
+    }))});
+  } catch (error) {
+    if (!controller.signal.aborted) {
+      send({method: "window/logMessage", params: {type: 1, message: error.stderr?.trim() || error.message}});
+    }
+    if (!shutdown) send({id, result: []});
+  } finally {
+    completions.delete(id);
+    if (directory) await fs.rm(directory, {recursive: true, force: true});
+  }
+}
+
 function receive({id, method, params}) {
   switch (method) {
     case "initialize":
       mix = params?.initializationOptions?.mixPath || "mix";
-      send({id, result: {capabilities: {textDocumentSync: {openClose: true, change: 1, save: {includeText: true}}}}});
+      send({id, result: {capabilities: {
+        textDocumentSync: {openClose: true, change: 1, save: {includeText: true}},
+        completionProvider: {triggerCharacters: [","]}
+      }}});
       break;
     case "textDocument/didOpen": {
       const {uri, text} = params.textDocument;
@@ -148,6 +196,12 @@ function receive({id, method, params}) {
       if (document) schedule(document.root);
       break;
     }
+    case "textDocument/completion":
+      complete(id, params);
+      break;
+    case "$/cancelRequest":
+      completions.get(params.id)?.abort();
+      break;
     case "shutdown":
       stop();
       send({id, result: null});
@@ -162,6 +216,7 @@ function receive({id, method, params}) {
 
 function stop() {
   shutdown = true;
+  for (const controller of completions.values()) controller.abort();
   for (const project of projects.values()) {
     clearTimeout(project.timeout);
     project.controller?.abort();

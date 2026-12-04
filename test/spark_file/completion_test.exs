@@ -1,0 +1,52 @@
+# SPDX-FileCopyrightText: 2019 ash contributors <https://github.com/ash-project/ash/graphs/contributors>
+#
+# SPDX-License-Identifier: MIT
+
+defmodule Ash.SparkFile.CompletionTest do
+  use ExUnit.Case, async: true
+
+  alias Ash.SparkFile.Completion
+
+  test "suggests the declarations in an unfinished core DSL block" do
+    assert "resource" in labels("spark 1\n")
+    assert "attributes" in labels("spark 1\nresource Example.Post do\n")
+    assert "attribute" in labels("spark 1\nresource Example.Post do\n  attributes do\n    ")
+
+    assert "pagination" in labels(
+             "spark 1\nresource Example.Post do\n  actions do\n    read list do\n      "
+           )
+  end
+
+  test "suggests core types when the next positional argument is a type" do
+    prefix = "spark 1\nresource Example.Post do\n  attributes do\n    attribute title, "
+    items = Completion.items(prefix)
+    assert %{insertText: "string"} = Enum.find(items, &(&1.label == "string"))
+    assert %{insertTextFormat: 2} = Enum.find(items, &(&1.label == "array"))
+    refute "allow_nil?" in Enum.map(items, & &1.label)
+  end
+
+  test "distinguishes a block option from an inline option" do
+    prefix = "spark 1\nresource Example.Post do\n  attributes do\n    attribute title, string"
+
+    assert %{insertText: "allow_nil? "} =
+             Enum.find(Completion.items(prefix <> " do\n      "), &(&1.label == "allow_nil?"))
+
+    assert %{insertText: "allow_nil?: "} =
+             Enum.find(Completion.items(prefix <> ", "), &(&1.label == "allow_nil?"))
+  end
+
+  test "keeps the parent context after completed expressions and ignores comments" do
+    prefix = """
+    spark 1
+    resource Example.Post do
+      actions do
+        read find do
+          filter expr(if(title == "end", do: true, else: false))
+    """
+
+    assert "pagination" in labels(prefix)
+    assert [] == Completion.items(prefix <> "      # ")
+  end
+
+  defp labels(prefix), do: Enum.map(Completion.items(prefix), & &1.label)
+end

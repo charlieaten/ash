@@ -1,0 +1,148 @@
+# SPDX-FileCopyrightText: 2019 ash contributors <https://github.com/ash-project/ash/graphs/contributors>
+#
+# SPDX-License-Identifier: MIT
+
+defmodule Ash.SparkFile.Completion do
+  @moduledoc false
+
+  alias Ash.SparkFile.{Declarations, Parser}
+
+  @scopes %{
+    "resource" => :resource,
+    "domain" => :domain,
+    "typed_struct" => :typed_struct,
+    "signals" => :signals,
+    "reactor" => :reactor
+  }
+
+  def items(prefix, extensions \\ []) do
+    case Parser.completion_context(prefix) do
+      {:body, []} ->
+        Enum.map(Map.keys(@scopes) ++ ~w(spark fragment enum new_type), &item(&1, 9, &1 <> " "))
+
+      {mode, [root | path]} ->
+        {scope, path} = {scope(root), Enum.reject(path, &(&1.name == "dsl"))}
+        extensions = Declarations.completion_extensions(scope, extensions)
+        root = root_container(extensions)
+
+        root
+        |> containers(path)
+        |> Enum.flat_map(&container_items(&1, mode, List.last(path)))
+        |> Enum.concat(root_options(scope, path, mode))
+        |> Enum.uniq_by(& &1.label)
+        |> Enum.sort_by(& &1.label)
+
+      _ ->
+        []
+    end
+  end
+
+  defp scope(%{name: "fragment", arguments: [_, "for", name]}), do: Map.get(@scopes, name)
+  defp scope(%{name: name}), do: Map.get(@scopes, name)
+
+  defp root_container(extensions) do
+    {top_level, named} =
+      extensions
+      |> Enum.flat_map(& &1.sections())
+      |> Enum.split_with(& &1.top_level?)
+
+    %{
+      schema: Enum.flat_map(top_level, & &1.schema),
+      sections: Enum.map(named, &section(&1, [], extensions)),
+      entities:
+        Enum.flat_map(top_level, &Declarations.section_entities(&1, [&1.name], extensions))
+    }
+  end
+
+  defp section(section, prefix, extensions) do
+    path = prefix ++ [section.name]
+
+    %{
+      name: section.name,
+      schema: section.schema,
+      sections: Enum.map(section.sections, &section(&1, path, extensions)),
+      entities: Declarations.section_entities(section, path, extensions)
+    }
+  end
+
+  defp containers(container, []), do: [container]
+
+  defp containers(container, [node | rest]) do
+    matches =
+      Enum.filter(container.sections, &(Atom.to_string(&1.name) == node.name)) ++
+        for entity <- container.entities, Atom.to_string(entity.name) == node.name do
+          recursive = if entity.recursive_as, do: [entity], else: []
+
+          %{
+            schema: entity.schema,
+            args: entity.args,
+            sections: [],
+            entities: Enum.concat(Keyword.values(entity.entities)) ++ recursive
+          }
+        end
+
+    Enum.flat_map(matches, &containers(&1, rest))
+  end
+
+  defp container_items(%{args: args} = container, :options, %Parser.Node{} = node) do
+    count = Enum.count(node.arguments, fn value -> !match?({:option, _, _}, value) end)
+
+    case Enum.at(args, count) do
+      :type -> type_items()
+      {:optional, :type, _} -> type_items() ++ container_items(container, :options, nil)
+      name when is_atom(name) and not is_nil(name) -> []
+      _ -> container_items(container, :options, nil)
+    end
+  end
+
+  defp container_items(container, mode, _node) do
+    options =
+      for {name, config} <- container.schema do
+        name = Atom.to_string(name)
+        ending = if mode == :options, do: ": ", else: " "
+        item(name, 10, name <> ending, config[:doc])
+      end
+
+    if mode == :body do
+      sections =
+        for %{name: name} <- container.sections do
+          name = Atom.to_string(name)
+          item(name, 9, name <> " do\n\t$0\nend") |> Map.put(:insertTextFormat, 2)
+        end
+
+      entities =
+        for entity <- container.entities do
+          name = Atom.to_string(entity.name)
+          item(name, 3, name <> " ", entity.describe)
+        end
+
+      sections ++ entities ++ options
+    else
+      options
+    end
+  end
+
+  defp type_items do
+    array = item("array", 22, "(array, ${1:string})") |> Map.put(:insertTextFormat, 2)
+
+    [
+      array
+      | Enum.map(Ash.Type.Registry.builtin_short_names(), fn {name, _module} ->
+          item(Atom.to_string(name), 22, Atom.to_string(name))
+        end)
+    ]
+  end
+
+  defp root_options(:resource, [], :body),
+    do: Enum.map(~w(domain storage), &item(&1, 10, &1 <> " "))
+
+  defp root_options(_, _, _), do: []
+
+  defp item(label, kind, text, documentation \\ nil) do
+    suggestion = %{label: label, kind: kind, insertText: text}
+
+    if is_binary(documentation),
+      do: Map.put(suggestion, :documentation, documentation),
+      else: suggestion
+  end
+end

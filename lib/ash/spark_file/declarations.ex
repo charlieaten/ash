@@ -163,7 +163,7 @@ defmodule Ash.SparkFile.Declarations do
 
       entities =
         Enum.flat_map(candidates, fn section ->
-          section.entities ++ patched_entities(extensions, section, path)
+          section_entities(section, path, extensions)
         end)
 
       Enum.flat_map(children, fn
@@ -285,6 +285,25 @@ defmodule Ash.SparkFile.Declarations do
         {name, _arity} <- module.__info__(:functions) ++ module.__info__(:macros),
         into: MapSet.new() do
       Atom.to_string(name)
+    end
+  end
+
+  def section_entities(section, path, extensions),
+    do: section.entities ++ patched_entities(extensions, section, path)
+
+  def completion_extensions(scope, registered) do
+    with {:ok, host} <- Map.fetch(@hosts, scope) do
+      candidates =
+        active_extensions(scope, host, []) ++
+          Enum.map(Map.get(@implicit_extensions, scope, []), &elem(&1, 0)) ++
+          Keyword.get(registered, scope, [])
+
+      candidates
+      |> Enum.filter(&extension_module?/1)
+      |> Enum.flat_map(&[&1 | &1.add_extensions()])
+      |> Enum.uniq()
+    else
+      :error -> []
     end
   end
 

@@ -46,11 +46,73 @@ defmodule Ash.SparkFile.Parser do
   /ux
 
   def parse!(file, source) do
+    {nodes, []} = declarations(tokens(source), file, nil, [])
+    nodes
+  end
+
+  @completion_marker "__ash_spark_completion__"
+
+  def completion_context(prefix) do
+    completion_path(prefix <> @completion_marker, :body) ||
+      completion_path(prefix <> @completion_marker <> ": nil", :options)
+  end
+
+  defp completion_path(source, mode) do
+    tokens = tokens(source)
+
+    with {:ok, closers} <- completion_closers(tokens, []) do
+      position = {1, 0}
+      suffix = [{:end_line, position} | Enum.map(closers, &{&1, position})]
+      {nodes, []} = declarations(tokens ++ suffix, "completion.spark", nil, [])
+      find_completion(nodes, mode, [])
+    else
+      :invalid -> nil
+    end
+  rescue
+    CompileError -> nil
+  end
+
+  defp find_completion(nodes, mode, parents) do
+    Enum.find_value(nodes, fn node ->
+      cond do
+        mode == :body && node.name == @completion_marker ->
+          {:body, Enum.reverse(parents)}
+
+        mode == :options &&
+            Enum.any?(node.option_locations, &match?({@completion_marker, _, _, _}, &1)) ->
+          {:options, Enum.reverse([node | parents])}
+
+        is_list(node.children) ->
+          find_completion(node.children, mode, [node | parents])
+
+        true ->
+          nil
+      end
+    end)
+  end
+
+  @closers %{"(" => ")", "[" => "]", "{" => "}", "do" => "end"}
+  defp completion_closers([], stack), do: {:ok, stack}
+
+  defp completion_closers([{word, _}, {":", _} | rest], stack) when word in ["do", "end"],
+    do: completion_closers(rest, stack)
+
+  defp completion_closers([{word, _} | rest], stack) when is_map_key(@closers, word),
+    do: completion_closers(rest, [Map.fetch!(@closers, word) | stack])
+
+  defp completion_closers([{closer, _} | rest], [closer | stack]),
+    do: completion_closers(rest, stack)
+
+  defp completion_closers([{closer, _} | _], _stack) when closer in [")", "]", "}", "end"],
+    do: :invalid
+
+  defp completion_closers([_ | rest], stack), do: completion_closers(rest, stack)
+
+  defp tokens(source) do
     {tokens, _position} =
       @token |> Regex.scan(source) |> Enum.flat_map_reduce({1, 0}, &tokenize/2)
 
-    {nodes, []} = declarations(continue_paths(tokens), file, nil, [])
-    nodes
+    continue_paths(tokens)
   end
 
   defp tokenize([text], {line, _} = position) when text in ["\r\n", "\n", "\r"],

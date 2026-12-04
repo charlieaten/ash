@@ -125,6 +125,14 @@ defmodule Ash.SparkFile.DeclarationsTest do
                extensions: [resource: [ExternalKeys]]
              )
 
+    assert Enum.any?(
+             Ash.SparkFile.Completion.items(
+               "spark 1\nresource Example.Post do\n  attributes do\n    ",
+               resource: [ExternalKeys]
+             ),
+             &(&1.label == "external_key")
+           )
+
     assert generated =~ "external_key"
 
     modules =
