@@ -34,6 +34,13 @@ defmodule Ash.SparkFile.Expression do
 
   def parse_call!(name, tokens, file, line) do
     {arguments, rest} = arguments(tokens, ")", file, line)
+
+    arguments =
+      case {name, arguments} do
+        {"expr", [{:option, "do", body}]} -> [body]
+        _ -> arguments
+      end
+
     {{:call, name, arguments}, rest}
   end
 

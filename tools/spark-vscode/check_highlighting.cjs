@@ -147,6 +147,11 @@ async function main() {
   expect(keywordBlocks, "%{", "punctuation.section.map.begin", "meta.map");
   expect(keywordBlocks, ":end", "constant.other.symbol", "meta.map");
   expect('expr(if(active?, do: "end", else: "do"))', "do", "variable.parameter.option", "meta.call");
+  const expressionBody = 'expr(do: "Score " <> type(points, :string))';
+  expect(expressionBody, "do", "variable.parameter.option", "meta.expression");
+  expect(expressionBody, "points", "variable.other.property", "meta.expression");
+  assert.equal(tokenMetadata(expressionBody, expressionBody.indexOf("do:")) & (1 << 10), 0);
+  checks++;
   expect("resource Demo do end\nresource Next do end", "Next", "entity.name.type");
   assert.equal(tokenize(keywordBlocks).ruleStack.depth, 1);
   checks++;

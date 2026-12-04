@@ -5,6 +5,8 @@
 defmodule Ash.SparkFile.ExpressionTest do
   use ExUnit.Case, async: false
 
+  import Ash.Expr, only: [expr: 1]
+
   @source """
   spark 1
   resource SparkExamples.Expression.Score {
@@ -22,7 +24,7 @@ defmodule Ash.SparkFile.ExpressionTest do
           actions {
               defaults [read]
               read by_parent {
-                  filter expr(not is_nil(parent_score_id))
+                  filter expr(do: not is_nil(parent_score_id))
                   prepare build(sort: [(calc(parent_score.points, type: integer), :desc)])
               }
               create save {
@@ -43,6 +45,9 @@ defmodule Ash.SparkFile.ExpressionTest do
                           "low"
                       end
               end)
+              calculate label, string, expr(do:
+                  "Score " <> type(points, :string) <> " (" <> band <> ")"
+              )
               calculate adjusted, integer, expr(fragment(implementation("scores:increment"), points))
               calculate boosted, integer, expr(fragment(implementation("scores:boost"), points))
               calculate threshold, integer, expr(lazy(implementation("scores:threshold")))
@@ -122,6 +127,19 @@ defmodule Ash.SparkFile.ExpressionTest do
     assert middle.hyphenated == 9
     assert middle.dotted == 12
     assert middle.parent_doubled == 20
+  end
+
+  test "expression bodies can compose strings with the same casts as native interpolation" do
+    load_score!()
+    score = save!(%{id: 7, points: 10})
+
+    assert %{label: "Score 10 (high)"} =
+             loaded = Ash.load!(score, [:label, :band])
+
+    native = expr("Score #{points} (#{band})")
+
+    assert loaded.label ==
+             Ash.Expr.eval!(native, record: loaded, resource: SparkExamples.Expression.Score)
   end
 
   test "ash executes a generated upsert condition against the conflict row" do

@@ -189,6 +189,9 @@ defmodule Ash.SparkFile do
   first argument to `type`.
   Within `expr(...)`, subscripts and the two words of `not in` can span lines,
   including across comments.
+  The `expr(do: expression)` form also accepts a single expression body.
+  To compose a string at runtime, use the Ash concatenation operator with
+  string casts, for example `expr("Score " <> type(points, :string))`.
   A backend can bind named code for a lazy value or a fragment through
   `lazy(implementation(clock))` and `fragment(implementation(format), title)`.
 
