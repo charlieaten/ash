@@ -4,10 +4,15 @@ domain SparkExamples.FragmentRanking {
     use_options { fragments [SparkExamples.FragmentRanking.DomainSettings] }
 }
 
-resource SparkExamples.FragmentRanking.Post {
-    domain SparkExamples.FragmentRanking
+resource SparkExamples. # Keep the declaration name together.
+    FragmentRanking.
+    Post {
+    domain SparkExamples.
+        # Use the domain declared above.
+        FragmentRanking
     storage ets
-    use_options { fragments [SparkExamples.FragmentRanking.ResourceSettings] }
+    use_options { fragments [SparkExamples.FragmentRanking. # Attach the resource fragment.
+        ResourceSettings] }
     attributes { id uuid primary_key }
     actions { defaults [read] }
 }
@@ -16,7 +21,8 @@ fragment SparkExamples.FragmentRanking.DomainSettings for domain {
     ranking { threshold 20 }
 }
 
-fragment SparkExamples.FragmentRanking.ResourceSettings for resource {
+fragment SparkExamples.FragmentRanking.
+    ResourceSettings for resource {
     dsl {
         ranking { threshold 12 }
     }

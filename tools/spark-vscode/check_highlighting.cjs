@@ -348,7 +348,17 @@ async function main() {
   expect(tags, "parent", "support.function", "meta.call");
   expect(tags, "position", "variable.other.property", "meta.call");
   expect(extensionFragments, "SparkExamples.FragmentRanking.DomainSettings", "entity.name.type");
-  expect(extensionFragments, "SparkExamples.FragmentRanking.ResourceSettings", "support.type", "meta.list");
+  expect(extensionFragments, "SparkExamples", "entity.name.type", "meta.module.path");
+  expect(extensionFragments, "FragmentRanking", "entity.name.type", "meta.module.path");
+  expect(extensionFragments, "Post", "entity.name.type", "meta.module.path");
+  expect(extensionFragments, "FragmentRanking", "support.type", "meta.module.path");
+  expect(extensionFragments, "# Use the domain declared above.", "comment.line.number-sign", "meta.module.path");
+  expect(extensionFragments, "# Keep the declaration name together.", "comment.line.number-sign", "meta.module.path");
+  expect(extensionFragments, "ResourceSettings", "support.type", "meta.list");
+  expect(extensionFragments, "ResourceSettings", "entity.name.type", "meta.module.path");
+  expect(extensionFragments, "resource", "storage.type.fragment", "meta.module.path");
+  expect("expr(MyApp.\r\n  Constants)\nresource App.Next {}", "Constants", "support.type", "meta.module.path");
+  expect("expr(MyApp.\n)\nresource App.Next {}", "App.Next", "entity.name.type");
   expect(extensionFragments, "domain", "storage.type.fragment");
   expect(extensionFragments, "resource", "storage.type.fragment");
   expect(extensionFragments, "ranking", "entity.name.section", "meta.block");
