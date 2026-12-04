@@ -116,6 +116,17 @@
     "declarations": {
       "patterns": [
         {
+          "match": "(?:^|(?<=[{;}]))[ \\t]*(strategy)[ \\t]+(:?(?:attribute|context))(?=[ \\t]*(?:[;}#]|$))",
+          "captures": {
+            "1": {
+              "name": "variable.parameter.option.ash-spark"
+            },
+            "2": {
+              "name": "constant.language.ash-spark"
+            }
+          }
+        },
+        {
           "match": "(?:^|(?<=[{;}]))[ \\t]*(storage)[ \\t]+(embedded|ets|mnesia)\\b",
           "captures": {
             "1": {
