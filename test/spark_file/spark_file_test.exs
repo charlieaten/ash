@@ -38,9 +38,12 @@ defmodule Ash.SparkFileTest do
   test "do/end and legacy brace declarations produce the same modules" do
     source = """
     spark 1
-    resource Example.Post do
+    resource Example.Post # The block opens on the next line.
+    do
       domain Example
-      attributes do
+      attributes
+      # Comments can separate the declaration and opener.
+      do
         attribute metadata, map, default: %{marker: :end, message: "do end"}
       end
       actions do read list do end end

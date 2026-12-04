@@ -136,6 +136,60 @@ async function main() {
     assert.equal(registry.getColorMap()[(metadata >>> 15) & 0x1ff], "#BD713C");
     checks += 2;
   }
+  const wrappedBlocks = `resource App.Post # start the body below
+do
+  attributes
+  # start the section below
+  do
+    title string
+  end
+  calculations do
+    calculate label, string, expr(if(title == "end")
+    do
+      "do"
+    else # alternate label
+      title
+    end)
+  end
+end
+resource App.Next do end`;
+  const delimiters = tokenize(wrappedBlocks).tokens.filter(({text, scopes}) =>
+    ["do", "end"].includes(text) && !scopes.some(scope => scope.startsWith("string."))
+  );
+  assert.equal(delimiters.length, 10);
+  checks++;
+  for (const token of delimiters) {
+    assert.equal(token.scopes.at(-1), "keyword.control.elixir");
+    const delimiter = token.text === "do" ? "begin" : "end";
+    assert(token.scopes.includes("keyword.control.block." + delimiter + ".ash-spark"));
+    checks += 2;
+  }
+  expect(wrappedBlocks, "title", "variable.other.property", "meta.block");
+  expect(wrappedBlocks, "App.Next", "entity.name.type");
+  assert.equal(tokenize(wrappedBlocks).ruleStack.depth, 1);
+  checks++;
+
+  const increaseIndent = new RegExp(language.indentationRules.increaseIndentPattern);
+  const decreaseIndent = new RegExp(language.indentationRules.decreaseIndentPattern);
+  for (const line of ["  do", "  do # open below", "  calculate score, integer do"]) {
+    assert(increaseIndent.test(line), `Expected indent after ${line}`);
+    checks++;
+  }
+  for (const line of ["  end", "  end)", "  end),", "  end]", "  end}", "  end # close"]) {
+    assert(decreaseIndent.test(line), `Expected outdent on ${line}`);
+    checks++;
+  }
+  for (const line of ["  else", "  else # alternate branch"]) {
+    assert(decreaseIndent.test(line), `Expected outdent on ${line}`);
+    assert(increaseIndent.test(line), `Expected indent after ${line}`);
+    checks += 2;
+  }
+  for (const line of ['  :end', '  end: true', '  ending', '  :do', '  # do', '  description "do"']) {
+    assert(!increaseIndent.test(line), `Unexpected indent after ${line}`);
+    assert(!decreaseIndent.test(line), `Unexpected outdent on ${line}`);
+    checks += 2;
+  }
+
   const optionSample = 'expr(if(active?, do: "end", else: :do))';
   for (const offset of [optionSample.indexOf("do:"), optionSample.indexOf('end"'), optionSample.indexOf(":do") + 1]) {
     assert.equal(tokenMetadata(optionSample, offset) & (1 << 10), 0);

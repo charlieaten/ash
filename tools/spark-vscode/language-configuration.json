@@ -8,8 +8,8 @@
     { "open": "\"", "close": "\"", "notIn": ["comment", "string"] }
   ],
   "indentationRules": {
-    "increaseIndentPattern": "^(?:\"(?:[^\"\\\\]|\\\\.)*\"|[^\"#])*(?<![A-Za-z_0-9.:])do[ \\t]*(?:#.*)?$",
-    "decreaseIndentPattern": "^[ \\t]*end(?=[ \\t;#]|$)"
+    "increaseIndentPattern": "^(?:[ \\t]*else|(?:\"(?:[^\"\\\\]|\\\\.)*\"|[^\"#])*(?<![A-Za-z_0-9.:])do)[ \\t]*(?:#.*)?$",
+    "decreaseIndentPattern": "^[ \\t]*(?:end(?=[ \\t;#),\\]}]|$)|else(?=[ \\t]*(?:#|$)))"
   },
   "surroundingPairs": [["{", "}"], ["[", "]"], ["(", ")"], ["\"", "\""]]
 }
