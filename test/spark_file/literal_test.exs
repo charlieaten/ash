@@ -50,6 +50,7 @@ defmodule Ash.SparkFile.LiteralTest do
         :nonstandard_capacity,
         :matches_magic,
         :enabled_flag,
+        :message,
         :labeled,
         :literal_state,
         :module_state,
@@ -81,6 +82,8 @@ defmodule Ash.SparkFile.LiteralTest do
     assert record.magic == <<0, 255, 65>>
     assert record.matches_magic
     assert record.enabled_flag
+    assert record.notes == "Draft # content\nPath C:\\scratch and \"quotes\".\n"
+    assert record.message == "First line\nSecond line"
     assert record.labeled == %{"display-name": "Spark", flag: true}
 
     with_context = Ash.load!(record, :context_range, context: %{context: %{range: 42}})
@@ -106,6 +109,44 @@ defmodule Ash.SparkFile.LiteralTest do
     assert record.extra.range == 42
     assert record.extra["delete"] == -1
     assert record.extra.action == :destroy
+  end
+
+  test "multiline strings keep subsequent diagnostics on their source line" do
+    for newline <- ["\n", "\r\n", "\r"] do
+      source =
+        Enum.join(
+          [
+            "spark 1",
+            "resource Example.Broken {",
+            "domain Example",
+            "resource { description \"\"\"line one",
+            "line two\"\"\" }",
+            "unknown_section {}",
+            "}"
+          ],
+          newline
+        )
+
+      error =
+        assert_raise CompileError, ~r/unknown resource section 'unknown_section'/, fn ->
+          Ash.SparkFile.compile!([{"description.spark", source}])
+        end
+
+      assert error.file == "description.spark"
+      assert error.line == 6
+    end
+  end
+
+  test "an unclosed multiline string reports the opening delimiter" do
+    source = "spark 1\nresource Example.Broken {\ndescription \"\"\"unfinished\nmore text"
+
+    error =
+      assert_raise CompileError, ~r/unclosed multiline string/, fn ->
+        Ash.SparkFile.compile!([{"description.spark", source}])
+      end
+
+    assert error.file == "description.spark"
+    assert error.line == 3
   end
 
   test "malformed numeric literals report their Spark source" do

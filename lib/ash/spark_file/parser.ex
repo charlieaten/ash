@@ -21,20 +21,35 @@ defmodule Ash.SparkFile.Parser do
   # A colon after a name or quoted key starts an option. Elsewhere, a colon
   # immediately followed by a name or string starts a symbol token.
   # Keep malformed digit sequences together for source diagnostics.
-  @token ~r/(?<![A-Za-z_0-9?!"]):(?:"(?:[^"\\]|\\.)*"|[A-Za-z_][A-Za-z_0-9.]*[?!]?|\*)|"(?:[^"\\]|\\.)*"|#[^\r\n]*|[ \t]+|[A-Za-z_][A-Za-z_0-9.]*(?:[?!](?!=))?|#{@unsigned_number}(?![A-Za-z_0-9]|\.[0-9])|[0-9][A-Za-z_0-9]*(?:\.[0-9][A-Za-z_0-9]*)?|=>|==|!=|>=|<=|<>|\|\||\|>|&&|./u
+  @newline ~r/\r\n|\n|\r/
+  @token ~r/
+    """[\s\S]*?(?:"""|\z)
+    | (?<![A-Za-z_0-9?!"]):(?:"(?!"")(?:[^"\\\r\n]|\\[^\r\n])*"|[A-Za-z_][A-Za-z_0-9.]*[?!]?|\*)
+    | "(?:[^"\\\r\n]|\\[^\r\n])*"
+    | \#[^\r\n]*
+    | [ \t]+
+    | [A-Za-z_][A-Za-z_0-9.]*(?:[?!](?!=))?
+    | #{@unsigned_number}(?![A-Za-z_0-9]|\.[0-9])
+    | [0-9][A-Za-z_0-9]*(?:\.[0-9][A-Za-z_0-9]*)?
+    | =>|==|!=|>=|<=|<>|\|\||\|>|&&
+    | \r\n|\n|\r
+    | .
+  /ux
 
   def parse!(file, source) do
-    tokens =
-      source
-      |> String.split(~r/\r\n|\n|\r/)
-      |> Enum.with_index(1)
-      |> Enum.flat_map(fn {text, line} ->
-        tokens = for [value] <- Regex.scan(@token, text), not ignored?(value), do: {value, line}
-        tokens ++ [{:end_line, line}]
-      end)
-
+    {tokens, _line} = @token |> Regex.scan(source) |> Enum.flat_map_reduce(1, &tokenize/2)
     {nodes, []} = declarations(continue_paths(tokens), file, nil, [])
     nodes
+  end
+
+  defp tokenize([text], line) when text in ["\r\n", "\n", "\r"],
+    do: {[{:end_line, line}], line + 1}
+
+  defp tokenize([~s|"""| <> _ = text], line),
+    do: {[{text, line}], line + length(Regex.scan(@newline, text))}
+
+  defp tokenize([text], line) do
+    if ignored?(text), do: {[], line}, else: {[{text, line}], line}
   end
 
   defp continue_paths([{prefix, line} = token, {:end_line, _} | _] = tokens)
@@ -79,6 +94,21 @@ defmodule Ash.SparkFile.Parser do
           {number, ""} -> {:ok, number}
           _ -> :error
         end
+    end
+  end
+
+  def string!(~s|"""| <> content, file, line) do
+    if String.ends_with?(content, ~s|"""|) do
+      binary_part(content, 0, byte_size(content) - 3)
+    else
+      error!(file, line, "unclosed multiline string")
+    end
+  end
+
+  def string!(token, file, line) do
+    case Jason.decode(token) do
+      {:ok, value} -> value
+      {:error, _} -> error!(file, line, "invalid string")
     end
   end
 
@@ -195,12 +225,8 @@ defmodule Ash.SparkFile.Parser do
     {{:option, key, value}, rest}
   end
 
-  defp plain_value([{"\"" <> _ = string, line} | rest], file) do
-    case Jason.decode(string) do
-      {:ok, value} -> {{:string, value}, rest}
-      {:error, _} -> error!(file, line, "invalid string")
-    end
-  end
+  defp plain_value([{"\"" <> _ = string, line} | rest], file),
+    do: {{:string, string!(string, file, line)}, rest}
 
   defp plain_value([{name, line}, {"(", _} | rest], file) when is_binary(name) do
     if !Regex.match?(@word, name), do: error!(file, line, "expected a function name")

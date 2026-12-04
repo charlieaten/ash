@@ -412,12 +412,8 @@ defmodule Ash.SparkFile.Expression do
   defp term([{":" <> _ = symbol, line} | rest], file, _) when symbol != ":",
     do: {Parser.symbol!(symbol, file, line), rest}
 
-  defp term([{"\"" <> _ = string, line} | rest], file, _) do
-    case Jason.decode(string) do
-      {:ok, value} -> {{:literal, value}, rest}
-      {:error, _} -> Parser.error!(file, line, "invalid string")
-    end
-  end
+  defp term([{"\"" <> _ = string, line} | rest], file, _),
+    do: {{:literal, Parser.string!(string, file, line)}, rest}
 
   defp term([{operator, _} | rest], file, line) when operator in ["not", "-"] do
     {operand, rest} = term(skip_lines(rest), file, line)

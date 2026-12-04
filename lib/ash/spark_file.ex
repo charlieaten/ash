@@ -65,7 +65,9 @@ defmodule Ash.SparkFile do
   The original `dsl { ... }` wrapper remains available for existing files.
 
   Values include strings, numbers, booleans, symbols, module references, lists,
-  tuples, and maps. Inline options use `name: value`. Continue a declaration
+  tuples, and maps. Triple double quotes delimit multiline strings and
+  preserve the characters between the delimiters, including indentation,
+  line breaks, backslashes, and `#` characters. Inline options use `name: value`. Continue a declaration
   on the next line after a comma. An identifier path can continue after a dot
   at the end of a line. A block's opening brace can follow its
   declaration on a new line. Ash validates the

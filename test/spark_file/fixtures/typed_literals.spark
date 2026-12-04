@@ -31,6 +31,9 @@ resource SparkExamples.Literals.Entry
         attribute title, ci_string, default: ci_string("Føø")
         attribute delay, duration, default: duration(day: 1, microsecond: (1000, 6))
         attribute tag, SparkExamples.Literals.Tag, default: struct(SparkExamples.Literals.Tag, %{name: "base"})
+        attribute notes, string, constraints: [trim?: false], default: """Draft # content
+Path C:\scratch and "quotes".
+"""
         attribute rate, float, default: 2.5_00e-0_4
         attribute capacity, integer, default: 1_000_000
         attribute offset, integer, default: -0x2_F
@@ -85,6 +88,8 @@ resource SparkExamples.Literals.Entry
             |> string_trim()
             |> call(:string_downcase)
         )
+        calculate message, string, expr("""First line
+Second line""")
         calculate enabled_flag, boolean, expr(enabled?)
         calculate labeled, map, expr(%{:"display-name": "Spark", :flag: true})
         calculate context_range, integer, expr(context.context.

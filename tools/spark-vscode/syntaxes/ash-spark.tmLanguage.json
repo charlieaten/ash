@@ -576,6 +576,11 @@
           "name": "comment.line.number-sign.ash-spark"
         },
         {
+          "name": "string.quoted.triple.ash-spark",
+          "begin": "\"\"\"",
+          "end": "\"\"\""
+        },
+        {
           "name": "variable.parameter.option.ash-spark",
           "begin": "(?:(?<![A-Za-z_0-9?!\"]):)?\"(?=(?:[^\"\\\\]|\\\\.)*\"(?::|[ \\t]+:(?![A-Za-z_*\"])))",
           "end": "\"",
