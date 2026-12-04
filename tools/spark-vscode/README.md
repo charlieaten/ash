@@ -59,6 +59,14 @@ location, or to the originating declaration otherwise.
 Diagnostics compile the modules in a separate Mix process without writing
 generated source files into the project.
 
+## Grok Build
+
+The checkout registers the same language server in `.grok/lsp.json`.
+Start Grok Build at the root of a trusted Ash checkout with Node.js and Mix on
+PATH to get compiler errors and warnings after Grok edits a Spark file. Use the VS Code or Cursor
+extension for syntax highlighting, completion, and the `do … end` editing
+command.
+
 ## Autocomplete
 
 Use **Trigger Suggest** in a Spark file to see the declarations or options
@@ -97,7 +105,8 @@ and named entity scopes against the bundled DSL schemas. Outside the workspace,
 run `node check_highlighting.cjs` from this directory. If your editor is
 installed elsewhere, pass its
 `resources/app/node_modules` directory as the first argument or set
-`SPARK_EDITOR_MODULES` to that path.
+`SPARK_EDITOR_MODULES` to that path. If the editor packages its modules in an
+ASAR archive, run the workspace task to use the editor's own runtime.
 
 Set `SPARK_EDITOR_MODULES` and run the schema test from the Ash checkout to
 test the actual editor scopes for generated core DSL samples. The samples

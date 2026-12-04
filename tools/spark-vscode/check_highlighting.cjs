@@ -8,6 +8,8 @@ const schemaFile = schemaMode ? process.argv[3] : undefined;
 const candidates = [
   schemaMode ? undefined : process.argv[2],
   process.env.SPARK_EDITOR_MODULES,
+  process.resourcesPath && path.join(process.resourcesPath, "app", "node_modules"),
+  process.resourcesPath && path.join(process.resourcesPath, "app", "node_modules.asar"),
   "/Applications/Cursor.app/Contents/Resources/app/node_modules",
   "/Applications/Visual Studio Code.app/Contents/Resources/app/node_modules",
   "/usr/share/cursor/resources/app/node_modules",

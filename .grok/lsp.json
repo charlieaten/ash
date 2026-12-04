@@ -1,0 +1,9 @@
+{
+  "ash-spark": {
+    "command": "node",
+    "args": ["tools/spark-vscode/lsp-server.cjs"],
+    "extensionToLanguage": {
+      ".spark": "ash-spark"
+    }
+  }
+}

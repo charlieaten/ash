@@ -30,12 +30,15 @@
     {
       "label": "Ash Spark: Check syntax highlighting",
       "type": "process",
-      "command": "node",
+      "command": "${execPath}",
       "args": [
         "check_highlighting.cjs"
       ],
       "options": {
-        "cwd": "${workspaceFolder}/tools/spark-vscode"
+        "cwd": "${workspaceFolder}/tools/spark-vscode",
+        "env": {
+          "ELECTRON_RUN_AS_NODE": "1"
+        }
       },
       "problemMatcher": []
     }
