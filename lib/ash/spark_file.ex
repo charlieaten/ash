@@ -121,6 +121,9 @@ defmodule Ash.SparkFile do
   Share declarations through a Spark fragment. Attach the fragment under
   `use_options { fragments [MyApp.SharedFields] }` in a resource. Attached
   fragments also make their extensions available to the host's sections.
+  A Spark fragment can attach fragments of the same kind within the same
+  generation batch. The generator includes each attachment once, following
+  the declared order and expanding nested attachments as it encounters them.
   Elixir-authored fragments must be compiled when the generator runs.
 
       fragment MyApp.SharedFields for resource {
@@ -209,7 +212,7 @@ defmodule Ash.SparkFile do
       sections: Map.merge(@sections, Keyword.get(opts, :sections, %{})),
       extensions: Keyword.get(opts, :extensions, []),
       bindings: Keyword.get(opts, :bindings, %{}),
-      fragment_extensions: %{}
+      fragments: %{}
     }
 
     declarations =
@@ -229,10 +232,7 @@ defmodule Ash.SparkFile do
     reject_duplicates!(declarations, &declaration_module!/1, "module")
     {ash_modules, other} = Enum.split_with(declarations, &(&1.name in ["resource", "domain"]))
     {fragment_nodes, other} = Enum.split_with(other, &(&1.name == "fragment"))
-    fragments = Enum.map(fragment_nodes, &emit_fragment(&1, config))
-
-    fragment_extensions = Map.new(fragments, &{&1.module, {&1.scope, &1.extensions}})
-    config = %{config | fragment_extensions: fragment_extensions}
+    {fragments, config} = emit_fragments(fragment_nodes, config)
 
     {resource_nodes, domains} = Enum.split_with(ash_modules, &(&1.name == "resource"))
     resources = Enum.map(resource_nodes, &emit_resource(&1, config))
@@ -371,24 +371,65 @@ defmodule Ash.SparkFile do
     do:
       error!(node, "expected 'domain ModuleName', 'domain ModuleName external', or 'domain none'")
 
-  defp emit_fragment(%Node{arguments: [_, _, kind]} = declaration, config) do
-    {scope, host} = Map.fetch!(@fragment_hosts, kind)
+  defp emit_fragments(nodes, config) do
+    prepared =
+      Enum.map(nodes, fn %Node{arguments: [_, _, kind]} = node ->
+        {scope, host} = Map.fetch!(@fragment_hosts, kind)
+        sections = prepare_sections(scope, node.children, config, of: host)
+        %{node: node, module: declaration_module!(node), sections: sections}
+      end)
 
-    {options, statements, extensions} =
-      emit_sections(scope, declaration.children, config, of: host)
+    by_module = Map.new(prepared, &{&1.module, &1})
 
-    module = declaration_module!(declaration)
-    options = with_extensions(options, extensions)
+    config =
+      Enum.reduce(prepared, config, fn fragment, config ->
+        emit_fragment(fragment, by_module, config, [])
+      end)
 
-    form = block(:defmodule, [module], [use(Spark.Dsl.Fragment, options, []) | statements])
+    {Enum.map(prepared, &Map.fetch!(config.fragments, &1.module)), config}
+  end
 
-    %{
-      node: declaration,
-      module: module,
-      scope: scope,
-      form: form,
-      extensions: Declarations.extensions(scope, options)
-    }
+  defp emit_fragment(fragment, by_module, config, path) do
+    %{module: module, node: node, sections: {scope, options, _, _}} = fragment
+
+    if module in path do
+      cycle = Enum.reverse([module | path]) |> Enum.map_join(" -> ", &inspect/1)
+      error!(node, "circular fragment attachment: #{cycle}")
+    end
+
+    if Map.has_key?(config.fragments, module) do
+      config
+    else
+      config =
+        Enum.reduce(List.wrap(options[:fragments]), config, fn child, config ->
+          case Map.get(by_module, child) do
+            nil ->
+              config
+
+            %{sections: {^scope, _, _, _}} = attached ->
+              emit_fragment(attached, by_module, config, [module | path])
+
+            _ ->
+              error!(node, "#{inspect(child)} is not a #{scope} fragment")
+          end
+        end)
+
+      {options, statements, extensions} = emit_prepared_sections(fragment.sections, config)
+      {attachments, options} = Keyword.pop(options, :fragments, [])
+      inherited = Declarations.inherited_extensions(scope, attachments, config.fragments)
+      options = with_extensions(options, extensions ++ inherited)
+      form = block(:defmodule, [module], [use(Spark.Dsl.Fragment, options, []) | statements])
+
+      fragment = %{
+        node: node,
+        scope: scope,
+        form: form,
+        extensions: Declarations.extensions(scope, options),
+        attachments: attachments
+      }
+
+      %{config | fragments: Map.put(config.fragments, module, fragment)}
+    end
   end
 
   defp emit_named_type(%Node{name: "typed_struct"} = node, config),
@@ -575,6 +616,12 @@ defmodule Ash.SparkFile do
   end
 
   defp emit_sections(scope, nodes, config, options) do
+    scope
+    |> prepare_sections(nodes, config, options)
+    |> emit_prepared_sections(config)
+  end
+
+  defp prepare_sections(scope, nodes, config, options) do
     sections = config.sections
     {custom, declarations} = Enum.split_with(nodes, &is_map_key(sections, {scope, &1.name}))
     reject_duplicates!(custom, & &1.name, "#{scope} section")
@@ -592,13 +639,13 @@ defmodule Ash.SparkFile do
           [node]
       end)
 
-    {options, body} =
-      Declarations.emit(
-        scope,
-        %Node{arguments: [], children: declarations},
-        config,
-        options
-      )
+    {declarations, options} = Declarations.prepare(scope, declarations, config.bindings, options)
+    {scope, options, declarations, custom}
+  end
+
+  defp emit_prepared_sections({scope, options, declarations, custom}, config) do
+    {options, body} = Declarations.emit(scope, declarations, config, options)
+    sections = config.sections
 
     {extensions, custom_body} =
       Enum.map(custom, fn node ->

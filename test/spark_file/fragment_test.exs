@@ -68,7 +68,7 @@ defmodule Ash.SparkFile.FragmentTest do
     assert {:ok, [%{title: "Shared"}]} = apply(domain, :read_posts, [])
   end
 
-  test "domain fragments can namespace interfaces for implicitly registered resources" do
+  test "nested domain fragments can namespace interfaces for implicitly registered resources" do
     fixture = Path.join([__DIR__, "fixtures", "domain_interfaces.spark"])
 
     modules =
@@ -88,6 +88,9 @@ defmodule Ash.SparkFile.FragmentTest do
 
     assert Enum.sort(Ash.Domain.Info.resources(domain)) ==
              [SparkExamples.Interface.Draft, resource]
+
+    post = Enum.find(Ash.Domain.Info.resource_references(domain), &(&1.resource == resource))
+    assert Enum.map(post.definitions, & &1.name) == [:publish, :render]
 
     assert {:ok, %{title: "Spark"}} = apply(Module.concat(domain, Posts), :publish, ["Spark"])
     assert {:ok, "Spark!"} = apply(Module.concat(domain, Formatting), :render, ["Spark", "!"])
@@ -126,6 +129,22 @@ defmodule Ash.SparkFile.FragmentTest do
 
     assert %{name: :published} =
              Ash.Signals.Info.signal(SparkExamples.Fragment.Events, :published)
+  end
+
+  test "circular fragment attachments report the Spark source" do
+    source = """
+    spark 1
+    fragment First for resource { use_options { fragments [Second] } }
+    fragment Second for resource { use_options { fragments [First] } }
+    """
+
+    error =
+      assert_raise CompileError, ~r/circular fragment attachment: First -> Second -> First/, fn ->
+        Ash.SparkFile.compile!([{"fragment_cycle.spark", source}])
+      end
+
+    assert error.file == "fragment_cycle.spark"
+    assert error.line == 2
   end
 
   test "only known hosts can declare fragments" do

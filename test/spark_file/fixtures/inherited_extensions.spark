@@ -24,8 +24,12 @@ resource SparkExamples.FragmentInheritance.ExternalPost {
 }
 
 fragment SparkExamples.FragmentInheritance.Ranking for resource {
-    use_options { extensions [Ash.SparkFile.DeclarationsTest.RankingOptions] }
+    use_options { fragments [SparkExamples.FragmentInheritance.BaseRanking] }
     ranking { threshold 10 }
+}
+
+fragment SparkExamples.FragmentInheritance.BaseRanking for resource {
+    use_options { extensions [Ash.SparkFile.DeclarationsTest.RankingOptions] }
 }
 
 fragment SparkExamples.FragmentInheritance.DomainRanking for domain {

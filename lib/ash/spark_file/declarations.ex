@@ -27,11 +27,8 @@ defmodule Ash.SparkFile.Declarations do
     reactor: Reactor
   }
 
-  def emit(scope, %Node{arguments: [], children: declarations}, config, options)
-      when is_list(declarations) do
+  def prepare(scope, declarations, bindings, options) do
     host = Map.fetch!(@hosts, scope)
-    bindings = config.bindings
-    available = Keyword.get(config.extensions, scope, [])
     {use_options, sections} = Enum.split_with(declarations, &(&1.name == "use_options"))
 
     sections =
@@ -49,17 +46,34 @@ defmodule Ash.SparkFile.Declarations do
           error!(node, "expected a use_options block")
       end)
 
-    inherited = fragment_extensions(scope, host, options, config.fragment_extensions)
+    {sections, options}
+  end
+
+  def emit(scope, sections, config, options) do
+    host = Map.fetch!(@hosts, scope)
+    available = Keyword.get(config.extensions, scope, [])
+    fragments = expand_fragments(options[:fragments], scope, config.fragments)
+    options = if fragments == [], do: options, else: Keyword.put(options, :fragments, fragments)
+    inherited = inherited_extensions(scope, fragments, config.fragments)
 
     Enum.map_reduce(sections, options, fn declaration, options ->
       options = enable_section!(scope, host, options, available, inherited, declaration)
-      {emit_node(declaration, bindings), options}
+      {emit_node(declaration, config.bindings), options}
     end)
     |> then(fn {body, options} -> {options, body} end)
   end
 
-  def emit(_scope, node, _config, _options),
-    do: error!(node, "expected a dsl block")
+  defp expand_fragments(fragments, scope, known) do
+    fragments
+    |> List.wrap()
+    |> Enum.flat_map(fn module ->
+      case Map.get(known, module) do
+        %{scope: ^scope, attachments: attachments} -> [module | attachments]
+        _ -> [module]
+      end
+    end)
+    |> Enum.uniq()
+  end
 
   def type_options!(%Node{children: children} = declaration, required, keys, bindings) do
     options =
@@ -146,22 +160,18 @@ defmodule Ash.SparkFile.Declarations do
   def extensions(scope, options),
     do: active_extensions(scope, Map.fetch!(@hosts, scope), options)
 
-  defp fragment_extensions(scope, host, options, known) do
-    if Keyword.has_key?(options, :of) do
-      []
-    else
-      options
-      |> Keyword.get(:fragments)
-      |> List.wrap()
-      |> Enum.flat_map(fn module ->
-        case Map.fetch(known, module) do
-          {:ok, {^scope, extensions}} -> extensions
-          {:ok, _other_scope} -> []
-          :error -> loaded_fragment_extensions(module, host)
-        end
-      end)
-      |> Enum.uniq()
-    end
+  def inherited_extensions(scope, fragments, known) do
+    host = Map.fetch!(@hosts, scope)
+
+    fragments
+    |> Enum.flat_map(fn module ->
+      case Map.fetch(known, module) do
+        {:ok, %{scope: ^scope, extensions: extensions}} -> extensions
+        {:ok, _other_scope} -> []
+        :error -> loaded_fragment_extensions(module, host)
+      end
+    end)
+    |> Enum.uniq()
   end
 
   defp loaded_fragment_extensions(module, host) when is_atom(module) do

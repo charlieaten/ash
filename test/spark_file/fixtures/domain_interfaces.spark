@@ -1,7 +1,7 @@
 spark 1
 
 domain SparkExamples.Interface {
-    use_options { fragments [SparkExamples.Interface.Blog] }
+    use_options { fragments [SparkExamples.Interface.Blog, SparkExamples.Interface.BlogInterfaces] }
 }
 
 resource SparkExamples.Interface.Post {
@@ -33,6 +33,10 @@ resource SparkExamples.Interface.Draft {
 }
 
 fragment SparkExamples.Interface.Blog for domain {
+    use_options { fragments [SparkExamples.Interface.BlogInterfaces] }
+}
+
+fragment SparkExamples.Interface.BlogInterfaces for domain {
     resources {
         resource SparkExamples.Interface.Post {
             namespace Posts

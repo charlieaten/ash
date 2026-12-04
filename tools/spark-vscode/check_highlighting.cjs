@@ -305,6 +305,8 @@ async function main() {
   expect(policyFields, "field_policy_bypass", "keyword.control", "meta.block");
   expect(policyFields, "actor_attribute_equals", "support.function", "meta.call");
 
+  expect(interfaces, "SparkExamples.Interface.BlogInterfaces", "entity.name.type");
+  expect(interfaces, "SparkExamples.Interface.BlogInterfaces", "support.type", "meta.list");
   expect(interfaces, "publish", "entity.name.function", "meta.block");
   expect(interfaces, "render", "entity.name.function", "meta.block");
   expect(interfaces, "create", "variable.function", "meta.block");
