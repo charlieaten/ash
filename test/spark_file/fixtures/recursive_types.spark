@@ -2,6 +2,7 @@ spark 1
 typed_struct SparkExamples.Types.Branch {
     typed_struct {
         field child, SparkExamples.Types.Tree, allow_nil?: false
+        field children, (array, SparkExamples.Types.Tree), constraints: [max_length: 3]
     }
 }
 new_type SparkExamples.Types.Tree {

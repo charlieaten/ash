@@ -357,7 +357,10 @@ defmodule Ash.Type.CompositeTypeHelpers do
     |> Enum.reduce_while({:ok, Keyword.get(opts, :acc, %{})}, fn {key, config}, {:ok, acc} ->
       case fetch.(value, key) do
         {:ok, field_value} ->
-          case fun.(config[:type], field_value, config[:constraints] || []) do
+          type = config[:type]
+          constraints = Ash.Type.NewType.constraints(type, config[:constraints] || [])
+
+          case fun.(type, field_value, constraints) do
             {:ok, nil} when drop_nil? -> {:cont, {:ok, acc}}
             {:ok, result} -> {:cont, {:ok, put.(acc, key, result)}}
             other -> {:halt, other}
@@ -412,7 +415,7 @@ defmodule Ash.Type.CompositeTypeHelpers do
   @doc false
   def check_field(field, value, config) do
     type = config[:type]
-    constraints = config[:constraints] || []
+    constraints = Ash.Type.NewType.constraints(type, config[:constraints] || [])
 
     case Ash.Type.cast_input(type, value, constraints) do
       {:ok, cast_value} ->

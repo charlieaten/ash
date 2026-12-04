@@ -73,21 +73,11 @@ defmodule Ash.Type.NewType do
   @doc "Returns the constraints schema."
   @spec constraints(Ash.Type.t(), Keyword.t()) :: Keyword.t()
   def constraints({:array, type}, constraints) do
-    if new_type?(type) do
-      if type.lazy_init?() do
-        item_constraints = constraints(type, constraints)
+    items = Keyword.get(constraints, :items, [])
 
-        Keyword.update(
-          constraints,
-          :items,
-          item_constraints,
-          &Keyword.merge(&1, item_constraints)
-        )
-      else
-        constraints
-      end
-    else
-      constraints
+    case constraints(type, items) do
+      ^items -> constraints
+      initialized -> Keyword.put(constraints, :items, initialized)
     end
   end
 

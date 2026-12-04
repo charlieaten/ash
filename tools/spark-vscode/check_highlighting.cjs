@@ -322,6 +322,8 @@ async function main() {
   expect(recursiveTypes, "SparkExamples.Types.Tree", "support.type", "meta.block");
   expect(recursiveTypes, "SparkExamples.Types.Branch", "support.type", "meta.list");
   expect(recursiveTypes, "lazy_init?", "variable.parameter.option", "meta.block");
+  expect(recursiveTypes, "array", "storage.type", "meta.tuple");
+  expect(recursiveTypes, "max_length", "variable.parameter.option", "meta.list");
   expect(recursiveTypes, "union", "storage.type", "meta.block");
   expect(recursiveTypes, "true", "constant.language", "meta.block");
 
