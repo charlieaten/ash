@@ -10,6 +10,14 @@
     }
   ],
   "injections": {
+    "L:meta.option.section.ash-spark meta.block.ash-spark - string - comment": {
+      "match": "(?:^|(?<=[{;}]))[ \\t]*(action|argument|field)(?=[ \\t]+(?::\"(?:[^\"\\\\]|\\\\.)*\"|:?[a-z_][A-Za-z_0-9]*[?!]?)[ \\t]*(?:[;}#]|$))",
+      "captures": {
+        "1": {
+          "name": "variable.parameter.option.ash-spark"
+        }
+      }
+    },
     "L:meta.interface.definition.ash-spark meta.block.ash-spark - string - comment": {
       "match": "(?:^|(?<=[{;}]))[ \\t]*(action|calculation)[ \\t]+((?::\"(?:[^\"\\\\]|\\\\.)*\"|(?::[A-Za-z_][A-Za-z_0-9.]*|[A-Za-z_][A-Za-z_0-9]*)[?!]?))(?=[ \\t]*(?:[;}#]|$))",
       "captures": {
@@ -109,6 +117,9 @@
         },
         {
           "include": "#attributes-section"
+        },
+        {
+          "include": "#option-sections"
         },
         {
           "include": "#interface-definition"
@@ -211,6 +222,14 @@
     },
     "declarations": {
       "patterns": [
+        {
+          "match": "(?:^|(?<=[{;}]))[ \\t]*(transaction)(?=[ \\t]+:?(?:all|batch|false)[ \\t]*(?:[;}#]|$))",
+          "captures": {
+            "1": {
+              "name": "variable.parameter.option.ash-spark"
+            }
+          }
+        },
         {
           "match": "(?:^|(?<=[{;}]))[ \\t]*(domain)[ \\t]+(none)(?=[ \\t]*(?:[;}#]|$))",
           "captures": {
@@ -375,7 +394,7 @@
           ]
         },
         {
-          "match": "(?:^|(?<=[{;}]))[ \\t]*(emit|from|on|pipe_through|publish|publish_all)(?=[ \\t]+[^ \\t;{}#])",
+          "match": "(?:^|(?<=[{;}]))[ \\t]*(emit|from|pipe_through|publish|publish_all)(?=[ \\t]+[^ \\t;{}#])",
           "captures": {
             "1": {
               "name": "keyword.declaration.ash-spark"
@@ -383,7 +402,7 @@
           }
         },
         {
-          "match": "(?:^|(?<=[{;}]))[ \\t]*(spark|resource|domain|reactor|fragment|enum|new_type|storage|change|validate|prepare|join_filter|policy_group|field_policy|field_policy_bypass|authorize_if|authorize_unless|forbid_if|forbid_unless)(?=[ \\t]+[^ \\t;{}#])",
+          "match": "(?:^|(?<=[{;}]))[ \\t]*(spark|resource|reactor|fragment|enum|new_type|storage|change|validate|prepare|join_filter|policy_group|field_policy|field_policy_bypass|authorize_if|authorize_unless|forbid_if|forbid_unless)(?=[ \\t]+[^ \\t;{}#])",
           "captures": {
             "1": {
               "name": "keyword.control.ash-spark"
@@ -419,6 +438,24 @@
               "name": "variable.parameter.option.ash-spark"
             }
           }
+        }
+      ]
+    },
+    "option-sections": {
+      "name": "meta.option.section.ash-spark",
+      "begin": "(?:^|(?<=[{;}]))[ \\t]*(aggregates|pub_sub|signals_in)(?=[ \\t]*(?:\\{|#|$))",
+      "end": "(?<=\\})|(?=[^ \\t#\\r\\n{])",
+      "beginCaptures": {
+        "1": {
+          "name": "keyword.control.section.ash-spark"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#string-and-comment"
+        },
+        {
+          "include": "#block"
         }
       ]
     },

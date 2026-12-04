@@ -45,8 +45,8 @@ installed elsewhere, pass its
 
 Set `SPARK_EDITOR_MODULES` and run the schema test from the Ash checkout to
 test the actual editor scopes for generated core DSL samples. The samples
-include sections, named entities, inline options, and type aliases. Nested
-declarations appear inside their parent sections or entities.
+include sections, named entities, inline and block options, and type aliases.
+Nested declarations appear inside their parent sections or entities.
 
 ```sh
 SPARK_EDITOR_MODULES="/Applications/Cursor.app/Contents/Resources/app/node_modules" \

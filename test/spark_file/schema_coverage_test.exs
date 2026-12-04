@@ -208,6 +208,12 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
           end
 
         headers ++
+          block_option_probes(
+            section.schema,
+            "#{inspect(extension)} #{section.name}",
+            scope,
+            ancestors
+          ) ++
           entity_probes(section.entities, scope, extension, ancestors) ++
           section_probes(section.sections, scope, extension, ancestors)
       end)
@@ -253,10 +259,26 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
 
         names ++
           options ++
+          block_option_probes(entity_option_schema(entity), label, scope, [head | ancestors]) ++
           Enum.flat_map(entity.entities, fn {_key, children} ->
             entity_probes(children, scope, extension, [head | ancestors])
           end)
       end)
+    end
+
+    defp block_option_probes(schema, label, scope, ancestors) do
+      for {key, schema} <- schema do
+        sample =
+          case schema[:type] do
+            :string -> ~s("sample")
+            {:in, [value | _]} -> inspect(value)
+            _ -> ":sample"
+          end
+
+        probe("#{label} block option #{key}", scope, ancestors, "#{key} #{sample}", key, [
+          "variable.parameter.option"
+        ])
+      end
     end
 
     defp probe(label, scope, ancestors, declaration, token, scopes) do

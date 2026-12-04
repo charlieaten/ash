@@ -463,6 +463,19 @@ async function main() {
   expect(publications, "emit", "keyword.declaration", "meta.block");
   expect(publications, "from", "keyword.declaration", "meta.block");
   expect(publications, "on", "keyword.declaration", "meta.block");
+  expect("preparations { prepare setup() { on [:read] } }", "on", "variable.parameter.option");
+  expect("signals_in { from App.Events { on received, record { action create; argument :payload } } }",
+    "argument", "variable.parameter.option", "meta.block");
+  expect("pub_sub { publish_all create, [\"events\"] { action :record } }",
+    "action", "variable.parameter.option", "meta.block");
+  expect("aggregates { count replies, comments { field :id } }", "field", "variable.parameter.option");
+  expect("relationships { belongs_to post, App.Post { domain App.Blog } }", "domain",
+    "variable.parameter.option");
+  expect("reactor App { bulk_create sync, App.Post, create { transaction :batch } }",
+    "transaction", "variable.parameter.option");
+  expect("reactor App { transaction batch, [App.Post] {} }", "batch", "entity.name.function");
+  expect("typed_struct App { typed_struct { field title, string } }", "title", "variable.other.property");
+  expect("actions { action preview, string { argument title, string } }", "title", "variable.other.property");
   expect(publications, "published", "variable.function", "meta.signal.emit");
   expect(publications, "published", "variable.function", "meta.signal.listener");
   expect(publications, "record", "entity.name.function", "meta.signal.listener");
