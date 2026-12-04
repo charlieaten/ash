@@ -53,7 +53,7 @@ function activate(context) {
                 }});
               });
             }
-          }, ","),
+          }, ",", ":"),
           vscode.workspace.onDidOpenTextDocument(document => open(document)),
           vscode.workspace.onDidChangeTextDocument(({document, contentChanges}) => {
             if (contentChanges.length) {

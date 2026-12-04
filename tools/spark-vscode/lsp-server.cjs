@@ -129,7 +129,7 @@ async function complete(id, params) {
     return;
   }
 
-  const partial = /[A-Za-z_0-9?!]*$/.exec(before)[0];
+  const partial = /(?<![A-Za-z_0-9?!"]):[A-Za-z_0-9?!]*$|[A-Za-z_0-9?!]*$/.exec(before)[0];
   const prefix = lines.slice(0, line * 2).join("") + before.slice(0, character - partial.length);
   const range = {start: {line, character: character - partial.length}, end: {line, character}};
   const controller = new AbortController();
@@ -164,7 +164,7 @@ function receive({id, method, params}) {
       mix = params?.initializationOptions?.mixPath || "mix";
       send({id, result: {capabilities: {
         textDocumentSync: {openClose: true, change: 1, save: {includeText: true}},
-        completionProvider: {triggerCharacters: [","]}
+        completionProvider: {triggerCharacters: [",", ":"]}
       }}});
       break;
     case "textDocument/didOpen": {

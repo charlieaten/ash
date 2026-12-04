@@ -26,8 +26,7 @@ defmodule Ash.SparkFile.Completion do
         root = root_container(extensions)
 
         root
-        |> containers(path)
-        |> Enum.flat_map(&container_items(&1, mode, List.last(path)))
+        |> path_items(path, mode)
         |> Enum.concat(root_options(scope, path, mode))
         |> Enum.uniq_by(& &1.label)
         |> Enum.sort_by(& &1.label)
@@ -36,6 +35,63 @@ defmodule Ash.SparkFile.Completion do
         []
     end
   end
+
+  defp path_items(root, path, {:block_value, key}) do
+    parents = containers(root, Enum.drop(path, -1))
+
+    case option_types(parents, key) do
+      [] -> path_items(root, path, :options)
+      types -> value_items(types)
+    end
+  end
+
+  defp path_items(root, path, {:value, key}) do
+    root
+    |> containers(path)
+    |> option_types(key)
+    |> value_items()
+  end
+
+  defp path_items(root, path, mode) do
+    root
+    |> containers(path)
+    |> Enum.flat_map(&container_items(&1, mode, List.last(path)))
+  end
+
+  defp option_types(containers, key) do
+    for container <- containers,
+        {name, config} <- container.schema,
+        key in [Atom.to_string(name), {:symbol, Atom.to_string(name)}] do
+      config[:type]
+    end
+  end
+
+  defp value_items(types) do
+    for type <- types, value <- literal_values(type), text = literal_text(value), text do
+      item(text, 12, text)
+    end
+  end
+
+  defp literal_values(:boolean), do: [true, false]
+  defp literal_values({:literal, value}), do: [value]
+  defp literal_values({:in, values}) when is_list(values), do: values
+  defp literal_values({:or, types}), do: Enum.flat_map(types, &literal_values/1)
+  defp literal_values(_), do: []
+
+  defp literal_text(value) when is_boolean(value) or is_nil(value) or is_number(value),
+    do: inspect(value)
+
+  defp literal_text(value) when is_binary(value), do: Jason.encode!(value)
+
+  defp literal_text(value) when is_atom(value) do
+    name = Atom.to_string(value)
+
+    if Regex.match?(~r/\A(?:[A-Za-z_][A-Za-z_0-9.]*[?!]?|\*)\z/, name),
+      do: ":" <> name,
+      else: ":" <> Jason.encode!(name)
+  end
+
+  defp literal_text(_), do: nil
 
   defp scope(%{name: "fragment", arguments: [_, "for", name]}), do: Map.get(@scopes, name)
   defp scope(%{name: name}), do: Map.get(@scopes, name)

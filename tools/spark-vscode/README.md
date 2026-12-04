@@ -62,8 +62,9 @@ generated source files into the project.
 
 Use **Trigger Suggest** in a Spark file to see the declarations or options
 available in the current block, including type names where a type is expected.
-The language server reads the core schemas
-and extensions registered by the Mix project. It uses the live editor buffer,
+Options with a fixed set of values also offer those values, such as `true`,
+`false`, and `:by_default` for `countable`. The language server reads the core
+schemas and extensions registered by the Mix project. It uses the live editor buffer,
 so suggestions work while you are typing inside an unfinished block.
 
 ## Check the grammar

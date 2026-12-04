@@ -53,7 +53,7 @@ defmodule Ash.SparkFile.Parser do
   @completion_marker "__ash_spark_completion__"
 
   def completion_context(prefix) do
-    completion_path(prefix <> @completion_marker, :body) ||
+    completion_path(prefix <> @completion_marker, :cursor) ||
       completion_path(prefix <> @completion_marker <> ": nil", :options)
   end
 
@@ -74,21 +74,27 @@ defmodule Ash.SparkFile.Parser do
 
   defp find_completion(nodes, mode, parents) do
     Enum.find_value(nodes, fn node ->
-      cond do
-        mode == :body && node.name == @completion_marker ->
-          {:body, Enum.reverse(parents)}
-
-        mode == :options &&
-            Enum.any?(node.option_locations, &match?({@completion_marker, _, _, _}, &1)) ->
-          {:options, Enum.reverse([node | parents])}
-
-        is_list(node.children) ->
-          find_completion(node.children, mode, [node | parents])
-
-        true ->
-          nil
-      end
+      completion_at(node, mode, parents) ||
+        (is_list(node.children) && find_completion(node.children, mode, [node | parents]))
     end)
+  end
+
+  defp completion_at(%Node{name: @completion_marker}, :cursor, parents),
+    do: {:body, Enum.reverse(parents)}
+
+  defp completion_at(%Node{arguments: [@completion_marker]} = node, :cursor, [_ | _] = parents),
+    do: {{:block_value, node.name}, Enum.reverse([node | parents])}
+
+  defp completion_at(node, :cursor, parents) do
+    Enum.find_value(node.arguments, fn
+      {:option, key, @completion_marker} -> {{:value, key}, Enum.reverse([node | parents])}
+      _ -> nil
+    end)
+  end
+
+  defp completion_at(node, :options, parents) do
+    if Enum.any?(node.option_locations, &match?({@completion_marker, _, _, _}, &1)),
+      do: {:options, Enum.reverse([node | parents])}
   end
 
   @closers %{"(" => ")", "[" => "]", "{" => "}", "do" => "end"}

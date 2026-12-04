@@ -35,6 +35,34 @@ defmodule Ash.SparkFile.CompletionTest do
              Enum.find(Completion.items(prefix <> ", "), &(&1.label == "allow_nil?"))
   end
 
+  test "suggests boolean values for inline and block options" do
+    prefix = "spark 1\nresource Example.Post do\n  attributes do\n    attribute title, string"
+    assert labels(prefix <> ", allow_nil?: ") == ["false", "true"]
+    assert labels(prefix <> " do\n      allow_nil? ") == ["false", "true"]
+    assert labels(prefix <> ", unknown: ") == []
+    assert labels(prefix <> ", description: \"") == []
+  end
+
+  test "suggests alternatives declared in the option schema" do
+    prefix = "spark 1\nresource Example.Post do\n  actions do\n    read list do\n      "
+
+    assert labels(prefix <> "pagination countable: ") == [":by_default", "false", "true"]
+
+    assert labels(prefix <> "pagination do\n        countable ") == [
+             ":by_default",
+             "false",
+             "true"
+           ]
+
+    prefix = "spark 1\nresource Example.Post do\n  attributes do\n    attribute title, string"
+
+    assert labels(prefix <> ", filterable?: ") == [":simple_equality", "false", "true"]
+
+    assert "countable" in labels(
+             "spark 1\nresource Example.Post do\n  actions do\n    read list do\n      pagination "
+           )
+  end
+
   test "keeps the parent context after completed expressions and ignores comments" do
     prefix = """
     spark 1
