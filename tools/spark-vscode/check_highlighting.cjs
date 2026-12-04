@@ -134,6 +134,16 @@ async function main() {
   checks++;
   expect(commentLike, "group", "variable.other.property", "meta.relationship.path");
   expect(commentLike, "memberships", "variable.other.property", "meta.relationship.path");
+  const correlatedExists = "expr(comment.bite.exists(group.memberships, user_id == actor.id))";
+  expect(correlatedExists, "comment", "variable.other.property", "meta.relationship.path");
+  expect(correlatedExists, "bite", "variable.other.property", "meta.relationship.path");
+  expect(correlatedExists, ".", "punctuation.separator", "meta.relationship.path");
+  expect(correlatedExists, "exists", "support.function", "meta.call");
+  expect("expr(review.title())", "review", "variable.other.property", "meta.relationship.path");
+  expect("expr(comment.\n bite.exists(group.memberships))", "bite", "variable.other.property",
+    "meta.relationship.path");
+  expect("expr(comment.bite.exists(group.memberships))\nresource App.Next {}", "App.Next",
+    "entity.name.type");
   expect(commentLike, "# Follow the group through this comment's bite.", "comment.line.number-sign",
     "meta.relationship.path");
   expect("expr(comment.bite.\n  group_name())", "group_name", "support.function", "meta.call");

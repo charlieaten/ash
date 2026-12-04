@@ -573,19 +573,25 @@
     },
     "call": {
       "name": "meta.call.ash-spark",
-      "begin": "\\b(?:([a-z_][A-Za-z_0-9]*(?:\\.[a-z_][A-Za-z_0-9]*)*)(\\.))?([a-z_][A-Za-z_0-9]*[?!]?)[ \\t]*(\\()",
+      "begin": "\\b(?:([a-z_][A-Za-z_0-9]*(?:\\.[a-z_][A-Za-z_0-9]*)*\\.))?([a-z_][A-Za-z_0-9]*[?!]?)[ \\t]*(\\()",
       "end": "\\)",
       "beginCaptures": {
         "1": {
-          "name": "variable.other.property.ash-spark"
+          "name": "meta.relationship.path.ash-spark",
+          "patterns": [
+            {
+              "include": "#path"
+            },
+            {
+              "match": "\\.",
+              "name": "punctuation.separator.ash-spark"
+            }
+          ]
         },
         "2": {
-          "name": "punctuation.separator.ash-spark"
-        },
-        "3": {
           "name": "support.function.ash-spark"
         },
-        "4": {
+        "3": {
           "name": "punctuation.section.call.begin.ash-spark"
         }
       },
