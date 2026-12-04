@@ -86,6 +86,48 @@ defmodule Ash.SparkFileTest do
              SparkFile.compile!([{"bare.spark", bare}])
   end
 
+  test "inline DSL blocks are equivalent to do and end blocks" do
+    source = """
+    spark 1
+    resource Example.Post do
+        domain Example.Blog
+        mnesia(do: table(:posts))
+        attributes do: uuid_primary_key :id
+        actions do
+            read :list, do: filter expr(true)
+            create(:publish, do: accept([]))
+        end
+    end
+    """
+
+    expanded =
+      source
+      |> String.replace("mnesia(do: table(:posts))", "mnesia do table(:posts) end")
+      |> String.replace(
+        "attributes do: uuid_primary_key :id",
+        "attributes do uuid_primary_key :id end"
+      )
+      |> String.replace(
+        "read :list, do: filter expr(true)",
+        "read :list do filter expr(true) end"
+      )
+      |> String.replace("create(:publish, do: accept([]))", "create(:publish) do accept([]) end")
+
+    assert SparkFile.compile!([{"inline.spark", source}]) ==
+             SparkFile.compile!([{"expanded.spark", expanded}])
+
+    unfinished = """
+    spark 1
+    resource Example.Post do
+        attributes do:
+    end
+    """
+
+    assert_raise CompileError, ~r/expected a declaration after 'do:'/, fn ->
+      SparkFile.compile!([{"unfinished.spark", unfinished}])
+    end
+  end
+
   test "native expression blocks can populate an option without consuming enclosing ends" do
     source = """
     spark 1

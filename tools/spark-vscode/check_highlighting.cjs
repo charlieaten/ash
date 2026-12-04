@@ -624,6 +624,10 @@ resource App.Next do end`;
   ), "Storage declarations must only be highlighted in a DSL block");
   checks++;
 
+  expect("attributes do: attribute(:title, :string)", "attributes", "keyword.control.section");
+  expect("attributes do: attribute(:title, :string)", ":title", "variable.other.property", "meta.block.inline");
+  expect("mnesia(do: table(:posts))", "do", "keyword.control.elixir", "meta.block.inline");
+  expect("create(:publish, do: accept([]))", "do", "keyword.control.elixir", "meta.block.inline");
   expect("attributes do attribute(:title, :string) end", "attribute", "keyword.declaration");
   expect("attributes do attribute(:title, :string) end", ":title", "variable.other.property", "meta.call");
   expect('actions do read(\n  # Named read\n  :"find-post"\n) do end end', ':"find-post"',

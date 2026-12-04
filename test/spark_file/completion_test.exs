@@ -105,6 +105,13 @@ defmodule Ash.SparkFile.CompletionTest do
            )
   end
 
+  test "suggests DSL declarations after an inline block marker" do
+    prefix = "spark 1\nresource Example.Post do\n    "
+
+    assert "attribute" in labels(prefix <> "attributes do: ")
+    assert "attribute" in labels(prefix <> "attributes(do: ")
+  end
+
   test "suggests core types when the next positional argument is a type" do
     prefix = "spark 1\nresource Example.Post do\n  attributes do\n    attribute title, "
     items = Completion.items(prefix)

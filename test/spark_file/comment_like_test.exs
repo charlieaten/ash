@@ -86,6 +86,8 @@ defmodule Ash.SparkFile.CommentLikeTest do
     assert liked.user_id == ctx.active.id
     assert liked.comment_id == ctx.private.id
     assert liked.inserted_at
+    assert Ash.DataLayer.Mnesia.Info.table(User) == :spark_comment_like_users
+    assert Ash.get!(User, ctx.active.id).id == ctx.active.id
     assert Ash.Resource.Info.description(CommentLike) == "A like on a review comment."
 
     assert %{kind: :first, relationship_path: [:comment], field: :id} =

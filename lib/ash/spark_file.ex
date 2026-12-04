@@ -70,7 +70,9 @@ defmodule Ash.SparkFile do
       end
 
   Declarations use `do` and `end` for blocks. For example,
-  `attributes do id uuid primary_key end`. Existing brace-delimited blocks
+  `attributes do id uuid primary_key end`. A single declaration can also use
+  `attributes do: uuid_primary_key :id` or `attributes(do: uuid_primary_key(:id))`.
+  Existing brace-delimited blocks
   still compile, and map literals use `%{...}`. Use `:do` and `:end` to
   pass those words as symbols. Native call-style declarations such as
   `attribute(:title, :string)` and `timestamps()` also work. A space before
