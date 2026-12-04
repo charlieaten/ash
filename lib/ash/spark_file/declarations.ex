@@ -921,6 +921,9 @@ defmodule Ash.SparkFile.Declarations do
   defp value!("__MODULE__", _node, _bindings), do: {:__MODULE__, [], nil}
   defp value!(name, node, _bindings), do: identifier!(node, name)
 
+  @doc false
+  def emit_static_value(value, node), do: call_arg!(value, node, %{})
+
   defp call_arg!({:template, _parts}, node, _bindings),
     do: error!(node, "string templates require an Ash expression such as expr(...)")
 

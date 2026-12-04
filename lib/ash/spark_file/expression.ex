@@ -6,7 +6,7 @@ defmodule Ash.SparkFile.Expression do
   @moduledoc false
 
   import Ash.SparkFile, only: [call: 2, error!: 2, name!: 2]
-  alias Ash.SparkFile.{Identifier, Literal, Parser}
+  alias Ash.SparkFile.{Declarations, Identifier, Literal, Parser}
   require Literal
 
   @membership_precedence 6
@@ -76,6 +76,10 @@ defmodule Ash.SparkFile.Expression do
       part, nil -> part
       part, rest -> call(:<>, [part, rest])
     end)
+  end
+
+  defp emit({:pin, value}, {node, _bindings}) do
+    call(:^, [Declarations.emit_static_value(value, node)])
   end
 
   defp emit({:grouped_not, operand}, context), do: emit({:unary, :not, operand}, context)
@@ -543,11 +547,23 @@ defmodule Ash.SparkFile.Expression do
     do: {{:literal, Parser.string!(string, file, line)}, rest}
 
   defp term([{"^", _}, {name, position}, {"(", _} | rest], file, _)
-       when is_map_key(@template_calls, name),
+       when is_map_key(@template_calls, name) or name == "implementation",
        do: parse_call!(name, rest, file, position)
 
-  defp term([{"^", position} | _], file, _),
-    do: Parser.error!(file, position, "only Ash template calls can be pinned")
+  defp term([{"^", position} | rest], file, _) do
+    {value, rest} = term(skip_lines(rest), file, position)
+    {value, rest} = access(value, rest, file)
+
+    if !static_pin_value?(value) do
+      Parser.error!(
+        file,
+        {"^", position},
+        "expected a static literal, Ash template call, or named implementation after '^'"
+      )
+    end
+
+    {{:pin, value}, rest}
+  end
 
   defp term([{operator, _} | rest], file, line) when operator in ["not", "-"] do
     {operand, rest} = term(skip_lines(rest), file, line)
@@ -655,6 +671,29 @@ defmodule Ash.SparkFile.Expression do
 
     {{:map, values}, rest}
   end
+
+  defp static_pin_value?({kind, _value}) when kind in [:literal, :symbol, :bitstring], do: true
+  defp static_pin_value?({:regex_sigil, _, _, _}), do: true
+  defp static_pin_value?({:reference, ["__MODULE__"]}), do: true
+
+  defp static_pin_value?({:reference, [<<initial, _::binary>> | _]}) when initial in ?A..?Z,
+    do: true
+
+  defp static_pin_value?({kind, values}) when kind in [:list, :tuple, :map],
+    do: Enum.all?(values, &static_pin_value?/1)
+
+  defp static_pin_value?({:option, _key, value}), do: static_pin_value?(value)
+
+  defp static_pin_value?({:entry, key, value}),
+    do: static_pin_value?(key) and static_pin_value?(value)
+
+  defp static_pin_value?({:call, "struct", [module, {:map, _} = fields]}),
+    do: static_pin_value?(module) and static_pin_value?(fields)
+
+  defp static_pin_value?({:call, name, args}) when Literal.is_constructor(name),
+    do: Enum.all?(args, &static_pin_value?/1)
+
+  defp static_pin_value?(_), do: false
 
   defp if_condition(tokens, file, line) do
     expression(tokens, file, line, 1)

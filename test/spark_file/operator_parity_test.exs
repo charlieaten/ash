@@ -272,8 +272,53 @@ defmodule Ash.SparkFile.OperatorParityTest do
       assert emit("^" <> source) == emit(source), source
     end
 
-    assert_raise CompileError, ~r/only Ash template calls can be pinned/, fn ->
-      emit("^my_host_variable")
+    assert_raise CompileError,
+                 ~r/expected a static literal, Ash template call, or named implementation/,
+                 fn ->
+                   emit("^my_host_variable")
+                 end
+  end
+
+  test "static pins retain their Ash meaning for scalars and nested literals" do
+    for source <- [
+          "^1 + ^2",
+          "-^2",
+          "^(-2)",
+          "not ^false",
+          "2 in ^[1, 2]",
+          "^%{points: [1, 2], status: :draft}",
+          "^%{:key => {:limit, 10}}",
+          "^%URI{scheme: \"https\"}",
+          "^URI",
+          "^~D[2026-12-01]",
+          "^<<?A, ?B>>",
+          "(^%{foo: :bar})[:foo]"
+        ] do
+      assert evaluate(emit(source)) == evaluate(Code.string_to_quoted!(source)), source
+    end
+
+    assert evaluate(emit(~s|^decimal("10.25")|)) == Decimal.new("10.25")
+    assert evaluate(emit(~S/^~i|Draft|u/)) == Ash.CiString.new("Draft", :upper)
+    regex = evaluate(emit("^~r/^foo/i"))
+    assert Regex.source(regex) == "^foo"
+    assert Regex.match?(regex, "FOO")
+    refute Regex.match?(regex, "seafood")
+  end
+
+  test "pins reject expressions that would require evaluating host code" do
+    for source <- [
+          "^System.get_env(\"SPARK_EXAMPLE\")",
+          "^(1 + 2)",
+          "^map[:key]",
+          "^[1, field]",
+          "^%{field => value}",
+          "^%URI{scheme: fetch()}"
+        ] do
+      assert_raise CompileError,
+                   ~r/expected a static literal, Ash template call, or named implementation/,
+                   fn ->
+                     emit(source)
+                   end
     end
   end
 

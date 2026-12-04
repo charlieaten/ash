@@ -234,11 +234,14 @@ defmodule Ash.SparkFile do
 
   Use `if(condition) do value else other_value end` or
   `if condition, do: value, else: other_value` for a two-way branch. Omit
-  `else` to return `nil` when the condition is false. Expressions also
-  accept template calls such as `ref(:field)` and conflict references such
-  as `upsert_conflict(:title)`. Template calls also accept Ash's native pin
-  spelling, for example `^actor(:id)` and `^arg(:name)`. Use a quoted string for a string key,
-  for example `actor("state")`, or mix symbols and strings in a path
+  `else` to return `nil` when the condition is false.
+
+  Use `^42`, `^[:draft, :published]`, or `^%{enabled: true}` to pin a static
+  value. Named host implementations can use `^implementation(name)`.
+  The caret is optional for Ash template calls such as `ref(:field)`,
+  `^actor(:id)`, and `^arg(:name)`. Use `upsert_conflict(:title)` to read the
+  incoming value during an upsert. Use `actor("state")` for a string key, or
+  mix symbols and strings in a path
   such as `context([:visibility, "preferred-title"])`.
   Use `arg("name")` in an action filter or policy to read an action argument.
   In a calculation, `arg("name")` reads a calculation argument. A resource

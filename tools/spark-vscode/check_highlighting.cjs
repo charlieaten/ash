@@ -728,6 +728,8 @@ resource App.Next do end`;
   expect("attributes do uuid_primary_key uuid end", "uuid_primary_key", "keyword.declaration");
   expect("belongs_to :parent, __MODULE__", "__MODULE__", "variable.language");
   expect("filter expr(^actor(:id) == author_id)", "^", "keyword.operator");
+  expect("filter expr(points in ^[1, 2])", "^", "keyword.operator", "meta.expression");
+  expect("filter expr(points in ^[1, 2])", "1", "constant.numeric", "meta.list");
   expect("expr(if active? do 1 else 0 end)", "if", "keyword.control.conditional");
   expect("expr(if active? do 1 else 0 end)", "do", "keyword.control.elixir");
   expect("expr(if active?, do: 1, else: 0)", "do", "variable.parameter.option");

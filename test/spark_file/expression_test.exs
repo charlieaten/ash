@@ -71,6 +71,10 @@ defmodule Ash.SparkFile.ExpressionTest do
               calculate threshold, integer, expr(lazy(implementation(:"scores:threshold")))
               calculate value_map, map, expr(%{"score": points, :"score" => points + 1, label: band})
               calculate score_from_map, integer, expr(value_map["score"])
+              calculate pinned_score, integer, expr(points + (^%{offset: 2})[:offset])
+              calculate pinned_match, boolean, expr(points in ^[1, 3])
+              calculate pinned_module, atom, expr(^__MODULE__)
+              calculate pinned_binding, integer, expr(points + ^implementation("scores:offset"))
               calculate range, integer, expr(points * arg("factor")) {
                   argument factor, integer
               }
@@ -130,6 +134,10 @@ defmodule Ash.SparkFile.ExpressionTest do
                :boosted,
                :value_map,
                :score_from_map,
+               :pinned_score,
+               :pinned_match,
+               :pinned_module,
+               :pinned_binding,
                :doubled,
                :hyphenated,
                :dotted,
@@ -143,6 +151,10 @@ defmodule Ash.SparkFile.ExpressionTest do
     assert high.boosted == 15
     assert high.value_map == %{"score" => 10, score: 11, label: "high"}
     assert high.score_from_map == 10
+    assert high.pinned_score == 12
+    assert high.pinned_module == SparkExamples.Expression.Score
+    assert high.pinned_binding == 14
+    assert Enum.map([high, middle, low], & &1.pinned_match) == [false, true, true]
     assert middle.doubled == 6
     assert middle.hyphenated == 9
     assert middle.dotted == 12
@@ -214,7 +226,8 @@ defmodule Ash.SparkFile.ExpressionTest do
     bindings = %{
       "scores:increment" => &__MODULE__.increment/1,
       "scores:boost" => {__MODULE__, :boost, [5]},
-      "scores:threshold" => &__MODULE__.threshold/0
+      "scores:threshold" => &__MODULE__.threshold/0,
+      "scores:offset" => 4
     }
 
     modules =
