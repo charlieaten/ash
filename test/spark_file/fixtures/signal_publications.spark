@@ -15,6 +15,7 @@ resource SparkExamples.Workflow.Article {
         uuid_primary_key id
         attribute title, string, allow_nil?: false, public?: true
         attribute state, atom, default: draft
+        attribute origin, string, default: implementation(article_origin)
     }
     pipelines {
         pipeline stamp {
@@ -24,6 +25,10 @@ resource SparkExamples.Workflow.Article {
     }
     actions {
         defaults [read]
+        action preview, string {
+            argument title, string, allow_nil?: false
+            run implementation("article:preview")
+        }
         create publish {
             accept :*
             pipe_through [stamp]

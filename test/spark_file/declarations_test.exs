@@ -406,4 +406,26 @@ defmodule Ash.SparkFile.DeclarationsTest do
     assert error.file == "bindings.spark"
     assert error.line == 6
   end
+
+  test "a closure bound as an implementation reports its Spark source" do
+    source = """
+    spark 1
+    resource Post {
+      domain Blog
+      attributes {
+        attribute title, string, default: implementation(title)
+      }
+    }
+    """
+
+    bindings = %{"title" => fn -> "Spark" end}
+
+    error =
+      assert_raise CompileError, ~r/implementation 'title' cannot be emitted/, fn ->
+        Ash.SparkFile.compile!([{"bindings.spark", source}], bindings: bindings)
+      end
+
+    assert error.file == "bindings.spark"
+    assert error.line == 5
+  end
 end

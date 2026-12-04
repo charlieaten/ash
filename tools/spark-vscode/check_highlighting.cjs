@@ -356,6 +356,8 @@ async function main() {
   expect(publications, "SparkExamples.Workflow.Events", "entity.name.type");
   expect(publications, "pub_sub", "keyword.control.section", "meta.block");
   expect(publications, "signals_in", "keyword.control.section", "meta.block");
+  expect(publications, "article_origin", "variable.other.binding", "meta.call.binding");
+  expect(publications, "article:preview", "string.quoted.double", "meta.call.binding");
   expect(publications, "pipe_through", "keyword.declaration", "meta.block");
   expect(publications, "publish", "keyword.declaration", "meta.block");
   expect(publications, "publish_all", "keyword.declaration", "meta.block");

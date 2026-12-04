@@ -236,11 +236,21 @@ defmodule Ash.SparkFile.Expression do
 
     case Map.fetch(bindings, name) do
       {:ok, implementation} ->
-        Macro.escape(implementation)
+        escape_binding!(implementation, name, node)
 
       :error ->
         error!(node, "no implementation bound for '#{name}'")
     end
+  end
+
+  defp escape_binding!(implementation, name, node) do
+    Macro.escape(implementation)
+  rescue
+    ArgumentError ->
+      error!(
+        node,
+        "implementation '#{name}' cannot be emitted into Elixir source. Use a module, MFA, or remote function capture supported by the Ash option"
+      )
   end
 
   defp arguments(tokens, close, file, line) do

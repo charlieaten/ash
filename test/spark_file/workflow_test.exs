@@ -8,9 +8,14 @@ defmodule Ash.SparkFile.WorkflowTest do
   test "wildcard actions, pipelines, signals, and a core notifier compose through Ash" do
     fixture = Path.join([__DIR__, "fixtures", "signal_publications.spark"])
 
+    bindings = %{
+      "article_origin" => &__MODULE__.article_origin/0,
+      "article:preview" => &__MODULE__.preview/2
+    }
+
     modules =
       [{fixture, File.read!(fixture)}]
-      |> Ash.SparkFile.compile!()
+      |> Ash.SparkFile.compile!(bindings: bindings)
       |> Code.compile_string("generated_workflow.ex")
 
     on_exit(fn ->
@@ -20,12 +25,17 @@ defmodule Ash.SparkFile.WorkflowTest do
       end)
     end)
 
+    assert "Preview: Spark" ==
+             SparkExamples.Workflow.Article
+             |> Ash.ActionInput.for_action(:preview, %{title: "Spark"})
+             |> Ash.run_action!()
+
     result =
       SparkExamples.Workflow.Article
       |> Ash.Changeset.for_create(:publish, %{title: "Spark"})
       |> Ash.create!()
 
-    assert %{state: :published, id: id} = result
+    assert %{state: :published, origin: "editor", id: id} = result
     topic = "posts:article:#{id}"
     assert_receive {:broadcast, ^topic, "publish", %{data: %{id: ^id}}}
     all_topic = "posts:all:#{id}"
@@ -83,6 +93,9 @@ defmodule Ash.SparkFile.WorkflowTest do
     assert error.file == "reactor_cycle.spark"
     assert error.line == 2
   end
+
+  def article_origin, do: "editor"
+  def preview(input, _context), do: {:ok, "Preview: #{input.arguments.title}"}
 
   defmodule PubSub do
     def broadcast(topic, event, notification) do
