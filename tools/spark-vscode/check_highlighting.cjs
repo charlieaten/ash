@@ -88,6 +88,9 @@ async function main() {
     checks++;
   }
 
+  expect(graphql, "SparkExamples.GraphQL.BlogQueries", "entity.name.type");
+  expect(graphql, "SparkExamples.GraphQL.PostMutations", "support.type", "meta.list");
+  expect(graphql, "resource", "storage.type.fragment");
   expect(graphql, "dsl", "keyword.control.section", "meta.block");
   expect(graphql, "queries", "keyword.control.section", "meta.block");
   expect(graphql, "mutations", "keyword.control.section", "meta.block");

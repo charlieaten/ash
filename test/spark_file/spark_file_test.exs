@@ -89,9 +89,19 @@ defmodule Ash.SparkFileTest do
     assert source =~ "list(:authors, :list)"
   end
 
-  test "GraphQL sections accept native queries, mutations and options" do
+  test "GraphQL fragments accept native queries, mutations and options" do
     fixture = Path.join([__DIR__, "fixtures", "graphql_posts.spark"])
     generated = SparkFile.compile!([{fixture, File.read!(fixture)}])
+
+    assert generated =~ "use Spark.Dsl.Fragment, of: Ash.Domain, extensions: [AshGraphql.Domain]"
+
+    assert generated =~
+             "use Spark.Dsl.Fragment, of: Ash.Resource, extensions: [AshGraphql.Resource]"
+
+    assert generated =~ "fragments: [SparkExamples.GraphQL.BlogQueries]"
+
+    assert generated =~
+             "fragments: [SparkExamples.GraphQL.PostAPI, SparkExamples.GraphQL.PostMutations]"
 
     assert generated =~ "get(SparkExamples.GraphQL.Post, :post_by_id, :read)"
     assert generated =~ "list(:posts, :read, description: \"List all posts\")"
