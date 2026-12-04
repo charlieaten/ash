@@ -515,7 +515,7 @@
         },
         {
           "name": "variable.parameter.option.ash-spark",
-          "begin": "\"(?=(?:[^\"\\\\]|\\\\.)*\"(?::|[ \\t]+:(?=[ \\t#]|$)))",
+          "begin": "\"(?=(?:[^\"\\\\]|\\\\.)*\"(?::|[ \\t]+:(?![A-Za-z_*\"])))",
           "end": "\"",
           "patterns": [
             {
@@ -550,7 +550,7 @@
       "name": "constant.character.escape.ash-spark"
     },
     "interface-reference": {
-      "match": "\\b(action|calculation)(:[ \\t]*|[ \\t]+:[ \\t]+)(:\"(?:[^\"\\\\]|\\\\.)*\"|:?[a-z_][A-Za-z_0-9]*[?!]?)(?![A-Za-z_0-9?!:.]|[ \\t]*\\()",
+      "match": "\\b(action|calculation)(:[ \\t]*|[ \\t]+:(?![A-Za-z_*\"])[ \\t]*)(:\"(?:[^\"\\\\]|\\\\.)*\"|:?[a-z_][A-Za-z_0-9]*[?!]?)(?![A-Za-z_0-9?!:.]|[ \\t]*\\()",
       "captures": {
         "1": {
           "name": "variable.parameter.option.ash-spark"
@@ -563,7 +563,7 @@
     "tokens": {
       "patterns": [
         {
-          "match": "\\b[A-Za-z_][A-Za-z_0-9]*[?!]?(?=:|[ \\t]+:(?=[ \\t#]|$))",
+          "match": "\\b[A-Za-z_][A-Za-z_0-9]*[?!]?(?=:|[ \\t]+:(?![A-Za-z_*\"]))",
           "name": "variable.parameter.option.ash-spark"
         },
         {

@@ -218,6 +218,16 @@ async function main() {
     token.scopes.includes("variable.parameter.option.ash-spark")
   ), "A standalone option scope must not leak into expressions");
   checks++;
+  expect(literals, "read", "variable.parameter.option", "meta.map");
+  expect(literals, "range", "variable.parameter.option", "meta.map");
+  expect(literals, "delete", "variable.parameter.option", "meta.map");
+  expect(literals, ":range", "constant.other.symbol", "meta.list");
+  expect(literals, ":destroy", "constant.other.symbol", "meta.map");
+  expect('expr(%{"read" :[1], range :42})', "read", "variable.parameter.option", "meta.map");
+  expect('expr(%{"read" :[1], range :42})', "range", "variable.parameter.option", "meta.map");
+  expect('accept [:read, :"delete"]', ":read", "constant.other.symbol", "meta.list");
+  expect('accept [:read, :"delete"]', "delete", "constant.other.symbol", "meta.list");
+  expect('define delete_post, action ::destroy', ":destroy", "variable.function");
   expect(literals, "constraints", "variable.parameter.option", "meta.block");
   expect(literals, "microsecond", "variable.parameter.option", "meta.call");
   expect(literals, "% {", "punctuation.section.map.begin", "meta.map");

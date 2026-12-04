@@ -83,6 +83,10 @@ defmodule Ash.SparkFile.LiteralTest do
     assert record.extra[-1] == "negative"
     assert record.extra[~D[2026-12-04]] == "scheduled"
     assert record.extra.mode == [:"with space", :*, :"app.mode"]
+    assert record.extra["read"] == [1, :range]
+    assert record.extra.range == 42
+    assert record.extra["delete"] == -1
+    assert record.extra.action == :destroy
   end
 
   test "invalid declarative literals report their Spark source" do

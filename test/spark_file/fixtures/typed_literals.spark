@@ -46,6 +46,10 @@ resource SparkExamples.Literals.Entry
             -1 => "negative",
             date("2026-12-04") => "scheduled",
             mode: [:"with space", :*, :app.mode],
+            "read" :[1, :range],
+            range :42,
+            "delete" :-1,
+            action ::destroy,
         }
     }
     actions {
