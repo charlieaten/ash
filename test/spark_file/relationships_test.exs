@@ -5,7 +5,7 @@
 defmodule Ash.SparkFile.RelationshipsTest do
   use ExUnit.Case, async: false
 
-  test "dotted through paths follow the configured intermediate relationships" do
+  setup_all do
     fixture = Path.join([__DIR__, "fixtures", "ordered_tags.spark"])
 
     modules =
@@ -20,6 +20,10 @@ defmodule Ash.SparkFile.RelationshipsTest do
       end)
     end)
 
+    :ok
+  end
+
+  test "dotted through paths follow the configured intermediate relationships" do
     post_resource = SparkExamples.OrderedTags.Post
     tag_resource = SparkExamples.OrderedTags.Tag
     join_resource = SparkExamples.OrderedTags.PostTag
@@ -52,5 +56,49 @@ defmodule Ash.SparkFile.RelationshipsTest do
                attribute: :position
              }
            } = opts[:expr]
+  end
+
+  test "identity lookup creates and removes join records through the declared update" do
+    post_resource = SparkExamples.OrderedTags.Post
+    tag_resource = SparkExamples.OrderedTags.Tag
+    join_resource = SparkExamples.OrderedTags.PostTag
+    post = Ash.create!(post_resource)
+    apple = Ash.create!(tag_resource, %{label: "Apple"})
+    zebra = Ash.create!(tag_resource, %{label: "Zebra"})
+
+    Ash.create!(join_resource, %{post_id: post.id, tag_id: zebra.id, position: 1})
+
+    assert {:error, %Ash.Error.Invalid{errors: errors}} =
+             Ash.create(tag_resource, %{label: "Apple"})
+
+    assert [
+             %Ash.Error.Changes.InvalidChanges{
+               fields: [:label],
+               message: "tag label is already in use"
+             }
+           ] =
+             errors
+
+    updated =
+      post
+      |> Ash.Changeset.for_update(:replace_tags, %{labels: ["Apple", "Lime"]})
+      |> Ash.update!()
+
+    assert [
+             %{id: apple_id, label: "Apple"},
+             %{id: lime_id, label: "Lime"},
+             %{id: zebra_id, label: "Zebra"}
+           ] =
+             tag_resource
+             |> Ash.Query.sort(:label)
+             |> Ash.read!()
+
+    assert apple_id == apple.id
+    assert zebra_id == zebra.id
+
+    loaded = Ash.load!(updated, [:post_tags, :managed_tags])
+    assert Enum.sort(Enum.map(loaded.managed_tags, & &1.label)) == ["Apple", "Lime"]
+    joins = loaded.post_tags
+    assert Enum.sort(Enum.map(joins, & &1.tag_id)) == Enum.sort([apple_id, lime_id])
   end
 end

@@ -579,6 +579,11 @@ resource App.Next {}`;
   expect("resource App.Post { domain none }", "none", "constant.language", "meta.block");
   expect("resource App.Post { use_options { domain nil } }", "nil", "constant.language", "meta.block");
 
+  expect(tags, "replace_tags", "entity.name.function", "meta.block");
+  expect(tags, "manage_relationship", "support.function", "meta.call");
+  expect(tags, "use_identities", "variable.parameter.option", "meta.call");
+  expect(tags, "unique_label", "variable.other.property", "meta.block");
+  expect(tags, "managed_tags", "variable.other.property", "meta.block");
   expect(tags, "through", "variable.parameter.option", "meta.block");
   expect(tags, "first_post_tags", "variable.other.property", "meta.relationship.path");
   expect(tags, "post_tags", "variable.other.property", "meta.relationship.path");
