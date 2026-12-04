@@ -43,7 +43,10 @@ Path C:\scratch and "quotes".
         attribute capacity, integer, default: 0
         attribute offset, integer, default: -0x2_F
         attribute magic, binary, default: bytes(0b0, 0xFF, 0o101)
-        attribute native_magic, binary, default: <<0b0, 0xFF, "A">>
+        attribute native_magic, binary, default: <<0b0, 0xFF, ?A>>
+        attribute character, integer, default: ?名
+        attribute negative_character, integer, default: -?A
+        attribute character_packet, binary, default: <<?#, ?\n, ?名::utf8, ?😀::utf8>>
         attribute bit_header, term, default: <<1::1, 2::size(2)>>
         attribute enabled?, boolean, default: true
         attribute read, boolean, default: true
@@ -150,6 +153,9 @@ Second line""")
         calculate marker_pattern, term, expr(~r/^#}\/\p{L}+$/iu)
         calculate marker_label, string, expr(f"#{if(is_nil(~r{[#\}]}), do: "missing", else: "marker")}")
         calculate matches_magic, boolean, expr(magic == native_magic and native_magic == <<0, 0xFF, "A">>)
+        calculate character_math, integer, expr(?A + ?\t)
+        calculate character_template, string, expr(f"#{?} + ?#}")
+        calculate field_template, string, expr(f"#{enabled?}")
         calculate matches_bit_header, boolean, expr(bit_header == <<6::3>>)
         calculate multipart_binary, binary, expr(<<
             0x1234::little-16,

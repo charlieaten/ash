@@ -170,6 +170,41 @@ defmodule Ash.SparkFile.OperatorParityTest do
     assert evaluate(emit(source)) == "total: 5"
   end
 
+  test "character literals use native Elixir Unicode and escape values" do
+    for source <- [
+          "?A",
+          "?名",
+          "?😀",
+          "??",
+          "?!",
+          "?#",
+          "?{",
+          "?}",
+          "? ",
+          "?\n",
+          ~S|?\0|,
+          ~S|?\a|,
+          ~S|?\b|,
+          ~S|?\d|,
+          ~S|?\e|,
+          ~S|?\f|,
+          ~S|?\n|,
+          ~S|?\r|,
+          ~S|?\s|,
+          ~S|?\t|,
+          ~S|?\v|,
+          ~S|?\\|,
+          ~S|?\#|,
+          ~S|?\é|,
+          "-?A",
+          "?A + ?\n"
+        ] do
+      assert evaluate(emit(source)) ==
+               evaluate(Code.string_to_quoted!(source, emit_warnings: false)),
+             source
+    end
+  end
+
   test "invalid interpolation reports its Spark source line" do
     error =
       assert_raise CompileError, ~r/unclosed string template or interpolation/, fn ->

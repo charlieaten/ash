@@ -1224,6 +1224,10 @@
     "string-and-comment": {
       "patterns": [
         {
+          "match": "(?<![\\p{L}\\p{Nl}\\p{M}\\p{Nd}\\p{Pc}])\\?(?:\\\\[^\\r\\n]|[^\\r\\n]|$)",
+          "name": "constant.character.ash-spark"
+        },
+        {
           "include": "#text-sigil"
         },
         {

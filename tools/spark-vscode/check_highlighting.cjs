@@ -229,6 +229,8 @@ resource App.Next do end`;
       '    actions do\n        |\n    end\ncalculate value, string, expr(f"#{if(is_nil(~r/[#}]/), do: "end", else: "do")}")'],
     ["    actions do|\ncalculate values, term, expr(~w[ end ])",
       "    actions do\n        |\n    end\ncalculate values, term, expr(~w[ end ])"],
+    ['attributes do|\ncalculate f, string, expr(f"#{?} + ?#}")',
+      'attributes do\n    |\nend\ncalculate f, string, expr(f"#{?} + ?#}")'],
     ["    else|", undefined],
     ["attributes do|\nattribute :名前end, :string", "attributes do\n    |\nend\nattribute :名前end, :string"]
   ];
@@ -596,6 +598,12 @@ resource App.Next do end`;
   expect("    create publier_été do", "publier_été", "entity.name.function");
   expect("    filter expr(auteur_été.名 == 利用者)", "名", "variable.other.property", "meta.expression");
   expect("    filter expr(auteur_été.名 == 利用者)", "利用者", "variable.other.property", "meta.expression");
+  expect(literals, "?名", "constant.character");
+  expect(literals, "?😀", "constant.character", "meta.bitstring");
+  expect(literals, String.raw`?\t`, "constant.character", "meta.expression");
+  expect(literals, "?#", "constant.character", "meta.bitstring");
+  expect(literals, "?}", "constant.character", "meta.interpolation");
+  expect(literals, "enabled?", "variable.other.property", "meta.interpolation");
   expect(literals, "<<", "punctuation.section.bitstring.begin", "meta.expression");
   expect(literals, ">>", "punctuation.section.bitstring.end", "meta.expression");
   expect(literals, "0x1234", "constant.numeric", "meta.bitstring");

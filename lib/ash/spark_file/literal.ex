@@ -24,6 +24,28 @@ defmodule Ash.SparkFile.Literal do
 
   @ci_string_sigil ~r/\A((?:\\[^\r\n]|[^"\\\r\n])*)"([A-Za-z]*)\z/
 
+  @character_escapes %{
+    ?0 => 0,
+    ?a => 7,
+    ?b => 8,
+    ?d => 127,
+    ?e => 27,
+    ?f => 12,
+    ?n => 10,
+    ?r => 13,
+    ?s => 32,
+    ?t => 9,
+    ?v => 11
+  }
+
+  def character!("?" <> body = token, file, position) do
+    case body do
+      <<?\\, codepoint::utf8>> -> Map.get(@character_escapes, codepoint, codepoint)
+      <<codepoint::utf8>> -> codepoint
+      _ -> Ash.SparkFile.Parser.error!(file, {token, position}, "expected a character after '?'")
+    end
+  end
+
   def ci_string_sigil!(~s|~i"| <> body = token, file, position) do
     case Regex.run(@ci_string_sigil, body, capture: :all_but_first) do
       [value, modifiers] ->

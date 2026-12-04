@@ -65,11 +65,12 @@ defmodule Ash.SparkFile.Parser do
           | \{ (?: \\[\s\S] | [^}\\] )*+ \}
           | < (?: \\[\s\S] | [^>\\] )*+ > )[A-Za-z0-9]*
     )
+    (?<character> (?<![\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}]) \? (?: \\[^\r] | [^\\\r] | \\ (?=\z) ) )
     (?<template> f"(?:\\[^\r\n]|(?&interpolation)|[^"\\#\r\n]|\#(?!\{))*")
     (?<interpolation> \# (?&braces))
     (?<braces>
       \{ (?: (?&triple_quote) | (?&template) | (?&double_quote) | (?&static_sigil)
-           | (?&ci_string_sigil) | (?&braces)
+           | (?&ci_string_sigil) | (?&character) | (?&braces)
            | \#[^\r\n]*+ | (?! f") [^{}"#] )* \}
     )
   )
@@ -88,6 +89,7 @@ defmodule Ash.SparkFile.Parser do
     | (?&ci_string_sigil)
     | ~i" (?&quoted_chars) \\? (?=\r|\n|\z)
     | (?&static_sigil)
+    | (?&character)
     | ~[rwWsScC](?:"{3}|'{3}|[\/"'|(\[{<])
     | ~[DTNU]\[[^\]\r\n]*\]?
     | \#[^\r\n]*
@@ -638,6 +640,9 @@ defmodule Ash.SparkFile.Parser do
   defp tokenize([<<"~", kind, _::binary>> = text], position) when Literal.is_static_sigil(kind),
     do: {[{text, position}], advance(text, position)}
 
+  defp tokenize(["?" <> _ = text], position),
+    do: {[{text, position}], advance(text, position)}
+
   defp tokenize([text], {line, column} = position) do
     tokens = if ignored?(text), do: [], else: [{text, position}]
     {tokens, {line, column + utf16_length(text)}}
@@ -1012,6 +1017,9 @@ defmodule Ash.SparkFile.Parser do
     {{:struct, module, {:map, values}}, rest}
   end
 
+  defp plain_value([{"-", _}, {"?" <> _ = token, position} | rest], file),
+    do: {{:literal, -Literal.character!(token, file, position)}, rest}
+
   defp plain_value([{"-", line}, {number, _} | rest], file) do
     if !(is_binary(number) and Regex.match?(@number, number)),
       do: error!(file, line, "expected a number after '-'")
@@ -1034,6 +1042,9 @@ defmodule Ash.SparkFile.Parser do
     {value, rest} = option_value(rest, file, token, key)
     {{:option, key, value}, rest}
   end
+
+  defp plain_value([{"?" <> _ = token, position} | rest], file),
+    do: {{:literal, Literal.character!(token, file, position)}, rest}
 
   defp plain_value([{"\"" <> _ = string, line} | rest], file),
     do: {{:string, string!(string, file, line)}, rest}
@@ -1097,6 +1108,9 @@ defmodule Ash.SparkFile.Parser do
 
   defp bitstring_value([token | rest], file),
     do: {bitstring_number(token, file), rest}
+
+  defp bitstring_number({"?" <> _ = token, position}, file),
+    do: Literal.character!(token, file, position)
 
   defp bitstring_number({digits, _} = token, file) do
     case is_binary(digits) && number(digits) do

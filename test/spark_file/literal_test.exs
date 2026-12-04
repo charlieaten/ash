@@ -55,6 +55,9 @@ defmodule Ash.SparkFile.LiteralTest do
         :matches_magic,
         :matches_bit_header,
         :multipart_binary,
+        :character_math,
+        :character_template,
+        :field_template,
         :empty_binary,
         :marker_pattern,
         :marker_label,
@@ -126,6 +129,12 @@ defmodule Ash.SparkFile.LiteralTest do
     assert Ash.Range.empty?(record.empty_window)
     assert record.magic == <<0, 255, 65>>
     assert record.native_magic == record.magic
+    assert record.character == ?名
+    assert record.negative_character == -?A
+    assert record.character_packet == <<?#, ?\n, ?名::utf8, ?😀::utf8>>
+    assert record.character_math == ?A + ?\t
+    assert record.character_template == Integer.to_string(?} + ?#)
+    assert record.field_template == "true"
     assert record.matches_magic
     assert record.bit_header == <<1::1, 2::size(2)>>
     assert record.matches_bit_header
@@ -399,6 +408,13 @@ defmodule Ash.SparkFile.LiteralTest do
                }
              ] = Ash.SparkFile.Diagnostics.check([{"ci_string.spark", source}])
     end
+  end
+
+  test "an unfinished character literal points to the question mark" do
+    source = "spark 1\nresource Example.Character do\n    default ?"
+
+    assert [%{line: 3, column: 12, end_column: 13, message: "expected a character after '?'"}] =
+             Ash.SparkFile.Diagnostics.check([{"character.spark", source}])
   end
 
   test "text sigils diagnose dynamic content, modifiers and missing closers" do

@@ -178,7 +178,9 @@ defmodule Ash.SparkFile do
   hexadecimal. Use `bytes(0, 0xFF, 65)` or `<<0, 0xFF, "A">>` for binary data.
   Static bitstring segments can use Elixir's type, width, and endianness
   specifiers, for example `<<0x1234::little-16, 1::1>>`. Segment values must
-  be literal numbers, strings, or nested bitstrings.
+  be literal numbers, strings, or nested bitstrings. Character literals such as
+  `?A`, `?名`, and `?\\n` evaluate to integer Unicode code points. They can
+  be used in defaults, expressions, and segments such as `<<?A, ?名::utf8>>`.
   `range(date("2026-12-01"), date("2026-12-04"), bounds: "[]")` gives an
   inclusive date range. Ranges default to `"[)"` bounds, accept `nil` for an
   unbounded endpoint, and use `range(:empty)` for an empty range.
