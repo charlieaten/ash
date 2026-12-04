@@ -26,6 +26,41 @@ defmodule Ash.SparkFile.OperatorParityTest do
     end
   end
 
+  test "every Ash infix operator lowers and has an editor scope" do
+    grammar = Path.expand("../../tools/spark-vscode/syntaxes/ash-spark.tmLanguage.json", __DIR__)
+    grammar = grammar |> File.read!() |> Jason.decode!()
+
+    operator_patterns =
+      for %{"match" => pattern, "name" => "keyword.operator.ash-spark"} <-
+            get_in(grammar, ["repository", "tokens", "patterns"]) do
+        Regex.compile!(pattern)
+      end
+
+    for operator <- Ash.Expr.operator_symbols() ++ [:and, :or] do
+      symbol = Atom.to_string(operator)
+      source = "left #{symbol} right"
+
+      assert without_metadata(emit(source)) ==
+               without_metadata(Code.string_to_quoted!(source)),
+             source
+
+      assert Enum.any?(operator_patterns, &(Regex.run(&1, symbol) == [symbol])),
+             "Missing editor operator scope for #{symbol}"
+    end
+  end
+
+  test "binary subtraction and unary negation retain their meaning around literals" do
+    for {source, expected} <- [
+          {"10 -2", 8},
+          {"10-2", 8},
+          {"10 - -2", 12},
+          {"-(2 + 3)", -5},
+          {"10 -0x2", 8}
+        ] do
+      assert evaluate(emit(source)) == expected, source
+    end
+  end
+
   test "predicate fields and bang calls lower like the native forms" do
     assert without_metadata(emit("a!=b")) == without_metadata(Code.string_to_quoted!("a != b"))
 

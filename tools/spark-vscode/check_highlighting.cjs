@@ -213,7 +213,13 @@ async function main() {
   expect(literals, "0xFF", "constant.numeric", "meta.call");
   expect(literals, "0o101", "constant.numeric", "meta.call");
   expect(literals, "1_000_000", "constant.numeric", "meta.block");
-  expect(literals, "-0x2_F", "constant.numeric", "meta.block");
+  expect(literals, "0x2_F", "constant.numeric", "meta.block");
+  expect("attribute offset, integer, default: -0x2_F", "-", "keyword.operator");
+  expect("expr(capacity -0x10)", "-", "keyword.operator", "meta.call");
+  expect("expr(capacity -0x10)", "0x10", "constant.numeric", "meta.call");
+  expect("expr(-2.5e-4)", "2.5e-4", "constant.numeric", "meta.call");
+  expect("expr(1e-2 - -3)", "1e-2", "constant.numeric", "meta.call");
+  expect("expr(1e-2 - -3)", "3", "constant.numeric", "meta.call");
   expect(literals, "2.5_00e-0_4", "constant.numeric", "meta.block");
   expect("expr(capacity-0x10)", "-", "keyword.operator", "meta.call");
   expect("expr(capacity-0x10)", "0x10", "constant.numeric", "meta.call");
