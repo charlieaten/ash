@@ -298,6 +298,10 @@ async function main() {
   expect(commentLike, "change", "keyword.control", "meta.block");
   expect("reactor App.Workflow { transaction publish, [App.Post] {} }", "publish", "entity.name.function");
   expect(reactor, "repeat_payload", "entity.name.function", "meta.block");
+  expect(reactor, "template", "keyword.declaration", "meta.block");
+  expect(reactor, "formatted_title", "entity.name.function", "meta.block");
+  expect(reactor, "template", "variable.parameter.option", "meta.block");
+  expect(reactor, "<%= @headline %>", "string.quoted.double", "meta.block");
   expect(reactor, "published", "entity.name.function", "meta.block");
   expect(reactor, "input", "support.function", "meta.call");
   expect(reactor, "result", "support.function", "meta.call");

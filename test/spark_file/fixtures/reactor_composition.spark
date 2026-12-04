@@ -47,8 +47,12 @@ reactor SparkExamples.Workflow.Repeat {
 reactor SparkExamples.Workflow.Payload {
     input title
 
+    template formatted_title {
+        argument headline, input(title)
+        template "<%= @headline %>"
+    }
     collect payload {
-        argument title, input(title)
+        argument title, result(formatted_title)
         argument state, value(:published)
     }
     return payload

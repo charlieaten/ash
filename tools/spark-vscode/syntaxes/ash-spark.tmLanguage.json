@@ -191,7 +191,7 @@
           }
         },
         {
-          "match": "(?:^|(?<=[{;}]))[ \\t]*(create|read|update|destroy|action|pipeline|signal|step|around|ash_step|bulk_create|bulk_destroy|bulk_update|collect|compose|debug|flunk|group|map|read_one|recurse|switch|transaction|define|define_calculation)([ \\t]+)((?::\"(?:[^\"\\\\]|\\\\.)*\"|(?::[A-Za-z_][A-Za-z_0-9.]*|[A-Za-z_][A-Za-z_0-9]*)[?!]?)(?![A-Za-z_0-9?!:.]))",
+          "match": "(?:^|(?<=[{;}]))[ \\t]*(create|read|update|destroy|action|pipeline|signal|step|around|ash_step|bulk_create|bulk_destroy|bulk_update|collect|compose|debug|flunk|group|map|read_one|recurse|switch|template|transaction|define|define_calculation)([ \\t]+)((?::\"(?:[^\"\\\\]|\\\\.)*\"|(?::[A-Za-z_][A-Za-z_0-9.]*|[A-Za-z_][A-Za-z_0-9]*)[?!]?)(?![A-Za-z_0-9?!:.]))",
           "captures": {
             "1": {
               "name": "keyword.declaration.ash-spark"

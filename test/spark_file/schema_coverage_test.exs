@@ -91,24 +91,48 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
     assert shape(attributes) == {:attributes, [], Enum.map(aliases, &{:attribute, [&1, &1], nil})}
   end
 
-  test "the editor grammar scopes the names of all Ash Reactor steps" do
+  test "the editor grammar scopes named core DSL entities" do
     name_patterns =
       for %{
-            "captures" => %{"3" => %{"name" => "entity.name.function.ash-spark"}},
+            "captures" => %{"3" => %{"name" => scope}},
             "match" => pattern
-          } <- get_in(editor_grammar(), ["repository", "declarations", "patterns"]) do
+          } <- get_in(editor_grammar(), ["repository", "declarations", "patterns"]),
+          scope in ["entity.name.function.ash-spark", "variable.other.property.ash-spark"] do
         Regex.compile!(pattern)
       end
 
-    for %Spark.Dsl.Patch.AddEntity{entity: %{name: step, args: [:name | _]}} <-
-          Ash.Reactor.dsl_patches() do
+    for {_scope, extension} <- @schemas,
+        entity <- section_entities(extension.sections()) ++ patched_entities(extension),
+        [first | rest] <- [entity.args],
+        argument_name(first) == :name do
+      arguments = Enum.join(["example_name" | Enum.map(rest, fn _ -> ":sample" end)], ", ")
+      header = "    #{entity.name} #{arguments}"
+
       assert Enum.any?(name_patterns, fn pattern ->
-               Regex.run(pattern, "    #{step} example_step, App.Post", capture: [3]) == [
-                 "example_step"
+               Regex.run(pattern, header, capture: [3]) == [
+                 "example_name"
                ]
              end),
-             "Missing editor step name scope for #{step}"
+             "Missing editor name scope for #{inspect(extension)}.#{entity.name}"
     end
+  end
+
+  defp section_entities(sections) do
+    Enum.flat_map(sections, fn section ->
+      entity_tree(section.entities) ++ section_entities(section.sections)
+    end)
+  end
+
+  defp patched_entities(extension) do
+    for %Spark.Dsl.Patch.AddEntity{entity: entity} <- extension.dsl_patches(),
+        nested <- entity_tree([entity]),
+        do: nested
+  end
+
+  defp entity_tree(entities) do
+    Enum.flat_map(entities, fn entity ->
+      [entity | Enum.flat_map(entity.entities, fn {_key, children} -> entity_tree(children) end)]
+    end)
   end
 
   defp editor_grammar do

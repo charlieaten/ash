@@ -32,7 +32,8 @@ comment-like, field-policy, typed-literal, embedded-resource, temporal, Reactor,
 domain-interface, external-domain, multitenancy, relationship, and extension
 fragment fixtures compiled by Ash.
 It also checks multiline expressions and recovery to resource declarations after
-nested calls. Outside the workspace,
+nested calls. Ash’s schema coverage test checks the grammar’s section, type alias,
+and named entity scopes against the bundled DSL schemas. Outside the workspace,
 run `node check_highlighting.cjs` from this directory. If your editor is
 installed elsewhere, pass its
 `resources/app/node_modules` directory as the first argument or set
