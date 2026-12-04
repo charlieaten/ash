@@ -1,6 +1,6 @@
 {
   "comments": { "lineComment": "#" },
-  "brackets": [["{", "}"], ["[", "]"], ["(", ")"]],
+  "brackets": [["{", "}"], ["[", "]"], ["(", ")"], ["do", "end"]],
   "autoClosingPairs": [
     { "open": "{", "close": "}" },
     { "open": "[", "close": "]" },

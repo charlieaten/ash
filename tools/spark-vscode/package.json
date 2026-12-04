@@ -2,7 +2,7 @@
   "name": "ash-spark",
   "displayName": "Ash Spark",
   "description": "Syntax highlighting for Ash .spark resources and domains.",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "publisher": "ash-local",
   "license": "MIT",
   "engines": {
@@ -22,7 +22,12 @@
       {
         "language": "ash-spark",
         "scopeName": "source.ash-spark",
-        "path": "./syntaxes/ash-spark.tmLanguage.json"
+        "path": "./syntaxes/ash-spark.tmLanguage.json",
+        "balancedBracketScopes": [
+          "punctuation.section",
+          "keyword.control.block.begin.ash-spark",
+          "keyword.control.block.end.ash-spark"
+        ]
       }
     ]
   }

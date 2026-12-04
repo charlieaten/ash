@@ -36,7 +36,12 @@ async function main() {
     )),
   });
 
-  const grammar = await registry.loadGrammar("source.ash-spark");
+  const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, "package.json"), "utf8"));
+  const language = JSON.parse(fs.readFileSync(path.join(__dirname, "language-configuration.json"), "utf8"));
+  const grammarConfig = manifest.contributes.grammars[0];
+  const grammar = await registry.loadGrammarWithConfiguration(grammarConfig.scopeName, 1, {
+    balancedBracketSelectors: grammarConfig.balancedBracketScopes,
+  });
   const fixtures = path.join(__dirname, "..", "..", "test", "spark_file", "fixtures");
   const graphql = fs.readFileSync(path.join(fixtures, "graphql_posts.spark"), "utf8");
   const commentLike = fs.readFileSync(path.join(fixtures, "comment_like.spark"), "utf8");
@@ -84,7 +89,7 @@ async function main() {
   }
 
   function expect(source, text, scope, context) {
-    const expected = scope + ".ash-spark";
+    const expected = scope.endsWith(".elixir") ? scope : scope + ".ash-spark";
     const matches = tokenize(source).tokens.some(token =>
       token.text === text &&
       token.scopes.at(-1) === expected &&
@@ -105,8 +110,37 @@ async function main() {
   expect(graphql, "publish_post", "entity.name.function", "meta.block");
 
   expect(commentLike, "SparkExamples.Reviews.CommentLike", "entity.name.type");
-  expect(commentLike, "do", "keyword.control.block.begin", "meta.block");
-  expect(commentLike, "end", "keyword.control.block.end", "meta.block");
+  expect(commentLike, "do", "keyword.control.elixir", "keyword.control.block.begin");
+  expect(commentLike, "end", "keyword.control.elixir", "keyword.control.block.end");
+  assert(language.brackets.some(([open, close]) => open === "do" && close === "end"));
+  checks++;
+
+  registry.setTheme({settings: [
+    {settings: {foreground: "#101010", background: "#EEEEEE"}},
+    {scope: "keyword.control", settings: {foreground: "#2468AC"}},
+    {scope: "keyword.control.elixir", settings: {foreground: "#BD713C"}},
+  ]});
+  // The packed TextMate token metadata uses bit 10 for bracket matching and
+  // bits 15 through 23 for the theme foreground index.
+  function tokenMetadata(source, offset) {
+    const {tokens} = grammar.tokenizeLine2(source);
+    let index = 0;
+    while (index + 2 < tokens.length && tokens[index + 2] <= offset) index += 2;
+    return tokens[index + 1];
+  }
+
+  const bracketSample = 'resource Demo do resource do description "end" end end';
+  for (const offset of [bracketSample.indexOf(" do") + 1, bracketSample.lastIndexOf("end")]) {
+    const metadata = tokenMetadata(bracketSample, offset);
+    assert(metadata & (1 << 10), "Expected an actual block delimiter to participate in bracket matching");
+    assert.equal(registry.getColorMap()[(metadata >>> 15) & 0x1ff], "#BD713C");
+    checks += 2;
+  }
+  const optionSample = 'expr(if(active?, do: "end", else: :do))';
+  for (const offset of [optionSample.indexOf("do:"), optionSample.indexOf('end"'), optionSample.indexOf(":do") + 1]) {
+    assert.equal(tokenMetadata(optionSample, offset) & (1 << 10), 0);
+    checks++;
+  }
   const keywordBlocks = 'resource Demo do attributes do attribute payload, map, default: %{phase: :end} end end';
   expect(keywordBlocks, "attributes", "keyword.control.section", "meta.block");
   expect(keywordBlocks, "payload", "variable.other.property", "meta.block");
@@ -600,7 +634,7 @@ resource App.Next {}`;
   expect(conditional, "cond", "keyword.control.conditional", "meta.conditional");
   expect(conditional, "->", "keyword.operator", "meta.conditional");
   expect(conditional, "else", "keyword.control.conditional", "meta.conditional");
-  expect(conditional, "end", "keyword.control.block.end", "meta.conditional");
+  expect(conditional, "end", "keyword.control.elixir", "meta.conditional");
   expect(conditional, "score", "variable.other.property", "meta.conditional");
   assert.equal(tokenize(conditional).ruleStack.depth, 1);
   checks++;
@@ -617,7 +651,7 @@ resource App.Next {}`;
   expect(wrappedConditional, "cond", "keyword.control.conditional", "meta.conditional");
   expect(wrappedConditional, "# block follows the condition", "comment.line.number-sign", "meta.conditional");
   expect(wrappedConditional, "else", "keyword.control.conditional", "meta.conditional");
-  expect(wrappedConditional, "end", "keyword.control.block.end", "meta.conditional");
+  expect(wrappedConditional, "end", "keyword.control.elixir", "meta.conditional");
   expect(wrappedConditional, "App.Next", "entity.name.type");
   expect('expr(if(active?, do: "yes", else: "no"))', "do", "variable.parameter.option", "meta.call");
   expect("expr(if(active?) do 1)\nresource App.Next do end", "App.Next", "entity.name.type");

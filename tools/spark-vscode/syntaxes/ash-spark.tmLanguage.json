@@ -511,12 +511,12 @@
           "end": "(?<![A-Za-z_0-9.:])end(?![A-Za-z_0-9.?!:])",
           "beginCaptures": {
             "0": {
-              "name": "keyword.control.block.begin.ash-spark"
+              "name": "keyword.control.block.begin.ash-spark keyword.control.elixir"
             }
           },
           "endCaptures": {
             "0": {
-              "name": "keyword.control.block.end.ash-spark"
+              "name": "keyword.control.block.end.ash-spark keyword.control.elixir"
             }
           },
           "patterns": [
@@ -561,12 +561,12 @@
           "end": "(?<![A-Za-z_0-9.:])end(?![A-Za-z_0-9.?!:])",
           "beginCaptures": {
             "0": {
-              "name": "keyword.control.block.begin.ash-spark"
+              "name": "keyword.control.block.begin.ash-spark keyword.control.elixir"
             }
           },
           "endCaptures": {
             "0": {
-              "name": "keyword.control.block.end.ash-spark"
+              "name": "keyword.control.block.end.ash-spark keyword.control.elixir"
             }
           },
           "patterns": [
@@ -724,12 +724,12 @@
       "end": "(?<![A-Za-z_0-9.:])(end)(?![A-Za-z_0-9.?!:])|(?=[)\\]}])",
       "beginCaptures": {
         "0": {
-          "name": "keyword.control.block.begin.ash-spark"
+          "name": "keyword.control.block.begin.ash-spark keyword.control.elixir"
         }
       },
       "endCaptures": {
         "1": {
-          "name": "keyword.control.block.end.ash-spark"
+          "name": "keyword.control.block.end.ash-spark keyword.control.elixir"
         }
       },
       "patterns": [
