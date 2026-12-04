@@ -154,6 +154,28 @@ async function main() {
   expect(literals, "tuple", "storage.type", "meta.tuple");
   expect(literals, "items", "variable.parameter.option", "meta.list");
   expect(literals, "balance", "variable.other.property");
+  expect(literals, "description", "variable.parameter.option", "meta.block");
+  expect("attributes { attribute title, string { allow_nil? false } }",
+    "allow_nil?", "variable.parameter.option", "meta.block");
+  expect("domain App { authorization { authorize :by_default } }",
+    "authorize", "variable.parameter.option", "meta.block");
+  expect("search { threshold 10; where expr(score > 0) }",
+    "threshold", "variable.parameter.option", "meta.block");
+  expect("search { threshold 10; where expr(score > 0) }",
+    "where", "variable.parameter.option", "meta.block");
+  expect(commentLike, "authorize_if", "keyword.control", "meta.block");
+  expect("field_policies { field_policy [title] { authorize_if always() } }",
+    "field_policy", "keyword.control", "meta.block");
+  expect("expr(upper(score) == title)", "upper", "support.function", "meta.call");
+  expect("calculations { calculate size, integer,\n  expr (string_length(name))\n}",
+    "expr", "support.function", "meta.call");
+  expect("attributes { attribute descriptor, tuple { default (label, 1) } }",
+    "default", "variable.parameter.option", "meta.block");
+  const expressionValue = "expr(allow_nil? and description == title)";
+  assert(!tokenize(expressionValue).tokens.some(token =>
+    token.scopes.includes("variable.parameter.option.ash-spark")
+  ), "A standalone option scope must not leak into expressions");
+  checks++;
   expect(literals, "constraints", "variable.parameter.option", "meta.block");
   expect(literals, "microsecond", "variable.parameter.option", "meta.call");
   expect(literals, "% {", "punctuation.section.map.begin", "meta.map");

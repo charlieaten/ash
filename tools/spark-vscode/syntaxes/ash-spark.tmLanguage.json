@@ -113,7 +113,7 @@
     "declarations": {
       "patterns": [
         {
-          "match": "\\b(storage)[ \\t]+(embedded|ets|mnesia)\\b",
+          "match": "(?:^|(?<=[{;}]))[ \\t]*(storage)[ \\t]+(embedded|ets|mnesia)\\b",
           "captures": {
             "1": {
               "name": "keyword.control.ash-spark"
@@ -166,6 +166,22 @@
           "captures": {
             "1": {
               "name": "entity.name.section.ash-spark"
+            }
+          }
+        },
+        {
+          "match": "(?:^|(?<=[{;}]))[ \\t]*(spark|resource|domain|reactor|fragment|enum|new_type|storage|change|validate|prepare|policy|bypass|policy_group|field_policy|field_policy_bypass|authorize_if|authorize_unless|forbid_if|forbid_unless)(?=[ \\t]+[^ \\t;{}#])",
+          "captures": {
+            "1": {
+              "name": "keyword.control.ash-spark"
+            }
+          }
+        },
+        {
+          "match": "(?:^|(?<=[{;}]))[ \\t]*(?!(?:expr|implementation|date|time|naive_datetime|utc_datetime|decimal|ci_string|duration|regex|struct)[ \\t]*\\()([a-z_][A-Za-z_0-9]*[?!]?)(?=[ \\t]+(?!:[ \\t]+)[^ \\t;{}#,])",
+          "captures": {
+            "1": {
+              "name": "variable.parameter.option.ash-spark"
             }
           }
         }

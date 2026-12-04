@@ -1,7 +1,10 @@
 spark 1
 typed_struct SparkExamples.Literals.Tag {
     typed_struct {
-        field name, string, allow_nil?: false
+        field name, string {
+            allow_nil? false
+            description "The label displayed for this tag."
+        }
     }
 }
 resource SparkExamples.Literals.Entry

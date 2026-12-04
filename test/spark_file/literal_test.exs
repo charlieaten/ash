@@ -20,6 +20,9 @@ defmodule Ash.SparkFile.LiteralTest do
       end)
     end)
 
+    assert %{allow_nil?: false, description: "The label displayed for this tag."} =
+             Ash.TypedStruct.Info.field(SparkExamples.Literals.Tag, :name)
+
     resource = SparkExamples.Literals.Entry
     assert {:error, %Ash.Error.Invalid{}} = Ash.create(resource, %{balance: "-1.00"})
 
