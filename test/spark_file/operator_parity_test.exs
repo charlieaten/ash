@@ -26,6 +26,16 @@ defmodule Ash.SparkFile.OperatorParityTest do
     end
   end
 
+  test "pairs of infix operators preserve native precedence after rendering" do
+    operators =
+      Enum.map(Ash.Expr.operator_symbols(), &Atom.to_string/1) ++ ["not in", "and", "or"]
+
+    for first <- operators, second <- operators, prefix <- ["", "not "] do
+      source = prefix <> "a #{first} b #{second} c"
+      assert_rendered_parity(source)
+    end
+  end
+
   test "every Ash infix operator lowers and has an editor scope" do
     grammar = Path.expand("../../tools/spark-vscode/syntaxes/ash-spark.tmLanguage.json", __DIR__)
     grammar = grammar |> File.read!() |> Jason.decode!()
@@ -103,6 +113,34 @@ defmodule Ash.SparkFile.OperatorParityTest do
              evaluate(Code.string_to_quoted!("not (2 in [1, 2])"))
 
     assert evaluate(emit("not 3 in [1, 2]")) == true
+  end
+
+  test "chained membership and negations carry the same grouping as native Ash" do
+    for source <- [
+          "a not in b in c",
+          "a in b not in c",
+          "a not in b not in c",
+          "not a in b in c",
+          "not not a in b",
+          "not a not in b",
+          "(not a) not in b",
+          "(a not in b) in c",
+          "a not in (b in c)",
+          "a not in b in c not in d",
+          "x + not a in b",
+          "a not in b == c"
+        ] do
+      assert_rendered_parity(source)
+    end
+
+    for source <- [
+          "true not in [false] in []",
+          "(true not in [false]) in []",
+          "true not in [false] not in []"
+        ] do
+      assert evaluate(emit(source)) ==
+               evaluate(Code.string_to_quoted!(source, emit_warnings: false))
+    end
   end
 
   test "a pipeline with no call on the right reports the Spark file" do
@@ -197,6 +235,27 @@ defmodule Ash.SparkFile.OperatorParityTest do
     [node] = Parser.parse!("operators.spark", "filter expr(#{source})")
     [{:call, "expr", [expression]}] = node.arguments
     Expression.emit(expression, node, %{})
+  end
+
+  defp assert_rendered_parity(source) do
+    native = Code.string_to_quoted!(source, emit_warnings: false)
+
+    generated =
+      source
+      |> emit()
+      |> Macro.to_string()
+      |> Code.string_to_quoted!(emit_warnings: false)
+
+    assert semantic_tree(generated) == semantic_tree(native), source
+  end
+
+  defp semantic_tree(ast) do
+    ast
+    |> Macro.postwalk(fn
+      {:__block__, _, [expression]} -> expression
+      node -> node
+    end)
+    |> without_metadata()
   end
 
   defp without_metadata(ast) do

@@ -71,6 +71,8 @@ defmodule Ash.SparkFile.Expression do
     end)
   end
 
+  defp emit({:grouped_not, operand}, context), do: emit({:unary, :not, operand}, context)
+
   defp emit({:unary, operator, operand}, context),
     do: call(operator, [emit(operand, context)])
 
@@ -83,6 +85,9 @@ defmodule Ash.SparkFile.Expression do
 
   defp emit({:operator, :|>, _, _}, {node, _}),
     do: error!(node, "expected a function call after '|>'")
+
+  defp emit({:operator, :in, {:grouped_not, operand}, right}, context),
+    do: emit({:operator, :in, {:unary, :not, operand}, right}, context)
 
   defp emit({:operator, :in, {:unary, :not, _} = left, right}, context) do
     # Macro.to_string/1 otherwise renders this as `not left in right`.
@@ -430,7 +435,7 @@ defmodule Ash.SparkFile.Expression do
       {precedence, operator} when precedence >= minimum ->
         minimum_right = if operator == :<>, do: precedence, else: precedence + 1
         {right, rest} = expression(rest, file, line, minimum_right)
-        operators({:operator, operator, left, right}, rest, file, line, minimum)
+        operators(infix(operator, left, right), rest, file, line, minimum)
 
       _ ->
         {left, tokens}
@@ -438,6 +443,13 @@ defmodule Ash.SparkFile.Expression do
   end
 
   defp operators(left, [], _file, _line, _minimum), do: {left, []}
+
+  # Native Elixir carries an unparenthesized negation across a following `in`.
+  # Unlike `in`, the two-word `not in` negates only the membership it introduces.
+  defp infix(:in, {:unary, :not, operand}, right),
+    do: {:unary, :not, {:operator, :in, operand, right}}
+
+  defp infix(operator, left, right), do: {:operator, operator, left, right}
 
   defp term([{"[", line} | rest], file, _) do
     {values, rest} = arguments(rest, "]", file, line)
@@ -500,7 +512,7 @@ defmodule Ash.SparkFile.Expression do
     case {operator, operand} do
       {"-", {:literal, value}} when is_number(value) -> {{:literal, -value}, rest}
       {"-", operand} -> {{:unary, :-, operand}, rest}
-      {"not", operand} -> negate(operand, rest, file, line)
+      {"not", operand} -> {{:unary, :not, operand}, rest}
     end
   end
 
@@ -643,28 +655,19 @@ defmodule Ash.SparkFile.Expression do
   defp parenthesized(rest, file, line) do
     {expression, rest} = expression(rest, file, line, 1)
 
-    case rest do
-      [{")", _} | rest] ->
+    case {expression, rest} do
+      {{:unary, :not, operand}, [{")", _} | rest]} ->
+        {{:grouped_not, operand}, rest}
+
+      {_, [{")", _} | rest]} ->
         {expression, rest}
 
-      [{",", _} | rest] ->
+      {_, [{",", _} | rest]} ->
         {values, rest} = argument_list(skip_lines(rest), ")", file, line, [expression])
         {{:tuple, values}, rest}
 
       _ ->
         Parser.error!(file, line, "unclosed expression group")
-    end
-  end
-
-  # Prefix negation binds tightly, except for the membership form shared by Ash.
-  defp negate(operand, tokens, file, line) do
-    case skip_lines(tokens) do
-      [{"in", _} | rest] ->
-        {right, rest} = expression(rest, file, line, @membership_precedence + 1)
-        {{:unary, :not, {:operator, :in, operand, right}}, rest}
-
-      _ ->
-        {{:unary, :not, operand}, tokens}
     end
   end
 
