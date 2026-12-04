@@ -64,6 +64,14 @@ defmodule Ash.SparkFile.DeclarationsTest do
     use Spark.Dsl.Extension, dsl_patches: ExternalKeys.dsl_patches()
   end
 
+  defmodule RankedExternalKeys do
+    @ranking Enum.find(RankingOptions.sections(), &(&1.name == :ranking))
+    @external_key List.first(ExternalKeys.dsl_patches())
+    @rank_key %{@external_key | entity: %{@external_key.entity | name: :rank_key}}
+
+    use Spark.Dsl.Extension, sections: [@ranking], dsl_patches: [@external_key, @rank_key]
+  end
+
   defmodule ExternalRankingFragment do
     use Spark.Dsl.Fragment, of: Ash.Resource, extensions: [RankingOptions]
 
@@ -234,6 +242,64 @@ defmodule Ash.SparkFile.DeclarationsTest do
 
     assert error.file == fixture
     assert error.line == 24
+  end
+
+  test "a later patch disambiguates earlier sections and entities in any declaration order" do
+    ranking = "ranking threshold: 11"
+
+    attributes = """
+    attributes do
+      uuid_primary_key :id
+      external_key :external_id, :string
+      rank_key :rank_id, :string
+    end
+    """
+
+    reversed = """
+    attributes do
+      uuid_primary_key :id
+      rank_key :rank_id, :string
+      external_key :external_id, :string
+    end
+    """
+
+    for {body, suffix} <- [
+          {[ranking, attributes], "SectionFirst"},
+          {[reversed, ranking], "PatchFirst"}
+        ] do
+      name = "SparkExamples.RankedExternalKeys." <> suffix
+
+      source = """
+      spark 1
+      resource #{name} do
+        domain nil
+        storage embedded
+        #{Enum.join(body, "\n")}
+      end
+      """
+
+      modules =
+        [{"ranked.spark", source}]
+        |> Ash.SparkFile.compile!(
+          extensions: [resource: [RankingOptions, AlternateExternalKeys, RankedExternalKeys]]
+        )
+        |> Code.compile_string("generated_ranked_external_keys.ex")
+
+      on_exit(fn ->
+        Enum.each(modules, fn {module, _binary} ->
+          :code.purge(module)
+          :code.delete(module)
+        end)
+      end)
+
+      module = Module.concat([name])
+      assert RankedExternalKeys in Spark.extensions(module)
+      refute RankingOptions in Spark.extensions(module)
+      refute AlternateExternalKeys in Spark.extensions(module)
+      assert Spark.Dsl.Extension.get_opt(module, [:ranking], :threshold) == 11
+      assert Ash.Resource.Info.attribute(module, :external_id)
+      assert Ash.Resource.Info.attribute(module, :rank_id)
+    end
   end
 
   test "resource and domain fragments discover project extensions from their sections" do

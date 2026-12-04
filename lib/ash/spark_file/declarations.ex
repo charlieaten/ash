@@ -61,20 +61,12 @@ defmodule Ash.SparkFile.Declarations do
       inherited_extensions(scope, fragments, config.fragments) ++
         configured_extensions(host, extensions: emitter_extensions)
 
-    options =
-      Enum.reduce(sections, options, fn declaration, options ->
-        enable_section!(scope, host, options, available, inherited, declaration)
-      end)
+    options = resolve_extensions!(scope, host, options, available, inherited, sections)
+    extensions = enabled_extensions(scope, host, options, inherited)
 
-    section_schemas =
-      scope
-      |> enabled_extensions(host, options, inherited)
-      |> Enum.flat_map(& &1.sections())
-      |> Enum.reject(& &1.top_level?)
+    section_schemas = extensions |> Enum.flat_map(& &1.sections()) |> Enum.reject(& &1.top_level?)
 
     sections = normalize_section_options(sections, section_schemas)
-    options = enable_patches!(scope, host, options, available, inherited, sections)
-    extensions = enabled_extensions(scope, host, options, inherited)
     sections = normalize_resource(scope, sections, extensions)
 
     body = Enum.map(sections, &emit_node(&1, config.bindings))
@@ -420,42 +412,78 @@ defmodule Ash.SparkFile.Declarations do
     end
   end
 
-  defp enable_section!(scope, host, options, available, inherited, node) do
-    extensions = enabled_extensions(scope, host, options, inherited)
+  defp resolve_extensions!(scope, host, options, available, inherited, declarations) do
+    candidates =
+      Enum.uniq_by(
+        Map.get(@implicit_extensions, scope, []) ++ Enum.map(available, &{&1, nil}),
+        &elem(&1, 0)
+      )
 
-    if section_available?(extensions, node.name) do
-      options
-    else
-      implicit = Map.get(@implicit_extensions, scope, [])
-      candidates = implicit ++ for(extension <- available, do: {extension, nil})
+    patches = registered_patches(available)
 
-      matching =
-        candidates
-        |> Enum.uniq_by(&elem(&1, 0))
-        |> Enum.filter(fn {extension, _kind} ->
-          extension_module?(extension) &&
-            section_available?(
-              Enum.uniq([extension | extension.add_extensions()] ++ extensions),
-              node.name
-            )
-        end)
+    resolve_extensions!(scope, host, options, inherited, declarations, candidates, patches)
+  end
 
-      direct =
-        Enum.filter(matching, fn {extension, _} -> section_available?([extension], node.name) end)
+  # A later declaration can select an extension needed by an earlier section
+  # or patch. Revisit unresolved declarations after each round of activations.
+  defp resolve_extensions!(scope, host, options, inherited, declarations, candidates, patches) do
+    {updated, pending} =
+      Enum.reduce(declarations, {options, []}, fn node, {options, pending} = state ->
+        extensions = enabled_extensions(scope, host, options, inherited)
 
-      case if(direct == [], do: matching, else: direct) do
-        [{extension, kind}] ->
-          kind = kind || extension_kind!(host, extension, node)
-          put_option!(options, kind, extension, host, node)
+        if section_available?(extensions, node.name) do
+          state
+        else
+          matching = section_providers(candidates, extensions, node.name)
+          activate_provider(host, node, "section", matching, {options, pending})
+        end
+      end)
+      |> discover_patches(scope, host, inherited, declarations, patches)
 
-        [] ->
-          error!(node, "unknown #{scope} section '#{node.name}'")
+    case {updated == options, pending} do
+      {false, _} ->
+        resolve_extensions!(scope, host, updated, inherited, declarations, candidates, patches)
 
-        candidates ->
-          names = Enum.map_join(candidates, ", ", fn {extension, _kind} -> inspect(extension) end)
-          error!(node, "ambiguous #{scope} section '#{node.name}'; enabled by #{names}")
-      end
+      {true, []} ->
+        updated
+
+      {true, _} ->
+        {node, kind, candidates} = List.last(pending)
+        unresolved_extension!(node, scope, kind, candidates)
     end
+  end
+
+  defp section_providers(candidates, extensions, name) do
+    matching =
+      Enum.filter(candidates, fn {extension, _kind} ->
+        extension_module?(extension) &&
+          section_available?(
+            Enum.uniq([extension | extension.add_extensions()] ++ extensions),
+            name
+          )
+      end)
+
+    direct =
+      Enum.filter(matching, fn {extension, _kind} -> section_available?([extension], name) end)
+
+    if direct == [], do: matching, else: direct
+  end
+
+  defp activate_provider(host, node, _kind, [{extension, role}], {options, pending}) do
+    role = role || extension_kind!(host, extension, node)
+    {put_option!(options, role, extension, host, node), pending}
+  end
+
+  defp activate_provider(_host, node, kind, candidates, {options, pending}),
+    do: {options, [{node, kind, candidates} | pending]}
+
+  defp unresolved_extension!(node, scope, kind, []) do
+    error!(node, "unknown #{scope} #{kind} '#{node.name}'")
+  end
+
+  defp unresolved_extension!(node, scope, kind, candidates) do
+    names = Enum.map_join(candidates, ", ", fn {extension, _role} -> inspect(extension) end)
+    error!(node, "ambiguous #{scope} #{kind} '#{node.name}'; enabled by #{names}")
   end
 
   defp extension_kind!(host, extension, node) do
@@ -500,70 +528,60 @@ defmodule Ash.SparkFile.Declarations do
     )
   end
 
-  # A registered extension can patch an existing section without owning its name.
-  # Resolve section ownership first so explicitly selected and inherited patches
-  # take precedence over discovery.
-  defp enable_patches!(scope, host, options, available, inherited, declarations) do
-    patches =
-      for extension <- Enum.uniq(available),
-          extension_module?(extension),
-          provider <- [extension | extension.add_extensions()],
-          %Spark.Dsl.Patch.AddEntity{section_path: path, entity: entity} <-
-            provider.dsl_patches(),
-          reduce: %{} do
-        patches ->
-          Map.update(
-            patches,
-            {path, Atom.to_string(entity.name)},
-            [{extension, entity}],
-            fn matches ->
-              [{extension, entity} | matches]
-            end
-          )
-      end
-
-    if map_size(patches) == 0 do
-      options
-    else
-      sections =
-        Enum.flat_map(enabled_extensions(scope, host, options, inherited), & &1.sections())
-
-      for {section, path, nodes} <- section_declarations(sections, declarations, []),
-          node <- nodes,
-          candidates = Map.get(patches, {path, node.name}),
-          reduce: options do
-        options ->
-          extensions = enabled_extensions(scope, host, options, inherited)
-
-          if section_member?(section, node.name) ||
-               patched_entity?(extensions, section, path, node.name) do
-            options
-          else
-            matching =
-              candidates
-              |> Enum.filter(fn {_extension, entity} -> patch_allowed?(section, entity) end)
-              |> Enum.map(&elem(&1, 0))
-              |> Enum.uniq()
-
-            case matching do
-              [extension] ->
-                put_option!(
-                  options,
-                  extension_kind!(host, extension, node),
-                  extension,
-                  host,
-                  node
-                )
-
-              [] ->
-                options
-
-              extensions ->
-                names = Enum.map_join(extensions, ", ", &inspect/1)
-                error!(node, "ambiguous #{scope} declaration '#{node.name}'; enabled by #{names}")
-            end
+  defp registered_patches(available) do
+    for extension <- Enum.uniq(available),
+        extension_module?(extension),
+        provider <- [extension | extension.add_extensions()],
+        %Spark.Dsl.Patch.AddEntity{section_path: path, entity: entity} <- provider.dsl_patches(),
+        reduce: %{} do
+      patches ->
+        Map.update(
+          patches,
+          {path, Atom.to_string(entity.name)},
+          [{extension, entity}],
+          fn matches ->
+            [{extension, entity} | matches]
           end
-      end
+        )
+    end
+  end
+
+  defp discover_patches(state, _scope, _host, _inherited, _declarations, patches)
+       when map_size(patches) == 0,
+       do: state
+
+  defp discover_patches(
+         {options, _pending} = state,
+         scope,
+         host,
+         inherited,
+         declarations,
+         patches
+       ) do
+    sections = Enum.flat_map(enabled_extensions(scope, host, options, inherited), & &1.sections())
+
+    for {section, path, nodes} <- section_declarations(sections, declarations, []),
+        node <- nodes,
+        candidates = Map.get(patches, {path, node.name}),
+        reduce: state do
+      {options, _pending} = state ->
+        extensions = enabled_extensions(scope, host, options, inherited)
+
+        if section_member?(section, node.name) ||
+             patched_entity?(extensions, section, path, node.name) do
+          state
+        else
+          matching =
+            for {extension, entity} <- candidates,
+                patch_allowed?(section, entity),
+                uniq: true,
+                do: {extension, nil}
+
+          case matching do
+            [] -> state
+            _ -> activate_provider(host, node, "declaration", matching, state)
+          end
+        end
     end
   end
 

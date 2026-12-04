@@ -269,7 +269,9 @@ defmodule Ash.SparkFile do
   A resource or resource fragment enables the extension by using a section
   it owns or an entity it patches into an existing section. A registered
   extension that implements a native Ash data layer, authorizer, or notifier
-  is activated in that role. Domain fragments use the corresponding domain
+  is activated in that role. A declaration that selects an extension can also
+  resolve another declaration with multiple possible providers, regardless of
+  their order in the file. Domain fragments use the corresponding domain
   registration. In Elixir, these modules must
   already be compiled when the generator runs.
 
