@@ -47,7 +47,7 @@ defmodule Ash.SparkFile.RelationshipsTest do
       assert Enum.sort(Enum.map(tags, & &1.label)) == ["Apple", "Zebra"]
     end
 
-    assert %{sort: [%Ash.Query.Calculation{opts: opts}]} =
+    assert %{sort: [%Ash.Query.Calculation{opts: opts}, :label]} =
              Ash.Resource.Info.relationship(post_resource, :tags)
 
     assert %Ash.Query.Parent{
@@ -96,8 +96,8 @@ defmodule Ash.SparkFile.RelationshipsTest do
     assert apple_id == apple.id
     assert zebra_id == zebra.id
 
-    loaded = Ash.load!(updated, [:post_tags, :managed_tags])
-    assert Enum.sort(Enum.map(loaded.managed_tags, & &1.label)) == ["Apple", "Lime"]
+    loaded = Ash.load!(updated, [:post_tags, :tags])
+    assert Enum.sort(Enum.map(loaded.tags, & &1.label)) == ["Apple", "Lime"]
     joins = loaded.post_tags
     assert Enum.sort(Enum.map(joins, & &1.tag_id)) == Enum.sort([apple_id, lime_id])
   end

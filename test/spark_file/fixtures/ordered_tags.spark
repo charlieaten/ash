@@ -11,7 +11,7 @@ resource SparkExamples.OrderedTags.Post {
         update replace_tags {
             require_atomic? false
             argument labels, (array, string), allow_nil?: false
-            change manage_relationship(labels, managed_tags,
+            change manage_relationship(labels, tags,
                 type: append_and_remove,
                 value_is_key: label,
                 use_identities: [unique_label],
@@ -42,13 +42,8 @@ resource SparkExamples.OrderedTags.Post {
             join_relationship post_tags
             source_attribute_on_join_resource post_id
             destination_attribute_on_join_resource tag_id
-            sort [calc(parent(post_tags.position), type: integer)]
+            sort [calc(parent(post_tags.position), type: integer), label]
         }
-        many_to_many managed_tags, SparkExamples.OrderedTags.Tag,
-            through: SparkExamples.OrderedTags.PostTag,
-            join_relationship: post_tags,
-            source_attribute_on_join_resource: post_id,
-            destination_attribute_on_join_resource: tag_id
     }
 }
 

@@ -583,7 +583,6 @@ resource App.Next {}`;
   expect(tags, "manage_relationship", "support.function", "meta.call");
   expect(tags, "use_identities", "variable.parameter.option", "meta.call");
   expect(tags, "unique_label", "variable.other.property", "meta.block");
-  expect(tags, "managed_tags", "variable.other.property", "meta.block");
   expect(tags, "through", "variable.parameter.option", "meta.block");
   expect(tags, "first_post_tags", "variable.other.property", "meta.relationship.path");
   expect(tags, "post_tags", "variable.other.property", "meta.relationship.path");

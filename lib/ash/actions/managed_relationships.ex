@@ -235,7 +235,9 @@ defmodule Ash.Actions.ManagedRelationships do
                                 tenant: changeset.tenant
                               )
                               |> Ash.Query.filter(^keys)
-                              |> sort_and_filter(relationship, source_before_write(changeset))
+                              |> sort_and_filter(relationship, fn _sort ->
+                                source_before_write(changeset)
+                              end)
                               |> Ash.Query.set_context(relationship.context)
                               |> Ash.Query.limit(1)
                               |> Ash.read_one()
@@ -1903,8 +1905,7 @@ defmodule Ash.Actions.ManagedRelationships do
                     tenant: changeset.tenant
                   )
                   |> Ash.Query.filter(^keys)
-                  |> sort_and_filter(
-                    relationship,
+                  |> sort_and_filter(relationship, fn sort ->
                     lookup_source(
                       record,
                       relationship,
@@ -1913,9 +1914,10 @@ defmodule Ash.Actions.ManagedRelationships do
                       join_keys,
                       changeset,
                       actor,
-                      opts
+                      opts,
+                      sort
                     )
-                  )
+                  end)
                   |> Ash.Query.set_context(relationship.context)
                   |> Ash.Query.limit(1)
                   |> Ash.read_one()
@@ -2031,7 +2033,15 @@ defmodule Ash.Actions.ManagedRelationships do
     end
   end
 
-  defp sort_and_filter(query, relationship, source) do
+  defp sort_and_filter(query, relationship, lookup_source) do
+    sort =
+      Ash.Actions.Read.RelatedAuthorization.trusted_sort(
+        relationship.destination,
+        relationship.sort
+      )
+
+    source = lookup_source.(sort)
+
     filter =
       Ash.Expr.fill_template(
         relationship.filter,
@@ -2061,14 +2071,67 @@ defmodule Ash.Actions.ManagedRelationships do
           )
       end
 
-    Ash.Query.sort(
-      query,
-      Ash.Actions.Read.RelatedAuthorization.trusted_sort(
-        relationship.destination,
-        relationship.sort
-      ),
-      prepend?: true
-    )
+    case resolve_sort_parents(sort, relationship, source) do
+      {:ok, sort} ->
+        Ash.Query.sort(query, sort, prepend?: true)
+
+      :error ->
+        Ash.Query.add_error(
+          query,
+          InvalidRelationship.exception(
+            relationship: relationship.name,
+            message:
+              "cannot be managed with `manage_relationship` because its sort references a " <>
+                "`parent(...)` value that is not available on the source record"
+          )
+        )
+    end
+  end
+
+  defp resolve_sort_parents(sort, relationship, source) do
+    sort
+    |> List.wrap()
+    |> Enum.reduce_while({:ok, []}, fn field, {:ok, resolved} ->
+      case resolve_sort_parent(field, relationship, source) do
+        {:ok, field} -> {:cont, {:ok, [field | resolved]}}
+        :error -> {:halt, :error}
+      end
+    end)
+    |> case do
+      {:ok, resolved} -> {:ok, Enum.reverse(resolved)}
+      :error -> :error
+    end
+  end
+
+  defp resolve_sort_parent(
+         {%Ash.Query.Calculation{} = calculation, order} = field,
+         relationship,
+         source
+       ) do
+    if Ash.Filter.has_parent_expr?(calculation) do
+      expression =
+        Ash.Resource.Calculation.expression(
+          calculation.module,
+          calculation.opts,
+          calculation.context
+        )
+
+      with {:ok, expression} <- resolve_parent_refs(expression, relationship, source) do
+        calculation = %{
+          calculation
+          | module: Ash.Resource.Calculation.Expression,
+            opts: [expr: expression]
+        }
+
+        {:ok, {calculation, order}}
+      end
+    else
+      {:ok, field}
+    end
+  end
+
+  defp resolve_sort_parent(field, _relationship, _source) do
+    if Ash.Filter.has_parent_expr?(field), do: :error, else: {:ok, field}
   end
 
   # The lookup query has no parent binding. Instead, each `parent(...)` gets its value
@@ -2094,7 +2157,7 @@ defmodule Ash.Actions.ManagedRelationships do
     end
   end
 
-  # A many_to_many filter can refer to the join row through the join relationship, as in
+  # A many_to_many filter or sort can refer to the join row through the join relationship, as in
   # `parent(join_rel.attr)`. That row does not exist yet. This operation creates it next,
   # so a pending row with the attributes it will get (the join input, the source key and
   # the tenant) stands in for it. Its other attributes stay unknown.
@@ -2106,9 +2169,10 @@ defmodule Ash.Actions.ManagedRelationships do
          join_keys,
          changeset,
          actor,
-         opts
+         opts,
+         sort
        ) do
-    if Ash.Filter.has_parent_expr?(relationship.filter) do
+    if Ash.Filter.has_parent_expr?([relationship.filter, sort]) do
       {join_input, _input} = split_join_keys(Map.new(input), join_keys)
 
       join_relationship =
@@ -2143,7 +2207,7 @@ defmodule Ash.Actions.ManagedRelationships do
     end
   end
 
-  defp lookup_source(record, _relationship, _input, _join_create, _join_keys, _, _, _) do
+  defp lookup_source(record, _relationship, _input, _join_create, _join_keys, _, _, _, _) do
     record
   end
 
