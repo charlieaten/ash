@@ -226,6 +226,14 @@
     "declarations": {
       "patterns": [
         {
+          "match": "(?:^|(?<=[{;}]))[ \\t]*(pagination)(?=[ \\t]+[a-z_][A-Za-z_0-9]*[?!]?(?::|[ \\t]+:(?![A-Za-z_*\"])))",
+          "captures": {
+            "1": {
+              "name": "keyword.control.section.ash-spark"
+            }
+          }
+        },
+        {
           "match": "(?:^|(?<=[{;}]))[ \\t]*(transaction)(?=[ \\t]+:?(?:all|batch|false)[ \\t]*(?:[;}#]|$))",
           "captures": {
             "1": {

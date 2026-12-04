@@ -529,6 +529,12 @@ async function main() {
   expect(policyFields, "suspended?", "variable.other.property", "meta.call");
   expect(policyFields, "Suspended actors cannot use this domain", "string.quoted.double", "meta.block");
   expect(policyFields, "policy_group", "keyword.control", "meta.block");
+  expect("read list { pagination keyset?: true }", "pagination", "keyword.control.section", "meta.block");
+  expect("read list { pagination keyset? : true }", "pagination", "keyword.control.section", "meta.block");
+  expect(policyFields, "keyset?", "variable.parameter.option", "meta.block");
+  expect(policyFields, "default_limit", "variable.parameter.option", "meta.block");
+  expect(policyFields, "max_page_size", "variable.parameter.option", "meta.block");
+  expect(policyFields, ":by_default", "constant.other.symbol", "meta.block");
   expect(policyFields, "field_policy_bypass", "keyword.control", "meta.block");
   expect(policyFields, "actor_attribute_equals", "support.function", "meta.call");
 

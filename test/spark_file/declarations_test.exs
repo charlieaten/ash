@@ -199,6 +199,25 @@ defmodule Ash.SparkFile.DeclarationsTest do
     assert %Ash.Resource.Actions.Read{pagination: %{offset?: true}} =
              Ash.Resource.Info.action(resource, :list)
 
+    for title <- ["Zulu", "Alpha"] do
+      assert {:ok, _} = apply(domain, :publish, [%{title: title}])
+    end
+
+    feed = Ash.Query.for_read(resource, :feed)
+
+    assert %Ash.Page.Keyset{
+             results: [%{title: "Alpha"}, %{title: "Native"}],
+             count: 3,
+             limit: 2,
+             more?: true
+           } = Ash.read!(feed)
+
+    assert %Ash.Page.Keyset{results: [%{title: "Alpha"}, %{title: "Native"}], limit: 2} =
+             page = Ash.read!(feed, page: [limit: 100])
+
+    assert %Ash.Page.Keyset{results: [%{title: "Zulu"}], more?: false} =
+             Ash.page!(page, :next)
+
     assert Ash.Policy.Authorizer in Ash.Resource.Info.authorizers(resource)
   end
 
