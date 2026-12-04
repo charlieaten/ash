@@ -451,8 +451,14 @@ resource App.Next do end`;
   assert.equal(tokenize(arithmeticSort).ruleStack.depth, 1);
   checks++;
 
-  expect(literals, "array", "storage.type", "meta.tuple");
-  expect(literals, "tuple", "storage.type", "meta.tuple");
+  expect(literals, ":array", "constant.other.symbol", "meta.tuple");
+  expect(literals, "SparkExamples.Literals.Tag", "support.type", "meta.struct");
+  expect(literals, "scheme", "variable.parameter.option", "meta.struct");
+  expect('attribute pair, tuple, default: {"draft", 1}', "{",
+    "punctuation.section.tuple.begin", "meta.tuple");
+  expect("expr({{}, {enabled?}})\nresource App.Next {}", "App.Next", "entity.name.type");
+  expect("expr(%URI{port: 80})", "port", "variable.parameter.option", "meta.struct");
+  expect("expr(%URI{port: 80})", "}", "punctuation.section.struct.end", "meta.struct");
   expect(literals, "items", "variable.parameter.option", "meta.list");
   expect(literals, "range", "storage.type", "meta.block");
   expect(literals, "range", "support.function.type", "meta.call");

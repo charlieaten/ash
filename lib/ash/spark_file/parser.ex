@@ -752,8 +752,12 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
-  defp arguments([{",", _} | rest], file, [_ | _] = arguments, name),
-    do: arguments(skip_lines(rest), file, arguments, name)
+  defp arguments([{",", _} | rest], file, [_ | _] = arguments, name) do
+    case skip_lines(rest) do
+      [{"{", _} | _] = tokens -> take_argument(tokens, file, arguments, name)
+      tokens -> arguments(tokens, file, arguments, name)
+    end
+  end
 
   defp arguments([{word, _}, {":", _} | _] = tokens, file, arguments, name)
        when word in ["do", "end"],
@@ -827,14 +831,22 @@ defmodule Ash.SparkFile.Parser do
 
   defp plain_value([{"[", line} | rest], file), do: values(rest, "]", file, line)
 
-  defp plain_value([{"(", line} | rest], file) do
-    {values, rest} = values(rest, ")", file, line)
+  defp plain_value([{open, line} | rest], file) when open in ["(", "{"] do
+    {values, rest} = values(rest, Map.fetch!(@closers, open), file, line)
     {{:tuple, values}, rest}
   end
 
   defp plain_value([{"%", line}, {"{", _} | rest], file) do
     {values, rest} = values(rest, "}", file, line)
     {{:map, values}, rest}
+  end
+
+  defp plain_value([{"%", line}, {module, position}, {"{", _} | rest], file) do
+    if !(is_binary(module) and module_name?(module)),
+      do: error!(file, position, "expected a struct module name")
+
+    {values, rest} = values(rest, "}", file, line)
+    {{:struct, module, {:map, values}}, rest}
   end
 
   defp plain_value([{"-", line}, {number, _} | rest], file) do

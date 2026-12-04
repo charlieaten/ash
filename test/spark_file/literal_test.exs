@@ -59,6 +59,7 @@ defmodule Ash.SparkFile.LiteralTest do
         :literal_state,
         :module_state,
         :tomorrow,
+        :native_tag,
         :alternate_tag
       ])
 
@@ -70,6 +71,7 @@ defmodule Ash.SparkFile.LiteralTest do
     assert record.delay == Duration.new!(day: 1, microsecond: {1000, 6})
     assert record.tomorrow == ~D[2026-12-05]
     assert record.tag == %{__struct__: SparkExamples.Literals.Tag, name: "base"}
+    assert record.native_tag == %{__struct__: SparkExamples.Literals.Tag, name: "native"}
     assert record.alternate_tag == %{__struct__: SparkExamples.Literals.Tag, name: "derived"}
     assert Decimal.equal?(record.balance, Decimal.new("10.10"))
     assert Decimal.equal?(record.total, Decimal.new("10.30"))
@@ -121,6 +123,7 @@ defmodule Ash.SparkFile.LiteralTest do
     assert record.extra.range == 42
     assert record.extra["delete"] == -1
     assert record.extra.action == :destroy
+    assert record.extra.pair == {true, %URI{scheme: "https"}}
   end
 
   test "multiline strings keep subsequent diagnostics on their source line" do

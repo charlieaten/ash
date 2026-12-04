@@ -33,7 +33,7 @@ do
             default: decimal("10.10")
         attribute title, ci_string, default: ci_string("Føø")
         attribute delay, duration, default: duration(day: 1, microsecond: (1000, 6))
-        attribute tag, SparkExamples.Literals.Tag, default: struct(SparkExamples.Literals.Tag, %{name: "base"})
+        attribute tag, SparkExamples.Literals.Tag, default: %SparkExamples.Literals.Tag{name: "base"}
         attribute notes, string, constraints: [trim?: false], default: """Draft # content
 Path C:\scratch and "quotes".
 """
@@ -44,12 +44,12 @@ Path C:\scratch and "quotes".
         attribute enabled?, boolean, default: true
         attribute read, boolean, default: true
         attribute integer, integer, default: 3
-        attribute checkpoints, (array, tuple),
+        attribute checkpoints, {:array, :tuple},
             constraints: [items: [fields: [
                 label: [type: string, allow_nil?: false],
                 votes: [type: integer, allow_nil?: false]
             ]]],
-            default: [("draft", 1)]
+            default: [{"draft", 1}]
         attribute extra, map, default: % {
             :"external-id": " AbC ",
             "external-id": "string key",
@@ -61,6 +61,7 @@ Path C:\scratch and "quotes".
             "delete" :-1,
             action ::destroy,
             details: %{delta: 2},
+            pair: {true, %URI{scheme: "https"}},
         }
     end
     actions do
@@ -126,7 +127,7 @@ Second line""")
         )) do
             constraints [fields: []]
         end
-        calculate snapshot_shapes, term, expr(((), (enabled?,), (expires, magic)))
+        calculate snapshot_shapes, term, expr({{}, {enabled?}, {expires, magic}})
         calculate matches_magic, boolean, expr(magic == bytes(0, 255, 65))
         calculate rounded, float, expr(1e2 * rate)
         calculate remaining, integer, expr(capacity -0x10)
@@ -135,6 +136,9 @@ Second line""")
                 in [10, 100, 1000]
         )
         calculate tomorrow, date, expr(expires + duration(day: 1))
+        calculate native_tag,
+            SparkExamples.Literals.Tag,
+            expr(%SparkExamples.Literals.Tag{name: "native"})
         calculate alternate_tag,
             SparkExamples.Literals.Tag,
             expr(struct(

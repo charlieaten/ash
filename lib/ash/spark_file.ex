@@ -115,14 +115,17 @@ defmodule Ash.SparkFile do
   `new_type MyApp.Title subtype_of: string, constraints: [min_length: 3]`.
   An inline declaration can still have a block for additional options.
 
-  Use `(array, element_type)` for an array and parentheses for tuple values.
-  Write `()` for an empty tuple and `(value,)` for a single-element tuple.
-  In an expression, `(value)` groups the value. An array of named tuple
-  fields can declare constraints and a literal default.
+  Use `{:array, :element_type}` or `(array, element_type)` for an array.
+  Tuples can use braces, as in `default: {"draft", 1}`. When a tuple is the
+  first argument of a declaration, wrap the call in parentheses, as in
+  `change({MyApp.Change, []})`, to distinguish it from a legacy brace block.
+  Tuple values can also use parentheses. In an expression, `(value)` groups
+  the value, while `(value,)` and `{value}` are single-element tuples.
+  An array of named tuple fields can declare constraints and a literal default.
 
-      attribute checkpoints, (array, tuple),
+      attribute checkpoints, {:array, :tuple},
           constraints: [items: [fields: [label: [type: string], votes: [type: integer]]]],
-          default: [("draft", 1)]
+          default: [{"draft", 1}]
 
   Resources can use these names as attribute, argument, or calculation types.
   Generated embedded resources can also be used as types, regardless of
@@ -146,7 +149,8 @@ defmodule Ash.SparkFile do
       calculate tomorrow, date, expr(expires + duration(day: 1))
 
   Other constructors include `time`, `naive_datetime`, `utc_datetime`,
-  `ci_string`, `regex`, `bytes`, `range`, and `struct(ModuleName, %{fields})`.
+  `ci_string`, `regex`, `bytes`, and `range`. Write a struct literal as
+  `%MyApp.Tag{name: "featured"}` or `struct(MyApp.Tag, %{name: "featured"})`.
   Underscores can separate digits in numeric literals, as in `1_000_000`.
   Integers can also use `0b`, `0o`, and `0x` prefixes for binary, octal, and
   hexadecimal. Use `bytes(0, 0xFF, 65)` for binary data with arbitrary byte values.

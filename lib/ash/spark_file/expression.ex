@@ -475,13 +475,17 @@ defmodule Ash.SparkFile.Expression do
     {{:list, values}, rest}
   end
 
-  defp term([{"%", line}, {"{", _} | rest], file, _) do
+  defp term([{"{", line} | rest], file, _) do
     {values, rest} = arguments(rest, "}", file, line)
+    {{:tuple, values}, rest}
+  end
 
-    if !Enum.all?(values, &(match?({:option, _, _}, &1) or match?({:entry, _, _}, &1))),
-      do: Parser.error!(file, line, "expected named entries in the map")
+  defp term([{"%", line}, {"{", _} | rest], file, _), do: map(rest, file, line)
 
-    {{:map, values}, rest}
+  defp term([{"%", line}, {<<initial, _::binary>> = module, _}, {"{", _} | rest], file, _)
+       when initial in ?A..?Z do
+    {fields, rest} = map(rest, file, line)
+    {{:call, "struct", [{:reference, String.split(module, ".")}, fields]}, rest}
   end
 
   defp term([{"(", line} | rest], file, _),
@@ -610,6 +614,15 @@ defmodule Ash.SparkFile.Expression do
   end
 
   defp term(_, file, line), do: Parser.error!(file, line, "expected an expression")
+
+  defp map(tokens, file, line) do
+    {values, rest} = arguments(tokens, "}", file, line)
+
+    if !Enum.all?(values, &(match?({:option, _, _}, &1) or match?({:entry, _, _}, &1))),
+      do: Parser.error!(file, line, "expected named entries in the map")
+
+    {{:map, values}, rest}
+  end
 
   defp if_condition(tokens, file, line) do
     expression(tokens, file, line, 1)

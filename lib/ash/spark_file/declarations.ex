@@ -761,6 +761,9 @@ defmodule Ash.SparkFile.Declarations do
   defp value!({:map, entries}, node, bindings),
     do: {:%{}, [], Enum.map(entries, &map_entry!(&1, node, bindings))}
 
+  defp value!({:struct, name, fields}, node, bindings),
+    do: Literal.struct!(name, value!(fields, node, bindings), node)
+
   defp value!({:option, _, _} = entry, node, bindings), do: pair!(entry, node, bindings)
 
   defp value!({:call, "expr", [expression]}, node, bindings),
