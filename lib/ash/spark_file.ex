@@ -37,8 +37,10 @@ defmodule Ash.SparkFile do
       }
 
   Run `mix ash.spark.generate --output lib/generated/blog.ex spark/post.spark`
-  followed by `mix compile`. The task owns the generated file. Regenerate it when
-  the Spark declarations change. Configure `MyApp.Blog` in your application's
+  followed by `mix compile`. The task owns the generated file. To regenerate
+  automatically as part of `mix compile`, add
+  `compilers: [:ash_spark] ++ Mix.compilers()` to your project options. See
+  `Mix.Tasks.Compile.AshSpark` for source and output paths. Configure `MyApp.Blog` in your application's
   `:ash_domains` as you would for an Elixir-authored domain. To use a domain
   that is already defined in Elixir, declare `domain MyApp.Blog external` in
   the resource and register that resource in the existing domain.

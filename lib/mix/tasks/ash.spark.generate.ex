@@ -24,8 +24,12 @@ defmodule Mix.Tasks.Ash.Spark.Generate do
       Mix.raise("usage: mix ash.spark.generate --output FILE.ex SOURCE.spark [SOURCE.spark ...]")
     end
 
-    output = Keyword.fetch!(options, :output)
+    generate!(Keyword.fetch!(options, :output), paths)
+    :ok
+  end
 
+  @doc false
+  def generate!(output, paths) do
     if Path.extname(output) != ".ex", do: Mix.raise("output must have an .ex extension")
 
     sources = Enum.map(paths, &{&1, File.read!(&1)})
@@ -42,13 +46,16 @@ defmodule Mix.Tasks.Ash.Spark.Generate do
 
     case File.read(output) do
       {:ok, ^generated} ->
-        :ok
+        :noop
 
       {:ok, existing} ->
         if !Ash.SparkFile.generated?(existing),
           do: Mix.raise("refusing to overwrite non-generated file #{output}")
 
         File.write!(output, generated)
+
+      {:error, :enoent} when paths == [] ->
+        :noop
 
       {:error, :enoent} ->
         File.mkdir_p!(Path.dirname(output))

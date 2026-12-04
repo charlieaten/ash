@@ -237,6 +237,80 @@ defmodule Ash.SparkFileTest do
     assert %{title: "Configured title"} = Ash.create!(post, %{})
   end
 
+  @tag :tmp_dir
+  test "the Mix compiler recompiles updated Spark files and removes stale modules", %{
+    tmp_dir: dir
+  } do
+    File.write!(Path.join(dir, "mix.exs"), """
+    defmodule Ash.SparkFileTest.CompilerProject do
+      use Mix.Project
+
+      def project do
+        [
+          app: :spark_compiler_fixture,
+          version: "0.0.0",
+          compilers: [:ash_spark] ++ Mix.compilers(),
+          ash: [spark_files: [sources: ["declarations/*.spark"], output: "lib/generated.ex"]]
+        ]
+      end
+    end
+    """)
+
+    Mix.Project.in_project(:spark_compiler_fixture, dir, fn _ ->
+      File.mkdir_p!("declarations")
+      path = "declarations/post.spark"
+      output = "lib/generated.ex"
+      post = Ash.SparkFileTest.CompilerBlog.Post
+      source = String.replace(@post, ".Blog", ".CompilerBlog")
+
+      on_exit(fn ->
+        unload_modules([{post, nil}, {Ash.SparkFileTest.CompilerBlog, nil}])
+      end)
+
+      File.write!(path, source)
+      assert {:ok, _diagnostics} = compile_project()
+      assert Ash.Resource.Info.attribute(post, :title)
+
+      generated = File.read!(output)
+      assert SparkFile.generated?(generated)
+      assert {:noop, _diagnostics} = compile_project()
+      assert File.read!(output) == generated
+
+      File.write!(path, "spark 1\nnot_a_declaration {}")
+
+      assert {:error, [%Mix.Task.Compiler.Diagnostic{file: file, position: 2}]} =
+               compile_project()
+
+      assert file == Path.expand(path)
+      assert File.read!(output) == generated
+
+      File.write!(path, String.replace(source, "title", "headline"))
+      assert {:ok, _diagnostics} = compile_project()
+      assert Ash.Resource.Info.attribute(post, :headline)
+      refute Ash.Resource.Info.attribute(post, :title)
+
+      File.rm!(path)
+      assert {:ok, _diagnostics} = compile_project()
+      refute Code.ensure_loaded?(post)
+      assert SparkFile.generated?(File.read!(output))
+      refute File.read!(output) =~ "defmodule"
+    end)
+  end
+
+  defp compile_project do
+    for task <- ["compile", "compile.all", "compile.ash_spark", "compile.elixir", "compile.app"] do
+      Mix.Task.reenable(task)
+    end
+
+    Mix.Task.run("compile", [
+      "--no-deps-check",
+      "--no-prune-code-paths",
+      "--no-protocol-consolidation",
+      "--no-app-loading",
+      "--return-errors"
+    ])
+  end
+
   def configured_title, do: "Configured title"
 
   def search_section(%{children: [%{name: "index", arguments: [field]} = node]}) do
