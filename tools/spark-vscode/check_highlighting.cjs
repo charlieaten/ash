@@ -616,6 +616,13 @@ resource App.Next do end`;
   checks++;
 
   expect("attributes do attribute(:title, :string) end", "attribute", "keyword.declaration");
+  expect("attributes do attribute(:title, :string) end", ":title", "variable.other.property", "meta.call");
+  expect('actions do read(\n  # Named read\n  :"find-post"\n) do end end', ':"find-post"',
+    "entity.name.function", "meta.call");
+  expect("calculations do calculate(:rank, :integer, expr(count(votes))) end",
+    "count", "support.function", "meta.expression");
+  expect("actions do update(:edit, primary?: true) do end end", "primary?",
+    "variable.parameter.option", "meta.call");
   expect("attributes do timestamps() end", "timestamps", "keyword.declaration");
   expect("attributes do uuid_primary_key uuid end", "uuid_primary_key", "keyword.declaration");
   expect("belongs_to :parent, __MODULE__", "__MODULE__", "variable.language");

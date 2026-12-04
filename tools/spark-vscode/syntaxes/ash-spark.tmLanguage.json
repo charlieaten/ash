@@ -249,7 +249,81 @@
     "declarations": {
       "patterns": [
         {
-          "match": "(?:^|(?<=[{;}])|(?<=\\bdo)|(?<=\\bend))[ \\t]*(attribute|argument|calculate|identity|belongs_to|has_one|has_many|many_to_many|uuid_primary_key|uuid_v7_primary_key|integer_primary_key|create_timestamp|update_timestamp|timestamps|create|read|update|destroy|action|define|define_calculation)(?=\\()",
+          "name": "meta.call.ash-spark",
+          "begin": "(?:^|(?<=[{;}])|(?<=\\bdo)|(?<=\\bend))[ \\t]*(attribute|argument|input|field|calculate|identity|belongs_to|has_one|has_many|many_to_many|metadata|custom_input|uuid_primary_key|uuid_v7_primary_key|integer_primary_key|create_timestamp|update_timestamp|count|first|sum|avg|max|min|exists|custom|list)(\\()",
+          "end": "\\)",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.declaration.ash-spark"
+            },
+            "2": {
+              "name": "punctuation.section.call.begin.ash-spark"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.section.call.end.ash-spark"
+            }
+          },
+          "patterns": [
+            {
+              "begin": "\\G(?!\\))",
+              "end": "[ \\t]*(?:((?::\"(?:[^\"\\\\]|\\\\.)*\"|(?::[A-Za-z_][A-Za-z_0-9.]*|[A-Za-z_][A-Za-z_0-9]*)[?!]?)(?![A-Za-z_0-9?!:.]))(?=[ \\t]*(?:[,)]|#|$))|(?=[^ \\t#\\r\\n]))",
+              "endCaptures": {
+                "1": {
+                  "name": "variable.other.property.ash-spark"
+                }
+              },
+              "patterns": [
+                {
+                  "include": "#string-and-comment"
+                }
+              ]
+            },
+            {
+              "include": "#expression"
+            }
+          ]
+        },
+        {
+          "name": "meta.call.ash-spark",
+          "begin": "(?:^|(?<=[{;}])|(?<=\\bdo)|(?<=\\bend))[ \\t]*(create|read|update|destroy|action|pipeline|signal|step|around|ash_step|bulk_create|bulk_destroy|bulk_update|collect|compose|debug|flunk|group|map|get|read_one|recurse|switch|template|transaction|change|load|define|define_calculation)(\\()",
+          "end": "\\)",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.declaration.ash-spark"
+            },
+            "2": {
+              "name": "punctuation.section.call.begin.ash-spark"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.section.call.end.ash-spark"
+            }
+          },
+          "patterns": [
+            {
+              "begin": "\\G(?!\\))",
+              "end": "[ \\t]*(?:((?::\"(?:[^\"\\\\]|\\\\.)*\"|(?::[A-Za-z_][A-Za-z_0-9.]*|[A-Za-z_][A-Za-z_0-9]*)[?!]?)(?![A-Za-z_0-9?!:.]))(?=[ \\t]*(?:[,)]|#|$))|(?=[^ \\t#\\r\\n]))",
+              "endCaptures": {
+                "1": {
+                  "name": "entity.name.function.ash-spark"
+                }
+              },
+              "patterns": [
+                {
+                  "include": "#string-and-comment"
+                }
+              ]
+            },
+            {
+              "include": "#expression"
+            }
+          ]
+        },
+        {
+          "match": "(?:^|(?<=[{;}])|(?<=\\bdo)|(?<=\\bend))[ \\t]*(timestamps)(?=\\()",
           "captures": {
             "1": {
               "name": "keyword.declaration.ash-spark"

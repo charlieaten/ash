@@ -22,10 +22,13 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
     {"reactor", Ash.Reactor}
   ]
 
-  for {scope, extension} <- @schemas, form <- [:block, :inline, :mixed] do
-    test "#{inspect(extension)} declarations lower at #{scope} scope with #{form} options" do
+  for {scope, extension} <- @schemas,
+      form <- [:block, :inline, :mixed],
+      calls <- [:bare, :parenthesized] do
+    test "#{inspect(extension)} lowers at #{scope} scope with #{form} options and #{calls} calls" do
       extension = unquote(extension)
       form = unquote(form)
+      calls = unquote(calls)
 
       for argument_form <- [:all, :required] do
         declarations =
@@ -41,7 +44,7 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
             entity(entity, form, argument_form)
           end
 
-        assert_converts(unquote(scope), declarations ++ patches, form)
+        assert_converts(unquote(scope), declarations ++ patches, {form, calls})
       end
     end
   end
@@ -237,21 +240,18 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
       names =
         case Enum.map(arguments, &argument_name/1) do
           [:name | _] ->
-            named_args = Enum.join(["example_name" | Enum.drop(args, 1)], ", ")
-
-            [
-              probe(
-                "#{label} name",
-                scope,
-                ancestors,
-                "#{entity.name} #{named_args}",
-                :example_name,
-                [
-                  "entity.name.function",
-                  "variable.other.property"
-                ]
-              )
-            ]
+            for {header, token} <- [
+                  {"#{entity.name} " <> Enum.join(["example_name" | Enum.drop(args, 1)], ", "),
+                   "example_name"},
+                  {"#{entity.name}(" <>
+                     Enum.join([":example_name" | Enum.drop(args, 1)], ", ") <> ")",
+                   ":example_name"}
+                ] do
+              probe("#{label} name", scope, ancestors, header, token, [
+                "entity.name.function",
+                "variable.other.property"
+              ])
+            end
 
           _ ->
             []
@@ -414,9 +414,9 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
 
   defp render(declarations, form), do: Enum.map_join(declarations, "\n", &render_node(&1, form))
 
-  defp render_node({:section, name, options, members}, form) do
+  defp render_node({:section, name, options, members}, {options_form, _} = form) do
     {inline, block} =
-      case form do
+      case options_form do
         :inline -> {options, []}
         :block -> {[], options}
         :mixed -> Enum.split(options, div(length(options) + 1, 2))
@@ -429,8 +429,15 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
     render_node({name, args, children}, form)
   end
 
-  defp render_node({name, args, children}, form) do
-    header = Enum.join([name | Enum.map(args, &render_argument/1)], " ")
+  defp render_node({name, args, children}, {_, call_form} = form) do
+    args = Enum.map(args, &render_argument/1)
+
+    header =
+      case call_form do
+        :bare -> Enum.join([name | args], " ")
+        :parenthesized -> "#{name}(#{Enum.join(args, ", ")})"
+      end
+
     if is_nil(children), do: header, else: "#{header} do\n#{render(children, form)}\nend"
   end
 
