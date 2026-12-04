@@ -61,6 +61,28 @@ defmodule Mix.Tasks.Compile.AshSpark do
     |> sources()
   end
 
+  @doc false
+  def source_contents(extra_paths, buffer_file) do
+    buffers =
+      if buffer_file do
+        buffer_file
+        |> File.read!()
+        |> Jason.decode!()
+        |> Map.new(fn {file, contents} -> {Path.expand(file), contents} end)
+      else
+        %{}
+      end
+
+    (sources() ++ extra_paths ++ Map.keys(buffers))
+    |> Enum.map(&Path.expand/1)
+    |> Enum.uniq()
+    |> Enum.sort()
+    |> Enum.filter(fn file ->
+      Path.extname(file) == ".spark" && (Map.has_key?(buffers, file) || File.regular?(file))
+    end)
+    |> Enum.map(fn file -> {file, Map.get_lazy(buffers, file, fn -> File.read!(file) end)} end)
+  end
+
   defp sources(options) do
     options
     |> Keyword.get(:sources, ["spark/**/*.spark"])

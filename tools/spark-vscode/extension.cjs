@@ -33,8 +33,9 @@ function activate(context) {
         context.subscriptions.push(
           vscode.languages.registerCompletionItemProvider({language: "ash-spark", scheme: "file"}, {
             provideCompletionItems(document, position, token, completionContext) {
-              if (completionContext.triggerCharacter === "(" &&
-                  !/\bimplementation[ \t]*\($/.test(document.lineAt(position.line).text.slice(0, position.character))) {
+              const before = document.lineAt(position.line).text.slice(0, position.character);
+              if ((completionContext.triggerCharacter === "(" && !/\bimplementation[ \t]*\($/.test(before)) ||
+                  (completionContext.triggerCharacter === "." && !/\b[A-Z][A-Za-z_0-9]*\.$/.test(before))) {
                 return [];
               }
               return new Promise(resolve => {
@@ -57,7 +58,7 @@ function activate(context) {
                 }});
               });
             }
-          }, ",", ":", "("),
+          }, ",", ":", "(", "."),
           vscode.workspace.onDidOpenTextDocument(document => open(document)),
           vscode.workspace.onDidChangeTextDocument(({document, contentChanges}) => {
             if (contentChanges.length) {

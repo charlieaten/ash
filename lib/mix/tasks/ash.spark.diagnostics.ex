@@ -25,27 +25,7 @@ defmodule Mix.Tasks.Ash.Spark.Diagnostics do
     Mix.Task.run("loadpaths")
     Mix.Task.run("loadconfig")
 
-    buffers =
-      case opts[:input] do
-        nil ->
-          %{}
-
-        input ->
-          input
-          |> File.read!()
-          |> Jason.decode!()
-          |> Map.new(fn {file, contents} -> {Path.expand(file), contents} end)
-      end
-
-    sources =
-      (Mix.Tasks.Compile.AshSpark.sources() ++ extra_paths ++ Map.keys(buffers))
-      |> Enum.map(&Path.expand/1)
-      |> Enum.uniq()
-      |> Enum.sort()
-      |> Enum.filter(fn file ->
-        Path.extname(file) == ".spark" && (Map.has_key?(buffers, file) || File.regular?(file))
-      end)
-      |> Enum.map(fn file -> {file, Map.get_lazy(buffers, file, fn -> File.read!(file) end)} end)
+    sources = Mix.Tasks.Compile.AshSpark.source_contents(extra_paths, opts[:input])
 
     diagnostics =
       Ash.SparkFile.Diagnostics.check(sources, Mix.Tasks.Ash.Spark.Generate.compiler_options())

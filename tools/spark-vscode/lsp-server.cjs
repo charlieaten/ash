@@ -131,12 +131,15 @@ async function complete(id, params) {
 
   const precedingLines = lines.slice(0, line * 2).join("");
   const quotedBinding = /(?:^|[^A-Za-z_0-9.])implementation[ \t]*\(\s*:?"((?:\\[^\r\n]|[^"\\\r\n])*)$/.exec(precedingLines + before);
-  const partial = quotedBinding?.[1] ?? /(?<![A-Za-z_0-9?!"]):[A-Za-z_0-9?!]*$|[A-Za-z_0-9?!]*$/.exec(before)[0];
+  const partial = quotedBinding?.[1] ??
+    /(?<![A-Za-z_0-9.!?])(?:[A-Z][A-Za-z_0-9]*\.)+[A-Za-z_0-9]*$|(?<![A-Za-z_0-9?!"]):[A-Za-z_0-9?!]*$|[A-Za-z_0-9?!]*$/.exec(before)[0];
   const prefix = precedingLines + before.slice(0, character - partial.length);
   const remainder = lines[line * 2].slice(character);
   const quotedSuffix = quotedBinding && /^(?:\\[^\r\n]|[^"\\\r\n])*(?=")/.exec(remainder);
+  const wordSuffix = /^[A-Z]/.test(partial || remainder) ?
+    /^[A-Za-z_0-9]*(?:\.[A-Za-z_0-9]+)*/ : /^[A-Za-z_0-9?!]*/;
   const suffix = quotedSuffix?.[0] ?? (quotedBinding ?
-    /^(?:\\[^\r\n]|[^"\\)\]}\r\n])*/.exec(remainder)[0] : /^[A-Za-z_0-9?!]*/.exec(remainder)[0]);
+    /^(?:\\[^\r\n]|[^"\\)\]}\r\n])*/.exec(remainder)[0] : wordSuffix.exec(remainder)[0]);
   const following = remainder.slice(suffix.length);
   const range = {
     start: {line, character: character - partial.length},
@@ -150,8 +153,13 @@ async function complete(id, params) {
     directory = await fs.mkdtemp(path.join(os.tmpdir(), "ash-spark-complete-"));
     const input = path.join(directory, "prefix.spark");
     const output = path.join(directory, "items.json");
-    await fs.writeFile(input, prefix);
-    await runMix(document.root, ["ash.spark.complete", "--input", input, "--output", output], controller.signal);
+    const buffersFile = path.join(directory, "buffers.json");
+    const buffers = Object.fromEntries([...documents.values()]
+      .filter(open => open.root === document.root)
+      .map(open => [open.file, open.text]));
+    await Promise.all([fs.writeFile(input, prefix), fs.writeFile(buffersFile, JSON.stringify(buffers))]);
+    await runMix(document.root,
+      ["ash.spark.complete", "--input", input, "--output", output, "--buffers", buffersFile], controller.signal);
     const suggestions = JSON.parse(await fs.readFile(output, "utf8"));
     send({id, result: suggestions.map(item => {
       const {insertText} = item;
@@ -180,7 +188,7 @@ function receive({id, method, params}) {
       mix = params?.initializationOptions?.mixPath || "mix";
       send({id, result: {capabilities: {
         textDocumentSync: {openClose: true, change: 1, save: {includeText: true}},
-        completionProvider: {triggerCharacters: [",", ":", "("]}
+        completionProvider: {triggerCharacters: [",", ":", "(", "."]}
       }}});
       break;
     case "textDocument/didOpen": {

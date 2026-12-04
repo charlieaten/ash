@@ -25,6 +25,65 @@ defmodule Ash.SparkFile.CompletionTest do
     refute "allow_nil?" in Enum.map(items, & &1.label)
   end
 
+  test "type positions include project declarations without requiring successful compilation" do
+    prefix = """
+    spark 1
+    enum Example.Local values: [draft]
+    resource Example.Post do
+      attributes do
+    """
+
+    declarations = fn ->
+      [
+        """
+        spark 1
+        # enum Example.Comment values: [draft]
+        new_type Example.Title subtype_of: string
+        typed_struct Example.Payload do
+          typed_struct do
+        """,
+        """
+        spark 1
+        enum Example.Local values: [published]
+        resource Example.Literal do
+          resource do
+            description \"\"\"
+        enum Example.InsideString values: [draft]
+            \"\"\"
+          end
+        end
+        """
+      ]
+    end
+
+    items = Completion.items(prefix <> "    attribute :title, ", [], %{}, declarations)
+    labels = Enum.map(items, & &1.label)
+    assert "string" in labels
+
+    assert %{label: "Example.Title", insertText: "Example.Title"} in Enum.map(
+             items,
+             &Map.take(&1, [:label, :insertText])
+           )
+
+    assert "Example.Payload" in labels
+    assert Enum.count(labels, &(&1 == "Example.Local")) == 1
+    refute "Example.Comment" in labels
+    refute "Example.InsideString" in labels
+
+    subtype_items =
+      Completion.items("spark 1\nnew_type Example.Title subtype_of: ", [], %{}, declarations)
+
+    assert "Example.Payload" in Enum.map(subtype_items, & &1.label)
+    refute "Example.Title" in Enum.map(subtype_items, & &1.label)
+
+    assert "attribute" in Enum.map(
+             Completion.items(prefix <> "    ", [], %{}, fn ->
+               flunk("Types should only be loaded for type positions")
+             end),
+             & &1.label
+           )
+  end
+
   test "distinguishes a block option from an inline option" do
     prefix = "spark 1\nresource Example.Post do\n  attributes do\n    attribute title, string"
 

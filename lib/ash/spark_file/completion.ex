@@ -17,7 +17,9 @@ defmodule Ash.SparkFile.Completion do
     "new_type" => :new_type
   }
 
-  def items(prefix, extensions \\ [], bindings \\ %{}) do
+  @type_kind 22
+
+  def items(prefix, extensions \\ [], bindings \\ %{}, type_sources \\ fn -> [] end) do
     case Parser.completion_context(prefix) do
       {:binding, spelling} ->
         binding_items(bindings, spelling)
@@ -28,11 +30,12 @@ defmodule Ash.SparkFile.Completion do
       {mode, [root | path]} ->
         {scope, path} = {scope(root), Enum.reject(path, &(&1.name == "dsl"))}
         extensions = Declarations.completion_extensions(scope, extensions)
-        root = root_container(extensions, scope)
+        container = root_container(extensions, scope)
 
-        root
+        container
         |> path_items(path, mode)
         |> Enum.concat(root_options(scope, path, mode))
+        |> add_named_types(prefix, root, type_sources)
         |> Enum.uniq_by(& &1.label)
         |> Enum.sort_by(& &1.label)
 
@@ -40,6 +43,23 @@ defmodule Ash.SparkFile.Completion do
         []
     end
   end
+
+  defp add_named_types(items, prefix, root, type_sources) do
+    if Enum.any?(items, &(&1.kind == @type_kind)) do
+      types =
+        [prefix | type_sources.()]
+        |> Enum.flat_map(&Parser.type_names/1)
+        |> Enum.reject(&self_subtype?(&1, root))
+        |> Enum.map(&item(&1, @type_kind, &1))
+
+      items ++ types
+    else
+      items
+    end
+  end
+
+  defp self_subtype?(name, %Parser.Node{name: "new_type", arguments: [name | _]}), do: true
+  defp self_subtype?(_, _), do: false
 
   defp binding_items(bindings, spelling) do
     bindings
@@ -243,12 +263,12 @@ defmodule Ash.SparkFile.Completion do
   end
 
   defp type_items do
-    array = item("array", 22, "(array, ${1:string})") |> Map.put(:insertTextFormat, 2)
+    array = item("array", @type_kind, "(array, ${1:string})") |> Map.put(:insertTextFormat, 2)
 
     [
       array
       | Enum.map(Ash.Type.Registry.builtin_short_names(), fn {name, _module} ->
-          item(Atom.to_string(name), 22, Atom.to_string(name))
+          item(Atom.to_string(name), @type_kind, Atom.to_string(name))
         end)
     ]
   end

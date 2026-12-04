@@ -230,6 +230,29 @@ defmodule Ash.SparkFile.Parser do
 
   defp completion_closers([_ | rest], stack), do: completion_closers(rest, stack)
 
+  def type_names(source) do
+    source
+    |> tokens()
+    |> type_names([])
+  end
+
+  defp type_names(
+         [{kind, {line, _}}, {name, {line, _}} | rest],
+         names
+       )
+       when kind in ["enum", "new_type", "typed_struct"] and is_binary(name) do
+    names =
+      if Regex.match?(~r/\A[A-Z][A-Za-z_0-9]*(?:\.[A-Z][A-Za-z_0-9]*)*\z/, name) and
+           root_heading?(kind, rest),
+         do: [name | names],
+         else: names
+
+    type_names(rest, names)
+  end
+
+  defp type_names([_ | rest], names), do: type_names(rest, names)
+  defp type_names([], names), do: names
+
   def expression_tokens(source, position), do: tokens(source, position)
 
   defp tokens(source, position \\ {1, 0}) do
