@@ -507,6 +507,10 @@ defmodule Ash.SparkFile do
   defp subtype_dependencies({:__block__, _, [{:use, _, [Ash.Type.NewType, options]}]}, names),
     do: referenced_modules(options[:subtype_of], names)
 
+  # Enum values are data, including atoms whose names happen to match modules.
+  defp compile_dependencies({:__block__, _, [{:use, _, [Ash.Type.Enum, _]}]}, _names),
+    do: MapSet.new()
+
   defp compile_dependencies({:__block__, _, [{:use, _, [Ash.Type.NewType, options]}]}, names) do
     if options[:lazy_init?] == true,
       do: MapSet.new(),

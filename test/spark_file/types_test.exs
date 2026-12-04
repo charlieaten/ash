@@ -6,39 +6,10 @@ defmodule Ash.SparkFile.TypesTest do
   use ExUnit.Case, async: false
 
   test "declared enums and constrained new types validate inputs through Ash" do
-    source = """
-    spark 1
-    resource SparkExamples.Types.Post {
-        domain SparkExamples.Types
-        storage ets
-        dsl {
-            attributes {
-                uuid_primary_key id
-                attribute status, SparkExamples.Types.Status, default: draft
-                attribute title, SparkExamples.Types.Title, allow_nil?: false
-                attribute tags, (array, string)
-            }
-            actions {
-                defaults [read]
-                create publish { accept [status, title, tags] }
-            }
-        }
-    }
-    enum SparkExamples.Types.Status {
-        values [
-            draft,
-            published: [label: "Published post", description: "Shown publicly"],
-            :"ready-to-publish": [label: "Ready to publish"]
-        ]
-    }
-    new_type SparkExamples.Types.Title {
-        subtype_of string
-        constraints [min_length: 3, max_length: 50]
-    }
-    """
+    fixture = Path.join([__DIR__, "fixtures", "named_types.spark"])
 
     modules =
-      [{"types.spark", source}]
+      [{fixture, File.read!(fixture)}]
       |> Ash.SparkFile.compile!()
       |> Code.compile_string("generated_types.ex")
 
@@ -50,7 +21,16 @@ defmodule Ash.SparkFile.TypesTest do
     end)
 
     enum = SparkExamples.Types.Status
-    assert apply(enum, :values, []) == [:draft, :published, :"ready-to-publish"]
+
+    assert apply(enum, :values, []) == [
+             :draft,
+             "awaiting review",
+             enum,
+             :published,
+             :"ready-to-publish"
+           ]
+
+    assert apply(enum, :label, [enum]) == "Legacy status"
 
     assert apply(enum, :details, [:published]) == %{
              label: "Published post",
@@ -72,6 +52,11 @@ defmodule Ash.SparkFile.TypesTest do
              cast.(%{title: "Hello", status: "ready-to-publish"})
 
     assert {:ok, %{status: :draft}} = cast.(%{title: "Hello"})
+
+    assert {:ok, %{status: "awaiting review"}} =
+             cast.(%{title: "Hello", status: "AWAITING REVIEW"})
+
+    assert {:ok, %{status: ^enum}} = cast.(%{title: "Hello", status: Atom.to_string(enum)})
   end
 
   test "types declared later can be used in typed structs and new type constraints" do

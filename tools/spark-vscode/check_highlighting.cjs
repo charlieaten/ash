@@ -39,6 +39,7 @@ async function main() {
   const commentLike = fs.readFileSync(path.join(fixtures, "comment_like.spark"), "utf8");
   const literals = fs.readFileSync(path.join(fixtures, "typed_literals.spark"), "utf8");
   const recursiveTypes = fs.readFileSync(path.join(fixtures, "recursive_types.spark"), "utf8");
+  const namedTypes = fs.readFileSync(path.join(fixtures, "named_types.spark"), "utf8");
   const embeddedTypes = fs.readFileSync(path.join(fixtures, "embedded_types.spark"), "utf8");
 
   const temporal = fs.readFileSync(path.join(fixtures, "temporal.spark"), "utf8");
@@ -187,7 +188,10 @@ async function main() {
   expect("    ranking { threshold 10 }", "ranking", "entity.name.section");
   expect("    use_options { extensions [MyApp.Search] }", "use_options", "keyword.control.section");
   expect("    domain MyApp.Blog external", "external", "keyword.control");
-  expect("    id uuid primary_key", "id", "variable.other.property");
+  expect("attributes\n{\n    id uuid primary_key\n}", "id", "variable.other.property");
+  expect("attributes { subtype_of string }", "subtype_of", "variable.other.property", "meta.block");
+  expect("attributes { attribute title, string { description string } }", "description",
+    "variable.parameter.option", "meta.block");
   expect("attribute amount, decimal, default:decimal(\"10.10\")", "decimal", "support.function.type");
   expect("attribute due, date, allow_nil?:false", "false", "constant.language");
   expect("attribute tags, :array", ":array", "constant.other.symbol");
@@ -589,8 +593,16 @@ resource App.Next {}`;
   expect(inheritedExtensions, "featured", "variable.parameter.option", "meta.block");
   expect(inheritedExtensions, "Ash.SparkFile.DeclarationsTest.ExternalRankingFragment", "support.type", "meta.list");
 
+  expect(namedTypes, "SparkExamples.Types.Status", "entity.name.type");
+  expect(namedTypes, "SparkExamples.Types.Status", "support.type", "meta.tuple");
+  expect(namedTypes, "awaiting review", "string.quoted.double", "meta.list");
+  expect(namedTypes, "Legacy status", "string.quoted.double", "meta.tuple");
+  expect(namedTypes, "label", "variable.parameter.option", "meta.list");
+  expect(namedTypes, "SparkExamples.Types.Title", "entity.name.type");
+  expect(namedTypes, "subtype_of", "variable.parameter.option", "meta.block");
+
   for (const fixture of [
-    commentLike, graphql, literals, embeddedTypes, recursiveTypes, temporal, reactor, publications, policyFields, interfaces, tenants, externalDomain, tags, extensionFragments, inheritedExtensions,
+    commentLike, graphql, literals, embeddedTypes, recursiveTypes, namedTypes, temporal, reactor, publications, policyFields, interfaces, tenants, externalDomain, tags, extensionFragments, inheritedExtensions,
   ]) {
     assert.equal(tokenize(fixture).ruleStack.depth, 1, "Expected fixture to finish at the root scope");
     checks++;

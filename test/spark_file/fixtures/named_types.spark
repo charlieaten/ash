@@ -1,0 +1,30 @@
+spark 1
+resource SparkExamples.Types.Post {
+    domain SparkExamples.Types
+    storage ets
+    dsl {
+        attributes {
+            uuid_primary_key id
+            attribute status, SparkExamples.Types.Status, default: draft
+            attribute title, SparkExamples.Types.Title, allow_nil?: false
+            attribute tags, (array, string)
+        }
+        actions {
+            defaults [read]
+            create publish { accept [status, title, tags] }
+        }
+    }
+}
+enum SparkExamples.Types.Status {
+    values [
+        draft,
+        "awaiting review",
+        (SparkExamples.Types.Status, [label: "Legacy status"]),
+        published: [label: "Published post", description: "Shown publicly"],
+        :"ready-to-publish": [label: "Ready to publish"]
+    ]
+}
+new_type SparkExamples.Types.Title {
+    subtype_of string
+    constraints [min_length: 3, max_length: 50]
+}

@@ -108,6 +108,9 @@
           "include": "#string-and-comment"
         },
         {
+          "include": "#attributes-section"
+        },
+        {
           "include": "#interface-definition"
         },
         {
@@ -294,14 +297,6 @@
           }
         },
         {
-          "match": "(?:^|(?<=[{;}]))[ \\t]*([a-z_][A-Za-z_0-9]*)(?=[ \\t]+(?:uuid|integer|boolean|string|atom)(?:[ \\t]+(?:required|primary_key))?[ \\t]*(?:$|[;}#]))",
-          "captures": {
-            "1": {
-              "name": "variable.other.property.ash-spark"
-            }
-          }
-        },
-        {
           "match": "(?:^|(?<=[{;}]))[ \\t]*(actions|aggregates|ash|attributes|authorization|calculations|changes|code_interface|domain|dsl|ets|execution|field_policies|graphql|identities|middlewares|mnesia|multitenancy|mutations|pagination|pipelines|policies|pub_sub|preparations|queries|reactor|relationships|resource|resources|signals|signals_in|subscriptions|temporal|typed_struct|use_options|validations)(?=[ \\t]*(?:\\{|#|$))",
           "captures": {
             "1": {
@@ -424,6 +419,48 @@
               "name": "variable.parameter.option.ash-spark"
             }
           }
+        }
+      ]
+    },
+    "attributes-section": {
+      "begin": "(?:^|(?<=[{;}]))[ \\t]*(attributes)(?=[ \\t]*(?:\\{|#|$))",
+      "end": "(?<=\\})|(?=[^ \\t#\\r\\n{])",
+      "beginCaptures": {
+        "1": {
+          "name": "keyword.control.section.ash-spark"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#string-and-comment"
+        },
+        {
+          "name": "meta.block.ash-spark",
+          "begin": "\\{",
+          "end": "\\}",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.section.block.begin.ash-spark"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.section.block.end.ash-spark"
+            }
+          },
+          "patterns": [
+            {
+              "match": "(?:^|(?<=[{;}]))[ \\t]*([a-z_][A-Za-z_0-9]*)(?=[ \\t]+(?:uuid|integer|boolean|string|atom)(?:[ \\t]+(?:required|primary_key))?[ \\t]*(?:$|[;}#]))",
+              "captures": {
+                "1": {
+                  "name": "variable.other.property.ash-spark"
+                }
+              }
+            },
+            {
+              "include": "#body"
+            }
+          ]
         }
       ]
     },
