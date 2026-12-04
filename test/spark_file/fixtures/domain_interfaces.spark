@@ -22,7 +22,8 @@ resource SparkExamples.Interface.Post {
     }
     code_interface {
         namespace Local
-        define_calculation render, calculation: headline, args: [(ref, title), (arg, suffix)]
+        define_calculation render, calculation:
+            headline, args: [(ref, title), (arg, suffix)]
     }
 }
 
@@ -40,8 +41,10 @@ fragment SparkExamples.Interface.BlogInterfaces for domain {
     resources {
         resource SparkExamples.Interface.Post {
             namespace Posts
-            define publish, action: create, args: [title]
-            define_calculation render, calculation: headline, namespace: Formatting,
+            define publish, action: # Call the default create action.
+                create, args: [title]
+            define_calculation render, calculation:
+                :headline, namespace: Formatting,
                 args: [(ref, title), (arg, suffix)]
         }
     }

@@ -346,6 +346,15 @@ async function main() {
   expect(interfaces, "render", "entity.name.function", "meta.block");
   expect(interfaces, "create", "variable.function", "meta.block");
   expect(interfaces, "headline", "variable.function", "meta.block");
+  expect(interfaces, ":headline", "variable.function", "meta.block");
+  expect(interfaces, "# Call the default create action.", "comment.line.number-sign", "meta.block");
+  expect(literals, "expr", "support.function", "meta.call");
+  expect("define read_post, action:\r\n  :\"read-post\"", ':"read-post"', "variable.function");
+
+  const continuedCalculation = "calculations {\n calculate fixed, integer, calculation: # expression follows\n\n  expr(42)\n}";
+  expect(continuedCalculation, "expr", "support.function", "meta.call");
+  expect(continuedCalculation, "42", "constant.numeric", "meta.call");
+  expect("code_interface { define no_target, action:\n}\nresource App.Next {}", "App.Next", "entity.name.type");
   expect(interfaces, "namespace", "variable.parameter.option", "meta.block");
   expect('define read_post, action: :"read-post"', ':"read-post"', "variable.function");
 

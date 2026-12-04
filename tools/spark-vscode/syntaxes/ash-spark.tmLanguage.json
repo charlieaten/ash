@@ -544,15 +544,24 @@
       "name": "constant.character.escape.ash-spark"
     },
     "interface-reference": {
-      "match": "\\b(action|calculation)(:[ \\t]*|[ \\t]+:(?![A-Za-z_*\"])[ \\t]*)(:\"(?:[^\"\\\\]|\\\\.)*\"|:?[a-z_][A-Za-z_0-9]*[?!]?)(?![A-Za-z_0-9?!:.]|[ \\t]*\\()",
-      "captures": {
+      "begin": "\\b(action|calculation)(?::|[ \\t]+:(?![A-Za-z_*\"]))",
+      "end": "[ \\t]*(?:(:\"(?:[^\"\\\\]|\\\\.)*\"|:?[a-z_][A-Za-z_0-9]*[?!]?)(?![A-Za-z_0-9?!:.]|[ \\t]*\\()|(?=[^ \\t#\\r\\n]))",
+      "beginCaptures": {
         "1": {
           "name": "variable.parameter.option.ash-spark"
-        },
-        "3": {
+        }
+      },
+      "endCaptures": {
+        "1": {
           "name": "variable.function.ash-spark"
         }
-      }
+      },
+      "patterns": [
+        {
+          "match": "#.*$",
+          "name": "comment.line.number-sign.ash-spark"
+        }
+      ]
     },
     "tokens": {
       "patterns": [

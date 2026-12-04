@@ -80,7 +80,8 @@ resource SparkExamples.Literals.Entry
         calculate context_range, integer, expr(context.context.
             range
         )
-        calculate literal_state, atom, calculation: expr(:archived)
+        calculate literal_state, atom, calculation:
+            expr(:archived)
         calculate actor_state, atom {
             calculation expr(actor.state)
         }
