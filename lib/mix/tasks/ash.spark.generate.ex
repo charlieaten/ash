@@ -33,16 +33,7 @@ defmodule Mix.Tasks.Ash.Spark.Generate do
     if Path.extname(output) != ".ex", do: Mix.raise("output must have an .ex extension")
 
     sources = Enum.map(paths, &{&1, File.read!(&1)})
-    sections = Application.get_env(:ash, :spark_file_sections, %{})
-    bindings = Application.get_env(:ash, :spark_file_bindings, %{})
-    extensions = Application.get_env(:ash, :spark_file_extensions, [])
-
-    generated =
-      Ash.SparkFile.compile!(sources,
-        sections: sections,
-        bindings: bindings,
-        extensions: extensions
-      )
+    generated = Ash.SparkFile.compile!(sources, compiler_options())
 
     case File.read(output) do
       {:ok, ^generated} ->
@@ -64,5 +55,14 @@ defmodule Mix.Tasks.Ash.Spark.Generate do
       {:error, reason} ->
         raise File.Error, reason: reason, action: "read", path: output
     end
+  end
+
+  @doc false
+  def compiler_options do
+    [
+      sections: Application.get_env(:ash, :spark_file_sections, %{}),
+      bindings: Application.get_env(:ash, :spark_file_bindings, %{}),
+      extensions: Application.get_env(:ash, :spark_file_extensions, [])
+    ]
   end
 end

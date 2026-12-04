@@ -75,6 +75,7 @@ for extension, content_type in [
     ("vsixmanifest", "text/xml"),
     ("json", "application/json"),
     ("md", "text/markdown"),
+    ("cjs", "application/javascript"),
 ]:
     ET.SubElement(types, "Default", {"Extension": extension, "ContentType": content_type})
 
@@ -82,7 +83,14 @@ output = root / f"{package['name']}-{package['version']}.vsix"
 with ZipFile(output, "w", compression=ZIP_DEFLATED) as archive:
     archive.writestr("extension.vsixmanifest", ET.tostring(manifest, encoding="utf-8"))
     archive.writestr("[Content_Types].xml", ET.tostring(types, encoding="utf-8"))
-    for path in ["README.md", "package.json", "language-configuration.json"]:
+    for path in [
+        "README.md",
+        "package.json",
+        "language-configuration.json",
+        "extension.cjs",
+        "lsp-server.cjs",
+        "lsp-transport.cjs",
+    ]:
         archive.write(root / path, f"extension/{path}")
     for grammar in package["contributes"]["grammars"]:
         path = Path(grammar["path"])

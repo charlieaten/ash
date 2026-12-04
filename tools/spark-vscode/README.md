@@ -1,8 +1,8 @@
 # Ash Spark syntax highlighting
 
 This local, declarative extension highlights `.spark` files and supplies comment
-toggling, bracket matching, auto-closing pairs, and indentation for `do … end` blocks. It contains no executable
-extension code.
+toggling, bracket matching, auto-closing pairs, and indentation for `do … end`
+blocks. The language server publishes compiler errors and warnings.
 
 ## Preview from the checkout
 
@@ -37,6 +37,20 @@ the generated file directly.
 
 Open the Ash repository's `test/spark_file/fixtures/comment_like.spark` to see
 resources, actions, relationship names, and multiline policy expressions.
+
+## Compiler diagnostics
+
+In a trusted workspace, the editor checks saved `.spark` files when opened or
+saved. The language server runs `mix ash.spark.diagnostics` in the nearest Mix
+project, using that project's Spark source globs, extension registrations, and
+bindings. Build project dependencies first so Mix can load Ash and the host
+modules used by the DSL. Use `ashSpark.mixPath` for a custom Mix executable.
+Compiler startup failures appear in the **Ash Spark** output channel.
+
+Parse and lowering errors point to their Spark source lines. Errors and warnings
+from compiling generated Elixir point to the originating Spark declaration.
+Diagnostics compile the modules in a separate Mix process without writing
+generated source files into the project.
 
 ## Check the grammar
 

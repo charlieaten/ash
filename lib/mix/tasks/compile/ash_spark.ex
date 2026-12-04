@@ -35,15 +35,7 @@ defmodule Mix.Tasks.Compile.AshSpark do
     options = Mix.Project.config() |> Keyword.get(:ash, []) |> Keyword.get(:spark_files, [])
     output = Keyword.get(options, :output, "lib/generated/ash_spark.ex")
 
-    sources =
-      options
-      |> Keyword.get(:sources, ["spark/**/*.spark"])
-      |> Enum.flat_map(&Path.wildcard/1)
-      |> Enum.filter(&(Path.extname(&1) == ".spark" and File.regular?(&1)))
-      |> Enum.uniq()
-      |> Enum.sort()
-
-    Mix.Tasks.Ash.Spark.Generate.generate!(output, sources)
+    Mix.Tasks.Ash.Spark.Generate.generate!(output, sources(options))
   rescue
     error in CompileError ->
       file = Path.expand(error.file)
@@ -59,5 +51,22 @@ defmodule Mix.Tasks.Compile.AshSpark do
            compiler_name: "ash_spark"
          }
        ]}
+  end
+
+  @doc false
+  def sources do
+    Mix.Project.config()
+    |> Keyword.get(:ash, [])
+    |> Keyword.get(:spark_files, [])
+    |> sources()
+  end
+
+  defp sources(options) do
+    options
+    |> Keyword.get(:sources, ["spark/**/*.spark"])
+    |> Enum.flat_map(&Path.wildcard/1)
+    |> Enum.filter(&(Path.extname(&1) == ".spark" and File.regular?(&1)))
+    |> Enum.uniq()
+    |> Enum.sort()
   end
 end

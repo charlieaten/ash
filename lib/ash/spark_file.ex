@@ -268,6 +268,27 @@ defmodule Ash.SparkFile do
 
   @doc "Generates Elixir source from a list of `{filename, contents}` pairs."
   def compile!(sources, opts \\ []) do
+    modules = compile_modules!(sources, opts)
+
+    @header <>
+      Enum.map_join(modules, "\n\n", fn {_node, form} -> Macro.to_string(form) end) <> "\n"
+  end
+
+  @doc false
+  def compile_with_locations!(sources, opts \\ []) do
+    {forms, {locations, _next_line}} =
+      Enum.map_reduce(compile_modules!(sources, opts), {[], 2}, fn {node, form},
+                                                                   {locations, first} ->
+        source = Macro.to_string(form)
+        size = length(:binary.matches(source, "\n")) + 1
+        location = %{first: first, last: first + size - 1, file: node.file, line: node.line}
+        {source, {[location | locations], first + size + 1}}
+      end)
+
+    {@header <> Enum.join(forms, "\n\n") <> "\n", Enum.reverse(locations)}
+  end
+
+  defp compile_modules!(sources, opts) do
     config = %{
       sections: Map.merge(@sections, Keyword.get(opts, :sections, %{})),
       extensions: Keyword.get(opts, :extensions, []),
@@ -329,20 +350,22 @@ defmodule Ash.SparkFile do
     ordered_early = order_modules(early_modules, &compile_dependencies/2, :types)
     validate_subtype_hierarchy!(early_modules)
 
-    modules =
-      ordered_early ++
-        Enum.map(persisted, & &1.form) ++
-        Enum.map(domain_fragments, & &1.form) ++
-        Enum.map(Enum.sort(domain_names), fn name ->
-          emit_domain(
-            name,
-            declared_domains[name],
-            Map.get(memberships, name, []),
-            config
-          )
-        end) ++ order_modules(reactor_modules, &reactor_dependencies/2, :reactors)
+    domain_sources =
+      resources
+      |> Enum.filter(&match?({_, :generated}, &1.domain))
+      |> Map.new(fn %{node: node, domain: {domain, _}} -> {domain, node} end)
 
-    @header <> Enum.map_join(modules, "\n\n", &Macro.to_string/1) <> "\n"
+    domains =
+      Enum.map(Enum.sort(domain_names), fn name ->
+        declaration = declared_domains[name]
+        node = declaration || Map.fetch!(domain_sources, name)
+        {node, emit_domain(name, declaration, Map.get(memberships, name, []), config)}
+      end)
+
+    ordered_early ++
+      Enum.map(persisted, &{&1.node, &1.form}) ++
+      Enum.map(domain_fragments, &{&1.node, &1.form}) ++
+      domains ++ order_modules(reactor_modules, &reactor_dependencies/2, :reactors)
   end
 
   @doc false
@@ -614,7 +637,8 @@ defmodule Ash.SparkFile do
     compiled =
       Enum.reduce(available, compiled, fn {_, _, name, _}, acc -> MapSet.put(acc, name) end)
 
-    Enum.map(available, &elem(&1, 1)) ++ emit_in_dependency_order(pending, compiled, kind)
+    Enum.map(available, fn {node, form, _, _} -> {node, form} end) ++
+      emit_in_dependency_order(pending, compiled, kind)
   end
 
   defp dependency_error(:types, cycle),

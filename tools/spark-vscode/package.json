@@ -1,15 +1,33 @@
 {
   "name": "ash-spark",
   "displayName": "Ash Spark",
-  "description": "Syntax highlighting for Ash .spark resources and domains.",
-  "version": "0.1.4",
+  "description": "Syntax highlighting and compiler diagnostics for Ash .spark files.",
+  "version": "0.1.5",
   "publisher": "ash-local",
   "license": "MIT",
   "engines": {
     "vscode": "^1.80.0"
   },
   "categories": ["Programming Languages"],
+  "main": "./extension.cjs",
+  "activationEvents": ["onLanguage:ash-spark"],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Compiler diagnostics run Mix in trusted workspaces."
+    }
+  },
   "contributes": {
+    "configuration": {
+      "title": "Ash Spark",
+      "properties": {
+        "ashSpark.mixPath": {
+          "type": "string",
+          "default": "mix",
+          "description": "Mix executable used for Spark compiler diagnostics."
+        }
+      }
+    },
     "languages": [
       {
         "id": "ash-spark",
