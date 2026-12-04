@@ -49,6 +49,8 @@ async function main() {
 
   const tenants = fs.readFileSync(path.join(fixtures, "multitenancy.spark"), "utf8");
 
+  const externalDomain = fs.readFileSync(path.join(fixtures, "external_domain.spark"), "utf8");
+
   let checks = 0;
 
   function tokenize(source) {
@@ -297,7 +299,15 @@ async function main() {
   expect(tenants, "Ash.SparkFile.MultitenancyTest", "support.type", "meta.tuple");
   expect('temporal { strategy :context }', ':context', "constant.language", "meta.block");
 
-  for (const fixture of [commentLike, literals, embeddedTypes, temporal, reactor, policyFields, interfaces, tenants]) {
+  expect(externalDomain, "external", "keyword.control", "meta.block");
+  expect(externalDomain, "use_options", "keyword.control.section", "meta.block");
+  expect(externalDomain, "SparkExamples.Declarations.External", "support.type", "meta.block");
+  expect("resource App.Post { domain none }", "none", "constant.language", "meta.block");
+  expect("resource App.Post { use_options { domain nil } }", "nil", "constant.language", "meta.block");
+
+  for (const fixture of [
+    commentLike, literals, embeddedTypes, temporal, reactor, policyFields, interfaces, tenants, externalDomain,
+  ]) {
     assert.equal(tokenize(fixture).ruleStack.depth, 1, "Expected fixture to finish at the root scope");
     checks++;
   }

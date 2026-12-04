@@ -1,0 +1,26 @@
+spark 1
+resource SparkExamples.Declarations.External.Post {
+    domain SparkExamples.Declarations.External external
+    storage ets
+    attributes {
+        id uuid primary_key
+        attribute title, string, allow_nil?: false
+    }
+    actions { defaults [read, create: [title]] }
+}
+
+resource SparkExamples.Declarations.External.Draft {
+    use_options { domain SparkExamples.Declarations.External }
+    storage ets
+    attributes {
+        id uuid primary_key
+        attribute title, string, allow_nil?: false
+    }
+    actions { defaults [read, create: [title]] }
+}
+
+resource SparkExamples.Declarations.External.Note {
+    use_options { domain nil }
+    storage ets
+    attributes { id uuid primary_key }
+}

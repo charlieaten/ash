@@ -10,7 +10,11 @@ defmodule Ash.SparkFile do
   version 1 documents containing resources with domain membership, attributes,
   relationships, identities, actions, policies, `storage ets`, `storage mnesia`, and GraphQL sections.
   Domain modules are generated from resource membership, with optional explicit
-  domain blocks for domain configuration.
+  domain blocks for domain configuration. To refer to a domain managed by the
+  host application, use `domain MyApp.Blog external` or
+  `use_options { domain MyApp.Blog }`. When using these forms, the host domain
+  registers the resource. Use `domain none` or `use_options { domain nil }`
+  to declare a resource without a default domain.
 
   For example, put the following in `spark/post.spark`:
 
@@ -317,27 +321,37 @@ defmodule Ash.SparkFile do
         "expected a resource, domain, enum, new_type, typed_struct, signals, reactor, or fragment block"
       )
 
-  defp domain_for!(resource, embedded?) do
+  defp domain_for!(resource, options, embedded?) do
     case Enum.find(resource.children, &(&1.name == "domain")) do
-      %Node{arguments: ["none"], children: nil} ->
-        {nil, :external}
-
-      %Node{arguments: [domain], children: nil} = node ->
-        {module!(node, domain), :generated}
-
-      %Node{arguments: [domain, "external"], children: nil} = node ->
-        {module!(node, domain), :external}
-
-      %Node{} = node ->
-        error!(node, "expected 'domain ModuleName' or 'domain ModuleName external'")
-
-      nil when embedded? ->
-        {nil, :external}
-
       nil ->
-        error!(resource, "resource must declare its domain with 'domain ModuleName'")
+        case Keyword.fetch(options, :domain) do
+          {:ok, domain} -> {domain, :external}
+          :error when embedded? -> {nil, :external}
+          :error -> error!(resource, "resource must declare its domain with 'domain ModuleName'")
+        end
+
+      node ->
+        {domain, _origin} = declaration = domain_declaration!(node)
+
+        if Keyword.get(options, :domain, domain) != domain do
+          error!(node, "conflicting domain declaration and use_options domain")
+        end
+
+        declaration
     end
   end
+
+  defp domain_declaration!(%Node{arguments: ["none"], children: nil}), do: {nil, :external}
+
+  defp domain_declaration!(%Node{arguments: [domain], children: nil} = node),
+    do: {module!(node, domain), :generated}
+
+  defp domain_declaration!(%Node{arguments: [domain, "external"], children: nil} = node),
+    do: {module!(node, domain), :external}
+
+  defp domain_declaration!(node),
+    do:
+      error!(node, "expected 'domain ModuleName', 'domain ModuleName external', or 'domain none'")
 
   defp emit_fragment(%Node{arguments: [_, _, kind]} = declaration, bindings) do
     {scope, host} = Map.fetch!(@fragment_hosts, kind)
@@ -474,7 +488,7 @@ defmodule Ash.SparkFile do
     {options, body, extensions} = emit_sections(:resource, nodes, config, storage)
 
     embedded? = options[:data_layer] == :embedded
-    {domain, _origin} = domain_info = domain_for!(resource, embedded?)
+    {domain, _origin} = domain_info = domain_for!(resource, options, embedded?)
     resource_use = use(Ash.Resource, Keyword.put(options, :domain, domain), extensions)
     form = block(:defmodule, [declaration_module!(resource)], [resource_use | body])
 

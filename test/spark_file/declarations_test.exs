@@ -121,18 +121,7 @@ defmodule Ash.SparkFile.DeclarationsTest do
   end
 
   test "generated resources can join a domain that is authored in Elixir" do
-    spark = """
-    spark 1
-    resource SparkExamples.Declarations.External.Post {
-        domain SparkExamples.Declarations.External external
-        storage ets
-        attributes {
-            id uuid primary_key
-            attribute title, string, allow_nil?: false
-        }
-        actions { defaults [read, create: [title]] }
-    }
-    """
+    fixture = Path.join([__DIR__, "fixtures", "external_domain.spark"])
 
     existing = """
     defmodule SparkExamples.Declarations.External do
@@ -142,11 +131,15 @@ defmodule Ash.SparkFile.DeclarationsTest do
         resource SparkExamples.Declarations.External.Post do
           define :add, action: :create
         end
+
+        resource SparkExamples.Declarations.External.Draft do
+          define :add_draft, action: :create
+        end
       end
     end
     """
 
-    generated = Ash.SparkFile.compile!([{"external.spark", spark}])
+    generated = Ash.SparkFile.compile!([{fixture, File.read!(fixture)}])
     refute generated =~ "defmodule SparkExamples.Declarations.External do"
 
     modules = Code.compile_string(generated <> "\n" <> existing, "generated_external.ex")
@@ -161,6 +154,27 @@ defmodule Ash.SparkFile.DeclarationsTest do
     domain = SparkExamples.Declarations.External
     assert Ash.Resource.Info.domain(SparkExamples.Declarations.External.Post) == domain
     assert {:ok, %{title: "Shared"}} = apply(domain, :add, [%{title: "Shared"}])
+    assert Ash.Resource.Info.domain(SparkExamples.Declarations.External.Draft) == domain
+    assert {:ok, %{title: "Draft"}} = apply(domain, :add_draft, [%{title: "Draft"}])
+    assert Ash.Resource.Info.domain(SparkExamples.Declarations.External.Note) == nil
+  end
+
+  test "a domain use option cannot silently contradict a domain declaration" do
+    source = """
+    spark 1
+    resource Example.Article {
+        domain Example.Blog
+        use_options { domain Example.Reviews }
+    }
+    """
+
+    error =
+      assert_raise CompileError, ~r/conflicting domain declaration and use_options domain/, fn ->
+        Ash.SparkFile.compile!([{"conflicting_domain.spark", source}])
+      end
+
+    assert error.file == "conflicting_domain.spark"
+    assert error.line == 3
   end
 
   test "data layer sections cannot silently contradict explicit resource storage" do

@@ -116,6 +116,17 @@
     "declarations": {
       "patterns": [
         {
+          "match": "(?:^|(?<=[{;}]))[ \\t]*(domain)[ \\t]+(none)(?=[ \\t]*(?:[;}#]|$))",
+          "captures": {
+            "1": {
+              "name": "keyword.control.ash-spark"
+            },
+            "2": {
+              "name": "constant.language.ash-spark"
+            }
+          }
+        },
+        {
           "match": "(?:^|(?<=[{;}]))[ \\t]*(data_layer)[ \\t]+(:?embedded)(?=[ \\t]*(?:[;}#]|$))",
           "captures": {
             "1": {
