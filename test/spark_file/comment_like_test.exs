@@ -75,6 +75,10 @@ defmodule Ash.SparkFile.CommentLikeTest do
     assert liked.user_id == ctx.active.id
     assert liked.comment_id == ctx.private.id
     assert liked.inserted_at
+
+    assert %{kind: :first, relationship_path: [:comment], field: :id} =
+             Ash.Resource.Info.aggregate(CommentLike, :"reviewed-comment-id")
+
     assert Ash.Resource.Info.primary_key(CommentLike) == [:user_id, :comment_id]
     assert {:error, %Ash.Error.Invalid{}} = like(ctx.private, ctx.active)
   end

@@ -68,6 +68,18 @@ async function main() {
 
   expect(commentLike, "SparkExamples.Reviews.CommentLike", "entity.name.type");
   expect(commentLike, "user", "variable.other.property");
+  expect(commentLike, "first", "keyword.declaration", "meta.block");
+  expect(commentLike, ':"reviewed-comment-id"', "variable.other.property", "meta.block");
+  expect('actions { create :"publish-item" {} }', ':"publish-item"', "entity.name.function");
+  expect('attributes { uuid_v7_primary_key :id; create_timestamp inserted_at }', ":id", "variable.other.property");
+  expect('attributes { uuid_v7_primary_key :id; create_timestamp inserted_at }', "inserted_at", "variable.other.property");
+  expect('attributes { id uuid primary_key }', "id", "variable.other.property");
+  for (const source of ["expr(count + first)", "defaults [read, create: [title]]", "accept [first, count]"]) {
+    assert(!tokenize(source).tokens.some(token =>
+      token.scopes.includes("keyword.declaration.ash-spark")
+    ), `References inside ${source} must stay ordinary references`);
+    checks++;
+  }
   expect(commentLike, "create", "entity.name.function");
   expect(commentLike, ":active", "constant.other.symbol");
   expect(commentLike, "actor", "variable.language");
@@ -133,6 +145,7 @@ async function main() {
   expect(literals, "alternate_tag", "variable.other.property", "meta.block");
   expect(literals, "# Keep the decimal type on its own line.", "comment.line.number-sign");
 
+  expect(embeddedTypes, "typed_struct", "keyword.control.section", "meta.block");
   expect(embeddedTypes, "embedded", "constant.language", "meta.block");
   expect(embeddedTypes, "ets", "constant.language", "meta.block");
   expect(embeddedTypes, "SparkExamples.Composed.Summary", "entity.name.type");

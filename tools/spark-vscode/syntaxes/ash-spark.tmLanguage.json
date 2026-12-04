@@ -100,7 +100,7 @@
           }
         },
         {
-          "match": "\\b(attribute|argument|field|calculate|identity|belongs_to|has_one|has_many|many_to_many)([ \\t]+)(:?[A-Za-z_][A-Za-z_0-9]*[?!]?)",
+          "match": "(?:^|(?<=[{;}]))[ \\t]*(attribute|argument|field|calculate|identity|belongs_to|has_one|has_many|many_to_many|metadata|custom_input|uuid_primary_key|uuid_v7_primary_key|integer_primary_key|create_timestamp|update_timestamp|count|first|sum|avg|max|min|exists|custom|list)([ \\t]+)((?::\"(?:[^\"\\\\]|\\\\.)*\"|(?::[A-Za-z_][A-Za-z_0-9.]*|[A-Za-z_][A-Za-z_0-9]*)[?!]?)(?![A-Za-z_0-9?!:.]))",
           "captures": {
             "1": {
               "name": "keyword.declaration.ash-spark"
@@ -111,7 +111,7 @@
           }
         },
         {
-          "match": "\\b(create|read|update|destroy|action|pipeline|signal|step|define)([ \\t]+)(:?[A-Za-z_][A-Za-z_0-9]*[?!]?)(?![A-Za-z_0-9?!:]|\\.)",
+          "match": "(?:^|(?<=[{;}]))[ \\t]*(create|read|update|destroy|action|pipeline|signal|step|define|define_calculation)([ \\t]+)((?::\"(?:[^\"\\\\]|\\\\.)*\"|(?::[A-Za-z_][A-Za-z_0-9.]*|[A-Za-z_][A-Za-z_0-9]*)[?!]?)(?![A-Za-z_0-9?!:.]))",
           "captures": {
             "1": {
               "name": "keyword.declaration.ash-spark"
@@ -122,7 +122,7 @@
           }
         },
         {
-          "match": "^(?:[ \\t]*)([a-z_][A-Za-z_0-9]*)(?=[ \\t]+(?:uuid|integer|boolean|string|atom)(?:[ \\t]+(?:required|primary_key))?[ \\t]*(?:$|[;}#]))",
+          "match": "(?:^|(?<=[{;}]))[ \\t]*([a-z_][A-Za-z_0-9]*)(?=[ \\t]+(?:uuid|integer|boolean|string|atom)(?:[ \\t]+(?:required|primary_key))?[ \\t]*(?:$|[;}#]))",
           "captures": {
             "1": {
               "name": "variable.other.property.ash-spark"
@@ -130,7 +130,7 @@
           }
         },
         {
-          "match": "\\b(?:actions|aggregates|attributes|authorization|calculations|changes|code_interface|dsl|ets|execution|field_policies|graphql|identities|mnesia|multitenancy|pipelines|policies|pub_sub|preparations|relationships|resources|signals_in|temporal|use_options|validations)(?=[ \\t]*(?:\\{|#|$))",
+          "match": "\\b(?:actions|aggregates|attributes|authorization|calculations|changes|code_interface|dsl|ets|execution|field_policies|graphql|identities|mnesia|multitenancy|pagination|pipelines|policies|pub_sub|preparations|reactor|relationships|resources|signals|signals_in|temporal|typed_struct|use_options|validations)(?=[ \\t]*(?:\\{|#|$))",
           "name": "keyword.control.section.ash-spark"
         },
         {
