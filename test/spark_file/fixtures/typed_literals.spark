@@ -52,6 +52,7 @@ resource SparkExamples.Literals.Entry
             range :42,
             "delete" :-1,
             action ::destroy,
+            details: %{delta: 2},
         }
     }
     actions {
@@ -70,9 +71,15 @@ resource SparkExamples.Literals.Entry
         ))
         calculate within_cutoff, boolean,
             expr(range_contains(range(nil, date("2026-12-05")), expires))
-        calculate external_id, string, expr(extra[
-            :"external-id"
-        ])
+        calculate external_id, string, expr(
+            extra # Read the symbol key from the map.
+                [:"external-id"]
+        )
+        calculate reverse_delta, integer, expr(
+            -extra
+                [:details] # Keep the nested key on its own line.
+                [:delta]
+        )
         calculate canonical_id, string, expr(
             extra[:"external-id"]
             |> string_trim()
@@ -91,6 +98,10 @@ resource SparkExamples.Literals.Entry
         calculate matches_magic, boolean, expr(magic == bytes(0, 255, 65))
         calculate rounded, float, expr(1e2 * rate)
         calculate remaining, integer, expr(capacity -0x10)
+        calculate nonstandard_capacity, boolean, expr(
+            capacity not # Check the standard capacities.
+                in [10, 100, 1000]
+        )
         calculate tomorrow, date, expr(expires + duration(day: 1))
         calculate alternate_tag,
             SparkExamples.Literals.Tag,

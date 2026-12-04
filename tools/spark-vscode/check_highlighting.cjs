@@ -232,6 +232,14 @@ async function main() {
   expect("attributes { attribute encoded, binary, default:\n  bytes (255)\n}",
     "bytes", "support.function.type", "meta.call");
   expect(literals, "balance", "variable.other.property");
+  expect(literals, "# Read the symbol key from the map.", "comment.line.number-sign", "meta.call");
+  expect(literals, "# Keep the nested key on its own line.", "comment.line.number-sign", "meta.call");
+  expect(literals, ":details", "constant.other.symbol", "meta.list");
+  expect(literals, ":delta", "constant.other.symbol", "meta.list");
+  const membership = "expr(capacity not # comment inside the operator\n in [10, 100])";
+  expect(membership, "not", "keyword.operator", "meta.call");
+  expect(membership, "in", "keyword.operator", "meta.call");
+  expect(membership, "# comment inside the operator", "comment.line.number-sign", "meta.call");
   expect(literals, "description", "variable.parameter.option", "meta.block");
   expect("attributes { attribute title, string { allow_nil? false } }",
     "allow_nil?", "variable.parameter.option", "meta.block");

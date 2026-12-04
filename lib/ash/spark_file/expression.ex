@@ -285,21 +285,31 @@ defmodule Ash.SparkFile.Expression do
     operators(left, skip_lines(rest), file, line, minimum)
   end
 
-  defp access(left, [{"[", line} | rest], file) do
-    {key, rest} = expression(rest, file, line, 1)
+  defp access(left, tokens, file) do
+    case skip_lines(tokens) do
+      [{"[", line} | rest] ->
+        {key, rest} = expression(rest, file, line, 1)
 
-    case rest do
-      [{"]", _} | rest] -> access({:call, "get_path", [left, key]}, rest, file)
-      _ -> Parser.error!(file, line, "expected ']' to close the field access")
+        case rest do
+          [{"]", _} | rest] -> access({:call, "get_path", [left, key]}, rest, file)
+          _ -> Parser.error!(file, line, "expected ']' to close the field access")
+        end
+
+      _ ->
+        {left, tokens}
     end
   end
 
-  defp access(left, rest, _file), do: {left, rest}
-
-  defp operators(left, [{"not", _}, {"in", _} | rest], file, line, minimum)
+  defp operators(left, [{"not", _} | rest] = tokens, file, line, minimum)
        when minimum <= @membership_precedence do
-    {right, rest} = expression(rest, file, line, @membership_precedence + 1)
-    operators({:unary, :not, {:operator, :in, left, right}}, rest, file, line, minimum)
+    case skip_lines(rest) do
+      [{"in", _} | rest] ->
+        {right, rest} = expression(rest, file, line, @membership_precedence + 1)
+        operators({:unary, :not, {:operator, :in, left, right}}, rest, file, line, minimum)
+
+      _ ->
+        {left, tokens}
+    end
   end
 
   defp operators(left, [{operator, _} | rest] = tokens, file, line, minimum) do

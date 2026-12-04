@@ -43,9 +43,11 @@ defmodule Ash.SparkFile.LiteralTest do
         :on_time,
         :within_cutoff,
         :external_id,
+        :reverse_delta,
         :canonical_id,
         :rounded,
         :remaining,
+        :nonstandard_capacity,
         :matches_magic,
         :enabled_flag,
         :literal_state,
@@ -87,12 +89,14 @@ defmodule Ash.SparkFile.LiteralTest do
 
     assert record.checkpoints == [{"draft", 1}]
     assert record.external_id == " AbC "
+    assert record.reverse_delta == -2
     assert record.extra["external-id"] == "string key"
     assert record.canonical_id == "abc"
     assert_in_delta record.rounded, 0.025, 0.00001
     assert record.capacity == 1_000_000
     assert record.offset == -47
     assert record.remaining == 999_984
+    assert record.nonstandard_capacity
     assert record.extra[-1] == "negative"
     assert record.extra[~D[2026-12-04]] == "scheduled"
     assert record.extra.mode == [:"with space", :*, :"app.mode"]

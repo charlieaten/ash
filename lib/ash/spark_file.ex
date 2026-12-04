@@ -154,6 +154,8 @@ defmodule Ash.SparkFile do
   such as `expr(title |> string_downcase())` and conditional branches such as
   `expr(cond(points >= 10 => "high", true => "low"))`, template calls such
   as `ref(:field)`, and conflict references such as `upsert_conflict(:title)`.
+  Within `expr(...)`, subscripts and the two words of `not in` can span lines,
+  including across comments.
   A backend can bind named code for a lazy value or a fragment through
   `lazy(implementation(clock))` and `fragment(implementation(format), title)`.
 
