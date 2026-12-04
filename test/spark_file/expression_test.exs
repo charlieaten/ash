@@ -55,6 +55,11 @@ defmodule Ash.SparkFile.ExpressionTest do
                           "low"
                       end
               end)
+              calculate show_summary, boolean, expr(
+                  if (points >= 10 or points == 3) and points != 10,
+                      else: false,
+                      do: true
+              )
               calculate label, string, expr(do:
                   "Score " <> type(points, :string) <> " (" <> band <> ")"
               )
@@ -119,6 +124,7 @@ defmodule Ash.SparkFile.ExpressionTest do
     assert [high, middle, low] =
              Ash.load!([high, middle, low], [
                :band,
+               :show_summary,
                :adjusted,
                :threshold,
                :boosted,
@@ -131,6 +137,7 @@ defmodule Ash.SparkFile.ExpressionTest do
              ])
 
     assert Enum.map([high, middle, low], & &1.band) == ["high", "middle", "low"]
+    assert Enum.map([high, middle, low], & &1.show_summary) == [false, true, false]
     assert high.adjusted == 11
     assert high.threshold == 10
     assert high.boosted == 15

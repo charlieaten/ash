@@ -221,8 +221,9 @@ defmodule Ash.SparkFile do
           true -> "low"
       end)
 
-  Use `if(condition) do value else other_value end` for a two-way branch, or
-  omit `else` to return `nil` when the condition is false. Expressions also
+  Use `if(condition) do value else other_value end` or
+  `if condition, do: value, else: other_value` for a two-way branch. Omit
+  `else` to return `nil` when the condition is false. Expressions also
   accept template calls such as `ref(:field)` and conflict references such
   as `upsert_conflict(:title)`. Template calls also accept Ash's native pin
   spelling, for example `^actor(:id)` and `^arg(:name)`. Use a quoted string for a string key,

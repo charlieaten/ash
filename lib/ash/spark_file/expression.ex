@@ -115,6 +115,12 @@ defmodule Ash.SparkFile.Expression do
   defp emit({:call, "call", _}, {node, _}),
     do: error!(node, "expected call(:name, ...) with an Ash expression name")
 
+  defp emit({:call, "if", [condition | arguments]}, context) do
+    # Ash recognizes the keyword form by its leading :do entry.
+    {body, remaining} = Enum.split_with(arguments, &match?({:option, "do", _}, &1))
+    emit_ash_call("if", [condition | body ++ remaining], context)
+  end
+
   defp emit({:call, "cond", [_ | _] = branches}, {node, _} = context) do
     clauses =
       Enum.map(branches, fn
@@ -577,11 +583,12 @@ defmodule Ash.SparkFile.Expression do
     end
   end
 
-  defp term([{"if", line}, {"(", _} | tokens], file, _) do
-    {{:call, "if", args} = call, rest} = parse_call!("if", tokens, file, line)
+  defp term([{"if", {line, column} = position}, {"(", {line, open}} | tokens], file, _)
+       when open == column + 2 do
+    {{:call, "if", args} = call, rest} = parse_call!("if", tokens, file, position)
 
     case skip_lines(rest) do
-      [{"do", _} | tokens] -> if_block(args, tokens, file, line)
+      [{"do", _} | tokens] -> if_block(args, tokens, file, position)
       _ -> {call, rest}
     end
   end
@@ -591,21 +598,23 @@ defmodule Ash.SparkFile.Expression do
       {condition, [{"do", _} | rest]} ->
         if_block([condition], rest, file, line)
 
-      {condition, [{",", _}, {"do", _}, {":", _} | rest]} ->
-        {body, rest} = expression(rest, file, line, 1)
-        args = [condition, {:option, "do", body}]
+      {condition, [{",", _} | rest]} ->
+        case if_options(skip_lines(rest), file, line, []) do
+          {[], _rest} ->
+            {{:reference, ["if"]}, tokens}
 
-        case rest do
-          [{",", _}, {"else", _}, {":", _} | rest] ->
-            {other, rest} = expression(rest, file, line, 1)
-            {{:call, "if", args ++ [{:option, "else", other}]}, rest}
+          {options, rest} ->
+            if !Enum.any?(options, &match?({:option, "do", _}, &1)),
+              do: Parser.error!(file, line, "expected a 'do:' branch for if")
 
-          _ ->
-            {{:call, "if", args}, rest}
+            {{:call, "if", [condition | options]}, rest}
         end
 
       _ ->
-        {{:reference, ["if"]}, tokens}
+        case tokens do
+          [{"(", _} | rest] -> parse_call!("if", rest, file, line)
+          _ -> {{:reference, ["if"]}, tokens}
+        end
     end
   end
 
@@ -651,6 +660,31 @@ defmodule Ash.SparkFile.Expression do
   rescue
     Parser.Error -> nil
   end
+
+  defp if_options([{key, _} = token, {":", _} | rest], file, line, options)
+       when key in ["do", "else"] do
+    if Enum.any?(options, &match?({:option, ^key, _}, &1)),
+      do: Parser.error!(file, token, "duplicate '#{key}:' branch for if")
+
+    {value, rest} = expression(rest, file, line, 1)
+    options = [{:option, key, value} | options]
+
+    case rest do
+      [{",", _} | tail] ->
+        case skip_lines(tail) do
+          [{branch, _}, {":", _} | _] = tokens when branch in ["do", "else"] ->
+            if_options(tokens, file, line, options)
+
+          _ ->
+            {Enum.reverse(options), rest}
+        end
+
+      _ ->
+        {Enum.reverse(options), rest}
+    end
+  end
+
+  defp if_options(tokens, _file, _line, options), do: {options, tokens}
 
   defp if_block([condition], tokens, file, line) do
     {body, rest} = expression(tokens, file, line, 1)

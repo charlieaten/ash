@@ -198,10 +198,21 @@ defmodule Ash.SparkFile.OperatorParityTest do
           "if true do 1 else 2 end",
           "if false do 1 end",
           "if false, do: 1, else: 3",
-          "if true, do: 3"
+          "if true, do: 3",
+          "if (true or false) and false, do: 1, else: 2",
+          "if (false), do: 1, else: 2",
+          "if (false or false) do 1 else 2 end",
+          "if true,\n  do: 1,\n  else: 2",
+          "if false, do: 1,\n  # keep the other branch\n  else: 2"
         ] do
       assert evaluate(emit(source)) == evaluate(Code.string_to_quoted!(source)), source
     end
+
+    for source <- ["if false, else: 3, do: 1", "if(false, else: 3, do: 1)"] do
+      assert evaluate(emit(source)) == 3
+    end
+
+    assert evaluate(emit("if (true, do: 3)")) == 3
 
     assert without_metadata(emit("if == :enabled")) ==
              without_metadata(Code.string_to_quoted!("if == :enabled"))

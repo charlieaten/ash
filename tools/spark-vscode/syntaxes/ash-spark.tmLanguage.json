@@ -808,7 +808,7 @@
     },
     "bare-if-expression": {
       "name": "meta.conditional.ash-spark",
-      "begin": "(?<![A-Za-z_0-9.])(if)[ \\t]+(?=[A-Za-z_0-9:\"%\\[-])",
+      "begin": "(?<![A-Za-z_0-9.])(if)[ \\t]+(?=[A-Za-z_0-9:\"%(\\[-])",
       "end": "(?<=\\bend)|(?=[)\\]}])",
       "beginCaptures": {
         "1": { "name": "keyword.control.conditional.ash-spark" }
@@ -1184,7 +1184,7 @@
       ]
     },
     "expression-field": {
-      "match": "\\b(?!f\"|if[ \\t]+[A-Za-z_0-9:\"%\\[-])(?!(?:and|or|not|in|true|false|nil|do|else|end)(?![A-Za-z_0-9]|[?!](?!=))|cond[ \\t]*(?:do(?![A-Za-z_0-9.?!:])|#|$))(?>[a-z_][A-Za-z_0-9]*(?:[?!](?!=))?)(?!\\.|:|[ \\t]*(?:\\(|:(?![A-Za-z_*\\\"])))",
+      "match": "\\b(?!f\"|if[ \\t]+[A-Za-z_0-9:\"%(\\[-])(?!(?:and|or|not|in|true|false|nil|do|else|end)(?![A-Za-z_0-9]|[?!](?!=))|cond[ \\t]*(?:do(?![A-Za-z_0-9.?!:])|#|$))(?>[a-z_][A-Za-z_0-9]*(?:[?!](?!=))?)(?!\\.|:|[ \\t]*(?:\\(|:(?![A-Za-z_*\\\"])))",
       "name": "variable.other.property.ash-spark"
     },
     "string-template": {
