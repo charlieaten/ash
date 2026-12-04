@@ -49,6 +49,7 @@ defmodule Ash.SparkFile.LiteralTest do
         :remaining,
         :nonstandard_capacity,
         :matches_magic,
+        :snapshot,
         :enabled_flag,
         :message,
         :labeled,
@@ -81,6 +82,7 @@ defmodule Ash.SparkFile.LiteralTest do
     assert Ash.Range.empty?(record.empty_window)
     assert record.magic == <<0, 255, 65>>
     assert record.matches_magic
+    assert record.snapshot == {~D[2026-12-04], true, <<0, 255, 65>>}
     assert record.enabled_flag
     assert record.notes == "Draft # content\nPath C:\\scratch and \"quotes\".\n"
     assert record.message == "First line\nSecond line"

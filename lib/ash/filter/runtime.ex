@@ -922,6 +922,20 @@ defmodule Ash.Filter.Runtime do
     end)
   end
 
+  defp resolve_expr(tuple, record, parent, resource, unknown_on_unknown_refs?)
+       when is_tuple(tuple) do
+    with {:ok, values} <-
+           resolve_exprs(
+             Tuple.to_list(tuple),
+             record,
+             parent,
+             resource,
+             unknown_on_unknown_refs?
+           ) do
+      {:ok, List.to_tuple(values)}
+    end
+  end
+
   defp resolve_expr(other, _, _, _, _), do: {:ok, other}
 
   defp try_cast_arguments(:var_args, args) do

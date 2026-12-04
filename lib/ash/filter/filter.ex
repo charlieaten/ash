@@ -3199,6 +3199,25 @@ defmodule Ash.Filter do
          )
 
   defp do_list_refs(
+         tuple,
+         no_longer_simple?,
+         in_an_eq?,
+         expand_calculations?,
+         expand_get_path?,
+         cache
+       )
+       when is_tuple(tuple) do
+    do_list_refs(
+      Tuple.to_list(tuple),
+      no_longer_simple?,
+      in_an_eq?,
+      expand_calculations?,
+      expand_get_path?,
+      cache
+    )
+  end
+
+  defp do_list_refs(
          %__MODULE__{expression: expression},
          no_longer_simple?,
          in_an_eq?,
@@ -5364,6 +5383,12 @@ defmodule Ash.Filter do
 
   def do_hydrate_refs(%Ref{} = ref, context) do
     {:ok, %{ref | input?: ref.input? || context[:input?] || false}}
+  end
+
+  def do_hydrate_refs(tuple, context) when is_tuple(tuple) do
+    with {:ok, values} <- do_hydrate_refs(Tuple.to_list(tuple), context) do
+      {:ok, List.to_tuple(values)}
+    end
   end
 
   def do_hydrate_refs(val, _context) do

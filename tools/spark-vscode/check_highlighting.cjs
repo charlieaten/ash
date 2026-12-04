@@ -315,6 +315,8 @@ async function main() {
   expect(literals, "% {", "punctuation.section.map.begin", "meta.map");
   expect(literals, ":app.mode", "constant.other.symbol", "meta.list");
   expect(literals, "enabled?", "variable.other.property", "meta.call");
+  expect(literals, "enabled?", "variable.other.property", "meta.tuple");
+  expect(literals, "snapshot", "variable.other.property", "meta.block");
   expect("expr(review.enabled?)", "enabled?", "variable.other.property", "meta.call");
   expect("expr(enabled!=true)", "!=", "keyword.operator", "meta.call");
   expect("expr(review.required!(title, %{name: :title}))", "required!", "support.function", "meta.call");

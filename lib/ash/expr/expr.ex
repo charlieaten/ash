@@ -698,7 +698,7 @@ defmodule Ash.Expr do
   end
 
   def do_expr({:{}, _, vals}, escape?) do
-    {%{}, [], Enum.map(vals, fn value -> do_expr(value, escape?) end)}
+    {:{}, [], Enum.map(vals, fn value -> do_expr(value, escape?) end)}
   end
 
   def do_expr({{:., _, [at_path, :exists]}, _, [path, expr]}, escape?) do
