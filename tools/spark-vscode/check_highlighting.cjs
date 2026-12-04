@@ -92,6 +92,10 @@ async function main() {
   ), "Section names used as option values must stay ordinary values");
   checks++;
   expect(commentLike, "user", "variable.other.property");
+  expect(commentLike, "active_members", "variable.other.property", "meta.block");
+  expect(commentLike, "join_filter", "keyword.control", "meta.block");
+  expect("join_filter comment.bite.group.memberships, expr(status == :active)",
+    "memberships", "variable.other.property");
   expect(commentLike, "first", "keyword.declaration", "meta.block");
   expect(commentLike, ':"reviewed-comment-id"', "variable.other.property", "meta.block");
   expect('actions { create :"publish-item" {} }', ':"publish-item"', "entity.name.function");

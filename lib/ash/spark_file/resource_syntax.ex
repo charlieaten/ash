@@ -8,6 +8,8 @@ defmodule Ash.SparkFile.ResourceSyntax do
   alias Ash.SparkFile.Parser.Node
 
   @short_types ~w(uuid string integer boolean atom)
+  @aggregates ~w(count first max min sum avg exists custom list)
+  @relationship_path ~r/\A[a-z_][A-Za-z_0-9]*(?:\.[a-z_][A-Za-z_0-9]*)+[?!]?\z/
   @relationship_options %{
     "required" => {:option, "allow_nil?", "false"},
     "primary_key" => {:option, "primary_key?", "true"}
@@ -22,6 +24,9 @@ defmodule Ash.SparkFile.ResourceSyntax do
 
   def normalize(%Node{name: "actions", children: children} = node) when is_list(children),
     do: %{node | children: Enum.map(children, &action/1)}
+
+  def normalize(%Node{name: "aggregates", children: children} = node) when is_list(children),
+    do: %{node | children: Enum.map(children, &aggregate/1)}
 
   def normalize(node), do: node
 
@@ -44,6 +49,25 @@ defmodule Ash.SparkFile.ResourceSyntax do
   end
 
   defp relationship(node), do: node
+
+  defp aggregate(%Node{name: kind, arguments: [name, path | options]} = node)
+       when kind in @aggregates do
+    children = if is_list(node.children), do: Enum.map(node.children, &join_filter/1)
+    %{node | arguments: [name, relationship_path(path) | options], children: children}
+  end
+
+  defp aggregate(node), do: node
+
+  defp join_filter(%Node{name: "join_filter", arguments: [path | options]} = node),
+    do: %{node | arguments: [relationship_path(path) | options]}
+
+  defp join_filter(node), do: node
+
+  defp relationship_path(path) when is_binary(path) do
+    if Regex.match?(@relationship_path, path), do: String.split(path, "."), else: path
+  end
+
+  defp relationship_path(path), do: path
 
   defp action(
          %Node{name: "create", arguments: [name, "accepts", fields], children: children} = node

@@ -233,7 +233,7 @@
           }
         },
         {
-          "match": "(?:^|(?<=[{;}]))[ \\t]*(spark|resource|domain|reactor|fragment|enum|new_type|storage|change|validate|prepare|policy_group|field_policy|field_policy_bypass|authorize_if|authorize_unless|forbid_if|forbid_unless)(?=[ \\t]+[^ \\t;{}#])",
+          "match": "(?:^|(?<=[{;}]))[ \\t]*(spark|resource|domain|reactor|fragment|enum|new_type|storage|change|validate|prepare|join_filter|policy_group|field_policy|field_policy_bypass|authorize_if|authorize_unless|forbid_if|forbid_unless)(?=[ \\t]+[^ \\t;{}#])",
           "captures": {
             "1": {
               "name": "keyword.control.ash-spark"

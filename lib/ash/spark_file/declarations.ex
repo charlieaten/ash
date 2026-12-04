@@ -6,7 +6,7 @@ defmodule Ash.SparkFile.Declarations do
   @moduledoc false
 
   import Ash.SparkFile, only: [call: 2, error!: 2, module!: 2]
-  alias Ash.SparkFile.{Expression, Literal, Parser, Parser.Node}
+  alias Ash.SparkFile.{Expression, Literal, Parser, Parser.Node, ResourceSyntax}
   require Literal
 
   @implicit_extensions %{
@@ -33,6 +33,9 @@ defmodule Ash.SparkFile.Declarations do
       when is_list(declarations) do
     host = Map.fetch!(@hosts, scope)
     {use_options, sections} = Enum.split_with(declarations, &(&1.name == "use_options"))
+
+    sections =
+      if scope == :resource, do: Enum.map(sections, &ResourceSyntax.normalize/1), else: sections
 
     options =
       Enum.reduce(use_options, options, fn

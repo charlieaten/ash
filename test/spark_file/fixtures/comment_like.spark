@@ -17,7 +17,13 @@ resource SparkExamples.Reviews.CommentLike {
         belongs_to comment SparkExamples.Reviews.Comment required primary_key
     }
 
-    aggregates { first :"reviewed-comment-id", comment, :id }
+    aggregates {
+        first :"reviewed-comment-id", [comment], :id
+        count active_members, comment.bite.group.memberships {
+            join_filter comment.bite, expr(not is_nil(id))
+            filter expr(status == :active)
+        }
+    }
 
     actions {
         defaults [read, destroy]
