@@ -11,13 +11,17 @@ defmodule Ash.SparkFile.Parser do
   end
 
   @word ~r/\A[A-Za-z_][A-Za-z_0-9.]*[?!]?\z/
-  @argument ~r/\A(?:[A-Za-z_][A-Za-z_0-9.]*[?!]?|-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)\z/
+  @digits "[0-9]+(?:_[0-9]+)*"
+  @unsigned_number "(?:0x[0-9A-Fa-f]+(?:_[0-9A-Fa-f]+)*|0b[01]+(?:_[01]+)*|0o[0-7]+(?:_[0-7]+)*|#{@digits}(?:\\.#{@digits})?(?:[eE][+-]?#{@digits})?)"
+  @number ~r/\A-?#{@unsigned_number}\z/
+  @argument ~r/\A(?:[A-Za-z_][A-Za-z_0-9.]*[?!]?|-?#{@unsigned_number})\z/
   @continued_path ~r/\A[A-Za-z_][A-Za-z_0-9]*(?:\.[A-Za-z_][A-Za-z_0-9]*)*\.\z/
   alias Ash.SparkFile.Expression
 
   # A colon after a name or quoted key starts an option. Elsewhere, a colon
   # immediately followed by a name or string starts a symbol token.
-  @token ~r/(?<![A-Za-z_0-9?!"]):(?:"(?:[^"\\]|\\.)*"|[A-Za-z_][A-Za-z_0-9.]*[?!]?|\*)|"(?:[^"\\]|\\.)*"|#[^\r\n]*|[ \t]+|[A-Za-z_][A-Za-z_0-9.]*(?:[?!](?!=))?|[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?|=>|==|!=|>=|<=|<>|\|\||\|>|&&|./u
+  # Keep malformed digit sequences together for source diagnostics.
+  @token ~r/(?<![A-Za-z_0-9?!"]):(?:"(?:[^"\\]|\\.)*"|[A-Za-z_][A-Za-z_0-9.]*[?!]?|\*)|"(?:[^"\\]|\\.)*"|#[^\r\n]*|[ \t]+|[A-Za-z_][A-Za-z_0-9.]*(?:[?!](?!=))?|#{@unsigned_number}(?![A-Za-z_0-9]|\.[0-9])|[0-9][A-Za-z_0-9]*(?:\.[0-9][A-Za-z_0-9]*)?|=>|==|!=|>=|<=|<>|\|\||\|>|&&|./u
 
   def parse!(file, source) do
     tokens =
@@ -50,6 +54,22 @@ defmodule Ash.SparkFile.Parser do
   defp continue_paths([]), do: []
 
   def number(value) when is_binary(value) do
+    if Regex.match?(@number, value),
+      do: parse_number(String.replace(value, "_", "")),
+      else: :error
+  end
+
+  @radices %{"b" => 2, "o" => 8, "x" => 16}
+
+  defp parse_number("-" <> magnitude) do
+    with {:ok, number} <- parse_number(magnitude), do: {:ok, -number}
+  end
+
+  defp parse_number(<<"0", prefix::binary-size(1), digits::binary>>)
+       when is_map_key(@radices, prefix),
+       do: {:ok, String.to_integer(digits, Map.fetch!(@radices, prefix))}
+
+  defp parse_number(value) do
     case Integer.parse(value) do
       {number, ""} ->
         {:ok, number}
@@ -148,9 +168,8 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp plain_value([{"-", line}, {number, _} | rest], file) do
-    if !(is_binary(number) and
-           Regex.match?(~r/\A[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?\z/, number)),
-       do: error!(file, line, "expected a number after '-'")
+    if !(is_binary(number) and Regex.match?(@number, number)),
+      do: error!(file, line, "expected a number after '-'")
 
     {"-" <> number, rest}
   end

@@ -209,6 +209,19 @@ async function main() {
   expect(literals, "bounds", "variable.parameter.option", "meta.call");
   expect(literals, ":empty", "constant.other.symbol", "meta.call");
   expect(literals, "bytes", "support.function.type", "meta.call");
+  expect(literals, "0b0", "constant.numeric", "meta.call");
+  expect(literals, "0xFF", "constant.numeric", "meta.call");
+  expect(literals, "0o101", "constant.numeric", "meta.call");
+  expect(literals, "1_000_000", "constant.numeric", "meta.block");
+  expect(literals, "-0x2_F", "constant.numeric", "meta.block");
+  expect(literals, "2.5_00e-0_4", "constant.numeric", "meta.block");
+  expect("expr(capacity-0x10)", "-", "keyword.operator", "meta.call");
+  expect("expr(capacity-0x10)", "0x10", "constant.numeric", "meta.call");
+  for (const source of ["default 1__000", "default 0b102", "default 0x_FF", "default 0o8", "default 2.5__0", "default 2e__4"]) {
+    assert(!tokenize(source).tokens.some(token => token.scopes.includes("constant.numeric.ash-spark")),
+      "Malformed numeric literals must not highlight a numeric prefix");
+    checks++;
+  }
   expect("expr(bytes(0, 255, 65))", "255", "constant.numeric", "meta.call");
   expect("attributes { attribute encoded, binary, default:\n  bytes (255)\n}",
     "bytes", "support.function.type", "meta.call");

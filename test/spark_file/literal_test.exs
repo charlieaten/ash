@@ -45,6 +45,7 @@ defmodule Ash.SparkFile.LiteralTest do
         :external_id,
         :canonical_id,
         :rounded,
+        :remaining,
         :matches_magic,
         :enabled_flag,
         :literal_state,
@@ -89,6 +90,9 @@ defmodule Ash.SparkFile.LiteralTest do
     assert record.extra["external-id"] == "string key"
     assert record.canonical_id == "abc"
     assert_in_delta record.rounded, 0.025, 0.00001
+    assert record.capacity == 1_000_000
+    assert record.offset == -47
+    assert record.remaining == 999_984
     assert record.extra[-1] == "negative"
     assert record.extra[~D[2026-12-04]] == "scheduled"
     assert record.extra.mode == [:"with space", :*, :"app.mode"]
@@ -96,6 +100,29 @@ defmodule Ash.SparkFile.LiteralTest do
     assert record.extra.range == 42
     assert record.extra["delete"] == -1
     assert record.extra.action == :destroy
+  end
+
+  test "malformed numeric literals report their Spark source" do
+    for number <- ["1__000", "0b102", "0x_FF", "0o8", "2.5__0", "2e__4"] do
+      source = """
+      spark 1
+      resource Example.Numbers {
+          domain Example
+          attributes {
+              attribute count, integer, default: #{number}
+          }
+      }
+      """
+
+      error =
+        assert_raise CompileError, ~r/unexpected token/, fn ->
+          Ash.SparkFile.compile!([{"numbers.spark", source}])
+        end
+
+      assert error.file == "numbers.spark"
+      assert error.line == 5
+      assert error.description =~ inspect(number)
+    end
   end
 
   test "invalid declarative literals report their Spark source" do

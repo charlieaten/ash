@@ -111,7 +111,9 @@ defmodule Ash.SparkFile do
 
   Other constructors include `time`, `naive_datetime`, `utc_datetime`,
   `ci_string`, `regex`, `bytes`, `range`, and `struct(ModuleName, %{fields})`.
-  Use `bytes(0, 255, 65)` for binary data with arbitrary byte values.
+  Underscores can separate digits in numeric literals, as in `1_000_000`.
+  Integers can also use `0b`, `0o`, and `0x` prefixes for binary, octal, and
+  hexadecimal. Use `bytes(0, 0xFF, 65)` for binary data with arbitrary byte values.
   `range(date("2026-12-01"), date("2026-12-04"), bounds: "[]")` gives an
   inclusive date range. Ranges default to `"[)"` bounds, accept `nil` for an
   unbounded endpoint, and use `range(:empty)` for an empty range.
