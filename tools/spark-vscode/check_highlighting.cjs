@@ -108,7 +108,16 @@ async function main() {
   expect(commentLike, "active_members", "variable.other.property", "meta.block");
   expect(commentLike, "join_filter", "keyword.control", "meta.block");
   expect("join_filter comment.bite.group.memberships, expr(status == :active)",
-    "memberships", "variable.other.property");
+    "memberships", "variable.other.property", "meta.relationship.path");
+  const wrappedCall = "expr(parent_score. # Use the parent calculation.\n range(factor: 2) > 0)";
+  expect(wrappedCall, "range", "support.function", "meta.call");
+  expect(wrappedCall, "range", "support.function", "meta.relationship.path");
+  expect(wrappedCall, "# Use the parent calculation.", "comment.line.number-sign", "meta.relationship.path");
+  assert(!tokenize(wrappedCall).tokens.some(token =>
+    token.text === ">" && token.scopes.includes("meta.relationship.path.ash-spark")
+  ), "The relationship scope must close after the call");
+  checks++;
+  expect("expr(actor.context.range)", "context", "variable.other.property", "meta.relationship.path");
   expect(commentLike, "first", "keyword.declaration", "meta.block");
   expect(commentLike, ':"reviewed-comment-id"', "variable.other.property", "meta.block");
   expect('actions { create :"publish-item" {} }', ':"publish-item"', "entity.name.function");

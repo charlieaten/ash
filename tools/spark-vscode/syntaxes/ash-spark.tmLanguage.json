@@ -127,6 +127,9 @@
           "include": "#continued-path"
         },
         {
+          "include": "#dotted-path"
+        },
+        {
           "include": "#tokens"
         }
       ]
@@ -162,6 +165,9 @@
         },
         {
           "include": "#continued-path"
+        },
+        {
+          "include": "#dotted-path"
         },
         {
           "include": "#tokens"
@@ -616,7 +622,7 @@
     "continued-path": {
       "name": "meta.relationship.path.ash-spark",
       "begin": "\\b(?:(actor|arg|context)|([a-z_][A-Za-z_0-9]*(?:\\.[a-z_][A-Za-z_0-9]*)*))(\\.)(?=[ \\t]*(?:#|$))",
-      "end": "\\b([a-z_][A-Za-z_0-9]*(?:[?!](?!=))?)(?![A-Za-z_0-9]|[?!](?!=)|[ \\t]*[.(])|(?=\\b[a-z_][A-Za-z_0-9]*[?!]?[ \\t]*\\(|[^A-Za-z_ \\t\\r\\n.#])",
+      "end": "\\b([a-z_][A-Za-z_0-9]*(?:[?!](?!=))?)(?![A-Za-z_0-9]|[?!](?!=)|[ \\t]*[.(])|(?<=\\))|(?=[^A-Za-z_ \\t\\r\\n.#])",
       "beginCaptures": {
         "1": {
           "name": "variable.language.ash-spark"
@@ -648,6 +654,9 @@
       "patterns": [
         {
           "include": "#string-and-comment"
+        },
+        {
+          "include": "#call"
         },
         {
           "include": "#path"
@@ -702,6 +711,26 @@
     "scope-root": {
       "match": "(?<![A-Za-z_0-9.])(?:actor|arg|context)(?=\\.)",
       "name": "variable.language.ash-spark"
+    },
+    "dotted-path": {
+      "name": "meta.relationship.path.ash-spark",
+      "match": "(?<![A-Za-z_0-9.])([a-z_][A-Za-z_0-9]*(?:\\.[a-z_][A-Za-z_0-9]*)+(?:[?!](?!=))?)(?![A-Za-z_0-9.]|[?!](?!=))",
+      "captures": {
+        "1": {
+          "patterns": [
+            {
+              "include": "#scope-root"
+            },
+            {
+              "include": "#path"
+            },
+            {
+              "match": "\\.",
+              "name": "punctuation.separator.ash-spark"
+            }
+          ]
+        }
+      }
     }
   }
 }

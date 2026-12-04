@@ -43,11 +43,17 @@ defmodule Ash.SparkFile.ExpressionTest do
               calculate threshold, integer, expr(lazy(implementation("scores:threshold")))
               calculate value_map, map, expr(%{"score": points, :"score" => points + 1, label: band})
               calculate score_from_map, integer, expr(value_map["score"])
+              calculate range, integer, expr(points * arg.factor) {
+                  argument factor, integer
+              }
               calculate scale, integer, expr(points * arg.factor) {
                   argument factor, integer
               }
               calculate doubled, integer, expr(scale(factor: 2))
-              calculate parent_doubled, integer, expr(parent_score.scale(factor: 2))
+              calculate parent_doubled, integer, expr(
+                  parent_score. # Use the parent calculation.
+                      range(factor: 2)
+              )
           }
       }
   }
