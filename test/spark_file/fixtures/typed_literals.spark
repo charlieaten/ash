@@ -108,6 +108,7 @@ Second line""")
         calculate actor_state, atom do
             calculation expr(actor.state)
         end
+        calculate actor_string_state, atom, expr(actor("state"))
         calculate module_state, atom, (Ash.Resource.Calculation.Literal, [value: :draft])
         calculate snapshot, tuple, expr((
             expires,

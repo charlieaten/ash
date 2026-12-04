@@ -122,7 +122,7 @@ defmodule Ash.SparkFile.Expression do
 
     if length(args) not in arities, do: error!(node, "invalid number of arguments to '#{name}'")
 
-    args = Enum.map(args, &template_value!(&1, context))
+    args = Enum.map(args, &template_value!(&1, function, context))
     pinned(function, args)
   end
 
@@ -223,16 +223,20 @@ defmodule Ash.SparkFile.Expression do
   defp pinned(function, arguments),
     do: call(:^, [{{:., [], [Ash.Expr, function]}, [], arguments}])
 
-  defp template_value!({:symbol, name}, _), do: String.to_atom(name)
+  defp template_value!({:symbol, name}, _function, _context), do: String.to_atom(name)
 
-  defp template_value!({:list, values}, context),
-    do: Enum.map(values, &template_value!(&1, context))
+  defp template_value!({:literal, key}, function, _context)
+       when is_binary(key) and function in [:actor, :context, :arg],
+       do: key
 
-  defp template_value!({:call, "implementation", [argument]}, {node, bindings}),
+  defp template_value!({:list, values}, function, context),
+    do: Enum.map(values, &template_value!(&1, function, context))
+
+  defp template_value!({:call, "implementation", [argument]}, _function, {node, bindings}),
     do: binding!(argument, node, bindings)
 
-  defp template_value!(_, {node, _}),
-    do: error!(node, "expected a template symbol, list, or binding")
+  defp template_value!(_, function, {node, _}),
+    do: error!(node, "invalid key or path for template '#{function}'")
 
   defp emit_arguments(arguments, {node, _} = context) do
     {positional, options} =

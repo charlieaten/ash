@@ -281,6 +281,14 @@ defmodule Ash.Expr do
         args = opts[:args]
 
         case Map.fetch(args, field) do
+          :error when is_binary(field) ->
+            {_key, value} =
+              Enum.find(args, {field, nil}, fn {key, _value} ->
+                is_atom(key) && Atom.to_string(key) == field
+              end)
+
+            value
+
           :error ->
             Map.get(args, to_string(field))
 

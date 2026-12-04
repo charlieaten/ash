@@ -182,7 +182,9 @@ defmodule Ash.SparkFile do
   Use `if(condition) do value else other_value end` for a two-way branch, or
   omit `else` to return `nil` when the condition is false. Expressions also
   accept template calls such as `ref(:field)` and conflict references such
-  as `upsert_conflict(:title)`.
+  as `upsert_conflict(:title)`. Use a quoted string for a string key,
+  for example `actor("state")`, or mix symbols and strings in a path
+  such as `context([:visibility, "preferred-title"])`.
   To call an Ash expression whose name overlaps a Spark literal constructor,
   pass the name as a symbol, as in `expr(call(:range, factor: 2))`.
   Quote a symbol to call a calculation with punctuation in its name, for

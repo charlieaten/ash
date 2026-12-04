@@ -99,7 +99,10 @@ defmodule Ash.SparkFile.LiteralTest do
     assert with_context.context_range == 42
     assert record.literal_state == :archived
     assert record.module_state == :draft
-    assert Ash.load!(record, :actor_state, actor: %{state: :reviewed}).actor_state == :reviewed
+    actor = %{"state" => :draft, state: :reviewed}
+
+    assert %{actor_state: :reviewed, actor_string_state: :draft} =
+             Ash.load!(record, [:actor_state, :actor_string_state], actor: actor)
 
     assert record.checkpoints == [{"draft", 1}]
     assert record.external_id == " AbC "

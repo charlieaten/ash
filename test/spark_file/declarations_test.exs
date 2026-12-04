@@ -396,7 +396,7 @@ defmodule Ash.SparkFile.DeclarationsTest do
         dsl {
             resource do
                 base_filter [status: [not_eq: "draft"]]
-                default_context %{visibility: %{title: "Spark", "source-key": "generated"}}
+                default_context %{visibility: %{source: :generated, "preferred-title": "Spark"}}
             end
             attributes {
                 uuid_primary_key id
@@ -408,7 +408,11 @@ defmodule Ash.SparkFile.DeclarationsTest do
             actions {
                 defaults [read]
                 read matching_title do
-                    filter expr(title == context.visibility.title)
+                    filter expr(title == context([:visibility, "preferred-title"]))
+                end
+                read by_title_arg do
+                    argument lookup, string, allow_nil?: false
+                    filter expr(title == arg("lookup"))
                 end
                 create draft do accept [title] end
                 create publish {
@@ -472,17 +476,20 @@ defmodule Ash.SparkFile.DeclarationsTest do
     Ash.create!(resource, %{title: "Spark"}, action: :draft)
     assert [%{id: ^id}] = Ash.read!(resource)
 
-    assert %{visibility: %{:title => "Spark", "source-key" => "generated"}} =
+    assert %{visibility: %{"preferred-title" => "Spark", source: :generated}} =
              Ash.Changeset.new(resource).context
 
-    assert %{visibility: %{:title => "Spark", "source-key" => "generated"}} =
+    assert %{visibility: %{"preferred-title" => "Spark", source: :generated}} =
              Ash.Query.new(resource).context
 
     assert [%{id: ^id}] = resource |> Ash.Query.for_read(:matching_title) |> Ash.read!()
 
+    assert [%{id: ^id}] =
+             resource |> Ash.Query.for_read(:by_title_arg, %{lookup: "Spark"}) |> Ash.read!()
+
     assert [] =
              resource
-             |> Ash.Query.set_context(%{visibility: %{title: "Another title"}})
+             |> Ash.Query.set_context(%{visibility: %{"preferred-title" => "Another title"}})
              |> Ash.Query.for_read(:matching_title)
              |> Ash.read!()
 
