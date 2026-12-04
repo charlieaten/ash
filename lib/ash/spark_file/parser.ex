@@ -256,39 +256,86 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
-  defp field_cursor({:call, "exists", [{:reference, [<<initial, _::binary>> | _] = scope}, expr]})
-       when initial in ?a..?z or initial == ?_ do
-    case field_cursor(expr) do
+  defp field_cursor({:call, name, [expr]}) when name in ["parent", "source", "parent_expr"],
+    do: scoped_cursor(expr, :parent)
+
+  defp field_cursor({:call, "exists", [target, expr]}) do
+    case expression_target(target) do
       nil -> nil
-      path -> scope ++ path
+      target -> scoped_cursor(expr, {:enter, target})
     end
   end
 
-  defp field_cursor({:call, name, _})
-       when name in [
-              "actor",
-              "arg",
-              "context",
-              "ref",
-              "atomic_ref",
-              "tenant",
-              "combinations",
-              "exists",
-              "parent",
-              "source",
-              "parent_expr"
-            ],
-       do: nil
-
-  defp field_cursor({:call, name, arguments}) do
-    if String.ends_with?(name, ".exists"), do: nil, else: field_cursor(arguments)
+  defp field_cursor({:call, name, [target, expr] = arguments}) do
+    if String.ends_with?(name, ".exists") do
+      with {:path, path} <- expression_target(target) do
+        at_path = name |> String.split(".") |> Enum.drop(-1)
+        scoped_cursor(expr, {:enter, {:path, at_path ++ path}})
+      else
+        _ -> nil
+      end
+    else
+      ordinary_call_cursor(name, arguments)
+    end
   end
+
+  defp field_cursor({:call, name, arguments}), do: ordinary_call_cursor(name, arguments)
 
   defp field_cursor(values) when is_list(values), do: Enum.find_value(values, &field_cursor/1)
 
   defp field_cursor(value) when is_tuple(value), do: value |> Tuple.to_list() |> field_cursor()
 
   defp field_cursor(_), do: nil
+
+  defp scoped_cursor(expression, scope) do
+    case field_cursor(expression) do
+      nil -> nil
+      path -> [scope | path]
+    end
+  end
+
+  defp ordinary_call_cursor(name, arguments) do
+    if name in [
+         "actor",
+         "arg",
+         "context",
+         "ref",
+         "atomic_ref",
+         "tenant",
+         "combinations",
+         "exists",
+         "parent",
+         "source",
+         "parent_expr"
+       ] or String.ends_with?(name, ".exists"),
+       do: nil,
+       else: field_cursor(arguments)
+  end
+
+  def expression_target({:reference, [<<initial, _::binary>> | _] = path})
+      when initial in ?A..?Z,
+      do: {:module, Enum.join(path, ".")}
+
+  def expression_target({:reference, [_ | _] = path}), do: {:path, path}
+  def expression_target({:symbol, name}), do: {:path, [name]}
+  def expression_target({:list, values}), do: expression_target(values)
+
+  def expression_target([_ | _] = values) do
+    path =
+      Enum.map(values, fn
+        {:symbol, name} -> name
+        name when is_binary(name) -> name
+        _ -> nil
+      end)
+
+    if Enum.all?(path), do: {:path, path}
+  end
+
+  def expression_target(<<initial, _::binary>> = name) when initial in ?A..?Z,
+    do: {:module, name}
+
+  def expression_target(name) when is_binary(name), do: {:path, String.split(name, ".")}
+  def expression_target(_), do: nil
 
   defp binding_completion({:call, "implementation", [{:reference, [@completion_marker]} | _]}),
     do: {:binding, :bare}

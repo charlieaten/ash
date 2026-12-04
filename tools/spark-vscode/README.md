@@ -71,6 +71,8 @@ Domain options suggest domains declared in Spark, including those inferred
 from resource membership. Expressions suggest declared attributes,
 calculations, aggregates, and relationships. After a relationship name
 and a dot, suggestions follow the relationship to its destination resource.
+Inside relationship and aggregate filters, `parent(...)` switches suggestions
+to the parent resource. Join filters follow the parent chain at each join.
 Options with a fixed set of values also offer those values, such as `true`,
 `false`, and `:by_default` for `countable`. Inside `implementation(...)`, the
 editor suggests names from the project's `:spark_file_bindings` configuration.

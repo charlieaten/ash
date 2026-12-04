@@ -198,7 +198,7 @@ defmodule Ash.SparkFile.CompletionTest do
     assert [] == candidates.("filter expr(missing.")
   end
 
-  test "relationship filter suggestions describe the destination" do
+  test "relationship filter suggestions distinguish the destination and its parent" do
     prefix = """
     spark 1
     resource Example.Post do
@@ -210,11 +210,119 @@ defmodule Ash.SparkFile.CompletionTest do
     """
 
     sources = fn ->
-      ["spark 1\nresource Example.Comment do\n  attributes do\n    text string\n  end\nend"]
+      [
+        """
+        spark 1
+        resource Example.Comment do
+            attributes do attribute :text, :string end
+            relationships do belongs_to :author, Example.Author end
+        end
+        resource Example.Author do
+            attributes do attribute :name, :string end
+        end
+        """
+      ]
     end
 
-    assert [%{label: "text"}] =
-             Completion.items(prefix <> "        filter expr(", [], %{}, sources)
+    candidates = fn suffix ->
+      Completion.items(prefix <> "        filter expr(" <> suffix, [], %{}, sources)
+      |> Enum.map(& &1.label)
+    end
+
+    assert candidates.("") == ["author", "text"]
+    assert "title" in candidates.("parent(")
+    refute "text" in candidates.("parent(")
+    assert candidates.("exists(author, ") == ["name"]
+    assert candidates.("exists(author, parent(") == ["author", "text"]
+    assert "title" in candidates.("exists(author, parent(parent(")
+  end
+
+  test "aggregate filters and join filters distinguish their parent scopes" do
+    prefix = """
+    spark 1
+    resource Example.Post do
+        attributes do attribute :title, :string end
+        relationships do has_many :comments, Example.Comment end
+        aggregates do
+    """
+
+    sources = fn ->
+      [
+        """
+        spark 1
+        resource Example.Comment do
+            attributes do attribute :text, :string end
+            relationships do belongs_to :author, Example.Author end
+        end
+        resource Example.Author do
+            attributes do attribute :name, :string end
+        end
+        """
+      ]
+    end
+
+    related = prefix <> "        count :reviewers, comments.author do\n            "
+    unrelated = prefix <> "        count :matching, Example.Author do\n            "
+
+    candidates = fn text ->
+      Completion.items(text, [], %{}, sources) |> Enum.map(& &1.label)
+    end
+
+    assert candidates.(related <> "filter expr(") == ["name"]
+    assert "title" in candidates.(related <> "filter expr(parent(")
+    refute "text" in candidates.(related <> "filter expr(parent(")
+    assert candidates.(related <> "join_filter :comments, expr(") == ["author", "text"]
+
+    assert candidates.(related <> "join_filter [:comments, :author], expr(parent(") == [
+             "author",
+             "text"
+           ]
+
+    assert "title" in candidates.(related <> "join_filter comments.author, expr(parent(parent(")
+    assert candidates.(unrelated <> "filter expr(") == ["name"]
+    assert "title" in candidates.(unrelated <> "filter expr(source(")
+  end
+
+  test "exists uses one parent scope for a multi-hop target" do
+    prefix = """
+    spark 1
+    resource Example.Post do
+        attributes do attribute :title, :string end
+        relationships do has_many :comments, Example.Comment end
+        actions do
+            read :list do
+    """
+
+    sources = fn ->
+      [
+        """
+        spark 1
+        resource Example.Comment do
+            attributes do attribute :text, :string end
+            relationships do belongs_to :author, Example.Author end
+        end
+        resource Example.Author do
+            attributes do attribute :name, :string end
+        end
+        """
+      ]
+    end
+
+    for expr <- [
+          "exists(comments.author, ",
+          "exists([:comments, :author], ",
+          "comments.exists(author, ",
+          "exists(Example.Author, "
+        ] do
+      candidates = fn suffix ->
+        Completion.items(prefix <> "    filter expr(" <> expr <> suffix, [], %{}, sources)
+        |> Enum.map(& &1.label)
+      end
+
+      assert candidates.("") == ["name"]
+      assert "title" in candidates.("parent(")
+      refute "text" in candidates.("parent(")
+    end
   end
 
   test "suggests explicit and inferred domains in resource domain options" do

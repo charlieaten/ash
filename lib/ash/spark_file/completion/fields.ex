@@ -21,7 +21,7 @@ defmodule Ash.SparkFile.Completion.Fields do
             do: {name, node}
 
       extensions = Declarations.completion_extensions(:resource, registered_extensions)
-      fields = follow_path(module, segments, modules, field_schemas(extensions))
+      fields = fields_at([module], segments, modules, field_schemas(extensions))
 
       for name <- fields |> Map.keys() |> Enum.sort(),
           Regex.match?(@field_name, name) and name not in @reserved,
@@ -63,7 +63,31 @@ defmodule Ash.SparkFile.Completion.Fields do
        ) do
     case field_name(name) do
       nil -> :error
-      name -> {:ok, [name | segments]}
+      name -> {:ok, [{:enter, {:path, [name]}} | segments]}
+    end
+  end
+
+  defp expression_scope(
+         [%Node{name: "aggregates"}, %Node{arguments: [_, target | _]} | path],
+         segments
+       ) do
+    case Enum.find(path, &(&1.name == "join_filter")) do
+      %Node{arguments: [join_path | _]} ->
+        case Parser.expression_target(join_path) do
+          {:path, relationships} ->
+            # Each join filter hop contributes its own parent resource.
+            scopes = Enum.map(relationships, &{:enter, {:path, [&1]}})
+            {:ok, scopes ++ segments}
+
+          _ ->
+            :error
+        end
+
+      nil ->
+        case Parser.expression_target(target) do
+          nil -> :error
+          target -> {:ok, [{:enter, target} | segments]}
+        end
     end
   end
 
@@ -73,15 +97,36 @@ defmodule Ash.SparkFile.Completion.Fields do
 
   defp expression_scope(_, segments), do: {:ok, segments}
 
-  defp follow_path(module, [segment | rest], modules, schemas) do
-    case Map.get(fields_for(module, modules, schemas, MapSet.new()), segment) do
+  defp fields_at([_current, parent | ancestors], [:parent | rest], modules, schemas),
+    do: fields_at([parent | ancestors], rest, modules, schemas)
+
+  defp fields_at([_current | _], [:parent | _], _modules, _schemas), do: %{}
+
+  defp fields_at(stack, [{:enter, {:module, target}} | rest], modules, schemas),
+    do: fields_at([target | stack], rest, modules, schemas)
+
+  defp fields_at([current | _] = stack, [{:enter, {:path, path}} | rest], modules, schemas) do
+    case related_module(current, path, modules, schemas) do
       nil -> %{}
-      destination -> follow_path(destination, rest, modules, schemas)
+      destination -> fields_at([destination | stack], rest, modules, schemas)
     end
   end
 
-  defp follow_path(module, [], modules, schemas),
-    do: fields_for(module, modules, schemas, MapSet.new())
+  defp fields_at([current | _], path, modules, schemas) do
+    case related_module(current, path, modules, schemas) do
+      nil -> %{}
+      destination -> fields_for(destination, modules, schemas, MapSet.new())
+    end
+  end
+
+  defp related_module(module, [segment | rest], modules, schemas) do
+    case Map.get(fields_for(module, modules, schemas, MapSet.new()), segment) do
+      nil -> nil
+      destination -> related_module(destination, rest, modules, schemas)
+    end
+  end
+
+  defp related_module(module, [], _modules, _schemas), do: module
 
   defp fields_for(module, modules, schemas, visited) do
     with false <- MapSet.member?(visited, module),
