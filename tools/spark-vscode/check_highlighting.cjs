@@ -186,6 +186,10 @@ async function main() {
   checks++;
   expect(commentLike, "group", "variable.other.property", "meta.relationship.path");
   expect(commentLike, "memberships", "variable.other.property", "meta.relationship.path");
+  expect(commentLike, "has_memberships", "variable.other.property", "meta.block");
+  expect(commentLike, "SparkExamples.Groups.Membership", "support.type", "meta.call");
+  expect(commentLike, "Membership", "support.type", "meta.module.path");
+  expect(commentLike, "group_id", "variable.other.property", "meta.relationship.path");
   const correlatedExists = "expr(comment.bite.exists(group.memberships, user_id == actor.id))";
   expect(correlatedExists, "comment", "variable.other.property", "meta.relationship.path");
   expect(correlatedExists, "bite", "variable.other.property", "meta.relationship.path");

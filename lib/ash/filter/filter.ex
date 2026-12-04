@@ -3332,28 +3332,18 @@ defmodule Ash.Filter do
           {key_refs ++ value_refs, cache}
         end)
 
-      %Ash.Query.Exists{related?: false} ->
-        {[], cache}
+      %Ash.Query.Exists{related?: false, expr: expr} ->
+        exists_parent_refs(expr, [], expand_calculations?, expand_get_path?, cache)
 
       %Ash.Query.Exists{at_path: at_path, path: path, expr: expr} ->
-        parent_refs_inside_of_exists =
-          flat_map(expr, fn
-            %Ash.Query.Parent{expr: expr} ->
-              {refs, _cache} =
-                do_list_refs(expr, true, false, expand_calculations?, expand_get_path?, cache)
-
-              Enum.map(refs, &%{&1 | relationship_path: at_path ++ &1.relationship_path})
-
-            _ ->
-              []
-          end)
-
         {refs, cache} =
           do_list_refs(expr, true, false, expand_calculations?, expand_get_path?, cache)
 
-        {refs
-         |> Enum.map(&%{&1 | relationship_path: at_path ++ path ++ &1.relationship_path})
-         |> Enum.concat(parent_refs_inside_of_exists), cache}
+        {parent_refs, cache} =
+          exists_parent_refs(expr, at_path, expand_calculations?, expand_get_path?, cache)
+
+        {Enum.map(refs, &%{&1 | relationship_path: at_path ++ path ++ &1.relationship_path}) ++
+           parent_refs, cache}
 
       %Call{args: args, relationship_path: relationship_path} ->
         {refs, cache} =
@@ -3406,6 +3396,22 @@ defmodule Ash.Filter do
   # Entries are grouped by a small bucket key and found by comparing the calculation with `===`,
   # instead of hashing it, because an expanded calculation can be large, while references to the
   # same calculation usually share the same term, which compares equal immediately.
+  # Only parent references belong to the outer query when exists targets a resource
+  # directly. The inner resource's own references are resolved by its query.
+  defp exists_parent_refs(expression, at_path, expand_calculations?, expand_get_path?, cache) do
+    expression
+    |> flat_map(fn
+      %Ash.Query.Parent{expr: expr} -> [expr]
+      _ -> []
+    end)
+    |> Enum.flat_map_reduce(cache, fn parent, cache ->
+      {refs, cache} =
+        do_list_refs(parent, true, false, expand_calculations?, expand_get_path?, cache)
+
+      {Enum.map(refs, &%{&1 | relationship_path: at_path ++ &1.relationship_path}), cache}
+    end)
+  end
+
   defp calculation_refs(
          %Ref{attribute: %Calculation{} = calc, resource: resource},
          expand_calculations?,

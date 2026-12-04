@@ -101,6 +101,22 @@ defmodule Ash.SparkFile.CommentLikeTest do
     assert visible_ids(nil) == [ctx.public.id]
   end
 
+  test "exists can query another resource and correlate it with the loaded record", ctx do
+    assert {:ok, liked} = like(ctx.private, ctx.active)
+
+    assert %{has_memberships: true, has_active_membership: true} =
+             Ash.load!(liked, [:has_memberships, :has_active_membership], actor: ctx.active)
+
+    query = Ash.Query.for_read(CommentLike, :by_membership)
+    assert [%{comment_id: comment_id}] = Ash.read!(query, actor: ctx.active)
+    assert comment_id == liked.comment_id
+
+    for actor <- [ctx.inactive, ctx.outsider] do
+      assert %{has_active_membership: false} =
+               Ash.load!(liked, :has_active_membership, actor: actor, authorize?: false)
+    end
+  end
+
   test "only the owner can destroy a like and group membership is checked again", ctx do
     assert {:ok, liked} = like(ctx.private, ctx.active)
 
