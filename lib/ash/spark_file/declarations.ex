@@ -232,6 +232,13 @@ defmodule Ash.SparkFile.Declarations do
   defp value!({:call, "expr", [expression]}, node, bindings),
     do: call(:expr, [Expression.emit(expression, node, bindings)])
 
+  defp value!({:call, name, [left, right]}, node, bindings) when name in ["where", "or_where"] do
+    call(identifier!(node, name), [
+      Expression.emit(left, node, bindings),
+      Expression.emit(right, node, bindings)
+    ])
+  end
+
   defp value!({:call, name, arguments}, node, _bindings) when Literal.is_constructor(name),
     do: Literal.emit!(name, arguments, node)
 

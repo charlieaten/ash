@@ -60,7 +60,7 @@
           "include": "#typed-call"
         },
         {
-          "include": "#calculation-call"
+          "include": "#expression-helper-call"
         },
         {
           "include": "#call"
@@ -97,7 +97,7 @@
           "include": "#typed-call"
         },
         {
-          "include": "#calculation-call"
+          "include": "#expression-helper-call"
         },
         {
           "include": "#call"
@@ -269,7 +269,7 @@
           }
         },
         {
-          "match": "(?:^|(?<=[{;}]))[ \\t]*(?!(?:expr|calc|implementation|date|time|naive_datetime|utc_datetime|decimal|ci_string|duration|regex|struct|bytes)[ \\t]*\\()([a-z_][A-Za-z_0-9]*[?!]?)(?=[ \\t]+(?!:[ \\t]+)[^ \\t;{}#,])",
+          "match": "(?:^|(?<=[{;}]))[ \\t]*(?!(?:expr|calc|where|or_where|implementation|date|time|naive_datetime|utc_datetime|decimal|ci_string|duration|regex|struct|bytes)[ \\t]*\\()([a-z_][A-Za-z_0-9]*[?!]?)(?=[ \\t]+(?!:[ \\t]+)[^ \\t;{}#,])",
           "captures": {
             "1": {
               "name": "variable.parameter.option.ash-spark"
@@ -340,9 +340,9 @@
         }
       ]
     },
-    "calculation-call": {
+    "expression-helper-call": {
       "name": "meta.call.ash-spark",
-      "begin": "\\b(calc)[ \\t]*(\\()",
+      "begin": "\\b(calc|where|or_where)[ \\t]*(\\()",
       "end": "\\)",
       "beginCaptures": {
         "1": {

@@ -31,8 +31,8 @@ defmodule Ash.SparkFile.RelationshipsTest do
 
     Ash.create!(join_resource, %{post_id: post.id, tag_id: apple.id, position: 2})
     Ash.create!(join_resource, %{post_id: post.id, tag_id: zebra.id, position: 1})
-    Ash.create!(join_resource, %{post_id: other_post.id, tag_id: apple.id, position: 1})
-    Ash.create!(join_resource, %{post_id: other_post.id, tag_id: zebra.id, position: 2})
+    Ash.create!(join_resource, %{post_id: other_post.id, tag_id: apple.id, position: 3})
+    Ash.create!(join_resource, %{post_id: other_post.id, tag_id: zebra.id, position: 4})
 
     assert [
              %{first_tags: [%{label: "Zebra"}], top_tag: %{label: "Zebra"}, all_tags: first_all},

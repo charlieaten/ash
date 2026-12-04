@@ -135,6 +135,9 @@ defmodule Ash.SparkFile do
   sort, including relationship references. For example, a read action can use
   `prepare build(sort: [(calc(author.name, type: string), :asc)])`.
 
+  Ash's `where(left, right)` and `or_where(left, right)` helpers also accept
+  expressions directly in a filter declaration.
+
   Expressions follow Ash's operator precedence and support function pipelines
   such as `expr(title |> string_downcase())` and conditional branches such as
   `expr(cond(points >= 10 => "high", true => "low"))`, template calls such

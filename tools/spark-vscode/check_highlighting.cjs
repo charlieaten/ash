@@ -321,6 +321,8 @@ async function main() {
   expect(tags, "post_tags", "variable.other.property", "meta.relationship.path");
   expect(tags, "tag", "variable.other.property", "meta.relationship.path");
   expect(tags, "SparkExamples.OrderedTags.PostTag", "support.type", "meta.block");
+  expect(tags, "where", "support.function.expression", "meta.call");
+  expect(tags, "or_where", "support.function.expression", "meta.call");
   expect(tags, "calc", "support.function.expression", "meta.call");
   expect(tags, "parent", "support.function", "meta.call");
   expect(tags, "position", "variable.other.property", "meta.call");

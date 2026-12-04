@@ -13,7 +13,7 @@ resource SparkExamples.OrderedTags.Post {
             sort [position]
         }
         has_many first_post_tags, SparkExamples.OrderedTags.PostTag {
-            filter expr(position == 1)
+            filter where(position != 2, or_where(position == 1, position in [2, 3]))
         }
         has_many first_tags, SparkExamples.OrderedTags.Tag {
             through first_post_tags.tag
