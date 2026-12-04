@@ -253,6 +253,18 @@ async function main() {
   expect(expressionSort, "calc", "support.function.expression", "meta.call");
   expect(expressionSort, "points", "variable.other.property", "meta.call");
   expect(expressionSort, "type", "variable.parameter.option", "meta.call");
+  const arithmeticSort = "prepare build(sort: [calc(\n # score expression\n max(read, points), type: integer)])";
+  expect(arithmeticSort, "max", "support.function", "meta.expression");
+  expect(arithmeticSort, "read", "variable.other.property", "meta.expression");
+  expect(arithmeticSort, "points", "variable.other.property", "meta.expression");
+  expect(arithmeticSort, "# score expression", "comment.line.number-sign", "meta.expression");
+  expect(arithmeticSort, "integer", "storage.type", "meta.call");
+  expect("sort [calc(score, type: integer, constraints: [min: 0])]", "min",
+    "variable.parameter.option", "meta.list");
+  expect("sort [calc(score)]\nresource App.Next {}", "App.Next", "entity.name.type");
+  expect("sort [calc(type: integer)]\nresource App.Next {}", "App.Next", "entity.name.type");
+  assert.equal(tokenize(arithmeticSort).ruleStack.depth, 1);
+  checks++;
 
   expect(literals, "array", "storage.type", "meta.tuple");
   expect(literals, "tuple", "storage.type", "meta.tuple");

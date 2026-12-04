@@ -112,6 +112,9 @@
           "include": "#ash-expression-call"
         },
         {
+          "include": "#calc-call"
+        },
+        {
           "include": "#expression-helper-call"
         },
         {
@@ -156,6 +159,9 @@
         },
         {
           "include": "#ash-expression-call"
+        },
+        {
+          "include": "#calc-call"
         },
         {
           "include": "#expression-helper-call"
@@ -488,9 +494,36 @@
         }
       ]
     },
+    "calc-call": {
+      "name": "meta.call.ash-spark",
+      "begin": "\\b(calc)[ \\t]*(\\()",
+      "end": "\\)",
+      "beginCaptures": {
+        "1": { "name": "support.function.expression.ash-spark" },
+        "2": { "name": "punctuation.section.call.begin.ash-spark" }
+      },
+      "endCaptures": {
+        "0": { "name": "punctuation.section.call.end.ash-spark" }
+      },
+      "patterns": [
+        {
+          "begin": "\\G(?![ \\t]*(?:[,)]|[a-z_][A-Za-z_0-9]*[?!]?:))",
+          "end": "(?=[,)])",
+          "contentName": "meta.expression.ash-spark",
+          "patterns": [
+            {
+              "include": "#expression"
+            }
+          ]
+        },
+        {
+          "include": "#expression"
+        }
+      ]
+    },
     "expression-helper-call": {
       "name": "meta.call.ash-spark",
-      "begin": "\\b(calc|call)[ \\t]*(\\()",
+      "begin": "\\b(call)[ \\t]*(\\()",
       "end": "\\)",
       "beginCaptures": {
         "1": {
