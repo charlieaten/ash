@@ -33,7 +33,7 @@
       }
     },
     "L:meta.expression.ash-spark - string - comment - constant.other.symbol - variable.parameter.option - meta.relationship.path - meta.module.path - meta.call.binding": {
-      "match": "\\b(?!(?:and|or|not|in|true|false|nil|else|end)(?![A-Za-z_0-9]|[?!](?!=))|cond[ \\t]+do(?![A-Za-z_0-9.?!:]))(?>[a-z_][A-Za-z_0-9]*(?:[?!](?!=))?)(?!\\.|:|[ \\t]*(?:\\(|:(?![A-Za-z_*\\\"])))",
+      "match": "\\b(?!(?:and|or|not|in|true|false|nil|do|else|end)(?![A-Za-z_0-9]|[?!](?!=))|cond[ \\t]*(?:do(?![A-Za-z_0-9.?!:])|#|$))(?>[a-z_][A-Za-z_0-9]*(?:[?!](?!=))?)(?!\\.|:|[ \\t]*(?:\\(|:(?![A-Za-z_*\\\"])))",
       "name": "variable.other.property.ash-spark"
     }
   },
@@ -653,17 +653,77 @@
       ]
     },
     "conditional-expression": {
+      "patterns": [
+        {
+          "include": "#if-expression"
+        },
+        {
+          "include": "#cond-expression"
+        }
+      ]
+    },
+    "if-expression": {
       "name": "meta.conditional.ash-spark",
-      "begin": "(?:\\b(cond)[ \\t]+(do)|(?<=\\))[ \\t]*(do))(?![A-Za-z_0-9.?!:])",
-      "end": "(?<![A-Za-z_0-9.:])(end)(?![A-Za-z_0-9.?!:])|(?=\\))",
+      "begin": "(?<![A-Za-z_0-9.])(if)[ \\t]*(?=\\()",
+      "end": "(?<=\\bend)|(?=(?!\\bdo(?![A-Za-z_0-9.?!:]))[^ \\t#\\r\\n])",
+      "applyEndPatternLast": true,
+      "beginCaptures": {
+        "1": {
+          "name": "support.function.ash-spark"
+        }
+      },
+      "patterns": [
+        {
+          "name": "meta.call.ash-spark",
+          "begin": "\\G\\(",
+          "end": "\\)",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.section.call.begin.ash-spark"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.section.call.end.ash-spark"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#expression"
+            }
+          ]
+        },
+        {
+          "include": "#string-and-comment"
+        },
+        {
+          "include": "#conditional-body"
+        }
+      ]
+    },
+    "cond-expression": {
+      "name": "meta.conditional.ash-spark",
+      "begin": "(?<![A-Za-z_0-9.])(cond)(?=[ \\t]*(?:do(?![A-Za-z_0-9.?!:])|#|$))",
+      "end": "(?<=\\bend)|(?=(?!\\bdo(?![A-Za-z_0-9.?!:]))[^ \\t#\\r\\n])",
       "beginCaptures": {
         "1": {
           "name": "keyword.control.conditional.ash-spark"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#string-and-comment"
         },
-        "2": {
-          "name": "keyword.control.block.begin.ash-spark"
-        },
-        "3": {
+        {
+          "include": "#conditional-body"
+        }
+      ]
+    },
+    "conditional-body": {
+      "begin": "\\bdo(?![A-Za-z_0-9.?!:])",
+      "end": "(?<![A-Za-z_0-9.:])(end)(?![A-Za-z_0-9.?!:])|(?=[)\\]}])",
+      "beginCaptures": {
+        "0": {
           "name": "keyword.control.block.begin.ash-spark"
         }
       },

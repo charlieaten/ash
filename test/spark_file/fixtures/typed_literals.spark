@@ -70,7 +70,8 @@ Path C:\scratch and "quotes".
     end
     calculations do
         calculate total, decimal, expr(balance + decimal("0.20"))
-        calculate on_time, boolean, expr(if(expires >= date("2026-12-01")) do
+        calculate on_time, boolean, expr(if(expires >= date("2026-12-01")) # Continue below.
+        do
             true
         else
             false

@@ -33,7 +33,8 @@ defmodule Ash.SparkFile.ExpressionTest do
               }
           }
           calculations {
-              calculate band, string, expr(cond do
+              calculate band, string, expr(cond # Continue the block on the next line.
+              do
                   ref(:points) >= 10 -> "high"
                   true ->
                       if(points not in [0, 1]) do

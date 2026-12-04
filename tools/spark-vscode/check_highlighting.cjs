@@ -604,6 +604,25 @@ resource App.Next {}`;
   expect(conditional, "score", "variable.other.property", "meta.conditional");
   assert.equal(tokenize(conditional).ruleStack.depth, 1);
   checks++;
+  const wrappedConditional = `expr(cond # branch list follows
+    do
+      true -> if(score > 1) # block follows the condition
+      do
+        score + 1
+      else
+        0
+      end
+    end)
+  resource App.Next do end`;
+  expect(wrappedConditional, "cond", "keyword.control.conditional", "meta.conditional");
+  expect(wrappedConditional, "# block follows the condition", "comment.line.number-sign", "meta.conditional");
+  expect(wrappedConditional, "else", "keyword.control.conditional", "meta.conditional");
+  expect(wrappedConditional, "end", "keyword.control.block.end", "meta.conditional");
+  expect(wrappedConditional, "App.Next", "entity.name.type");
+  expect('expr(if(active?, do: "yes", else: "no"))', "do", "variable.parameter.option", "meta.call");
+  expect("expr(if(active?) do 1)\nresource App.Next do end", "App.Next", "entity.name.type");
+  assert.equal(tokenize(wrappedConditional).ruleStack.depth, 1);
+  checks++;
   expect("code_interface { define no_target, action:\n}\nresource App.Next {}", "App.Next", "entity.name.type");
   expect(interfaces, "namespace", "variable.parameter.option", "meta.block");
   expect('define read_post, action: :"read-post"', ':"read-post"', "variable.function");
