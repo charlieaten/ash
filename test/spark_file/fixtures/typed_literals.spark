@@ -39,6 +39,8 @@ Path C:\scratch and "quotes".
         attribute offset, integer, default: -0x2_F
         attribute magic, binary, default: bytes(0b0, 0xFF, 0o101)
         attribute enabled?, boolean, default: true
+        attribute read, boolean, default: true
+        attribute integer, integer, default: 3
         attribute checkpoints, (array, tuple),
             constraints: [items: [fields: [
                 label: [type: string, allow_nil?: false],
@@ -91,6 +93,7 @@ Path C:\scratch and "quotes".
         calculate message, string, expr("""First line
 Second line""")
         calculate enabled_flag, boolean, expr(enabled?)
+        calculate vocabulary_match, boolean, expr(read and integer == 3)
         calculate labeled, map, expr(%{:"display-name": "Spark", :flag: true})
         calculate context_range, integer, expr(context.context.
             range

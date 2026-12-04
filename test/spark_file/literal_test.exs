@@ -51,6 +51,7 @@ defmodule Ash.SparkFile.LiteralTest do
         :matches_magic,
         :snapshot,
         :enabled_flag,
+        :vocabulary_match,
         :message,
         :labeled,
         :literal_state,
@@ -84,6 +85,7 @@ defmodule Ash.SparkFile.LiteralTest do
     assert record.matches_magic
     assert record.snapshot == {~D[2026-12-04], true, <<0, 255, 65>>}
     assert record.enabled_flag
+    assert record.vocabulary_match
     assert record.notes == "Draft # content\nPath C:\\scratch and \"quotes\".\n"
     assert record.message == "First line\nSecond line"
     assert record.labeled == %{"display-name": "Spark", flag: true}

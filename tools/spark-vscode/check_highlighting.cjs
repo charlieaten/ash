@@ -118,6 +118,13 @@ async function main() {
   expect(fieldReferences, "subtotal", "variable.other.property", "meta.map");
   expect(fieldReferences, "tax", "variable.other.property", "meta.list");
   expect(tags, "position", "variable.other.property", "meta.expression");
+  expect(literals, "read", "variable.other.property", "meta.expression");
+  expect(literals, "integer", "variable.other.property", "meta.expression");
+  expect(literals, "integer", "storage.type", "meta.block");
+  expect('expr(not read or integer in [1, 3] and date != nil)', "not", "keyword.operator", "meta.expression");
+  expect('expr(not read or integer in [1, 3] and date != nil)', "nil", "constant.language", "meta.expression");
+  expect("expr(accepts?(integer: read))", "accepts?", "support.function", "meta.expression");
+  expect("expr(accepts?(integer: read))", "integer", "variable.parameter.option", "meta.expression");
   expect('expr(note == "draft review")', "draft review", "string.quoted.double", "meta.expression");
   expect("expr(price # base price\n  * quantity)", "# base price", "comment.line.number-sign",
     "meta.expression");

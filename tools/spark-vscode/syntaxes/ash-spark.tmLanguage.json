@@ -10,8 +10,8 @@
     }
   ],
   "injections": {
-    "R:meta.expression.ash-spark - string - comment - constant.other.symbol - variable.parameter.option": {
-      "match": "\\b[a-z_][A-Za-z_0-9]*(?:[?!](?!=))?(?![A-Za-z_0-9])",
+    "L:meta.expression.ash-spark - string - comment - constant.other.symbol - variable.parameter.option - meta.relationship.path - meta.module.path - meta.call.binding": {
+      "match": "\\b(?!(?:and|or|not|in|true|false|nil)(?![A-Za-z_0-9]|[?!](?!=)))(?>[a-z_][A-Za-z_0-9]*(?:[?!](?!=))?)(?!\\.|:|[ \\t]*(?:\\(|:(?![A-Za-z_*\\\"])))",
       "name": "variable.other.property.ash-spark"
     }
   },
