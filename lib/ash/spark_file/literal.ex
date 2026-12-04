@@ -13,7 +13,8 @@ defmodule Ash.SparkFile.Literal do
     "naive_datetime" => {NaiveDateTime, :from_iso8601},
     "utc_datetime" => {DateTime, :from_iso8601}
   }
-  @constructors Map.keys(@formats) ++ ["decimal", "ci_string", "duration", "regex", "bytes"]
+  @constructors Map.keys(@formats) ++
+                  ["decimal", "ci_string", "duration", "regex", "bytes", "range"]
 
   defguard is_constructor(name) when name in @constructors
 
@@ -62,6 +63,19 @@ defmodule Ash.SparkFile.Literal do
     end
   end
 
+  defp parse_literal("range", [{:symbol, "empty"}]), do: {:ok, Ash.Range.empty()}
+
+  defp parse_literal("range", [lower, upper | options]) do
+    with {:ok, lower} <- range_bound(lower),
+         {:ok, upper} <- range_bound(upper),
+         {:ok, bounds} <- range_bounds(options) do
+      {:ok, %Ash.Range{lower: lower, upper: upper, bounds: bounds}}
+    end
+  end
+
+  defp parse_literal("range", _),
+    do: {:error, "expected a lower and upper bound or :empty"}
+
   defp parse_literal("ci_string", [{:literal, value}]) when is_binary(value),
     do: {:ok, Ash.CiString.new(value)}
 
@@ -86,6 +100,25 @@ defmodule Ash.SparkFile.Literal do
 
   defp parse_literal("regex", _), do: {:error, "expected a pattern and optional flags as strings"}
   defp parse_literal(_name, _), do: {:error, "expected one literal value"}
+
+  defp range_bound({:literal, value}) when is_integer(value) or is_nil(value), do: {:ok, value}
+
+  defp range_bound({:call, name, arguments})
+       when name in ["date", "naive_datetime", "utc_datetime"],
+       do: parse_literal(name, arguments)
+
+  defp range_bound(_),
+    do: {:error, "expected an integer, date, datetime, or nil bound"}
+
+  @range_bounds %{"[)" => :"[)", "[]" => :"[]", "()" => :"()", "(]" => :"(]"}
+
+  defp range_bounds([]), do: {:ok, :"[)"}
+
+  defp range_bounds([{:option, "bounds", {format, bounds}}])
+       when format in [:literal, :symbol] and is_map_key(@range_bounds, bounds),
+       do: {:ok, Map.fetch!(@range_bounds, bounds)}
+
+  defp range_bounds(_), do: {:error, ~s|invalid bounds, expected "[)", "[]", "()", or "(]"|}
 
   @duration_units %{
     "year" => :year,

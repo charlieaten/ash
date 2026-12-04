@@ -15,6 +15,10 @@ resource SparkExamples.Literals.Entry
     {
         id uuid primary_key
         attribute expires, date, default: date("2026-12-04")
+        attribute valid_dates, range, constraints: [inner_type: date],
+            default: range(date("2026-12-01"), date("2026-12-04"), bounds: "[]")
+        attribute empty_window, range, constraints: [inner_type: integer, allow_empty?: true],
+            default: range(:empty)
         attribute opens_at, time, default: time("08:30:00")
         attribute closes_at, naive_datetime, default: naive_datetime("2026-12-04T17:30:00")
         attribute stamped_at, utc_datetime_usec, default: utc_datetime("2026-12-04T14:05:09.123456+03:00")
@@ -58,6 +62,8 @@ resource SparkExamples.Literals.Entry
             do: true,
             else: false,
         ))
+        calculate within_cutoff, boolean,
+            expr(range_contains(range(nil, date("2026-12-05")), expires))
         calculate external_id, string, expr(extra[
             :"external-id"
         ])

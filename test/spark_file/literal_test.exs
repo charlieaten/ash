@@ -41,6 +41,7 @@ defmodule Ash.SparkFile.LiteralTest do
       |> Ash.load!([
         :total,
         :on_time,
+        :within_cutoff,
         :external_id,
         :canonical_id,
         :rounded,
@@ -62,6 +63,15 @@ defmodule Ash.SparkFile.LiteralTest do
     assert Decimal.equal?(record.balance, Decimal.new("10.10"))
     assert Decimal.equal?(record.total, Decimal.new("10.30"))
     assert record.on_time
+    assert record.within_cutoff
+
+    assert %Ash.Range{
+             lower: ~D[2026-12-01],
+             upper: ~D[2026-12-05],
+             bounds: :"[)"
+           } = record.valid_dates
+
+    assert Ash.Range.empty?(record.empty_window)
     assert record.magic == <<0, 255, 65>>
     assert record.matches_magic
     assert record.enabled_flag
@@ -92,6 +102,26 @@ defmodule Ash.SparkFile.LiteralTest do
       end
 
     assert error.file == "literals.spark"
+    assert error.line == 5
+  end
+
+  test "invalid range bounds report their Spark source" do
+    source = """
+    spark 1
+    resource Example.Range {
+        domain Example
+        attributes {
+            attribute window, range, default: range(1, 10, bounds: "invalid")
+        }
+    }
+    """
+
+    error =
+      assert_raise CompileError, ~r/invalid range literal: invalid bounds/, fn ->
+        Ash.SparkFile.compile!([{"range.spark", source}])
+      end
+
+    assert error.file == "range.spark"
     assert error.line == 5
   end
 

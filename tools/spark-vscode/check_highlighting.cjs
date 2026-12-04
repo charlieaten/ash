@@ -187,6 +187,10 @@ async function main() {
   expect(literals, "array", "storage.type", "meta.tuple");
   expect(literals, "tuple", "storage.type", "meta.tuple");
   expect(literals, "items", "variable.parameter.option", "meta.list");
+  expect(literals, "range", "storage.type", "meta.block");
+  expect(literals, "range", "support.function.type", "meta.call");
+  expect(literals, "bounds", "variable.parameter.option", "meta.call");
+  expect(literals, ":empty", "constant.other.symbol", "meta.call");
   expect(literals, "bytes", "support.function.type", "meta.call");
   expect("expr(bytes(0, 255, 65))", "255", "constant.numeric", "meta.call");
   expect("attributes { attribute encoded, binary, default:\n  bytes (255)\n}",
