@@ -141,6 +141,140 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
     end
   end
 
+  if System.get_env("SPARK_EDITOR_MODULES") do
+    @tag :tmp_dir
+    test "the installed TextMate engine highlights core DSL samples", %{tmp_dir: tmp_dir} do
+      path = Path.join(tmp_dir, "schema_probes.json")
+      File.write!(path, Jason.encode!(editor_probes()))
+      script = Path.expand("../../tools/spark-vscode/check_highlighting.cjs", __DIR__)
+
+      {output, status} = System.cmd("node", [script, "--schema", path], stderr_to_stdout: true)
+      assert status == 0, output
+    end
+
+    defp editor_probes do
+      sections_and_entities =
+        Enum.flat_map(@schemas, fn {scope, extension} ->
+          section_probes(extension.sections(), scope, extension, []) ++
+            Enum.flat_map(extension.dsl_patches(), fn
+              %Spark.Dsl.Patch.AddEntity{section_path: [:reactor], entity: entity} ->
+                entity_probes([entity], scope, extension, [])
+
+              _ ->
+                []
+            end)
+        end)
+
+      aliases =
+        for name <- [:array | Keyword.keys(Ash.Type.Registry.builtin_short_names())] do
+          type = if name == :array, do: "(array, string)", else: name
+
+          probe(
+            "type #{name}",
+            "resource",
+            ["attributes"],
+            "attribute sample_field, #{type}",
+            name,
+            [
+              "storage.type"
+            ]
+          )
+        end
+
+      Enum.uniq(sections_and_entities ++ aliases)
+    end
+
+    defp section_probes(sections, scope, extension, ancestors) do
+      Enum.flat_map(sections, fn section ->
+        {headers, ancestors} =
+          if section.top_level? do
+            {[], ancestors}
+          else
+            name = section.name
+
+            header =
+              probe(
+                "#{inspect(extension)} section #{name}",
+                scope,
+                ancestors,
+                "#{name} {}",
+                name,
+                [
+                  "keyword.control.section"
+                ]
+              )
+
+            {[header], [to_string(name) | ancestors]}
+          end
+
+        headers ++
+          entity_probes(section.entities, scope, extension, ancestors) ++
+          section_probes(section.sections, scope, extension, ancestors)
+      end)
+    end
+
+    defp entity_probes(entities, scope, extension, ancestors) do
+      Enum.flat_map(entities, fn entity ->
+        args = Enum.map(entity.args, fn _ -> ":sample" end)
+        label = "#{inspect(extension)} #{entity.name}"
+        head = Enum.join([entity.name, Enum.join(args, ", ")], " ") |> String.trim_trailing()
+
+        names =
+          case Enum.map(entity.args, &argument_name/1) do
+            [:name | _] ->
+              named_args = Enum.join(["example_name" | Enum.drop(args, 1)], ", ")
+
+              [
+                probe(
+                  "#{label} name",
+                  scope,
+                  ancestors,
+                  "#{entity.name} #{named_args}",
+                  :example_name,
+                  [
+                    "entity.name.function",
+                    "variable.other.property"
+                  ]
+                )
+              ]
+
+            _ ->
+              []
+          end
+
+        options =
+          for {key, _} <- entity_option_schema(entity), separator <- [":", " : "] do
+            options = Enum.join(args ++ ["#{key}#{separator}:sample"], ", ")
+
+            probe("#{label} option #{key}", scope, ancestors, "#{entity.name} #{options}", key, [
+              "variable.parameter.option"
+            ])
+          end
+
+        names ++
+          options ++
+          Enum.flat_map(entity.entities, fn {_key, children} ->
+            entity_probes(children, scope, extension, [head | ancestors])
+          end)
+      end)
+    end
+
+    defp probe(label, scope, ancestors, declaration, token, scopes) do
+      declaration =
+        Enum.reduce(ancestors, declaration, fn header, child ->
+          "#{header} {\n  #{child}\n}"
+        end)
+
+      %{
+        label: label,
+        source: "#{scope} Surface {\n  #{declaration}\n}",
+        line: length(ancestors) + 1,
+        text: to_string(token),
+        scopes: Enum.map(scopes, &(&1 <> ".ash-spark"))
+      }
+    end
+  end
+
   defp section_entities(sections) do
     Enum.flat_map(sections, fn section ->
       entity_tree(section.entities) ++ section_entities(section.sections)

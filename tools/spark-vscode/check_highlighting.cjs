@@ -2,8 +2,10 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 
+const schemaMode = process.argv[2] === "--schema";
+const schemaFile = schemaMode ? process.argv[3] : undefined;
 const candidates = [
-  process.argv[2],
+  schemaMode ? undefined : process.argv[2],
   process.env.SPARK_EDITOR_MODULES,
   "/Applications/Cursor.app/Contents/Resources/app/node_modules",
   "/Applications/Visual Studio Code.app/Contents/Resources/app/node_modules",
@@ -16,6 +18,7 @@ const modules = candidates.map(directory => path.resolve(directory)).find(direct
 );
 
 async function main() {
+  if (schemaMode && !schemaFile) throw new Error("--schema requires a probe file.");
   if (!modules) throw new Error("Pass the editor's resources/app/node_modules directory or set SPARK_EDITOR_MODULES.");
 
   const { Registry } = require(path.join(modules, "vscode-textmate"));
@@ -66,11 +69,12 @@ async function main() {
 
   function tokenize(source) {
     let ruleStack;
-    const tokens = source.split(/\r\n|\n|\r/).flatMap(line => {
+    const tokens = source.split(/\r\n|\n|\r/).flatMap((line, lineIndex) => {
       const result = grammar.tokenizeLine(line, ruleStack);
       ruleStack = result.ruleStack;
       return result.tokens.map(token => ({
         text: line.slice(token.startIndex, token.endIndex),
+        line: lineIndex,
         scopes: token.scopes,
       }));
     });
@@ -606,6 +610,25 @@ resource App.Next {}`;
   ]) {
     assert.equal(tokenize(fixture).ruleStack.depth, 1, "Expected fixture to finish at the root scope");
     checks++;
+  }
+
+  if (schemaFile) {
+    const probes = JSON.parse(fs.readFileSync(schemaFile, "utf8"));
+    const failures = [];
+    for (const {label, source, line, text, scopes} of probes) {
+      const {tokens, ruleStack} = tokenize(source);
+      const matches = tokens.some(token =>
+        token.line === line && token.text === text && scopes.includes(token.scopes.at(-1))
+      );
+      if (!matches) {
+        const declaration = source.split("\n")[line].trim();
+        failures.push(`${label}: expected ${JSON.stringify(text)} in ${scopes.join(" or ")} for ${declaration}`);
+      } else if (ruleStack.depth !== 1) {
+        failures.push(`${label}: did not return to the root scope`);
+      }
+    }
+    assert.equal(failures.length, 0, failures.join("\n"));
+    checks += probes.length;
   }
 
   console.log(`Spark syntax highlighting passed (${checks} scope checks).`);

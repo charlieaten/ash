@@ -42,3 +42,13 @@ run `node check_highlighting.cjs` from this directory. If your editor is
 installed elsewhere, pass its
 `resources/app/node_modules` directory as the first argument or set
 `SPARK_EDITOR_MODULES` to that path.
+
+Set `SPARK_EDITOR_MODULES` and run the schema test from the Ash checkout to
+test the actual editor scopes for generated core DSL samples. The samples
+include sections, named entities, inline options, and type aliases. Nested
+declarations appear inside their parent sections or entities.
+
+```sh
+SPARK_EDITOR_MODULES="/Applications/Cursor.app/Contents/Resources/app/node_modules" \
+  mix test test/spark_file/schema_coverage_test.exs
+```
