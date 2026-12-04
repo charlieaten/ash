@@ -825,6 +825,12 @@ defmodule Ash.SparkFile do
 
           {{:relationships, meta, [[do: {:__block__, block_meta, entities}]]}, dependencies}
 
+        {option, value}, dependencies when option in [:default, :update_default] ->
+          {default_references(value), dependencies}
+
+        {option, _, [value]}, dependencies when option in [:default, :update_default] ->
+          {default_references(value), dependencies}
+
         node, dependencies ->
           if MapSet.member?(names, node),
             do: {node, MapSet.put(dependencies, node)},
@@ -833,6 +839,21 @@ defmodule Ash.SparkFile do
 
     dependencies
   end
+
+  # Module names can be stored as data in defaults. Struct construction and
+  # other calls can still need a compiled module while expanding the DSL.
+  defp default_references({:%, _, [module, fields]}), do: [module | default_references(fields)]
+
+  defp default_references({kind, _, entries}) when kind in [:{}, :%{}],
+    do: default_references(entries)
+
+  defp default_references({left, right}), do: default_references([left, right])
+
+  defp default_references(values) when is_list(values),
+    do: Enum.flat_map(values, &default_references/1)
+
+  defp default_references(call) when is_tuple(call), do: [call]
+  defp default_references(_value), do: []
 
   defp emit_in_dependency_order([], _compiled, _kind), do: []
 

@@ -124,6 +124,51 @@ defmodule Ash.SparkFile.TypesTest do
              Ash.create(article, %{wrapper: %{summary: %{title: "Spark"}}})
   end
 
+  test "module names in defaults are values, while default structs still order modules" do
+    source = """
+    spark 1
+    resource SparkExamples.DefaultDependencies.Entry do
+        storage embedded
+        attributes do
+            attribute :metadata, :map, default: %{
+                owner: SparkExamples.DefaultDependencies.Entry,
+                snapshot: %SparkExamples.DefaultDependencies.Snapshot{label: "cached"}
+            }
+        end
+    end
+
+    resource SparkExamples.DefaultDependencies.Snapshot do
+        storage embedded
+        attributes do
+            attribute :label, :string
+            attribute :owner, :atom do
+                default SparkExamples.DefaultDependencies.Entry
+            end
+        end
+    end
+    """
+
+    modules =
+      [{"module_defaults.spark", source}]
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string("generated_module_defaults.ex")
+
+    on_exit(fn ->
+      Enum.each(modules, fn {module, _binary} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    entry = SparkExamples.DefaultDependencies.Entry
+    snapshot = SparkExamples.DefaultDependencies.Snapshot
+
+    assert %{metadata: %{owner: ^entry, snapshot: %{__struct__: ^snapshot, label: "cached"}}} =
+             Ash.create!(entry)
+
+    assert %{owner: ^entry} = Ash.create!(snapshot)
+  end
+
   test "a nonembedded data layer option still requires a domain declaration" do
     source = """
     spark 1
