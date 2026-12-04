@@ -43,5 +43,6 @@ shell.nix
 !/.vscode/
 /.vscode/*
 !/.vscode/tasks.json
+!/.vscode/launch.json
 .elixir-tools
 .claude

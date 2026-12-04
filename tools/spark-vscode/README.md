@@ -4,7 +4,16 @@ This local, declarative extension highlights `.spark` files and supplies comment
 toggling, bracket matching, auto-closing pairs, and indentation for `do … end` blocks. It contains no executable
 extension code.
 
-Open the Ash checkout in VS Code or Cursor. In **Tasks: Run Task**, choose
+## Preview from the checkout
+
+Open the Ash checkout in VS Code or Cursor and select **Ash Spark: Preview
+syntax highlighting** in **Run and Debug**. The Extension Development Host
+loads the grammar from this checkout and opens the CommentLike example.
+This preview works before installing a VSIX.
+
+## Package and install
+
+In **Tasks: Run Task**, choose
 **Ash Spark: Package and install syntax highlighting**, then select your editor.
 You can also open `ash-spark.code-workspace` to use the same tasks.
 Use **Ash Spark: Package syntax highlighting** to generate the local VSIX alone.

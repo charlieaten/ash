@@ -1,0 +1,15 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Ash Spark: Preview syntax highlighting",
+      "type": "extensionHost",
+      "request": "launch",
+      "args": [
+        "--extensionDevelopmentPath=${workspaceFolder}/tools/spark-vscode",
+        "${workspaceFolder}",
+        "${workspaceFolder}/test/spark_file/fixtures/comment_like.spark"
+      ]
+    }
+  ]
+}
