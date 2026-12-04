@@ -62,10 +62,11 @@ defmodule Ash.SparkFile do
   on the next line after a comma. A block's opening brace can follow its
   declaration on a new line. Ash validates the
   generated configuration and provides its usual defaults. Resources and domains
-  support `use_options`. Embedded resources can use `storage embedded`
-  without a domain. Typed structs, signal modules, and Reactors have top-level
-  declarations with the same schema-driven syntax. Reactors can compose another
-  Reactor declared later in the same batch of Spark files.
+  support `use_options`. Embedded resources can omit the domain with
+  `storage embedded` or `use_options { data_layer embedded }`. Typed structs,
+  signal modules, and Reactors have top-level declarations with the same
+  schema-driven syntax. Reactors can compose another Reactor declared later in
+  the same batch of Spark files.
 
   Declarative Ash types can also be named and reused by multiple resources:
 
@@ -208,10 +209,11 @@ defmodule Ash.SparkFile do
 
     reject_duplicates!(declarations, &declaration_module!/1, "module")
     {ash_modules, other} = Enum.split_with(declarations, &(&1.name in ["resource", "domain"]))
-    {resources, domains} = Enum.split_with(ash_modules, &(&1.name == "resource"))
+    {resource_nodes, domains} = Enum.split_with(ash_modules, &(&1.name == "resource"))
+    resources = Enum.map(resource_nodes, &emit_resource(&1, config))
 
     memberships =
-      for resource <- resources, {domain, :generated} <- [domain_for!(resource)] do
+      for %{node: resource, domain: {domain, :generated}} <- resources do
         {domain, declaration_module!(resource)}
       end
       |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
@@ -232,21 +234,19 @@ defmodule Ash.SparkFile do
 
     {reactors, supporting} = Enum.split_with(other, &(&1.name == "reactor"))
 
-    {embedded, persisted} =
-      resources
-      |> Enum.map(&{&1, emit_resource(&1, config)})
-      |> Enum.split_with(fn {_node, form} -> embedded_resource?(form) end)
+    {embedded, persisted} = Enum.split_with(resources, & &1.embedded?)
 
     early_modules =
       Enum.map(types, &{&1, emit_named_type(&1, bindings)}) ++
         Enum.map(early_fragments, &{&1, emit_fragment(&1, bindings)}) ++
-        Enum.map(supporting, &{&1, emit_other(&1, bindings)}) ++ embedded
+        Enum.map(supporting, &{&1, emit_other(&1, bindings)}) ++
+        Enum.map(embedded, &{&1.node, &1.form})
 
     reactor_modules = Enum.map(reactors, &{&1, emit_other(&1, bindings)})
 
     modules =
       order_modules(early_modules, &compile_dependencies/2, :types) ++
-        Enum.map(persisted, &elem(&1, 1)) ++
+        Enum.map(persisted, & &1.form) ++
         Enum.map(domain_fragments, &emit_fragment(&1, bindings)) ++
         Enum.map(Enum.sort(domain_names), fn name ->
           emit_domain(
@@ -317,7 +317,7 @@ defmodule Ash.SparkFile do
         "expected a resource, domain, enum, new_type, typed_struct, signals, reactor, or fragment block"
       )
 
-  defp domain_for!(resource) do
+  defp domain_for!(resource, embedded?) do
     case Enum.find(resource.children, &(&1.name == "domain")) do
       %Node{arguments: ["none"], children: nil} ->
         {nil, :external}
@@ -331,15 +331,11 @@ defmodule Ash.SparkFile do
       %Node{} = node ->
         error!(node, "expected 'domain ModuleName' or 'domain ModuleName external'")
 
+      nil when embedded? ->
+        {nil, :external}
+
       nil ->
-        if Enum.any?(
-             resource.children,
-             &match?(%Node{name: "storage", arguments: ["embedded"], children: nil}, &1)
-           ) do
-          {nil, :external}
-        else
-          error!(resource, "resource must declare its domain with 'domain ModuleName'")
-        end
+        error!(resource, "resource must declare its domain with 'domain ModuleName'")
     end
   end
 
@@ -357,11 +353,6 @@ defmodule Ash.SparkFile do
     do: emit_other(node, bindings)
 
   defp emit_named_type(node, bindings), do: emit_type(node, bindings)
-
-  defp embedded_resource?(
-         {:defmodule, _, [_, [do: {:__block__, _, [{:use, _, [Ash.Resource, options]} | _]}]]}
-       ),
-       do: options[:data_layer] == :embedded
 
   defp order_modules(modules, dependencies_for, kind) do
     names = MapSet.new(modules, fn {node, _form} -> declaration_module!(node) end)
@@ -482,10 +473,12 @@ defmodule Ash.SparkFile do
     storage = storage_options(resource)
     {options, body, extensions} = emit_sections(:resource, nodes, config, storage)
 
-    {domain, _origin} = domain_for!(resource)
+    embedded? = options[:data_layer] == :embedded
+    {domain, _origin} = domain_info = domain_for!(resource, embedded?)
     resource_use = use(Ash.Resource, Keyword.put(options, :domain, domain), extensions)
+    form = block(:defmodule, [declaration_module!(resource)], [resource_use | body])
 
-    block(:defmodule, [declaration_module!(resource)], [resource_use | body])
+    %{node: resource, form: form, domain: domain_info, embedded?: embedded?}
   end
 
   defp storage_options(resource) do

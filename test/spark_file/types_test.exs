@@ -120,12 +120,31 @@ defmodule Ash.SparkFile.TypesTest do
     summary = SparkExamples.Composed.Summary
 
     assert Ash.Resource.Info.embedded?(summary)
+    assert Ash.Resource.Info.domain(summary) == nil
+    assert Ash.Domain.Info.resources(SparkExamples.Composed) == [article]
 
     assert {:error, %Ash.Error.Invalid{}} =
              Ash.create(article, %{wrapper: %{summary: %{title: "X"}}})
 
     assert {:ok, %{wrapper: %{summary: %{__struct__: ^summary, title: "Spark"}}}} =
              Ash.create(article, %{wrapper: %{summary: %{title: "Spark"}}})
+  end
+
+  test "a nonembedded data layer option still requires a domain declaration" do
+    source = """
+    spark 1
+    resource Example.WithoutDomain {
+        use_options { data_layer Ash.DataLayer.Ets }
+    }
+    """
+
+    error =
+      assert_raise CompileError, ~r/resource must declare its domain/, fn ->
+        Ash.SparkFile.compile!([{"missing_domain.spark", source}])
+      end
+
+    assert error.file == "missing_domain.spark"
+    assert error.line == 2
   end
 
   test "lazy initialization allows a declarative recursive union" do

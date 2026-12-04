@@ -19,8 +19,10 @@ resource SparkExamples.Composed.Article {
 }
 
 resource SparkExamples.Composed.Summary {
-    storage embedded
-    use_options { fragments [SparkExamples.Composed.SummaryFields] }
+    use_options {
+        data_layer embedded
+        fragments [SparkExamples.Composed.SummaryFields]
+    }
 }
 
 fragment SparkExamples.Composed.SummaryFields for resource {

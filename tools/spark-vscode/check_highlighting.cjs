@@ -213,7 +213,13 @@ async function main() {
   expect(literals, "# Keep the decimal type on its own line.", "comment.line.number-sign");
 
   expect(embeddedTypes, "typed_struct", "keyword.control.section", "meta.block");
+  expect(embeddedTypes, "data_layer", "variable.parameter.option", "meta.block");
   expect(embeddedTypes, "embedded", "constant.language", "meta.block");
+  expect("resource App.Summary { storage embedded }", "embedded", "constant.language", "meta.block");
+  expect("resource App.Summary { use_options { data_layer :embedded } }",
+    ":embedded", "constant.language", "meta.block");
+  expect("resource App.Post { use_options { data_layer Ash.DataLayer.Ets } }",
+    "Ash.DataLayer.Ets", "support.type", "meta.block");
   expect(embeddedTypes, "ets", "constant.language", "meta.block");
   expect(embeddedTypes, "SparkExamples.Composed.Summary", "entity.name.type");
   expect(embeddedTypes, "SparkExamples.Composed.Summary", "support.type");
