@@ -88,6 +88,7 @@ async function main() {
     checks++;
   }
 
+  expect(graphql, "dsl", "keyword.control.section", "meta.block");
   expect(graphql, "queries", "keyword.control.section", "meta.block");
   expect(graphql, "mutations", "keyword.control.section", "meta.block");
   expect(graphql, "post_by_id", "entity.name.function", "meta.block");

@@ -682,24 +682,30 @@ defmodule Ash.SparkFile do
 
   defp prepare_sections(scope, nodes, config, options) do
     sections = config.sections
+
+    nodes =
+      if Map.has_key?(sections, {scope, "dsl"}), do: nodes, else: unwrap_dsl!(nodes)
+
     {custom, declarations} = Enum.split_with(nodes, &is_map_key(sections, {scope, &1.name}))
     reject_duplicates!(custom, & &1.name, "#{scope} section")
-    reject_duplicates!(Enum.filter(declarations, &(&1.name == "dsl")), & &1.name, "DSL block")
-
-    declarations =
-      Enum.flat_map(declarations, fn
-        %Node{name: "dsl", arguments: [], children: children} when is_list(children) ->
-          children
-
-        %Node{name: "dsl"} = node ->
-          error!(node, "expected a dsl block")
-
-        node ->
-          [node]
-      end)
 
     {declarations, options} = Declarations.prepare(scope, declarations, config.bindings, options)
     {scope, options, declarations, custom}
+  end
+
+  defp unwrap_dsl!(nodes) do
+    reject_duplicates!(Enum.filter(nodes, &(&1.name == "dsl")), & &1.name, "DSL block")
+
+    Enum.flat_map(nodes, fn
+      %Node{name: "dsl", arguments: [], children: children} when is_list(children) ->
+        children
+
+      %Node{name: "dsl"} = node ->
+        error!(node, "expected a dsl block")
+
+      node ->
+        [node]
+    end)
   end
 
   defp emit_prepared_sections({scope, options, declarations, custom}, config) do

@@ -16,13 +16,15 @@ resource SparkExamples.GraphQL.Post {
         attribute title, string, public?: true, allow_nil?: false
     }
     actions { defaults [read, create: [title]] }
-    graphql {
-        type Post
-        queries {
-            list posts, read, description: "List all posts"
-        }
-        mutations {
-            create publish_post, create
+    dsl {
+        graphql {
+            type Post
+            queries {
+                list posts, read, description: "List all posts"
+            }
+            mutations {
+                create publish_post, create
+            }
         }
     }
 }

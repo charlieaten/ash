@@ -102,7 +102,7 @@ defmodule Ash.SparkFileTest do
     source = """
     spark 1
     domain Ash.SparkFileTest.Search {
-        search { index title }
+        dsl { search { index title } }
     }
     """
 
@@ -115,6 +115,28 @@ defmodule Ash.SparkFileTest do
     on_exit(fn -> unload_modules(modules) end)
 
     assert Spark.Dsl.Extension.get_opt(Ash.SparkFileTest.Search, [:search], :index) == :title
+  end
+
+  test "duplicate extension sections are rejected across the DSL wrapper" do
+    source = """
+    spark 1
+    domain Ash.SparkFileTest.Search {
+        search { index title }
+        dsl {
+            search { index body }
+        }
+    }
+    """
+
+    sections = %{{:domain, "search"} => {__MODULE__, :search_section}}
+
+    error =
+      assert_raise CompileError, ~r/duplicate domain section "search"/, fn ->
+        SparkFile.compile!([{"duplicates.spark", source}], sections: sections)
+      end
+
+    assert error.file == "duplicates.spark"
+    assert error.line == 5
   end
 
   test "an unknown section reports the originating Spark file and line" do
