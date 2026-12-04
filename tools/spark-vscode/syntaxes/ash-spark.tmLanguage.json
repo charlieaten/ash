@@ -181,6 +181,14 @@
           }
         },
         {
+          "match": "(?:^|(?<=[{;}]))[ \\t]*(policy|bypass)(?=[ \\t]*(?:\\{|#|$)|[ \\t]+[^ \\t;{}#])",
+          "captures": {
+            "1": {
+              "name": "keyword.control.ash-spark"
+            }
+          }
+        },
+        {
           "match": "\\b([a-z_][A-Za-z_0-9]*[?!]?)(?=[ \\t]*\\{)",
           "captures": {
             "1": {
@@ -189,7 +197,7 @@
           }
         },
         {
-          "match": "(?:^|(?<=[{;}]))[ \\t]*(spark|resource|domain|reactor|fragment|enum|new_type|storage|change|validate|prepare|policy|bypass|policy_group|field_policy|field_policy_bypass|authorize_if|authorize_unless|forbid_if|forbid_unless)(?=[ \\t]+[^ \\t;{}#])",
+          "match": "(?:^|(?<=[{;}]))[ \\t]*(spark|resource|domain|reactor|fragment|enum|new_type|storage|change|validate|prepare|policy_group|field_policy|field_policy_bypass|authorize_if|authorize_unless|forbid_if|forbid_unless)(?=[ \\t]+[^ \\t;{}#])",
           "captures": {
             "1": {
               "name": "keyword.control.ash-spark"

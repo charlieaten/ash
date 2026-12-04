@@ -43,6 +43,8 @@ async function main() {
 
   const reactor = fs.readFileSync(path.join(fixtures, "reactor_composition.spark"), "utf8");
 
+  const policyFields = fs.readFileSync(path.join(fixtures, "policy_fields.spark"), "utf8");
+
   let checks = 0;
 
   function tokenize(source) {
@@ -262,7 +264,14 @@ async function main() {
   expect(reactor, "input", "support.function", "meta.call");
   expect(reactor, "result", "support.function", "meta.call");
 
-  for (const fixture of [commentLike, literals, embeddedTypes, temporal, reactor]) {
+  expect(policyFields, "bypass", "keyword.control", "meta.block");
+  expect("policies { policy { authorize_if always() } }", "policy", "keyword.control", "meta.block");
+  expect("policies {\n policy # no condition\n { authorize_if always() }\n}", "policy", "keyword.control", "meta.block");
+  expect(policyFields, "policy_group", "keyword.control", "meta.block");
+  expect(policyFields, "field_policy_bypass", "keyword.control", "meta.block");
+  expect(policyFields, "actor_attribute_equals", "support.function", "meta.call");
+
+  for (const fixture of [commentLike, literals, embeddedTypes, temporal, reactor, policyFields]) {
     assert.equal(tokenize(fixture).ruleStack.depth, 1, "Expected fixture to finish at the root scope");
     checks++;
   }

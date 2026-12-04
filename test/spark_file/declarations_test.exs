@@ -87,51 +87,10 @@ defmodule Ash.SparkFile.DeclarationsTest do
   end
 
   test "native Ash forms and Spark shorthands can share one resource" do
-    source = """
-    spark 1
-    domain SparkExamples.Declarations.Native {
-        execution { timeout 5000 }
-        resources {
-            resource SparkExamples.Declarations.Native.Post {
-                define publish, action: publish
-            }
-        }
-    }
-    resource SparkExamples.Declarations.Native.Post {
-        domain SparkExamples.Declarations.Native
-        storage ets
-        attributes {
-            id uuid primary_key
-            attribute title, string, public?: true, allow_nil?: false
-            attribute status, string, default: "draft"
-            attribute secret, string, public?: true, default: "internal"
-        }
-        actions {
-            create publish accepts [title] {
-                primary
-                validate present(title)
-                change implementation("posts:stamp")
-            }
-            read list {
-                primary? true
-                pagination { offset? true }
-            }
-        }
-        policies {
-            policy always() { authorize_if always() }
-        }
-        field_policies {
-            field_policy :* { authorize_if always() }
-            field_policy secret { forbid_if always() }
-        }
-        calculations {
-            calculate published, boolean, expr(status == "published")
-        }
-    }
-    """
+    fixture = Path.join([__DIR__, "fixtures", "policy_fields.spark"])
 
     modules =
-      [{"native.spark", source}]
+      [{fixture, File.read!(fixture)}]
       |> Ash.SparkFile.compile!(bindings: %{"posts:stamp" => Stamp})
       |> Code.compile_string("generated_native.ex")
 
@@ -151,6 +110,9 @@ defmodule Ash.SparkFile.DeclarationsTest do
 
     assert %Ash.Page.Offset{results: [%{title: "Native", secret: %Ash.ForbiddenField{}}]} =
              Ash.read!(query, page: [limit: 1], authorize?: true)
+
+    assert %Ash.Page.Offset{results: [%{title: "Native", secret: "internal"}]} =
+             Ash.read!(query, page: [limit: 1], authorize?: true, actor: %{role: :moderator})
 
     assert %Ash.Resource.Actions.Read{pagination: %{offset?: true}} =
              Ash.Resource.Info.action(resource, :list)

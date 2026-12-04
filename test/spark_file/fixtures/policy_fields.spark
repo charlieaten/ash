@@ -1,0 +1,47 @@
+spark 1
+domain SparkExamples.Declarations.Native {
+    execution { timeout 5000 }
+    resources {
+        resource SparkExamples.Declarations.Native.Post {
+            define publish, action: publish
+        }
+    }
+}
+resource SparkExamples.Declarations.Native.Post {
+    domain SparkExamples.Declarations.Native
+    storage ets
+    attributes {
+        id uuid primary_key
+        attribute title, string, public?: true, allow_nil?: false
+        attribute status, string, default: "draft"
+        attribute secret, string, public?: true, default: "internal"
+    }
+    actions {
+        create publish accepts [title] {
+            primary
+            validate present(title)
+            change implementation("posts:stamp")
+        }
+        read list {
+            primary? true
+            pagination { offset? true }
+        }
+    }
+    policies {
+        bypass { authorize_if actor_attribute_equals(role, :moderator) }
+        policy_group action_type(read) {
+            policy { authorize_if always() }
+        }
+        policy action_type(create) { authorize_if always() }
+    }
+    field_policies {
+        field_policy_bypass [secret], actor_attribute_equals(role, :moderator) {
+            authorize_if always()
+        }
+        field_policy :* { authorize_if always() }
+        field_policy secret { forbid_if always() }
+    }
+    calculations {
+        calculate published, boolean, expr(status == "published")
+    }
+}
