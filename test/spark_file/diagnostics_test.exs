@@ -102,6 +102,32 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            ] = Diagnostics.check([{"inline.spark", source}])
   end
 
+  test "unknown inline options on sections retain the key ranges" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.InlineSection do
+      domain SparkDiagnostics
+      storage ets
+      ets privte?: true, privatte?: false
+    end
+    """
+
+    assert [
+             %{
+               line: 5,
+               column: 6,
+               end_column: 13,
+               message: "Unknown option 'privte?' on the 'ets' section"
+             },
+             %{
+               line: 5,
+               column: 21,
+               end_column: 30,
+               message: "Unknown option 'privatte?' on the 'ets' section"
+             }
+           ] = Diagnostics.check([{"section.spark", source}])
+  end
+
   test "native Ash errors point back to the affected Spark entry" do
     source = """
     spark 1

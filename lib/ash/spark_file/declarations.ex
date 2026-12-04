@@ -61,6 +61,13 @@ defmodule Ash.SparkFile.Declarations do
         enable_section!(scope, host, options, available, inherited, declaration)
       end)
 
+    section_schemas =
+      scope
+      |> enabled_extensions(host, options, inherited)
+      |> Enum.flat_map(& &1.sections())
+      |> Enum.reject(& &1.top_level?)
+
+    sections = normalize_section_options(sections, section_schemas)
     options = enable_patches!(scope, host, options, available, inherited, sections)
 
     body = Enum.map(sections, &emit_node(&1, config.bindings))
@@ -78,6 +85,55 @@ defmodule Ash.SparkFile.Declarations do
       end
 
     {options, body}
+  end
+
+  # Spark section macros receive a block. Emit their inline options as the
+  # same setters as block options while keeping the original key locations.
+  defp normalize_section_options(nodes, schemas) do
+    Enum.map(nodes, fn node ->
+      case Enum.filter(schemas, &(Atom.to_string(&1.name) == node.name)) do
+        [] ->
+          node
+
+        matching ->
+          node = inline_section_options(node)
+          nested = Enum.flat_map(matching, & &1.sections)
+
+          if is_list(node.children) && nested != [],
+            do: %{node | children: normalize_section_options(node.children, nested)},
+            else: node
+      end
+    end)
+  end
+
+  defp inline_section_options(%Node{arguments: []} = node), do: node
+
+  defp inline_section_options(%Node{} = node) do
+    if Enum.all?(node.arguments, fn
+         {:option, key, _} -> option_key(key) != "do"
+         _ -> false
+       end) do
+      extra =
+        node.arguments
+        |> Enum.with_index()
+        |> Enum.map(fn {{:option, key, value}, index} ->
+          {_, line, column, end_column} =
+            Enum.at(node.option_locations, index, {key, node.line, nil, nil})
+
+          %Node{
+            name: option_key(key),
+            arguments: [value],
+            file: node.file,
+            line: line,
+            column: column,
+            end_column: end_column
+          }
+        end)
+
+      %{node | arguments: [], children: extra ++ (node.children || [])}
+    else
+      node
+    end
   end
 
   defp section_diagnostics(host, extensions, nodes) do
@@ -110,19 +166,25 @@ defmodule Ash.SparkFile.Declarations do
           section.entities ++ patched_entities(extensions, section, path)
         end)
 
-      Enum.flat_map(children, fn node ->
-        case Enum.filter(entities, &(Atom.to_string(&1.name) == node.name)) do
-          [] ->
-            if MapSet.member?(imports, node.name) ||
-                 Enum.any?(candidates, &section_member?(&1, node.name)) do
-              []
-            else
-              [unknown_declaration(node, List.last(path), "section")]
-            end
+      Enum.flat_map(children, fn
+        %Node{column: column} = option when is_integer(column) ->
+          if Enum.any?(candidates, &schema_member?(&1.schema, option.name)),
+            do: [],
+            else: [unknown_declaration(option, List.last(path), "section")]
 
-          matching ->
-            entity_diagnostics(node, matching, imports, [])
-        end
+        node ->
+          case Enum.filter(entities, &(Atom.to_string(&1.name) == node.name)) do
+            [] ->
+              if MapSet.member?(imports, node.name) ||
+                   Enum.any?(candidates, &section_member?(&1, node.name)) do
+                []
+              else
+                [unknown_declaration(node, List.last(path), "section")]
+              end
+
+            matching ->
+              entity_diagnostics(node, matching, imports, [])
+          end
       end)
     end)
     |> Enum.uniq()
@@ -181,6 +243,18 @@ defmodule Ash.SparkFile.Declarations do
   end
 
   defp entity_block_diagnostics(_node, _entities, _imports, _recursive), do: []
+
+  defp unknown_declaration(%Node{column: column} = node, name, "section")
+       when is_integer(column) do
+    %{
+      file: node.file,
+      line: node.line,
+      column: column,
+      end_column: node.end_column,
+      severity: :error,
+      message: "Unknown option '#{node.name}' on the '#{name}' section"
+    }
+  end
 
   defp unknown_declaration(node, name, kind) do
     %{

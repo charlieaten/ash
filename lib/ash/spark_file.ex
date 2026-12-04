@@ -117,6 +117,10 @@ defmodule Ash.SparkFile do
   declared extension's sections available, including when the options block
   appears after the section.
 
+  A named section can put its options on the declaration line, such as
+  `ets private?: true`. An inline section can also have a `do … end` body.
+  Ash receives the same section option declarations as it does from a block.
+
   Typed literals are available in options and expressions. For example:
 
       attribute amount, decimal, default: decimal("10.10")

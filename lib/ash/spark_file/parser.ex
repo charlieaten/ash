@@ -7,7 +7,16 @@ defmodule Ash.SparkFile.Parser do
 
   defmodule Node do
     @moduledoc false
-    defstruct [:name, :arguments, :children, :file, :line, option_locations: []]
+    defstruct [
+      :name,
+      :arguments,
+      :children,
+      :file,
+      :line,
+      :column,
+      :end_column,
+      option_locations: []
+    ]
   end
 
   @word ~r/\A[A-Za-z_][A-Za-z_0-9.]*[?!]?\z/

@@ -394,6 +394,39 @@ defmodule Ash.SparkFile.DeclarationsTest do
     assert error.line == 6
   end
 
+  test "inline section options run through the native Ash setters" do
+    source = """
+    spark 1
+    resource SparkExamples.Declarations.InlineSection do
+      domain SparkExamples.Declarations.InlineSectionDomain
+      storage ets
+      ets private?: true
+      resource description: "Inline description" do
+        short_name inline_section
+      end
+      attributes do id uuid primary_key end
+      actions do defaults [read] end
+    end
+    """
+
+    modules =
+      [{"inline_sections.spark", source}]
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string("generated_inline_sections.ex")
+
+    on_exit(fn ->
+      Enum.each(modules, fn {module, _binary} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    resource = SparkExamples.Declarations.InlineSection
+    assert Ash.DataLayer.Ets.Info.private?(resource)
+    assert Ash.Resource.Info.description(resource) == "Inline description"
+    assert Ash.Resource.Info.short_name(resource) == :inline_section
+  end
+
   test "core sections compile with typed options and named host implementations" do
     source = """
     spark 1
