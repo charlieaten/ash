@@ -32,7 +32,7 @@ resources, actions, relationship names, and multiline policy expressions.
 
 Run **Ash Spark: Check syntax highlighting** in the same workspace. The check
 uses the installed editor's TextMate and Oniguruma libraries. It tests the
-comment-like, field-policy, typed-literal, embedded-resource, temporal, Reactor,
+comment-like, field-policy, typed-literal, embedded-resource, recursive-type, temporal, Reactor,
 domain-interface, external-domain, multitenancy, relationship, signal-publication,
 and extension fragment fixtures compiled by Ash.
 It also checks multiline expressions and recovery to resource declarations after

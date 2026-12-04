@@ -1,0 +1,11 @@
+spark 1
+typed_struct SparkExamples.Types.Branch {
+    typed_struct {
+        field child, SparkExamples.Types.Tree, allow_nil?: false
+    }
+}
+new_type SparkExamples.Types.Tree {
+    subtype_of union
+    lazy_init? true
+    constraints [types: [leaf: [type: integer], branch: [type: SparkExamples.Types.Branch]]]
+}

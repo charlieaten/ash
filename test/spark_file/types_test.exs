@@ -157,22 +157,10 @@ defmodule Ash.SparkFile.TypesTest do
   end
 
   test "lazy initialization allows a declarative recursive union" do
-    source = """
-    spark 1
-    typed_struct SparkExamples.Types.Branch {
-        typed_struct {
-            field child, SparkExamples.Types.Tree, allow_nil?: false
-        }
-    }
-    new_type SparkExamples.Types.Tree {
-        subtype_of union
-        lazy_init? true
-        constraints [types: [leaf: [type: integer], branch: [type: SparkExamples.Types.Branch]]]
-    }
-    """
+    fixture = Path.join([__DIR__, "fixtures", "recursive_types.spark"])
 
     modules =
-      [{"recursive.spark", source}]
+      [{fixture, File.read!(fixture)}]
       |> Ash.SparkFile.compile!()
       |> Code.compile_string("generated_recursive_type.ex")
 
@@ -209,6 +197,19 @@ defmodule Ash.SparkFile.TypesTest do
       end
 
     assert error.file == "cycle.spark"
+    assert error.line == 2
+  end
+
+  test "lazy initialization rejects cycles consisting of subtype aliases" do
+    left = "spark 1\nnew_type A { subtype_of B; lazy_init? true }"
+    right = "spark 1\nnew_type B { subtype_of A; lazy_init? true }"
+
+    error =
+      assert_raise CompileError, ~r/cyclic new-type subtypes: A, B/, fn ->
+        Ash.SparkFile.compile!([{"a.spark", left}, {"b.spark", right}])
+      end
+
+    assert error.file == "a.spark"
     assert error.line == 2
   end
 

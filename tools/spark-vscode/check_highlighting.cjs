@@ -37,6 +37,7 @@ async function main() {
   const fixtures = path.join(__dirname, "..", "..", "test", "spark_file", "fixtures");
   const commentLike = fs.readFileSync(path.join(fixtures, "comment_like.spark"), "utf8");
   const literals = fs.readFileSync(path.join(fixtures, "typed_literals.spark"), "utf8");
+  const recursiveTypes = fs.readFileSync(path.join(fixtures, "recursive_types.spark"), "utf8");
   const embeddedTypes = fs.readFileSync(path.join(fixtures, "embedded_types.spark"), "utf8");
 
   const temporal = fs.readFileSync(path.join(fixtures, "temporal.spark"), "utf8");
@@ -317,6 +318,13 @@ async function main() {
   expect(literals, "alternate_tag", "variable.other.property", "meta.block");
   expect(literals, "# Keep the decimal type on its own line.", "comment.line.number-sign");
 
+  expect(recursiveTypes, "SparkExamples.Types.Tree", "entity.name.type");
+  expect(recursiveTypes, "SparkExamples.Types.Tree", "support.type", "meta.block");
+  expect(recursiveTypes, "SparkExamples.Types.Branch", "support.type", "meta.list");
+  expect(recursiveTypes, "lazy_init?", "variable.parameter.option", "meta.block");
+  expect(recursiveTypes, "union", "storage.type", "meta.block");
+  expect(recursiveTypes, "true", "constant.language", "meta.block");
+
   expect(embeddedTypes, "typed_struct", "keyword.control.section", "meta.block");
   expect(embeddedTypes, "data_layer", "variable.parameter.option", "meta.block");
   expect(embeddedTypes, "embedded", "constant.language", "meta.block");
@@ -479,7 +487,7 @@ async function main() {
   expect(inheritedExtensions, "Ash.SparkFile.DeclarationsTest.ExternalRankingFragment", "support.type", "meta.list");
 
   for (const fixture of [
-    commentLike, literals, embeddedTypes, temporal, reactor, publications, policyFields, interfaces, tenants, externalDomain, tags, extensionFragments, inheritedExtensions,
+    commentLike, literals, embeddedTypes, recursiveTypes, temporal, reactor, publications, policyFields, interfaces, tenants, externalDomain, tags, extensionFragments, inheritedExtensions,
   ]) {
     assert.equal(tokenize(fixture).ruleStack.depth, 1, "Expected fixture to finish at the root scope");
     checks++;

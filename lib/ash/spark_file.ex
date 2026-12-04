@@ -284,8 +284,11 @@ defmodule Ash.SparkFile do
 
     reactor_modules = Enum.map(reactors, &{&1, emit_other(&1, config)})
 
+    ordered_early = order_modules(early_modules, &compile_dependencies/2, :types)
+    validate_subtype_hierarchy!(early_modules)
+
     modules =
-      order_modules(early_modules, &compile_dependencies/2, :types) ++
+      ordered_early ++
         Enum.map(persisted, & &1.form) ++
         Enum.map(domain_fragments, & &1.form) ++
         Enum.map(Enum.sort(domain_names), fn name ->
@@ -488,6 +491,16 @@ defmodule Ash.SparkFile do
     emit_in_dependency_order(dependencies, MapSet.new(), kind)
   end
 
+  # Lazy initialization can defer recursive constraints. A chain of subtypes
+  # still needs to reach an underlying type.
+  defp validate_subtype_hierarchy!(modules) do
+    new_types = Enum.filter(modules, fn {node, _form} -> node.name == "new_type" end)
+    order_modules(new_types, &subtype_dependencies/2, :subtypes)
+  end
+
+  defp subtype_dependencies({:__block__, _, [{:use, _, [Ash.Type.NewType, options]}]}, names),
+    do: referenced_modules(options[:subtype_of], names)
+
   defp compile_dependencies({:__block__, _, [{:use, _, [Ash.Type.NewType, options]}]}, names) do
     if options[:lazy_init?] == true,
       do: MapSet.new(),
@@ -561,6 +574,9 @@ defmodule Ash.SparkFile do
   defp dependency_error(:types, cycle),
     do:
       "cannot order dependent types: #{cycle}; check type references or use lazy initialization for recursive new types"
+
+  defp dependency_error(:subtypes, pending),
+    do: "cyclic new-type subtypes: #{pending}. Subtype chains must reach an underlying type"
 
   defp dependency_error(:reactors, cycle),
     do: "cannot order dependent Reactors: #{cycle}; check compose and recurse references"
