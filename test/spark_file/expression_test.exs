@@ -54,6 +54,7 @@ defmodule Ash.SparkFile.ExpressionTest do
               calculate label, string, expr(do:
                   "Score " <> type(points, :string) <> " (" <> band <> ")"
               )
+              calculate template_label, string, expr(f"Score \#{points} (\#{band})")
               calculate adjusted, integer, expr(fragment(implementation("scores:increment"), points))
               calculate boosted, integer, expr(fragment(implementation("scores:boost"), points))
               calculate threshold, integer, expr(lazy(implementation("scores:threshold")))
@@ -135,16 +136,17 @@ defmodule Ash.SparkFile.ExpressionTest do
     assert middle.parent_doubled == 20
   end
 
-  test "expression bodies can compose strings with the same casts as native interpolation" do
+  test "string templates match native Ash interpolation in a stored resource" do
     load_score!()
     score = save!(%{id: 7, points: 10})
 
-    assert %{label: "Score 10 (high)"} =
-             loaded = Ash.load!(score, [:label, :band])
-
+    loaded = Ash.load!(score, [:label, :band, :template_label])
     native = expr("Score #{points} (#{band})")
 
-    assert loaded.label ==
+    assert "Score 10 (high)" == loaded.template_label
+    assert loaded.template_label == loaded.label
+
+    assert loaded.template_label ==
              Ash.Expr.eval!(native, record: loaded, resource: SparkExamples.Expression.Score)
   end
 

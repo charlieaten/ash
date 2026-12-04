@@ -1,5 +1,5 @@
 // Scan lexical block keywords while skipping strings, comments, and atom literals.
-const tokens = /"""[\s\S]*?(?:"""|(?![\s\S]))|"(?:[^"\\\r\n]|\\[^\r\n])*(?:"|(?=\r?$))|#[^\r\n]*|(?<![A-Za-z_0-9.:])(do|end)(?![A-Za-z_0-9.?!:])/gm;
+const tokens = /"""[\s\S]*?(?:"""|(?![\s\S]))|(?<![A-Za-z_0-9?!])f"|"(?:[^"\\\r\n]|\\[^\r\n])*(?:"|(?=\r?$))|#[^\r\n]*|(?<![A-Za-z_0-9.:])(do|end)(?![A-Za-z_0-9.?!:])/gm;
 
 function blockEnd(text, offset, unit, newline) {
   const start = lineStart(text, offset);
@@ -15,7 +15,10 @@ function blockEnd(text, offset, unit, newline) {
   let depth = 0;
   let found = false;
 
-  for (const token of text.matchAll(tokens)) {
+  const scan = new RegExp(tokens);
+  let token;
+  while ((token = scan.exec(text))) {
+    if (token[0] === 'f"') scan.lastIndex = skipTemplate(text, scan.lastIndex);
     if (token.index < openerOffset) continue;
     if (!found) {
       if (token.index !== openerOffset || token[1] !== "do") return;
@@ -39,6 +42,34 @@ function blockEnd(text, offset, unit, newline) {
 
   const body = newline + indentation + unit;
   return {text: body + newline + indentation + "end", cursor: offset + body.length};
+}
+
+// The quotation marks and braces in interpolated expressions belong to the template.
+function skipTemplate(text, offset) {
+  const parts = /\\[^\r\n]|#\{|[^"\\#\r\n]+|#|"|(?=\r|\n)/y;
+  const expression = /"""[\s\S]*?(?:"""|(?![\s\S]))|"(?:[^"\\\r\n]|\\[^\r\n])*(?:"|(?=\r?$))|(?<![A-Za-z_0-9?!])f"|#[^\r\n]*|[{}]|[\s\S]/my;
+  const stack = ["template"];
+
+  while (stack.length && offset < text.length) {
+    const withinString = stack.at(-1) === "template";
+    const scanner = withinString ? parts : expression;
+    scanner.lastIndex = offset;
+    const match = scanner.exec(text);
+    if (!match || match[0] === "") return offset;
+    const [part] = match;
+    offset = scanner.lastIndex;
+
+    if (withinString) {
+      if (part === '"') stack.pop();
+      if (part === "#{") stack.push("brace");
+    } else {
+      if (part === "}") stack.pop();
+      if (part === "{") stack.push("brace");
+      if (part === 'f"') stack.push("template");
+    }
+  }
+
+  return offset;
 }
 
 function lineStart(text, offset) {

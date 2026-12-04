@@ -191,6 +191,15 @@ resource App.Next do end`;
     checks += 2;
   }
 
+  const template = 'calculate label, string, expr(f"Points: #{points + %{extra: 2}[:extra]}")';
+  expect(template, 'Points: ', 'string.quoted.double.template');
+  expect(template, '#{', 'punctuation.section.interpolation.begin');
+  expect(template, 'points', 'variable.other.property', 'meta.embedded.expression');
+  expect(template, '%{', 'punctuation.section.map.begin', 'meta.interpolation');
+  expect(template, '}', 'punctuation.section.interpolation.end');
+  expect('calculate label, string, expr(f"\\#{points} #{count}")', '\\#', 'constant.character.escape');
+  expect('description "Literal #{points}"', 'Literal #{points}', 'string.quoted.double');
+
   const blockCases = [
     ["resource App.Post do|", "resource App.Post do\n    |\nend"],
     ["resource App.Post do\n    attributes do|\nend", "resource App.Post do\n    attributes do\n        |\n    end\nend"],
@@ -203,6 +212,8 @@ resource App.Next do end`;
     ["    switch(:do|)", undefined],
     ["    cond do|)", "    cond do\n        |\n    end)"],
     ["    do # a note|", "    do # a note\n        |\n    end"],
+    ['    actions do|\ncalculate label, string, expr(f"#{if(true, do: "end")}")', '    actions do\n        |\n    end\ncalculate label, string, expr(f"#{if(true, do: "end")}")'],
+    ['    calculate label, string, expr(f"#{if(true) do|\n    end}")', undefined],
     ["    else|", undefined]
   ];
   for (const [sample, expected] of blockCases) {

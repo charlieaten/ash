@@ -31,8 +31,28 @@ defmodule Ash.SparkFile.Parser do
   # immediately followed by a name or string starts a symbol token.
   # Keep malformed digit sequences together for source diagnostics.
   @newline ~r/\r\n|\n|\r/
+  # Interpolation can contain maps, comments, and nested string templates.
+  @template_patterns ~S'''
+  (?(DEFINE)
+    (?<triple_quote> """ [\s\S]*? """)
+    (?<double_quote> "(?!"")(?:[^"\\\r\n]|\\[^\r\n])*")
+    (?<template> f"(?:\\[^\r\n]|(?&interpolation)|[^"\\#\r\n]|\#(?!\{))*")
+    (?<interpolation> \# (?&braces))
+    (?<braces>
+      \{ (?: (?&triple_quote) | (?&template) | (?&double_quote) | (?&braces)
+           | \#[^\r\n]*+ | (?! f") [^{}"#] )* \}
+    )
+  )
+  '''
+  @template_parts Regex.compile!(
+                    @template_patterns <>
+                      ~S'\G(?:(?<code>(?&interpolation))|(?<text>(?:\\[^\r\n]|[^"\\#\r\n]|\#(?!\{))+))',
+                    "ux"
+                  )
   @token ~r/
-    """[\s\S]*?(?:"""|\z)
+    #{@template_patterns}
+    (?<![A-Za-z_0-9?!])(?:(?&template)|f")
+    | """[\s\S]*?(?:"""|\z)
     | (?<![A-Za-z_0-9?!"]):(?:"(?!"")(?:[^"\\\r\n]|\\[^\r\n])*"|[A-Za-z_][A-Za-z_0-9.]*[?!]?|\*)
     | "(?:[^"\\\r\n]|\\[^\r\n])*"
     | \#[^\r\n]*
@@ -114,9 +134,11 @@ defmodule Ash.SparkFile.Parser do
 
   defp completion_closers([_ | rest], stack), do: completion_closers(rest, stack)
 
-  defp tokens(source) do
+  def expression_tokens(source, position), do: tokens(source, position)
+
+  defp tokens(source, position \\ {1, 0}) do
     {tokens, _position} =
-      @token |> Regex.scan(source) |> Enum.flat_map_reduce({1, 0}, &tokenize/2)
+      @token |> Regex.scan(source, capture: :first) |> Enum.flat_map_reduce(position, &tokenize/2)
 
     continue_paths(tokens)
   end
@@ -124,17 +146,23 @@ defmodule Ash.SparkFile.Parser do
   defp tokenize([text], {line, _} = position) when text in ["\r\n", "\n", "\r"],
     do: {[{:end_line, position}], {line + 1, 0}}
 
-  defp tokenize([~s|"""| <> _ = text], {line, column} = position) do
-    parts = Regex.split(@newline, text)
-    next_line = line + length(parts) - 1
-    next_column = utf16_length(List.last(parts))
-    next_column = if next_line == line, do: column + next_column, else: next_column
-    {[{text, position}], {next_line, next_column}}
-  end
+  defp tokenize([~s|f"| <> _ = text], position),
+    do: {[{text, position}], advance(text, position)}
+
+  defp tokenize([~s|"""| <> _ = text], position),
+    do: {[{text, position}], advance(text, position)}
 
   defp tokenize([text], {line, column} = position) do
     tokens = if ignored?(text), do: [], else: [{text, position}]
     {tokens, {line, column + utf16_length(text)}}
+  end
+
+  defp advance(text, {line, column}) do
+    parts = Regex.split(@newline, text)
+    next_line = line + length(parts) - 1
+    next_column = utf16_length(List.last(parts))
+    next_column = if next_line == line, do: column + next_column, else: next_column
+    {next_line, next_column}
   end
 
   defp utf16_length(text) do
@@ -201,6 +229,30 @@ defmodule Ash.SparkFile.Parser do
       {:ok, value} -> value
       {:error, _} -> error!(file, line, "invalid string")
     end
+  end
+
+  def template_parts!(~s|f"| <> template, file, position) do
+    content = binary_part(template, 0, byte_size(template) - 1)
+
+    {parts, _position} =
+      @template_parts
+      |> Regex.scan(content, capture: ["code", "text"])
+      |> Enum.map_reduce(advance(~s|f"|, position), fn
+        ["", text], position ->
+          escaped =
+            Regex.replace(~r/\\(?:\\|#(?=\{))/, text, fn
+              ~S|\#| -> "#"
+              backslashes -> backslashes
+            end)
+
+          {{:text, string!(~s|"#{escaped}"|, file, position)}, advance(text, position)}
+
+        [code, ""], position ->
+          inner = binary_part(code, 2, byte_size(code) - 3)
+          {{:code, inner, advance(~S|#{|, position)}, advance(code, position)}
+      end)
+
+    parts
   end
 
   def symbol!(":\"" <> _ = token, file, line) do

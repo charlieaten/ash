@@ -115,6 +115,46 @@ defmodule Ash.SparkFile.OperatorParityTest do
     assert error.line == 1
   end
 
+  test "templates can interpolate nested strings, maps, and multiline expressions" do
+    assert evaluate(emit(~S|f"Value: #{%{score: 2}[:score] + 1}"|)) == "Value: 3"
+    assert evaluate(emit(~S|f"#{if(true, do: f"a#{2}", else: "end")}"|)) == "a2"
+    assert evaluate(emit(~S|f"literal \#{points} and #{4}"|)) == ~S|literal #{points} and 4|
+    assert evaluate(emit(~S|f"backslash \\#{1}"|)) == "backslash \\1"
+    assert evaluate(emit(~S|"#{points}"|)) == ~S|#{points}|
+
+    source = ~S"""
+    f"total: #{
+      %{score: 3}[:score] # braces in a comment: }
+      + 2
+    }"
+    """
+
+    assert evaluate(emit(source)) == "total: 5"
+  end
+
+  test "invalid interpolation reports its Spark source line" do
+    error =
+      assert_raise CompileError, ~r/unclosed string template or interpolation/, fn ->
+        emit(~S|f"score: #{points"|)
+      end
+
+    assert error.file == "operators.spark"
+    assert error.line == 1
+
+    source = ~S"""
+    f"score: #{
+      points, name
+    }"
+    """
+
+    error =
+      assert_raise CompileError, ~r/expected one expression in interpolation/, fn ->
+        emit(source)
+      end
+
+    assert error.line == 2
+  end
+
   defp emit(source) do
     [node] = Parser.parse!("operators.spark", "filter expr(#{source})")
     [{:call, "expr", [expression]}] = node.arguments

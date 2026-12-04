@@ -57,6 +57,20 @@ defmodule Ash.SparkFile.Expression do
 
   def emit(expression, node, bindings), do: emit(expression, {node, bindings})
 
+  defp emit({:template, []}, _context), do: ""
+
+  defp emit({:template, parts}, context) do
+    parts
+    |> Enum.map(fn
+      {:text, text} -> text
+      {:expression, expression} -> call(:type, [emit(expression, context), :string])
+    end)
+    |> List.foldr(nil, fn
+      part, nil -> part
+      part, rest -> call(:<>, [part, rest])
+    end)
+  end
+
   defp emit({:unary, operator, operand}, context),
     do: call(operator, [emit(operand, context)])
 
@@ -409,6 +423,30 @@ defmodule Ash.SparkFile.Expression do
 
   defp term([{":" <> _ = symbol, line} | rest], file, _) when symbol != ":",
     do: {Parser.symbol!(symbol, file, line), rest}
+
+  defp term([{~s|f"|, location} | _], file, _),
+    do: Parser.error!(file, location, "unclosed string template or interpolation")
+
+  defp term([{~s|f"| <> _ = template, location} | rest], file, _) do
+    parts =
+      template
+      |> Parser.template_parts!(file, location)
+      |> Enum.map(fn
+        {:text, _} = part ->
+          part
+
+        {:code, code, position} ->
+          case expression(Parser.expression_tokens(code, position), file, position, 1) do
+            {value, []} ->
+              {:expression, value}
+
+            {_, [{_, unexpected} | _]} ->
+              Parser.error!(file, unexpected, "expected one expression in interpolation")
+          end
+      end)
+
+    {{:template, parts}, rest}
+  end
 
   defp term([{"\"" <> _ = string, line} | rest], file, _),
     do: {{:literal, Parser.string!(string, file, line)}, rest}

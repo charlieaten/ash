@@ -33,8 +33,7 @@
       }
     },
     "L:meta.expression.ash-spark - string - comment - constant.other.symbol - variable.parameter.option - meta.relationship.path - meta.module.path - meta.call.binding": {
-      "match": "\\b(?!(?:and|or|not|in|true|false|nil|do|else|end)(?![A-Za-z_0-9]|[?!](?!=))|cond[ \\t]*(?:do(?![A-Za-z_0-9.?!:])|#|$))(?>[a-z_][A-Za-z_0-9]*(?:[?!](?!=))?)(?!\\.|:|[ \\t]*(?:\\(|:(?![A-Za-z_*\\\"])))",
-      "name": "variable.other.property.ash-spark"
+      "include": "#expression-field"
     }
   },
   "repository": {
@@ -181,6 +180,9 @@
       "patterns": [
         {
           "include": "#conditional-expression"
+        },
+        {
+          "include": "#string-template"
         },
         {
           "include": "#string-and-comment"
@@ -933,6 +935,44 @@
       "patterns": [
         {
           "include": "#expression"
+        }
+      ]
+    },
+    "expression-field": {
+      "match": "\\b(?!f\")(?!(?:and|or|not|in|true|false|nil|do|else|end)(?![A-Za-z_0-9]|[?!](?!=))|cond[ \\t]*(?:do(?![A-Za-z_0-9.?!:])|#|$))(?>[a-z_][A-Za-z_0-9]*(?:[?!](?!=))?)(?!\\.|:|[ \\t]*(?:\\(|:(?![A-Za-z_*\\\"])))",
+      "name": "variable.other.property.ash-spark"
+    },
+    "string-template": {
+      "name": "string.quoted.double.template.ash-spark",
+      "begin": "(?<![A-Za-z_0-9?!])f\"",
+      "end": "\"|$",
+      "patterns": [
+        {
+          "match": "\\\\#(?=\\{)",
+          "name": "constant.character.escape.ash-spark"
+        },
+        {
+          "include": "#string-escape"
+        },
+        {
+          "name": "meta.interpolation.ash-spark",
+          "contentName": "meta.embedded.expression.ash-spark",
+          "begin": "#\\{",
+          "end": "\\}",
+          "beginCaptures": {
+            "0": { "name": "punctuation.section.interpolation.begin.ash-spark" }
+          },
+          "endCaptures": {
+            "0": { "name": "punctuation.section.interpolation.end.ash-spark" }
+          },
+          "patterns": [
+            {
+              "include": "#expression-field"
+            },
+            {
+              "include": "#expression"
+            }
+          ]
         }
       ]
     },

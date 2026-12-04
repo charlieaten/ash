@@ -740,6 +740,9 @@ defmodule Ash.SparkFile.Declarations do
 
   defp value!(name, node, _bindings), do: identifier!(node, name)
 
+  defp call_arg!({:template, _parts}, node, _bindings),
+    do: error!(node, "string templates require an Ash expression such as expr(...)")
+
   defp call_arg!({:reference, parts}, node, bindings),
     do: value!(Enum.join(parts, "."), node, bindings)
 
