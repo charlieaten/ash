@@ -336,6 +336,8 @@ defmodule Ash.SparkFile do
 
     @header <>
       Enum.map_join(modules, "\n\n", fn {_node, form} -> Macro.to_string(form) end) <> "\n"
+  rescue
+    error in Parser.Error -> reraise Parser.Error.to_compile_error(error), __STACKTRACE__
   end
 
   @doc false
@@ -345,7 +347,8 @@ defmodule Ash.SparkFile do
         try do
           {parse_source!(source), diagnostics}
         rescue
-          error in CompileError -> {[], [compile_error_diagnostic(error) | diagnostics]}
+          error in [Parser.Error, CompileError] ->
+            {[], [compile_error_diagnostic(error) | diagnostics]}
         end
       end)
 
@@ -361,7 +364,20 @@ defmodule Ash.SparkFile do
 
   @doc false
   def compile_error_diagnostic(error) do
-    %{file: error.file, line: error.line, severity: :error, message: error.description}
+    diagnostic = %{
+      file: error.file,
+      line: error.line,
+      severity: :error,
+      message: error.description
+    }
+
+    case error do
+      %Parser.Error{column: column, end_column: end_column} when is_integer(column) ->
+        Map.merge(diagnostic, %{column: column, end_column: end_column})
+
+      _ ->
+        diagnostic
+    end
   end
 
   defp render_diagnostics(modules) do
@@ -465,12 +481,16 @@ defmodule Ash.SparkFile do
   defp block_entries(_), do: []
 
   defp parse_source!({file, source}) do
-    case Parser.parse!(file, source) do
+    case Parser.parse_with_locations!(file, source) do
       [%Node{name: "spark", arguments: ["1"], children: nil} | declarations] ->
         declarations
 
       [node | _] ->
-        error!(node, "expected 'spark 1' at the start of the file")
+        Parser.error!(
+          file,
+          {node.line, node.column, node.end_column},
+          "expected 'spark 1' at the start of the file"
+        )
 
       [] ->
         Parser.error!(file, 1, "expected 'spark 1' at the start of the file")
@@ -548,7 +568,8 @@ defmodule Ash.SparkFile do
   def generated?(source), do: String.starts_with?(source, @header)
 
   @doc false
-  def error!(%Node{file: file, line: line}, message), do: Parser.error!(file, line, message)
+  def error!(%Node{file: file, line: line}, message),
+    do: raise(CompileError, file: file, line: line, description: message)
 
   @doc false
   def name!(node, value) do

@@ -23,7 +23,9 @@ defmodule Ash.SparkFile.Literal do
   @regex_sigil ~r/\A((?:\\[^\r\n]|[^\/\\\r\n])*)\/([A-Za-z]*)\z/
   @regex_interpolation ~r/\A(?:\\[^\r\n]|[^\\])*?\#\{/
 
-  def regex_sigil!("~r/" <> body, file, location) do
+  def regex_sigil!("~r/" <> body = token, file, position) do
+    location = {token, position}
+
     case Regex.run(@regex_sigil, body, capture: :all_but_first) do
       [pattern, flags] ->
         if Regex.match?(@regex_interpolation, pattern) do
@@ -46,7 +48,8 @@ defmodule Ash.SparkFile.Literal do
     {:sigil_r, [delimiter: "/"], [{:<<>>, [], [pattern]}, String.to_charlist(flags)]}
   end
 
-  def temporal_sigil!(<<"~", sigil, "[", body::binary>>, file, location) do
+  def temporal_sigil!(<<"~", sigil, "[", body::binary>> = token, file, position) do
+    location = {token, position}
     name = Map.fetch!(@temporal_sigils, sigil)
 
     if !String.ends_with?(body, "]"),

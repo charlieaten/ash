@@ -49,7 +49,7 @@ defmodule Ash.SparkFile.Expression do
 
     case rest do
       [{"end", _} | rest] -> {{:call, "expr", [body]}, rest}
-      [{_, unexpected} | _] -> Parser.error!(file, unexpected, "expected 'end' after expression")
+      [unexpected | _] -> Parser.error!(file, unexpected, "expected 'end' after expression")
       [] -> Parser.error!(file, position, "expected 'end' after expression")
     end
   end
@@ -372,7 +372,7 @@ defmodule Ash.SparkFile.Expression do
     case skip_lines(rest) do
       [{^close, _} | rest] -> {Enum.reverse(arguments), rest}
       [{",", _} | rest] -> argument_list(skip_lines(rest), close, file, line, arguments)
-      [{_, location} | _] -> Parser.error!(file, location, "expected ',' or '#{close}'")
+      [unexpected | _] -> Parser.error!(file, unexpected, "expected ',' or '#{close}'")
       [] -> Parser.error!(file, line, "expected '#{close}'")
     end
   end
@@ -607,7 +607,7 @@ defmodule Ash.SparkFile.Expression do
     end
   end
 
-  defp term([{value, line} | rest], file, _) when is_binary(value) do
+  defp term([{value, _} = token | rest], file, _) when is_binary(value) do
     case Parser.number(value) do
       {:ok, number} ->
         {{:literal, number}, rest}
@@ -616,7 +616,7 @@ defmodule Ash.SparkFile.Expression do
         if Regex.match?(@path, value) do
           {{:reference, String.split(value, ".")}, rest}
         else
-          Parser.error!(file, line, "expected an expression, got #{inspect(value)}")
+          Parser.error!(file, token, "expected an expression, got #{inspect(value)}")
         end
     end
   end
@@ -635,7 +635,7 @@ defmodule Ash.SparkFile.Expression do
   defp if_condition(tokens, file, line) do
     expression(tokens, file, line, 1)
   rescue
-    CompileError -> nil
+    Parser.Error -> nil
   end
 
   defp if_block([condition], tokens, file, line) do

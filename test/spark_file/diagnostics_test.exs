@@ -8,7 +8,16 @@ defmodule Ash.SparkFile.DiagnosticsTest do
   alias Ash.SparkFile.Diagnostics
 
   test "syntax errors retain the exact Spark location" do
-    assert [%{file: "invalid.spark", line: 2, severity: :error, message: message}] =
+    assert [
+             %{
+               file: "invalid.spark",
+               line: 2,
+               column: 25,
+               end_column: 27,
+               severity: :error,
+               message: message
+             }
+           ] =
              Diagnostics.check([{"invalid.spark", "spark 1\nresource Example.Invalid do"}])
 
     assert message =~ "unclosed block"
@@ -17,8 +26,62 @@ defmodule Ash.SparkFile.DiagnosticsTest do
   test "an unfinished option reports a syntax error at the option" do
     source = "spark 1\nnew_type Example.Title subtype_of: "
 
-    assert [%{file: "unfinished.spark", line: 2, severity: :error, message: "expected a value"}] =
+    assert [
+             %{
+               file: "unfinished.spark",
+               line: 2,
+               column: 23,
+               end_column: 33,
+               severity: :error,
+               message: "expected a value"
+             }
+           ] =
              Diagnostics.check([{"unfinished.spark", source}])
+  end
+
+  test "parser errors highlight the invalid token after Unicode text" do
+    line = ~s(    attribute :title, :string, description: "🍊", default: 12invalid)
+
+    source =
+      Enum.join(
+        ["spark 1", "resource Example.Post do", "  attributes do", line, "  end", "end"],
+        "\r\n"
+      )
+
+    assert [
+             %{
+               line: 4,
+               column: 59,
+               end_column: 68,
+               severity: :error,
+               message: ~s(unexpected token "12invalid")
+             }
+           ] = Diagnostics.check([{"unicode.spark", source}])
+
+    assert_raise CompileError, ~r/unexpected token/, fn ->
+      Ash.SparkFile.compile!([{"unicode.spark", source}])
+    end
+  end
+
+  test "an invalid expression literal highlights its full source token" do
+    source = """
+    spark 1
+    resource Example.Post do
+      calculations do
+        calculate :date, :date, expr(~D[2026-02-30])
+      end
+    end
+    """
+
+    assert [
+             %{
+               line: 4,
+               column: 33,
+               end_column: 47,
+               severity: :error,
+               message: "invalid date literal: :invalid_date"
+             }
+           ] = Diagnostics.check([{"dates.spark", source}])
   end
 
   test "reports syntax and header errors from each source in the batch" do

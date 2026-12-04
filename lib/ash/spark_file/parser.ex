@@ -5,6 +5,16 @@
 defmodule Ash.SparkFile.Parser do
   @moduledoc false
 
+  defmodule Error do
+    @moduledoc false
+    defexception [:file, :line, :column, :end_column, :description]
+
+    def message(error), do: Exception.message(to_compile_error(error))
+
+    def to_compile_error(error),
+      do: %CompileError{file: error.file, line: error.line, description: error.description}
+  end
+
   defmodule Node do
     @moduledoc false
     defstruct [
@@ -73,6 +83,12 @@ defmodule Ash.SparkFile.Parser do
   /ux
 
   def parse!(file, source) do
+    parse_with_locations!(file, source)
+  rescue
+    error in Error -> reraise Error.to_compile_error(error), __STACKTRACE__
+  end
+
+  def parse_with_locations!(file, source) do
     {nodes, []} = declarations(tokens(source), file, nil, [])
     nodes
   end
@@ -112,7 +128,7 @@ defmodule Ash.SparkFile.Parser do
       {:ok, find_completion(nodes, mode, [])}
     end
   rescue
-    CompileError -> :invalid
+    Error -> :invalid
   end
 
   # Synthetic closers can also make a later file-level declaration look nested
@@ -513,7 +529,7 @@ defmodule Ash.SparkFile.Parser do
     {nodes, []} = declarations(tokens, "completion.spark", nil, [])
     {:ok, nodes}
   rescue
-    CompileError -> :invalid
+    Error -> :invalid
   end
 
   defp module_name?(name),
@@ -653,14 +669,14 @@ defmodule Ash.SparkFile.Parser do
     if String.ends_with?(content, ~s|"""|) do
       binary_part(content, 0, byte_size(content) - 3)
     else
-      error!(file, line, "unclosed multiline string")
+      error!(file, {~s|"""|, line}, "unclosed multiline string")
     end
   end
 
   def string!(token, file, line) do
     case Jason.decode(token) do
       {:ok, value} -> value
-      {:error, _} -> error!(file, line, "invalid string")
+      {:error, _} -> error!(file, {token, line}, "invalid string")
     end
   end
 
@@ -691,7 +707,7 @@ defmodule Ash.SparkFile.Parser do
   def symbol!(":\"" <> _ = token, file, line) do
     case Jason.decode(binary_part(token, 1, byte_size(token) - 1)) do
       {:ok, name} -> {:symbol, name}
-      {:error, _} -> error!(file, line, "invalid quoted symbol")
+      {:error, _} -> error!(file, {token, line}, "invalid quoted symbol")
     end
   end
 
@@ -702,11 +718,24 @@ defmodule Ash.SparkFile.Parser do
     if Regex.match?(~r/\A[A-Za-z_][A-Za-z_0-9]*[?!]?\z/, name), do: name, else: symbol
   end
 
-  def error!(file, {line, _column}, description), do: error!(file, line, description)
-
-  def error!(file, line, description) do
-    raise CompileError, file: file, line: line, description: description
+  def error!(file, {token, {line, column}}, description) when is_binary(token) do
+    first_line = token |> String.split(@newline, parts: 2) |> hd()
+    error!(file, {line, column, column + utf16_length(first_line)}, description)
   end
+
+  def error!(file, {line, column, end_column}, description) do
+    raise Error,
+      file: file,
+      line: line,
+      column: column,
+      end_column: end_column,
+      description: description
+  end
+
+  def error!(file, {line, column}, description),
+    do: error!(file, {line, column, column + 1}, description)
+
+  def error!(file, line, description), do: error!(file, {line, nil, nil}, description)
 
   defp ignored?(text), do: String.starts_with?(text, ["#", " ", "\t"])
 
@@ -717,24 +746,24 @@ defmodule Ash.SparkFile.Parser do
 
   defp declarations([], _file, nil, nodes), do: {Enum.reverse(nodes), []}
 
-  defp declarations([], file, {closer, line}, _nodes) do
-    error!(file, line, "unclosed block; expected '#{closer}'")
+  defp declarations([], file, {closer, opener}, _nodes) do
+    error!(file, opener, "unclosed block; expected '#{closer}'")
   end
 
   defp declarations([{closer, _} | rest], _file, {closer, _}, nodes),
     do: {Enum.reverse(nodes), rest}
 
-  defp declarations([{closer, line} | _], file, block, _nodes)
+  defp declarations([{closer, _} = token | _], file, block, _nodes)
        when closer in ["end", "}"] do
     case block do
-      nil -> error!(file, line, "unexpected '#{closer}'")
-      {expected, _} -> error!(file, line, "expected '#{expected}', got '#{closer}'")
+      nil -> error!(file, token, "unexpected '#{closer}'")
+      {expected, _} -> error!(file, token, "expected '#{expected}', got '#{closer}'")
     end
   end
 
-  defp declarations([{name, {line, column}} | rest], file, block, nodes) do
+  defp declarations([{name, {line, column}} = token | rest], file, block, nodes) do
     if name == "do" or !Regex.match?(@word, name),
-      do: error!(file, line, "expected a declaration, got #{inspect(name)}")
+      do: error!(file, token, "expected a declaration, got #{inspect(name)}")
 
     {located_arguments, rest} =
       declaration_arguments(rest, file, {line, column + byte_size(name)}, name)
@@ -767,8 +796,8 @@ defmodule Ash.SparkFile.Parser do
 
   defp block(tokens, file) do
     case skip_lines(tokens) do
-      [{"do", line} | rest] -> declarations(rest, file, {"end", line}, [])
-      [{"{", line} | rest] -> declarations(rest, file, {"}", line}, [])
+      [{"do", _} = opener | rest] -> declarations(rest, file, {"end", opener}, [])
+      [{"{", _} = opener | rest] -> declarations(rest, file, {"}", opener}, [])
       _ -> {nil, tokens}
     end
   end
@@ -808,7 +837,7 @@ defmodule Ash.SparkFile.Parser do
     {_first, rest} = value(tokens, file)
     match?([{",", _} | _], skip_lines(rest))
   rescue
-    CompileError -> false
+    Error -> false
   end
 
   defp take_argument([{token, position} | _] = tokens, file, arguments, name) do
@@ -906,7 +935,7 @@ defmodule Ash.SparkFile.Parser do
 
   defp plain_value([{":" <> _ = token, line}, {":", _} | rest], file) when token != ":" do
     key = symbol_key!(token, file, line)
-    {value, rest} = option_value(rest, file, line, key)
+    {value, rest} = option_value(rest, file, {token, line}, key)
     {{:option, key, value}, rest}
   end
 
@@ -914,9 +943,9 @@ defmodule Ash.SparkFile.Parser do
     {symbol!(symbol, file, line), rest}
   end
 
-  defp plain_value([{key, line}, {":", _} | rest], file) when is_binary(key) do
-    {key, []} = plain_value([{key, line}], file)
-    {value, rest} = option_value(rest, file, line, key)
+  defp plain_value([{name, _} = token, {":", _} | rest], file) when is_binary(name) do
+    {key, []} = plain_value([token], file)
+    {value, rest} = option_value(rest, file, token, key)
     {{:option, key, value}, rest}
   end
 
@@ -928,9 +957,9 @@ defmodule Ash.SparkFile.Parser do
     Expression.parse_call!(name, rest, file, line)
   end
 
-  defp plain_value([{value, line} | rest], file) do
+  defp plain_value([{value, _} = token | rest], file) do
     if !(is_binary(value) and Regex.match?(@argument, value)),
-      do: error!(file, line, "unexpected token #{inspect(value)}")
+      do: error!(file, token, "unexpected token #{inspect(value)}")
 
     {value, rest}
   end
@@ -952,7 +981,7 @@ defmodule Ash.SparkFile.Parser do
         case skip_lines(rest) do
           [{^close, _} | rest] -> {Enum.reverse(values), rest}
           [{",", _} | rest] -> located_values(rest, close, file, line, values, name)
-          [{_, unexpected} | _] -> error!(file, unexpected, "expected ',' or '#{close}'")
+          [unexpected | _] -> error!(file, unexpected, "expected ',' or '#{close}'")
           [] -> error!(file, line, "expected ',' or '#{close}'")
         end
 

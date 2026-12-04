@@ -13,7 +13,7 @@ defmodule Ash.SparkFile.Diagnostics do
       {source, locations} -> compile(source, locations)
     end
   rescue
-    error in CompileError ->
+    error in [Ash.SparkFile.Parser.Error, CompileError] ->
       [Ash.SparkFile.compile_error_diagnostic(error)]
   end
 
