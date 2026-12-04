@@ -1218,6 +1218,17 @@
     "tokens": {
       "patterns": [
         {
+          "begin": "~r/",
+          "end": "/[A-Za-z]*|$",
+          "name": "string.regexp.ash-spark",
+          "patterns": [
+            {
+              "match": "\\\\[^\\r\\n]",
+              "name": "constant.character.escape.ash-spark"
+            }
+          ]
+        },
+        {
           "match": "~[DTNU]\\[[^\\]\\r\\n]*\\]?",
           "name": "constant.other.temporal.ash-spark"
         },

@@ -20,6 +20,32 @@ defmodule Ash.SparkFile.Literal do
 
   defguard is_constructor(name) when name in @constructors
 
+  @regex_sigil ~r/\A((?:\\[^\r\n]|[^\/\\\r\n])*)\/([A-Za-z]*)\z/
+  @regex_interpolation ~r/\A(?:\\[^\r\n]|[^\\])*?\#\{/
+
+  def regex_sigil!("~r/" <> body, file, location) do
+    case Regex.run(@regex_sigil, body, capture: :all_but_first) do
+      [pattern, flags] ->
+        if Regex.match?(@regex_interpolation, pattern) do
+          Ash.SparkFile.Parser.error!(file, location, "regex literals require a static pattern")
+        end
+
+        pattern = String.replace(pattern, "\\/", "/")
+
+        case Regex.compile(pattern, flags) do
+          {:ok, _regex} -> {:regex_sigil, pattern, flags}
+          {:error, reason} -> invalid_literal!(file, location, "regex", reason)
+        end
+
+      nil ->
+        Ash.SparkFile.Parser.error!(file, location, "unclosed regex literal; expected '/'")
+    end
+  end
+
+  def emit_regex_sigil({:regex_sigil, pattern, flags}) do
+    {:sigil_r, [delimiter: "/"], [{:<<>>, [], [pattern]}, String.to_charlist(flags)]}
+  end
+
   def temporal_sigil!(<<"~", sigil, "[", body::binary>>, file, location) do
     name = Map.fetch!(@temporal_sigils, sigil)
 
@@ -32,12 +58,12 @@ defmodule Ash.SparkFile.Literal do
     case parse_iso(name, value) do
       {:ok, literal} -> {:literal, literal}
       {:ok, datetime, 0} -> {:literal, datetime}
-      {:ok, _, _offset} -> invalid_temporal!(file, location, name, :non_utc_offset)
-      {:error, reason} -> invalid_temporal!(file, location, name, reason)
+      {:ok, _, _offset} -> invalid_literal!(file, location, name, :non_utc_offset)
+      {:error, reason} -> invalid_literal!(file, location, name, reason)
     end
   end
 
-  defp invalid_temporal!(file, location, name, reason) do
+  defp invalid_literal!(file, location, name, reason) do
     Ash.SparkFile.Parser.error!(file, location, "invalid #{name} literal: #{inspect(reason)}")
   end
 

@@ -749,6 +749,7 @@ defmodule Ash.SparkFile.Declarations do
     {name, [spark_range: {node.line, node.column, node.end_column}], arguments}
   end
 
+  defp value!({:regex_sigil, _, _} = sigil, _node, _bindings), do: Literal.emit_regex_sigil(sigil)
   defp value!({:literal, value}, _node, _bindings), do: Macro.escape(value)
   defp value!({:string, value}, _node, _bindings), do: value
   defp value!({:symbol, name}, _node, _bindings), do: String.to_atom(name)

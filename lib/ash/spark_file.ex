@@ -155,7 +155,9 @@ defmodule Ash.SparkFile do
   `utc_datetime("2026-12-04T11:30:00+03:00")` converts the offset to UTC.
 
   Other constructors include `time`, `naive_datetime`, `utc_datetime`,
-  `ci_string`, `regex`, `bytes`, and `range`. Write a struct literal as
+  `ci_string`, `regex`, `bytes`, and `range`. A static regular expression can
+  also use `~r/^draft/i`. Escape a literal slash as `\\/`.
+  Write a struct literal as
   `%MyApp.Tag{name: "featured"}` or `struct(MyApp.Tag, %{name: "featured"})`.
   Underscores can separate digits in numeric literals, as in `1_000_000`.
   Integers can also use `0b`, `0o`, and `0x` prefixes for binary, octal, and

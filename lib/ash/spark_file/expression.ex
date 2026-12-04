@@ -208,6 +208,7 @@ defmodule Ash.SparkFile.Expression do
 
   defp emit({:option, key, value}, context), do: {String.to_atom(key), emit(value, context)}
   defp emit({:entry, key, value}, context), do: {emit(key, context), emit(value, context)}
+  defp emit({:regex_sigil, _, _} = sigil, _context), do: Literal.emit_regex_sigil(sigil)
   defp emit({:literal, value}, _), do: Macro.escape(value)
   defp emit({:symbol, name}, _), do: String.to_atom(name)
 
@@ -469,6 +470,9 @@ defmodule Ash.SparkFile.Expression do
     do: {:unary, :not, {:operator, :in, operand, right}}
 
   defp infix(operator, left, right), do: {:operator, operator, left, right}
+
+  defp term([{"~r/" <> _ = token, position} | rest], file, _),
+    do: {Literal.regex_sigil!(token, file, position), rest}
 
   defp term([{<<"~", sigil, "[", _::binary>> = token, position} | rest], file, _)
        when sigil in [?D, ?T, ?N, ?U],

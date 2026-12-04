@@ -1,5 +1,5 @@
 // Scan lexical block keywords while skipping strings, comments, and atom literals.
-const tokens = /"""[\s\S]*?(?:"""|(?![\s\S]))|(?<![A-Za-z_0-9?!])f"|"(?:[^"\\\r\n]|\\[^\r\n])*(?:"|(?=\r?$))|#[^\r\n]*|(?<![A-Za-z_0-9.:])(do|end)(?![A-Za-z_0-9.?!:])/gm;
+const tokens = /"""[\s\S]*?(?:"""|(?![\s\S]))|(?<![A-Za-z_0-9?!])f"|"(?:[^"\\\r\n]|\\[^\r\n])*(?:"|(?=\r?$))|~r\/(?:\\[^\r\n]|[^/\\\r\n])*(?:\/[A-Za-z]*|(?=\r?$))|#[^\r\n]*|(?<![A-Za-z_0-9.:])(do|end)(?![A-Za-z_0-9.?!:])/gm;
 
 function blockEnd(text, offset, unit, newline) {
   const start = lineStart(text, offset);
@@ -47,7 +47,7 @@ function blockEnd(text, offset, unit, newline) {
 // The quotation marks and braces in interpolated expressions belong to the template.
 function skipTemplate(text, offset) {
   const parts = /\\[^\r\n]|#\{|[^"\\#\r\n]+|#|"|(?=\r|\n)/y;
-  const expression = /"""[\s\S]*?(?:"""|(?![\s\S]))|"(?:[^"\\\r\n]|\\[^\r\n])*(?:"|(?=\r?$))|(?<![A-Za-z_0-9?!])f"|#[^\r\n]*|[{}]|[\s\S]/my;
+  const expression = /"""[\s\S]*?(?:"""|(?![\s\S]))|"(?:[^"\\\r\n]|\\[^\r\n])*(?:"|(?=\r?$))|(?<![A-Za-z_0-9?!])f"|~r\/(?:\\[^\r\n]|[^/\\\r\n])*(?:\/[A-Za-z]*|(?=\r?$))|#[^\r\n]*|[{}]|[\s\S]/my;
   const stack = ["template"];
 
   while (stack.length && offset < text.length) {

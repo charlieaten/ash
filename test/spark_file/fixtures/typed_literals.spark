@@ -33,6 +33,7 @@ do
             ],
             default: decimal("10.10")
         attribute title, ci_string, default: ci_string("Føø")
+        attribute path, string, default: "/root/42"
         attribute delay, duration, default: duration(day: 1, microsecond: (1000, 6))
         attribute tag, SparkExamples.Literals.Tag, default: %SparkExamples.Literals.Tag{name: "base"}
         attribute notes, string, constraints: [trim?: false], default: """Draft # content
@@ -69,7 +70,8 @@ Path C:\scratch and "quotes".
         defaults [read]
         create create do
             primary? true
-            accept [balance, checkpoints]
+            accept [balance, checkpoints, path]
+            validate match(:path, ~r/^\/root\/\d+$/i)
             change set_context(%{"source-key": "typed literals"})
             change {Ash.Resource.Change.SetAttribute, [attribute: :capacity, value: 1_000_000]}
         end
@@ -130,6 +132,8 @@ Second line""")
             constraints [fields: []]
         end
         calculate snapshot_shapes, term, expr({{}, {enabled?}, {expires, magic}})
+        calculate marker_pattern, term, expr(~r/^#}\/\p{L}+$/iu)
+        calculate marker_label, string, expr(f"#{if(is_nil(~r/[#}]/), do: "missing", else: "marker")}")
         calculate matches_magic, boolean, expr(magic == bytes(0, 255, 65))
         calculate rounded, float, expr(1e2 * rate)
         calculate remaining, integer, expr(capacity -0x10)

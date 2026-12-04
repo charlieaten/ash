@@ -28,6 +28,8 @@ defmodule Ash.SparkFile.LiteralTest do
     assert changeset.context["source-key"] == "typed literals"
 
     assert {:error, %Ash.Error.Invalid{}} = Ash.create(resource, %{balance: "-1.00"})
+    assert {:error, %Ash.Error.Invalid{}} = Ash.create(resource, %{path: "/root/wrong"})
+    assert {:ok, %{path: "/ROOT/23"}} = Ash.create(resource, %{path: "/ROOT/23"})
 
     assert {:error, %Ash.Error.Invalid{}} =
              Ash.create(resource, %{checkpoints: [{"draft", nil}]})
@@ -49,6 +51,8 @@ defmodule Ash.SparkFile.LiteralTest do
         :remaining,
         :nonstandard_capacity,
         :matches_magic,
+        :marker_pattern,
+        :marker_label,
         :snapshot,
         :empty_snapshot,
         :snapshot_shapes,
@@ -89,6 +93,9 @@ defmodule Ash.SparkFile.LiteralTest do
     assert Ash.Range.empty?(record.empty_window)
     assert record.magic == <<0, 255, 65>>
     assert record.matches_magic
+    assert Regex.match?(record.marker_pattern, "#}/É")
+    refute Regex.match?(record.marker_pattern, "#}/123")
+    assert record.marker_label == "marker"
     assert record.snapshot == {~D[2026-12-04], true, <<0, 255, 65>>}
     assert record.empty_snapshot == {}
     assert record.snapshot_shapes == {{}, {true}, {~D[2026-12-04], <<0, 255, 65>>}}
@@ -228,6 +235,31 @@ defmodule Ash.SparkFile.LiteralTest do
 
       assert [%{file: "literal.spark", line: 6, severity: :error, message: ^description}] =
                Ash.SparkFile.Diagnostics.check([{"literal.spark", source}])
+    end
+  end
+
+  test "invalid static regex literals report their source line" do
+    for {literal, error} <- [
+          {"~r/[a/", "invalid regex literal"},
+          {"~r/abc/q", "invalid regex literal"},
+          {~S(~r/abc#{value}/), "regex literals require a static pattern"},
+          {"~r/abc", "unclosed regex literal"}
+        ] do
+      source = """
+      spark 1
+      resource Example.Regex do
+          domain nil
+          attributes do
+              attribute :source, :term,
+                  default: #{literal}
+          end
+      end
+      """
+
+      assert [%{file: "regex.spark", line: 6, severity: :error, message: message}] =
+               Ash.SparkFile.Diagnostics.check([{"regex.spark", source}])
+
+      assert message =~ error
     end
   end
 

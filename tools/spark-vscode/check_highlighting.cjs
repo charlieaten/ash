@@ -217,6 +217,10 @@ resource App.Next do end`;
     ["    do # a note|", "    do # a note\n        |\n    end"],
     ['    actions do|\ncalculate label, string, expr(f"#{if(true, do: "end")}")', '    actions do\n        |\n    end\ncalculate label, string, expr(f"#{if(true, do: "end")}")'],
     ['    calculate label, string, expr(f"#{if(true) do|\n    end}")', undefined],
+    ['    actions do|\ncalculate value, term, expr(~r/ end /)',
+      '    actions do\n        |\n    end\ncalculate value, term, expr(~r/ end /)'],
+    ['    actions do|\ncalculate value, string, expr(f"#{if(is_nil(~r/[#}]/), do: "end", else: "do")}")',
+      '    actions do\n        |\n    end\ncalculate value, string, expr(f"#{if(is_nil(~r/[#}]/), do: "end", else: "do")}")'],
     ["    else|", undefined]
   ];
   for (const [sample, expected] of blockCases) {
@@ -547,6 +551,10 @@ resource App.Next do end`;
   expect('define delete_post, action ::destroy', ":destroy", "variable.function");
   expect(literals, "constraints", "variable.parameter.option", "meta.block");
   expect(literals, "microsecond", "variable.parameter.option", "meta.call");
+  expect(literals, "^#}", "string.regexp", "meta.expression");
+  expect(literals, String.raw`\p`, "constant.character.escape", "string.regexp");
+  expect("validate match(:path, ~r/root/i) # note", "/i", "string.regexp", "meta.call");
+  expect("validate match(:path, ~r/root/i) # note", "# note", "comment.line.number-sign");
   expect(literals, "~D[2026-12-04]", "constant.other.temporal", "meta.block");
   expect(literals, "~T[08:30:00]", "constant.other.temporal", "meta.block");
   expect(literals, "~N[2026-12-04 17:30:00]", "constant.other.temporal", "meta.block");
