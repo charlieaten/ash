@@ -5,12 +5,46 @@
 defmodule Ash.SparkFile.RelationshipsTest do
   use ExUnit.Case, async: false
 
+  defmodule PriorityPostTags do
+    use Ash.Resource.ManualRelationship
+
+    require Ash.Query
+
+    @impl true
+    def load(posts, opts, context) do
+      post_ids = Enum.map(posts, & &1.id)
+      max_position = Keyword.fetch!(opts, :max_position)
+
+      query =
+        Ash.Query.filter(
+          context.query,
+          post_id in ^post_ids and position <= ^max_position
+        )
+
+      with {:ok, tags} <-
+             Ash.read(query,
+               actor: context.actor,
+               tenant: context.tenant,
+               authorize?: context.authorize?
+             ) do
+        {:ok, Enum.group_by(tags, & &1.post_id)}
+      end
+    end
+
+    def load_first_two(posts, context), do: load(posts, [max_position: 2], context)
+  end
+
   setup_all do
     fixture = Path.join([__DIR__, "fixtures", "ordered_tags.spark"])
 
     modules =
       [{fixture, File.read!(fixture)}]
-      |> Ash.SparkFile.compile!()
+      |> Ash.SparkFile.compile!(
+        bindings: %{
+          "posts:priority-tags" => PriorityPostTags,
+          "posts:first-two-tags" => &PriorityPostTags.load_first_two/2
+        }
+      )
       |> Code.compile_string("generated_ordered_tags.ex")
 
     on_exit(fn ->
@@ -56,6 +90,38 @@ defmodule Ash.SparkFile.RelationshipsTest do
                attribute: :position
              }
            } = opts[:expr]
+  end
+
+  test "manual relationships call named host modules with options and named callbacks" do
+    post_resource = SparkExamples.OrderedTags.Post
+    tag_resource = SparkExamples.OrderedTags.Tag
+    join_resource = SparkExamples.OrderedTags.PostTag
+
+    [post, other_post, empty_post] = for _ <- 1..3, do: Ash.create!(post_resource)
+    apple = Ash.create!(tag_resource, %{label: "Apple"})
+    zebra = Ash.create!(tag_resource, %{label: "Zebra"})
+    lime = Ash.create!(tag_resource, %{label: "Lime"})
+
+    Ash.create!(join_resource, %{post_id: post.id, tag_id: apple.id, position: 2})
+    Ash.create!(join_resource, %{post_id: post.id, tag_id: zebra.id, position: 1})
+    Ash.create!(join_resource, %{post_id: post.id, tag_id: lime.id, position: 3})
+    Ash.create!(join_resource, %{post_id: other_post.id, tag_id: apple.id, position: 1})
+
+    apple_id = apple.id
+    zebra_id = zebra.id
+
+    assert [
+             %{
+               priority_post_tags: [%{tag_id: ^zebra_id}],
+               first_two_post_tags: [%{tag_id: ^apple_id}, %{tag_id: ^zebra_id}]
+             },
+             %{
+               priority_post_tags: [%{tag_id: ^apple_id}],
+               first_two_post_tags: [%{tag_id: ^apple_id}]
+             },
+             %{priority_post_tags: [], first_two_post_tags: []}
+           ] =
+             Ash.load!([post, other_post, empty_post], [:priority_post_tags, :first_two_post_tags])
   end
 
   test "identity lookup creates and removes join records through the declared update" do

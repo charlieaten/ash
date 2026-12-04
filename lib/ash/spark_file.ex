@@ -208,6 +208,10 @@ defmodule Ash.SparkFile do
   application with `config :ash, :spark_file_bindings, %{"stamp_post" => MyApp.StampPost}`.
   For example, a binding to `&MyApp.PostDefaults.title/0` can serve as an
   attribute default through `default: implementation(post_title)`.
+  A manual relationship can use a bound module with options through
+  `manual (implementation("posts:priority-tags"), [max_position: 1])`
+  or a bound two-argument callback through
+  `manual implementation("posts:first-two-tags")`.
   Quote binding names that contain punctuation, for example
   `implementation("posts:stamp")`. The name can be bound differently in
   another host. For example, an Elixir binding for `format` can be a capture
