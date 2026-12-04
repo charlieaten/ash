@@ -27,6 +27,12 @@ defmodule Ash.SparkFile.ExpressionTest do
                   filter expr(do: not is_nil(parent_score_id))
                   prepare build(sort: [(calc(parent_score.points, type: integer), :desc)])
               }
+              update advance do
+                  accept []
+                  argument increment, integer, allow_nil?: false
+                  change atomic_update(points, expr(points + arg("increment")))
+                  change atomic_update(points, expr(atomic_ref(:points) * 2))
+              end
               create save {
                   accept [id, points, parent_score_id]
                   upsert? true
@@ -53,7 +59,7 @@ defmodule Ash.SparkFile.ExpressionTest do
               calculate threshold, integer, expr(lazy(implementation("scores:threshold")))
               calculate value_map, map, expr(%{"score": points, :"score" => points + 1, label: band})
               calculate score_from_map, integer, expr(value_map["score"])
-              calculate range, integer, expr(points * arg.factor) {
+              calculate range, integer, expr(points * arg("factor")) {
                   argument factor, integer
               }
               calculate doubled, integer, expr(call(:range, factor: 2))
@@ -151,6 +157,14 @@ defmodule Ash.SparkFile.ExpressionTest do
     updated = save!(%{id: 4, points: 4})
     refute Ash.Resource.get_metadata(updated, :upsert_skipped)
     assert updated.points == 4
+  end
+
+  test "a declarative atomic update uses the action argument and the preceding atomic value" do
+    load_score!()
+    score = save!(%{id: 9, points: 3})
+
+    assert %{points: 10} = Ash.update!(score, %{increment: 2}, action: :advance)
+    assert %{points: 10} = Ash.get!(SparkExamples.Expression.Score, score.id)
   end
 
   test "a read action sorts by a calculation on a related record" do

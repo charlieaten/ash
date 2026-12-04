@@ -137,9 +137,17 @@ defmodule Ash.SparkFile.CommentLikeTest do
     assert %{has_memberships: true, has_active_membership: true} =
              Ash.load!(liked, [:has_memberships, :has_active_membership], actor: ctx.active)
 
-    query = Ash.Query.for_read(CommentLike, :by_membership)
-    assert [%{comment_id: comment_id}] = Ash.read!(query, actor: ctx.active)
+    assert [%{comment_id: comment_id}] =
+             CommentLike
+             |> Ash.Query.for_read(:by_membership, %{expected_comment: ctx.private.id})
+             |> Ash.read!(actor: ctx.active)
+
     assert comment_id == liked.comment_id
+
+    assert [] =
+             CommentLike
+             |> Ash.Query.for_read(:by_membership, %{expected_comment: ctx.public.id})
+             |> Ash.read!(actor: ctx.active)
 
     for actor <- [ctx.inactive, ctx.outsider] do
       assert %{has_active_membership: false} =

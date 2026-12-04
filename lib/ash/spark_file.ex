@@ -185,6 +185,11 @@ defmodule Ash.SparkFile do
   as `upsert_conflict(:title)`. Use a quoted string for a string key,
   for example `actor("state")`, or mix symbols and strings in a path
   such as `context([:visibility, "preferred-title"])`.
+  Use `arg("name")` in an action filter or policy to read an action argument.
+  In a calculation, `arg("name")` reads a calculation argument. A resource
+  `base_filter` applies before a read action is selected.
+  For staged atomic changes, `atomic_ref(:field)` reads the value produced
+  by an earlier change in the same action.
   To call an Ash expression whose name overlaps a Spark literal constructor,
   pass the name as a symbol, as in `expr(call(:range, factor: 2))`.
   Quote a symbol to call a calculation with punctuation in its name, for

@@ -38,6 +38,7 @@ resource SparkExamples.Reviews.CommentLike do
         defaults [read, destroy]
 
         read by_membership do
+            argument expected_comment, uuid, allow_nil?: false
             filter expr(has_active_membership)
         end
 
@@ -66,6 +67,10 @@ resource SparkExamples.Reviews.CommentLike do
                     memberships,
                 user_id == actor.id and status == :active
             ))
+        end
+
+        policy action(by_membership) do
+            authorize_if expr(comment_id == arg("expected_comment"))
         end
 
         policy action_type(create) do
