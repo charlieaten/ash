@@ -23,6 +23,9 @@ resource SparkExamples.Reviews.CommentLike do
             join_filter comment.bite, expr(not is_nil(id))
             filter expr(status == :active)
         end
+        count group_active_members, SparkExamples.Groups.Membership do
+            filter expr(group_id == parent(comment.bite.group_id) and status == :active)
+        end
     end
 
     actions do

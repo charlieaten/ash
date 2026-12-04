@@ -1224,14 +1224,17 @@ defmodule Ash.Actions.Read.Relationships do
   end
 
   @doc false
-  def resolve_parent_in_filter(filter, parent_record, source_resource) do
+  def resolve_parent_in_filter(filter, parent_record, source_resource, opts \\ []) do
     {:ok,
      Ash.Filter.map(filter, fn
        %Ash.Query.Parent{expr: expr} ->
          case Ash.Expr.eval(expr,
                 record: parent_record,
                 resource: source_resource,
-                unknown_on_unknown_refs?: true
+                domain: opts[:domain],
+                actor: opts[:actor],
+                tenant: opts[:tenant],
+                unknown_on_unknown_refs?: Keyword.get(opts, :unknown_on_unknown_refs?, true)
               ) do
            {:ok, value} ->
              value
@@ -1249,7 +1252,7 @@ defmodule Ash.Actions.Read.Relationships do
 
     {:resolve_parent_error, _other} ->
       {:error,
-       "could not resolve a `parent/1` expression in a relationship filter; the referenced " <>
+       "could not resolve a `parent/1` expression in a filter; the referenced " <>
          "parent field(s) must be selected on the source query"}
   end
 

@@ -9,6 +9,8 @@ defmodule Ash.SparkFile.CommentLikeTest do
   alias SparkExamples.Groups.{Bite, Group, Membership}
   alias SparkExamples.Reviews.{Comment, CommentLike}
 
+  @resources [User, Group, Membership, Bite, Comment, CommentLike]
+
   setup_all do
     sources =
       for name <- ["comment_like.spark", "comment_like_support.spark"] do
@@ -26,7 +28,7 @@ defmodule Ash.SparkFile.CommentLikeTest do
     end
 
     on_exit(fn ->
-      for resource <- [User, Group, Membership, Bite, Comment, CommentLike] do
+      for resource <- @resources do
         :mnesia.delete_table(Ash.DataLayer.Mnesia.Info.table(resource))
       end
 
@@ -40,6 +42,10 @@ defmodule Ash.SparkFile.CommentLikeTest do
   end
 
   setup do
+    for resource <- @resources do
+      {:atomic, :ok} = :mnesia.clear_table(Ash.DataLayer.Mnesia.Info.table(resource))
+    end
+
     group = create!(Group)
     bite = create!(Bite, %{group_id: group.id})
     private_comment = create!(Comment, %{bite_id: bite.id})
@@ -85,7 +91,6 @@ defmodule Ash.SparkFile.CommentLikeTest do
              join_filters: [%{relationship_path: [:comment, :bite]}]
            } = Ash.Resource.Info.aggregate(CommentLike, :active_members)
 
-    assert %{active_members: 2} = Ash.load!(liked, :active_members, actor: ctx.active)
     assert Ash.Resource.Info.primary_key(CommentLike) == [:user_id, :comment_id]
     assert {:error, %Ash.Error.Invalid{}} = like(ctx.private, ctx.active)
   end
@@ -99,6 +104,19 @@ defmodule Ash.SparkFile.CommentLikeTest do
     assert visible_ids(ctx.inactive) == [ctx.public.id]
     assert visible_ids(ctx.outsider) == [ctx.public.id]
     assert visible_ids(nil) == [ctx.public.id]
+  end
+
+  test "an aggregate can count another resource using a relationship on the parent", ctx do
+    assert {:ok, private_like} = like(ctx.private, ctx.active)
+    assert {:ok, public_like} = like(ctx.public, ctx.active)
+
+    assert [
+             %{active_members: 2, group_active_members: 2, comment: %Ash.NotLoaded{}},
+             %{group_active_members: 0}
+           ] =
+             Ash.load!([private_like, public_like], [:active_members, :group_active_members],
+               actor: ctx.active
+             )
   end
 
   test "exists can query another resource and correlate it with the loaded record", ctx do

@@ -1060,48 +1060,34 @@ defmodule Ash.DataLayer.Ets do
                   {:halt, other}
               end
             else
-              updated_filter =
-                if query.filter do
-                  result =
-                    Ash.Filter.map(query.filter, fn
-                      %Ash.Query.Parent{expr: expr} ->
-                        case Ash.Expr.eval(expr, record: record) do
-                          {:ok, value} -> value
-                          value -> value
-                        end
+              opts = [domain: domain, tenant: context[:tenant], actor: context[:actor]]
 
-                      other ->
-                        other
-                    end)
-
-                  result
-                else
-                  nil
-                end
-
-              updated_query = %{query | filter: updated_filter, sort: query.sort || []}
-
-              case Ash.aggregate(
-                     updated_query,
-                     {name, kind, if(field, do: [field: field], else: [])},
-                     domain: domain,
-                     tenant: context[:tenant],
-                     actor: context[:actor],
-                     authorize?: context[:authorize?] || false
-                   ) do
-                {:ok, results} ->
-                  value =
-                    case Map.get(results, name) do
-                      nil -> default_value
-                      value -> value
-                    end
-
-                  if load do
-                    {:cont, {:ok, Map.put(record, load, value)}}
-                  else
-                    {:cont, {:ok, Map.update!(record, :aggregates, &Map.put(&1, name, value))}}
+              with {:ok, filter} <-
+                     Ash.Actions.Read.Relationships.resolve_parent_in_filter(
+                       query.filter,
+                       record,
+                       record.__struct__,
+                       Keyword.put(opts, :unknown_on_unknown_refs?, false)
+                     ),
+                   updated_query = %{query | filter: filter, sort: query.sort || []},
+                   {:ok, results} <-
+                     Ash.aggregate(
+                       updated_query,
+                       {name, kind, if(field, do: [field: field], else: [])},
+                       Keyword.put(opts, :authorize?, context[:authorize?] || false)
+                     ) do
+                value =
+                  case Map.get(results, name) do
+                    nil -> default_value
+                    value -> value
                   end
 
+                if load do
+                  {:cont, {:ok, Map.put(record, load, value)}}
+                else
+                  {:cont, {:ok, Map.update!(record, :aggregates, &Map.put(&1, name, value))}}
+                end
+              else
                 {:error, error} ->
                   {:halt, {:error, error}}
               end

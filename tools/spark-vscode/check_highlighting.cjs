@@ -187,6 +187,8 @@ async function main() {
   expect(commentLike, "group", "variable.other.property", "meta.relationship.path");
   expect(commentLike, "memberships", "variable.other.property", "meta.relationship.path");
   expect(commentLike, "has_memberships", "variable.other.property", "meta.block");
+  expect(commentLike, "group_active_members", "variable.other.property", "meta.block");
+  expect(commentLike, "SparkExamples.Groups.Membership", "support.type", "meta.block");
   expect(commentLike, "SparkExamples.Groups.Membership", "support.type", "meta.call");
   expect(commentLike, "Membership", "support.type", "meta.module.path");
   expect(commentLike, "group_id", "variable.other.property", "meta.relationship.path");
