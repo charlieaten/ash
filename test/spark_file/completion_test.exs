@@ -670,6 +670,72 @@ defmodule Ash.SparkFile.CompletionTest do
     end
   end
 
+  test "structured filters inside inline aggregates suggest keys from the aggregate target" do
+    prefix = """
+    spark 1
+    resource Example.Post do
+        attributes do attribute :title, :string end
+        relationships do has_many :comments, Example.Comment end
+        calculations do
+    """
+
+    sources = fn ->
+      [
+        """
+        spark 1
+        resource Example.Comment do
+            attributes do attribute :body, :string end
+            relationships do belongs_to :author, Example.Author end
+        end
+        resource Example.Author do
+            attributes do attribute :name, :string end
+        end
+        """
+      ]
+    end
+
+    items = fn expression ->
+      Completion.items(
+        prefix <> "calculate :matches, :integer, expr(" <> expression,
+        [],
+        %{},
+        sources
+      )
+    end
+
+    for {target, expected} <- [{"comments", "body"}, {"Example.Author", "name"}],
+        filter <- ["filter: [", "query: [filter: [", "query: [filter: %{"] do
+      candidates = items.("count(#{target}, #{filter}")
+
+      insertion = expected <> ": "
+
+      assert %{kind: 5, insertText: ^insertion} =
+               Enum.find(candidates, &(&1.label == expected))
+
+      refute Enum.any?(candidates, &(&1.label == "title"))
+    end
+
+    for expression <- [
+          "count(comments, query: [filter: [author: [",
+          "first(Example.Author, field: :name, query: [filter: [",
+          "count(comments, query: [filter: %{\"author\" => %{",
+          "count(comments, filter: [or: [[body: \"visible\"], [author: [",
+          "exists(comments, count(author, filter: ["
+        ] do
+      labels = Enum.map(items.(expression), & &1.label)
+      assert "name" in labels
+      refute "body" in labels
+      refute "title" in labels
+    end
+
+    labels = Enum.map(items.("count(comments, filter: [body: ["), & &1.label)
+    assert "eq" in labels
+    refute "body" in labels
+
+    assert [] == items.("count(comments, query: [filter: [body: [in: [")
+    assert [] == items.("count(comments, query: [unknown: [")
+  end
+
   test "suggests explicit and inferred domains in resource domain options" do
     sources = fn ->
       [

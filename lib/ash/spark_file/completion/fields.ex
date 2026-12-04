@@ -13,9 +13,15 @@ defmodule Ash.SparkFile.Completion.Fields do
   @actions ~w(read create update destroy action)
 
   def items(root, path, segments, sources, registered_extensions, bindings) do
-    case List.last(segments) do
-      {:argument, spelling} -> argument_items(root, path, sources, spelling)
-      _ -> field_items(root, path, segments, sources, registered_extensions, bindings)
+    case List.pop_at(segments, -1) do
+      {{:argument, spelling}, _scope} ->
+        argument_items(root, path, sources, spelling)
+
+      {{:filter_keys, selectors}, scope} ->
+        filter_items(root, path, selectors, sources, registered_extensions, bindings, scope)
+
+      _ ->
+        field_items(root, path, segments, sources, registered_extensions, bindings)
     end
   end
 
@@ -154,9 +160,17 @@ defmodule Ash.SparkFile.Completion.Fields do
     end
   end
 
-  def filter_items(root, path, selectors, sources, registered_extensions, bindings) do
+  def filter_items(
+        root,
+        path,
+        selectors,
+        sources,
+        registered_extensions,
+        bindings,
+        segments \\ []
+      ) do
     with {:ok, module} <- resource_name(root),
-         {:ok, scope} <- expression_scope(path, []) do
+         {:ok, scope} <- expression_scope(path, segments) do
       {modules, schemas} = field_inventory(root, module, sources, registered_extensions, bindings)
       filter_scope([module], scope, selectors, modules, schemas)
     else

@@ -84,9 +84,8 @@ Filters in inline aggregate expressions such as `count(MyApp.Comment, ...)`
 suggest the target resource's fields. Inside relationship and aggregate filters,
 `parent(...)` switches suggestions to the parent resource. Join filters follow the parent chain at each join.
 Keyword and map filters also suggest field names, including in nested
-relationship filters. Inside a field's predicate list, for example
+relationships and inline aggregate `query:` options. Inside a field's predicate list, for example
 `[status: [...]]`, completion offers predicates such as `eq` and `in`.
-Inside `arg(...)`, it suggests the action's declared arguments.
 Inside an action or calculation, `arg(...)` and `arg.` suggest its declared
 arguments, including declarations below the cursor. Action options such as
 `accept` and identity keys suggest attributes from the resource and its

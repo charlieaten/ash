@@ -260,8 +260,18 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp completion_at(node, :options, parents) do
-    if Enum.any?(node.option_locations, &match?({@completion_marker, _, _, _}, &1)),
-      do: {:options, Enum.reverse([node | parents])}
+    if Enum.any?(node.option_locations, &match?({@completion_marker, _, _, _}, &1)) do
+      {:options, Enum.reverse([node | parents])}
+    else
+      # Expression maps need a key/value pair even while the user is typing a key.
+      case completion_at(node, :cursor, parents) do
+        {{:expression, segments}, _path} = completion ->
+          if match?({:filter_keys, _}, List.last(segments)), do: completion
+
+        _ ->
+          nil
+      end
+    end
   end
 
   defp argument_completion(value, position, path) do
@@ -312,20 +322,22 @@ defmodule Ash.SparkFile.Parser do
 
   defp structured_filter_cursor(_value, _position, _path), do: nil
 
-  defp filter_key_cursor({:map, entries}, selectors), do: filter_key_cursor(entries, selectors)
+  defp filter_key_cursor({kind, entries}, selectors) when kind in [:list, :map],
+    do: filter_key_cursor(entries, selectors)
 
   defp filter_key_cursor(entries, selectors) when is_list(entries) do
-    if @completion_marker in entries do
+    if Enum.any?(entries, &filter_key_placeholder?/1) do
       Enum.reverse(selectors)
     else
       Enum.find_value(entries, &filter_key_cursor(&1, selectors))
     end
   end
 
-  defp filter_key_cursor({kind, key, value}, selectors) when kind in [:option, :map_entry] do
+  defp filter_key_cursor({kind, key, value}, selectors)
+       when kind in [:option, :map_entry, :entry] do
     key =
       case key do
-        {format, name} when format in [:symbol, :string] -> name
+        {format, name} when format in [:symbol, :string, :literal] and is_binary(name) -> name
         name when is_binary(name) -> name
         _ -> nil
       end
@@ -338,6 +350,11 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp filter_key_cursor(_value, _selectors), do: nil
+
+  defp filter_key_placeholder?({:option, @completion_marker, _}), do: true
+
+  defp filter_key_placeholder?(entry),
+    do: entry in [@completion_marker, {:reference, [@completion_marker]}]
 
   defp array_cursor?({:tuple, [array, element]}) when array in ["array", {:symbol, "array"}],
     do: element == @completion_marker or array_cursor?(element)
@@ -397,15 +414,21 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
-  @inline_aggregates Ash.Expr.aggregate_kinds()
-                     |> Enum.reject(&(&1 == :exists))
-                     |> Enum.map(&Atom.to_string/1)
+  @inline_aggregates [
+    "custom_aggregate"
+    | Ash.Expr.aggregate_kinds()
+      |> Enum.reject(&(&1 in [:exists, :custom]))
+      |> Enum.map(&Atom.to_string/1)
+  ]
 
   defp field_cursor({:call, name, [target | [{:option, _, _} | _] = options]})
        when name in @inline_aggregates do
-    case expression_target(target) do
-      nil -> nil
-      target -> scoped_cursor(Enum.filter(options, &aggregate_query_option?/1), {:enter, target})
+    with target when not is_nil(target) <- expression_target(target),
+         segments when not is_nil(segments) <-
+           Enum.find_value(options, &aggregate_option_cursor/1) do
+      [{:enter, target} | segments]
+    else
+      _ -> nil
     end
   end
 
@@ -430,8 +453,20 @@ defmodule Ash.SparkFile.Parser do
 
   defp field_cursor(_), do: nil
 
-  defp aggregate_query_option?({:option, name, _}), do: name in ["filter", "query", "sort"]
-  defp aggregate_query_option?(_), do: false
+  defp aggregate_option_cursor({:option, "filter", filter}) do
+    case filter_key_cursor(filter, []) do
+      nil -> field_cursor(filter)
+      selectors -> [{:filter_keys, selectors}]
+    end
+  end
+
+  defp aggregate_option_cursor({:option, "query", {:list, options}}),
+    do: Enum.find_value(options, &aggregate_option_cursor/1)
+
+  defp aggregate_option_cursor({:option, key, value}) when key in ["query", "sort"],
+    do: field_cursor(value)
+
+  defp aggregate_option_cursor(_), do: nil
 
   defp scoped_cursor(expression, scope) do
     case field_cursor(expression) do

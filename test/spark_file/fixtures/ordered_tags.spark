@@ -30,10 +30,11 @@ resource SparkExamples.OrderedTags.Post do
         calculate :priority_exists, :boolean, expr(
             exists(SparkExamples.OrderedTags.PostTag, post_id == parent(id) and position <= 1)
         )
+        calculate :global_priority_count, :integer, expr(
+            count(SparkExamples.OrderedTags.PostTag, filter: %{"position" => [lte: 1]})
+        )
         calculate :related_priority_count, :integer, expr(
-            count(post_tags, query: [filter: expr do
-                position <= 1
-            end])
+            count(post_tags, query: [filter: [position: [lte: 1]]])
         )
     end
 
