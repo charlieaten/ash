@@ -25,12 +25,13 @@ resource SparkExamples.Groups.Membership do
     attributes do
         id uuid primary_key
         status atom required
+        label string
     end
     relationships do
         belongs_to user SparkExamples.Accounts.User required
         belongs_to group SparkExamples.Groups.Group required
     end
-    actions do defaults [read, destroy]; create create accepts [user_id, group_id, status] end
+    actions do defaults [read, destroy]; create create accepts [user_id, group_id, status, label] end
 end
 
 resource SparkExamples.Groups.Bite do

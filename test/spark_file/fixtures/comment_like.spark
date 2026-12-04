@@ -26,6 +26,12 @@ resource SparkExamples.Reviews.CommentLike do
         count group_active_members, SparkExamples.Groups.Membership do
             filter expr(group_id == parent(comment.bite.group_id) and status == :active)
         end
+        list group_membership_labels, SparkExamples.Groups.Membership, label do
+            filter expr(group_id == parent(comment.bite.group_id))
+            sort [status: :asc]
+            uniq? true
+            include_nil? true
+        end
     end
 
     actions do

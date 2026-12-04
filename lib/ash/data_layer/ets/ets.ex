@@ -1061,6 +1061,10 @@ defmodule Ash.DataLayer.Ets do
               end
             else
               opts = [domain: domain, tenant: context[:tenant], actor: context[:actor]]
+              aggregate_opts = [uniq?: uniq?, include_nil?: include_nil?]
+
+              aggregate_opts =
+                if field, do: Keyword.put(aggregate_opts, :field, field), else: aggregate_opts
 
               with {:ok, filter} <-
                      Ash.Actions.Read.Relationships.resolve_parent_in_filter(
@@ -1073,7 +1077,7 @@ defmodule Ash.DataLayer.Ets do
                    {:ok, results} <-
                      Ash.aggregate(
                        updated_query,
-                       {name, kind, if(field, do: [field: field], else: [])},
+                       {name, kind, aggregate_opts},
                        Keyword.put(opts, :authorize?, context[:authorize?] || false)
                      ) do
                 value =

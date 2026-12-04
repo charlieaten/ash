@@ -56,7 +56,12 @@ defmodule Ash.SparkFile.CommentLikeTest do
     outsider = create!(User)
 
     for {user, status} <- [{active, :active}, {inactive, :inactive}, {other, :active}] do
-      create!(Membership, %{group_id: group.id, user_id: user.id, status: status})
+      create!(Membership, %{
+        group_id: group.id,
+        user_id: user.id,
+        status: status,
+        label: if(status == :active, do: "member")
+      })
     end
 
     other_group = create!(Group)
@@ -117,6 +122,13 @@ defmodule Ash.SparkFile.CommentLikeTest do
              Ash.load!([private_like, public_like], [:active_members, :group_active_members],
                actor: ctx.active
              )
+  end
+
+  test "a direct-resource list aggregate preserves distinct values and includes nil", ctx do
+    assert {:ok, liked} = like(ctx.private, ctx.active)
+
+    assert %{group_membership_labels: ["member", nil]} =
+             Ash.load!(liked, :group_membership_labels, actor: ctx.active)
   end
 
   test "exists can query another resource and correlate it with the loaded record", ctx do
