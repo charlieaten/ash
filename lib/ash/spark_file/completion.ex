@@ -31,6 +31,9 @@ defmodule Ash.SparkFile.Completion do
       {{:expression, segments}, [root | path]} ->
         Fields.items(root, path, segments, sources, extensions, bindings)
 
+      {{:list_element, position, selected}, [root | path]} ->
+        Fields.attribute_items(root, path, position, selected, sources, extensions, bindings)
+
       {mode, [root | path]} ->
         {scope, path} = {scope(root), Enum.reject(path, &(&1.name == "dsl"))}
 

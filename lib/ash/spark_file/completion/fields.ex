@@ -92,27 +92,60 @@ defmodule Ash.SparkFile.Completion.Fields do
 
   defp argument_item(name, insert), do: %{label: name, kind: 6, insertText: insert}
 
+  @action_attribute_options ~w(accept require_attributes allow_nil_input action_select upsert_fields)
+  @write_actions ~w(create update destroy)
+
+  def attribute_items(root, path, position, selected, sources, registered_extensions, bindings) do
+    path = Enum.reject(path, &(&1.name == "dsl"))
+
+    with {:ok, module} <- resource_name(root),
+         mode when not is_nil(mode) <- attribute_list_mode(path, position) do
+      {modules, schemas} = field_inventory(root, module, sources, registered_extensions, bindings)
+      selected = MapSet.new(selected, &field_name/1)
+
+      for {name, field} <- Enum.sort(fields_for(module, modules, schemas, MapSet.new(), mode)),
+          field.section == "attributes",
+          mode != :writable or field.writable?,
+          not MapSet.member?(selected, name) do
+        symbol =
+          if Regex.match?(@field_name, name), do: ":" <> name, else: ":" <> Jason.encode!(name)
+
+        %{label: symbol, kind: 5, insertText: symbol}
+      end
+    else
+      _ -> []
+    end
+  end
+
+  defp attribute_list_mode([%Node{name: "identities"}, %Node{name: "identity"}], {:argument, 1}),
+    do: :attributes
+
+  defp attribute_list_mode(
+         [%Node{name: "actions"}, %Node{name: action}],
+         {:option, key}
+       )
+       when action in @write_actions and key in @action_attribute_options,
+       do: action_attribute_mode(action, key)
+
+  defp attribute_list_mode(
+         [%Node{name: "actions"}, %Node{name: action}, %Node{name: key}],
+         {:argument, 0}
+       )
+       when action in @write_actions and key in @action_attribute_options,
+       do: action_attribute_mode(action, key)
+
+  defp attribute_list_mode(_path, _position), do: nil
+
+  defp action_attribute_mode(_action, "accept"), do: :writable
+  defp action_attribute_mode("create", "upsert_fields"), do: :attributes
+  defp action_attribute_mode(_action, "upsert_fields"), do: nil
+  defp action_attribute_mode(_action, _option), do: :attributes
+
   defp field_items(root, path, segments, sources, registered_extensions, bindings) do
     with {:ok, module} <- resource_name(root),
          {:ok, segments} <- expression_scope(path, segments) do
-      project = Parser.project_declarations(sources.())
-
-      modules =
-        for node <- [root | project],
-            {:ok, name} <- [resource_name(node)],
-            into: %{module => root},
-            do: {name, node}
-
-      extensions =
-        Declarations.completion_extensions(
-          :resource,
-          registered_extensions,
-          Map.values(modules),
-          project,
-          bindings
-        )
-
-      fields = fields_at([module], segments, modules, field_schemas(extensions))
+      {modules, schemas} = field_inventory(root, module, sources, registered_extensions, bindings)
+      fields = fields_at([module], segments, modules, schemas)
 
       for name <- fields |> Map.keys() |> Enum.sort(),
           Regex.match?(@field_name, name) and name not in @reserved,
@@ -120,6 +153,27 @@ defmodule Ash.SparkFile.Completion.Fields do
     else
       _ -> []
     end
+  end
+
+  defp field_inventory(root, module, sources, registered_extensions, bindings) do
+    project = Parser.project_declarations(sources.())
+
+    modules =
+      for node <- [root | project],
+          {:ok, name} <- [resource_name(node)],
+          into: %{module => root},
+          do: {name, node}
+
+    extensions =
+      Declarations.completion_extensions(
+        :resource,
+        registered_extensions,
+        Map.values(modules),
+        project,
+        bindings
+      )
+
+    {modules, field_schemas(extensions)}
   end
 
   defp field_schemas(extensions) do
@@ -132,9 +186,9 @@ defmodule Ash.SparkFile.Completion.Fields do
         entities =
           section
           |> Declarations.section_entities([section.name], extensions)
-          |> MapSet.new(&Atom.to_string(&1.name))
+          |> Map.new(&{Atom.to_string(&1.name), &1.schema})
 
-        Map.update(schemas, name, entities, &MapSet.union(&1, entities))
+        Map.update(schemas, name, entities, &Map.merge(&1, entities))
     end
   end
 
@@ -212,14 +266,17 @@ defmodule Ash.SparkFile.Completion.Fields do
 
   defp related_module(module, [segment | rest], modules, schemas) do
     case Map.get(fields_for(module, modules, schemas, MapSet.new()), segment) do
-      nil -> nil
-      destination -> related_module(destination, rest, modules, schemas)
+      %{destination: destination} when is_binary(destination) ->
+        related_module(destination, rest, modules, schemas)
+
+      _ ->
+        nil
     end
   end
 
   defp related_module(module, [], _modules, _schemas), do: module
 
-  defp fields_for(module, modules, schemas, visited) do
+  defp fields_for(module, modules, schemas, visited, mode \\ :expression) do
     with false <- MapSet.member?(visited, module),
          {:ok, %Node{children: children} = node} when is_list(children) <-
            Map.fetch(modules, module) do
@@ -227,35 +284,38 @@ defmodule Ash.SparkFile.Completion.Fields do
 
       inherited =
         Enum.reduce(Parser.resource_fragments(node), %{}, fn fragment, fields ->
-          Map.merge(fields, fields_for(fragment, modules, schemas, visited))
+          Map.merge(fields, fields_for(fragment, modules, schemas, visited, mode))
         end)
 
-      Map.merge(inherited, fields_in(children, module, schemas))
+      fields_in(children, module, schemas, mode, inherited)
     else
       _ -> %{}
     end
   end
 
-  defp fields_in(nodes, module, schemas) do
-    Enum.reduce(nodes, %{}, fn
+  defp fields_in(nodes, module, schemas, mode, fields) do
+    Enum.reduce(nodes, fields, fn
       %Node{name: "dsl", children: children}, fields when is_list(children) ->
-        Map.merge(fields, fields_in(children, module, schemas))
+        fields_in(children, module, schemas, mode, fields)
 
       %Node{name: section, children: children} = node, fields
       when section in @field_sections and is_list(children) ->
         schema = Map.fetch!(schemas, section)
-        node = ResourceSyntax.normalize(node, MapSet.put(schema, "timestamps"))
+        names = MapSet.put(MapSet.new(Map.keys(schema)), "timestamps")
+        node = ResourceSyntax.normalize(node, names)
 
         Enum.reduce(node.children, fields, fn
           %Node{name: "timestamps"}, fields when section == "attributes" ->
-            Map.merge(fields, %{"inserted_at" => nil, "updated_at" => nil})
+            info = attribute(false)
+            Map.merge(fields, %{"inserted_at" => info, "updated_at" => info})
 
-          %Node{name: entity, arguments: [name | args]}, fields ->
-            name = field_name(name)
-
-            if name && MapSet.member?(schema, entity),
-              do: Map.put(fields, name, destination(section, args, module)),
-              else: fields
+          %Node{name: entity, arguments: [name | args]} = field, fields ->
+            with name when is_binary(name) <- field_name(name),
+                 options when is_list(options) <- Map.get(schema, entity) do
+              put_field(fields, field, name, section, args, module, options, mode)
+            else
+              _ -> fields
+            end
 
           _, fields ->
             fields
@@ -263,6 +323,49 @@ defmodule Ash.SparkFile.Completion.Fields do
 
       _, fields ->
         fields
+    end)
+  end
+
+  defp put_field(fields, node, name, "attributes", _args, _module, options, _mode) do
+    writable? = option(node, "writable?", options[:writable?][:default]) not in ["false", false]
+    Map.put(fields, name, attribute(writable?))
+  end
+
+  defp put_field(
+         fields,
+         %Node{name: "belongs_to"} = node,
+         name,
+         "relationships",
+         _args,
+         _module,
+         options,
+         mode
+       )
+       when mode != :expression do
+    if option(node, "define_attribute?", options[:define_attribute?][:default]) in ["true", true] do
+      source = field_name(option(node, "source_attribute", nil)) || name <> "_id"
+      writable = option(node, "writable?", options[:writable?][:default])
+      writable = option(node, "attribute_writable?", writable)
+      Map.put_new(fields, source, attribute(writable not in ["false", false]))
+    else
+      fields
+    end
+  end
+
+  defp put_field(fields, _node, name, section, args, module, _options, :expression),
+    do:
+      Map.put(fields, name, %{section: section, destination: destination(section, args, module)})
+
+  defp put_field(fields, _node, _name, _section, _args, _module, _options, _mode), do: fields
+
+  defp attribute(writable?), do: %{section: "attributes", writable?: writable?}
+
+  defp option(node, name, default) do
+    Enum.reduce(node.arguments ++ List.wrap(node.children), default, fn
+      {:option, ^name, value}, _ -> value
+      {:option, {:symbol, ^name}, value}, _ -> value
+      %Node{name: ^name, arguments: [value]}, _ -> value
+      _, value -> value
     end)
   end
 

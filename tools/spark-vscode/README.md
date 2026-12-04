@@ -83,7 +83,9 @@ Filters in inline aggregate expressions such as `count(MyApp.Comment, ...)`
 suggest the target resource's fields. Inside relationship and aggregate filters,
 `parent(...)` switches suggestions to the parent resource. Join filters follow the parent chain at each join.
 Inside an action or calculation, `arg(...)` and `arg.` suggest its declared
-arguments, including declarations below the cursor.
+arguments, including declarations below the cursor. Action options such as
+`accept` and identity keys suggest attributes from the resource and its
+fragments. `accept` suggests writable attributes.
 Options with a fixed set of values also offer those values, such as `true`,
 `false`, and `:by_default` for `countable`. Inside `implementation(...)`, the
 editor suggests names from the project's `:spark_file_bindings` configuration.

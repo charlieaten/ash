@@ -293,6 +293,54 @@ defmodule Ash.SparkFile.CompletionTest do
     assert [] == candidates.("filter expr(missing.")
   end
 
+  test "completes attribute lists in action options and identity keys" do
+    prefix = """
+    spark 1
+    resource Example.Post do
+        use_options fragments: [Example.Fields]
+    """
+
+    source =
+      prefix <>
+        """
+            attributes do
+                attribute :title, :string
+                attribute :slug, :string, writable?: false
+                timestamps()
+            end
+            relationships do
+                belongs_to :author, Example.Author
+                belongs_to :editor, Example.Author, source_attribute: :last_editor, attribute_writable?: true
+                belongs_to :owner, Example.Author, define_attribute?: false
+            end
+            calculations do calculate :display, :string, expr(title) end
+        end
+
+        fragment Example.Fields for resource do
+            attributes do attribute :status, :string end
+        end
+        """
+
+    candidates = fn suffix ->
+      prefix
+      |> Kernel.<>(suffix)
+      |> Completion.items([], %{}, fn -> [source] end)
+      |> Enum.map(& &1.label)
+    end
+
+    assert candidates.("actions do\n    create :publish do\n      accept [:title, ") ==
+             [":author_id", ":last_editor", ":status"]
+
+    assert candidates.("actions do\n    create :publish, accept: [") ==
+             [":author_id", ":last_editor", ":status", ":title"]
+
+    assert candidates.("identities do\n    identity :unique, [:title, ") ==
+             [":author_id", ":inserted_at", ":last_editor", ":slug", ":status", ":updated_at"]
+
+    assert candidates.("actions do\n    create :publish do\n      change custom(:tag, names: [") ==
+             []
+  end
+
   test "completes action argument names from both sides of the cursor" do
     prefix = """
     spark 1

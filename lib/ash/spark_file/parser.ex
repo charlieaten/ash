@@ -237,20 +237,32 @@ defmodule Ash.SparkFile.Parser do
         {{:value, key}, path}
 
       {{:option, key, value}, _} ->
-        if array_cursor?(value),
-          do: {{:array_option, key}, path},
-          else: expression_or_binding(value, path)
+        argument_completion(value, {:option, key}, path)
 
       {value, index} ->
-        if array_cursor?(value),
-          do: {{:array_argument, index}, path},
-          else: expression_or_binding(value, path)
+        argument_completion(value, {:argument, index}, path)
     end)
   end
 
   defp completion_at(node, :options, parents) do
     if Enum.any?(node.option_locations, &match?({@completion_marker, _, _, _}, &1)),
       do: {:options, Enum.reverse([node | parents])}
+  end
+
+  defp argument_completion(value, position, path) do
+    cond do
+      is_list(value) and @completion_marker in value ->
+        {{:list_element, position, List.delete(value, @completion_marker)}, path}
+
+      array_cursor?(value) ->
+        case position do
+          {:option, key} -> {{:array_option, key}, path}
+          {:argument, index} -> {{:array_argument, index}, path}
+        end
+
+      true ->
+        expression_or_binding(value, path)
+    end
   end
 
   defp array_cursor?({:tuple, [array, element]}) when array in ["array", {:symbol, "array"}],
