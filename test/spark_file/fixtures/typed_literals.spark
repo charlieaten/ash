@@ -80,6 +80,16 @@ Path C:\scratch and "quotes".
         end
     end
     calculations do
+        calculate raw_text, string, expr(~S|Use "#{name}" and \n literally|)
+        calculate escaped_text, string, expr(~s<First\nSecond>)
+        calculate chars, term, expr(~c[é\t])
+        calculate raw_chars, term, expr(~C{é\t})
+        calculate here_text, string, expr(~s"""
+            first
+              second
+            """)
+        calculate alternate_words, term, expr(~w"ready pending"a)
+        calculate nested_text, string, expr(f"#{~S|keep # this} and "quotes"|}")
         calculate total, decimal, expr(balance + decimal("0.20"))
         calculate on_time, boolean, expr(if(expires >= ~D[2026-12-01]) # Continue below.
         do

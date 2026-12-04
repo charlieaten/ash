@@ -37,6 +37,7 @@ defmodule Ash.SparkFile.Parser do
   @argument ~r/\A(?:[A-Za-z_][A-Za-z_0-9.]*[?!]?|-?#{@unsigned_number})\z/
   @continued_path ~r/\A[A-Za-z_][A-Za-z_0-9]*(?:\.[A-Za-z_][A-Za-z_0-9]*)*\.\z/
   alias Ash.SparkFile.{Expression, Literal}
+  require Literal
 
   # A colon after a name or quoted key starts an option. Elsewhere, a colon
   # immediately followed by a name or string starts a symbol token.
@@ -49,13 +50,8 @@ defmodule Ash.SparkFile.Parser do
     (?<quoted_chars> (?: \\[^\r\n] | [^"\\\r\n] )*+ )
     (?<double_quote> "(?!"")(?&quoted_chars)")
     (?<ci_string_sigil> ~i" (?&quoted_chars) "[A-Za-z]* )
-    (?<word_sigil>
-      ~[wW](?: \( (?: \\[\s\S] | [^)\\] )*+ \)
-             | \[ (?: \\[\s\S] | [^\]\\] )*+ \]
-             | \{ (?: \\[\s\S] | [^}\\] )*+ \} )[A-Za-z0-9]*
-    )
-    (?<regex_sigil>
-      ~r(?: "{3} [ \t]* (?:\r\n|\n) [\s\S]*? (?m:^[ \t]*"{3})
+    (?<static_sigil>
+      ~[rwWsScC](?: "{3} [ \t]* (?:\r\n|\n) [\s\S]*? (?m:^[ \t]*"{3})
           | '{3} [ \t]* (?:\r\n|\n) [\s\S]*? (?m:^[ \t]*'{3})
           | / (?: \\[\s\S] | [^/\\] )*+ /
           | " (?! "{2}) (?: \\[\s\S] | [^"\\] )*+ "
@@ -69,8 +65,8 @@ defmodule Ash.SparkFile.Parser do
     (?<template> f"(?:\\[^\r\n]|(?&interpolation)|[^"\\#\r\n]|\#(?!\{))*")
     (?<interpolation> \# (?&braces))
     (?<braces>
-      \{ (?: (?&triple_quote) | (?&template) | (?&double_quote) | (?&regex_sigil)
-           | (?&ci_string_sigil) | (?&word_sigil) | (?&braces)
+      \{ (?: (?&triple_quote) | (?&template) | (?&double_quote) | (?&static_sigil)
+           | (?&ci_string_sigil) | (?&braces)
            | \#[^\r\n]*+ | (?! f") [^{}"#] )* \}
     )
   )
@@ -86,12 +82,10 @@ defmodule Ash.SparkFile.Parser do
     | """[\s\S]*?(?:"""|\z)
     | (?<![A-Za-z_0-9?!"]):(?:"(?!"")(?:[^"\\\r\n]|\\[^\r\n])*"|[A-Za-z_][A-Za-z_0-9.]*[?!]?|\*)
     | "(?:[^"\\\r\n]|\\[^\r\n])*"
-    | (?&word_sigil)
-    | ~[wW][(\[{]
     | (?&ci_string_sigil)
     | ~i" (?&quoted_chars) \\? (?=\r|\n|\z)
-    | (?&regex_sigil)
-    | ~r(?:"{3}|'{3}|[\/"'|(\[{<])
+    | (?&static_sigil)
+    | ~[rwWsScC](?:"{3}|'{3}|[\/"'|(\[{<])
     | ~[DTNU]\[[^\]\r\n]*\]?
     | \#[^\r\n]*
     | [ \t]+
@@ -638,7 +632,7 @@ defmodule Ash.SparkFile.Parser do
   defp tokenize([~s|"""| <> _ = text], position),
     do: {[{text, position}], advance(text, position)}
 
-  defp tokenize([<<"~", kind, _::binary>> = text], position) when kind in [?w, ?W, ?r],
+  defp tokenize([<<"~", kind, _::binary>> = text], position) when Literal.is_static_sigil(kind),
     do: {[{text, position}], advance(text, position)}
 
   defp tokenize([text], {line, column} = position) do
@@ -983,14 +977,11 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp plain_value([{<<"~", kind, _::binary>> = token, position} | rest], file)
-       when kind in [?w, ?W],
-       do: {Literal.word_sigil!(token, file, position), rest}
+       when Literal.is_static_sigil(kind),
+       do: {Literal.static_sigil!(token, file, position), rest}
 
   defp plain_value([{~s|~i"| <> _ = token, position} | rest], file),
     do: {Literal.ci_string_sigil!(token, file, position), rest}
-
-  defp plain_value([{"~r" <> _ = token, position} | rest], file),
-    do: {Literal.regex_sigil!(token, file, position), rest}
 
   defp plain_value([{<<"~", sigil, "[", _::binary>> = token, position} | rest], file)
        when sigil in [?D, ?T, ?N, ?U],

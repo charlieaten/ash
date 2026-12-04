@@ -1224,6 +1224,9 @@
     "string-and-comment": {
       "patterns": [
         {
+          "include": "#text-sigil"
+        },
+        {
           "name": "string.quoted.double.ci.ash-spark",
           "begin": "~i\"",
           "end": "\"[A-Za-z]*|$",
@@ -1354,7 +1357,7 @@
           "name": "string.regexp.ash-spark",
           "patterns": [
             {
-              "include": "#regex-escape"
+              "include": "#sigil-escape"
             }
           ]
         },
@@ -1364,7 +1367,7 @@
           "name": "string.regexp.ash-spark",
           "patterns": [
             {
-              "include": "#regex-escape"
+              "include": "#sigil-escape"
             }
           ]
         },
@@ -1374,7 +1377,7 @@
           "name": "string.regexp.ash-spark",
           "patterns": [
             {
-              "include": "#regex-escape"
+              "include": "#sigil-escape"
             }
           ]
         },
@@ -1384,7 +1387,7 @@
           "name": "string.regexp.ash-spark",
           "patterns": [
             {
-              "include": "#regex-escape"
+              "include": "#sigil-escape"
             }
           ]
         },
@@ -1394,7 +1397,7 @@
           "name": "string.regexp.ash-spark",
           "patterns": [
             {
-              "include": "#regex-escape"
+              "include": "#sigil-escape"
             }
           ]
         },
@@ -1404,7 +1407,7 @@
           "name": "string.regexp.ash-spark",
           "patterns": [
             {
-              "include": "#regex-escape"
+              "include": "#sigil-escape"
             }
           ]
         },
@@ -1414,7 +1417,7 @@
           "name": "string.regexp.ash-spark",
           "patterns": [
             {
-              "include": "#regex-escape"
+              "include": "#sigil-escape"
             }
           ]
         },
@@ -1424,7 +1427,7 @@
           "name": "string.regexp.ash-spark",
           "patterns": [
             {
-              "include": "#regex-escape"
+              "include": "#sigil-escape"
             }
           ]
         },
@@ -1434,7 +1437,7 @@
           "name": "string.regexp.ash-spark",
           "patterns": [
             {
-              "include": "#regex-escape"
+              "include": "#sigil-escape"
             }
           ]
         },
@@ -1444,50 +1447,100 @@
           "name": "string.regexp.ash-spark",
           "patterns": [
             {
-              "include": "#regex-escape"
+              "include": "#sigil-escape"
             }
           ]
         }
       ]
     },
-    "regex-escape": {
+    "sigil-escape": {
       "match": "\\\\(?:[^\\r\\n]|$)",
       "name": "constant.character.escape.ash-spark"
+    },
+    "text-sigil": {
+      "patterns": [
+        {
+          "begin": "~[sScC](\"{3}|\\x27{3})[ \\t]*$",
+          "end": "^[ \\t]*\\1[A-Za-z0-9]*",
+          "name": "string.quoted.other.sigil.ash-spark",
+          "patterns": [{ "include": "#sigil-escape" }]
+        },
+        {
+          "begin": "~[sScC]([/\"\\x27|])",
+          "end": "\\1[A-Za-z0-9]*",
+          "name": "string.quoted.other.sigil.ash-spark",
+          "patterns": [{ "include": "#sigil-escape" }]
+        },
+        {
+          "begin": "~[sScC]\\(",
+          "end": "\\)[A-Za-z0-9]*",
+          "name": "string.quoted.other.sigil.ash-spark",
+          "patterns": [{ "include": "#sigil-escape" }]
+        },
+        {
+          "begin": "~[sScC]\\[",
+          "end": "\\][A-Za-z0-9]*",
+          "name": "string.quoted.other.sigil.ash-spark",
+          "patterns": [{ "include": "#sigil-escape" }]
+        },
+        {
+          "begin": "~[sScC]\\{",
+          "end": "\\}[A-Za-z0-9]*",
+          "name": "string.quoted.other.sigil.ash-spark",
+          "patterns": [{ "include": "#sigil-escape" }]
+        },
+        {
+          "begin": "~[sScC]<",
+          "end": ">[A-Za-z0-9]*",
+          "name": "string.quoted.other.sigil.ash-spark",
+          "patterns": [{ "include": "#sigil-escape" }]
+        }
+      ]
+    },
+    "word-sigil": {
+      "patterns": [
+        {
+          "begin": "~[wW](\"{3}|\\x27{3})[ \\t]*$",
+          "end": "^[ \\t]*\\1[A-Za-z0-9]*",
+          "name": "string.other.words.ash-spark",
+          "patterns": [{ "include": "#sigil-escape" }]
+        },
+        {
+          "begin": "~[wW]([/\"\\x27|])",
+          "end": "\\1[A-Za-z0-9]*",
+          "name": "string.other.words.ash-spark",
+          "patterns": [{ "include": "#sigil-escape" }]
+        },
+        {
+          "begin": "~[wW]\\(",
+          "end": "\\)[A-Za-z0-9]*",
+          "name": "string.other.words.ash-spark",
+          "patterns": [{ "include": "#sigil-escape" }]
+        },
+        {
+          "begin": "~[wW]\\[",
+          "end": "\\][A-Za-z0-9]*",
+          "name": "string.other.words.ash-spark",
+          "patterns": [{ "include": "#sigil-escape" }]
+        },
+        {
+          "begin": "~[wW]\\{",
+          "end": "\\}[A-Za-z0-9]*",
+          "name": "string.other.words.ash-spark",
+          "patterns": [{ "include": "#sigil-escape" }]
+        },
+        {
+          "begin": "~[wW]<",
+          "end": ">[A-Za-z0-9]*",
+          "name": "string.other.words.ash-spark",
+          "patterns": [{ "include": "#sigil-escape" }]
+        }
+      ]
     },
     "tokens": {
       "patterns": [
         {
-          "name": "string.other.words.ash-spark",
-          "begin": "~[wW]\\(",
-          "end": "\\)[A-Za-z0-9]*",
-          "patterns": [
-            {
-              "match": "\\\\.",
-              "name": "constant.character.escape.ash-spark"
-            }
-          ]
-        },
-        {
-          "name": "string.other.words.ash-spark",
-          "begin": "~[wW]\\[",
-          "end": "\\][A-Za-z0-9]*",
-          "patterns": [
-            {
-              "match": "\\\\.",
-              "name": "constant.character.escape.ash-spark"
-            }
-          ]
-        },
-        {
-          "name": "string.other.words.ash-spark",
-          "begin": "~[wW]\\{",
-          "end": "\\}[A-Za-z0-9]*",
-          "patterns": [
-            {
-              "match": "\\\\.",
-              "name": "constant.character.escape.ash-spark"
-            }
-          ]
+          "include": "#word-sigil"
         },
         {
           "include": "#regex"

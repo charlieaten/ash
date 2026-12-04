@@ -24,58 +24,6 @@ defmodule Ash.SparkFile.Literal do
 
   @ci_string_sigil ~r/\A((?:\\[^\r\n]|[^"\\\r\n])*)"([A-Za-z]*)\z/
 
-  @word_delimiters %{?( => ")", ?[ => "]", ?{ => "}"}
-
-  def word_sigil!(<<"~", kind, open, body::binary>> = token, file, position) do
-    close = Map.fetch!(@word_delimiters, open)
-    location = {token, position}
-
-    case List.last(:binary.matches(body, close)) do
-      {index, 1} ->
-        content = binary_part(body, 0, index)
-        modifiers = binary_part(body, index + 1, byte_size(body) - index - 1)
-
-        if kind == ?w and Regex.match?(@unescaped_interpolation, content),
-          do: Ash.SparkFile.Parser.error!(file, location, "word lists require static text")
-
-        words =
-          content |> String.replace("\\" <> close, close) |> word_list(kind) |> String.split()
-
-        values =
-          case modifiers do
-            "" ->
-              words
-
-            "s" ->
-              words
-
-            "a" ->
-              Enum.map(words, &String.to_atom/1)
-
-            "c" ->
-              Enum.map(words, &String.to_charlist/1)
-
-            _ ->
-              Ash.SparkFile.Parser.error!(
-                file,
-                location,
-                "expected word list modifier a, s, or c"
-              )
-          end
-
-        {:literal, values}
-
-      nil ->
-        Ash.SparkFile.Parser.error!(file, location, "unclosed word list; expected '#{close}'")
-    end
-  rescue
-    error in ArgumentError ->
-      invalid_literal!(file, {token, position}, "word list", Exception.message(error))
-  end
-
-  defp word_list(text, ?w), do: Macro.unescape_string(text)
-  defp word_list(text, ?W), do: text
-
   def ci_string_sigil!(~s|~i"| <> body = token, file, position) do
     case Regex.run(@ci_string_sigil, body, capture: :all_but_first) do
       [value, modifiers] ->
@@ -95,40 +43,105 @@ defmodule Ash.SparkFile.Literal do
     end
   end
 
-  @regex_delimiters %{?( => ?), ?[ => ?], ?{ => ?}, ?< => ?>}
+  @sigil_names %{
+    ?r => "regex",
+    ?w => "word list",
+    ?W => "word list",
+    ?s => "string",
+    ?S => "string",
+    ?c => "charlist",
+    ?C => "charlist"
+  }
 
-  def regex_sigil!(<<"~r", open, body::binary>> = token, file, position) do
+  @sigil_delimiters %{?( => ?), ?[ => ?], ?{ => ?}, ?< => ?>}
+
+  defguard is_static_sigil(kind) when is_map_key(@sigil_names, kind)
+
+  def static_sigil!(<<"~", kind, open, body::binary>> = token, file, position) do
     location = {token, position}
+    name = Map.fetch!(@sigil_names, kind)
 
     if body in ["", ~s|""|, ~s|''|] do
-      close = Map.get(@regex_delimiters, open, open)
+      close = Map.get(@sigil_delimiters, open, open)
       delimiter = String.duplicate(<<close>>, byte_size(body) + 1)
+      description = if kind in [?w, ?W], do: name, else: "#{name} literal"
 
       Ash.SparkFile.Parser.error!(
         file,
         location,
-        "unclosed regex literal; expected '#{delimiter}'"
+        "unclosed #{description}; expected '#{delimiter}'"
       )
     end
 
-    if Regex.match?(@unescaped_interpolation, body) do
-      Ash.SparkFile.Parser.error!(file, location, "regex literals require a static pattern")
-    end
-
-    # The host tokenizer handles delimiter escapes before Kernel compiles the pattern.
-    case Code.string_to_quoted(token) do
-      {:ok, {:sigil_r, metadata, [{:<<>>, _, [pattern]}, flags]}} when is_binary(pattern) ->
-        source = Macro.unescape_string(pattern, &(&1 == :newline))
-
-        case Regex.compile(source, List.to_string(flags)) do
-          {:ok, _regex} -> {:regex_sigil, metadata[:delimiter], pattern, flags}
-          {:error, reason} -> invalid_literal!(file, location, "regex", reason)
+    if kind in [?r, ?w, ?s, ?c] and Regex.match?(@unescaped_interpolation, body) do
+      dynamic =
+        case kind do
+          ?r -> "regex literals require a static pattern"
+          ?w -> "word lists require static text"
+          _ -> "#{name} literals require static text"
         end
 
+      Ash.SparkFile.Parser.error!(file, location, dynamic)
+    end
+
+    # Read Elixir's delimiter escapes and heredoc indentation without evaluating any code.
+    case Code.string_to_quoted(token) do
+      {:ok, {_sigil, metadata, [{:<<>>, _, [text]}, modifiers]}} when is_binary(text) ->
+        static_sigil_value!(kind, metadata[:delimiter], text, modifiers, file, location)
+
+      {:ok, _} ->
+        Ash.SparkFile.Parser.error!(file, location, "expected a static #{name} literal")
+
       {:error, reason} ->
-        invalid_literal!(file, location, "regex", reason)
+        invalid_literal!(file, location, name, reason)
+    end
+  rescue
+    error in ArgumentError ->
+      invalid_literal!(
+        file,
+        {token, position},
+        Map.fetch!(@sigil_names, kind),
+        Exception.message(error)
+      )
+  end
+
+  defp static_sigil_value!(?r, delimiter, pattern, flags, file, location) do
+    source = Macro.unescape_string(pattern, &(&1 == :newline))
+
+    case Regex.compile(source, List.to_string(flags)) do
+      {:ok, _regex} -> {:regex_sigil, delimiter, pattern, flags}
+      {:error, reason} -> invalid_literal!(file, location, "regex", reason)
     end
   end
+
+  defp static_sigil_value!(kind, _delimiter, text, modifiers, file, location)
+       when kind in [?w, ?W] do
+    words = kind |> sigil_text(text) |> String.split()
+
+    values =
+      case modifiers do
+        [] -> words
+        [?s] -> words
+        [?a] -> Enum.map(words, &String.to_atom/1)
+        [?c] -> Enum.map(words, &String.to_charlist/1)
+        _ -> Ash.SparkFile.Parser.error!(file, location, "expected word list modifier a, s, or c")
+      end
+
+    {:literal, values}
+  end
+
+  defp static_sigil_value!(kind, _delimiter, text, [], _file, _location) do
+    text = sigil_text(kind, text)
+    {:literal, if(kind in [?c, ?C], do: String.to_charlist(text), else: text)}
+  end
+
+  defp static_sigil_value!(kind, _delimiter, _text, _modifiers, file, location) do
+    name = Map.fetch!(@sigil_names, kind)
+    Ash.SparkFile.Parser.error!(file, location, "#{name} literals do not accept modifiers")
+  end
+
+  defp sigil_text(kind, text) when kind in [?w, ?s, ?c], do: Macro.unescape_string(text)
+  defp sigil_text(_kind, text), do: text
 
   def emit_regex_sigil({:regex_sigil, delimiter, pattern, flags}) do
     {:sigil_r, [delimiter: delimiter], [{:<<>>, [], [pattern]}, flags]}

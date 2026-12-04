@@ -85,13 +85,15 @@ defmodule Ash.SparkFile do
 
   Values include strings, numbers, booleans, symbols, module references, lists,
   tuples, and maps. For word lists, `~w(title body)a` gives symbols and
-  `~w[title body]` gives strings. Word lists can span lines and use parentheses,
-  brackets, or braces. The optional `s`, `a`, and `c` modifiers produce strings,
-  symbols, and lists of character code points. `~W` keeps backslash escapes
-  literal. Triple double quotes delimit multiline strings and
-  preserve the characters between the delimiters, including indentation,
-  line breaks, backslashes, and `#` characters. Inline options use `name: value`. Continue a declaration
-  on the next line after a comma. An identifier path can continue after a dot
+  `~w[title body]` gives strings. Word lists can span lines and use Elixir's
+  sigil delimiters. The optional `s`, `a`, and `c` modifiers produce strings,
+  symbols, and lists of character code points. Use `~s` and `~S` for static
+  strings and `~c` and `~C` for static charlists. Uppercase sigils preserve
+  backslashes and interpolation markers as text. A heredoc such as `~s\"\"\"`
+  follows Elixir's indentation rules. Bare triple double quotes preserve the
+  characters between the delimiters, including indentation, line breaks,
+  backslashes, and `#` characters. Inline options use `name: value`. Continue
+  a declaration on the next line after a comma. An identifier path can continue after a dot
   at the end of a line. An opening `do` can follow its
   declaration on a new line. Ash validates the
   generated configuration and provides its usual defaults. Resources and domains

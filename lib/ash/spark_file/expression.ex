@@ -478,14 +478,11 @@ defmodule Ash.SparkFile.Expression do
   defp infix(operator, left, right), do: {:operator, operator, left, right}
 
   defp term([{<<"~", kind, _::binary>> = token, position} | rest], file, _)
-       when kind in [?w, ?W],
-       do: {Literal.word_sigil!(token, file, position), rest}
+       when Literal.is_static_sigil(kind),
+       do: {Literal.static_sigil!(token, file, position), rest}
 
   defp term([{~s|~i"| <> _ = token, position} | rest], file, _),
     do: {Literal.ci_string_sigil!(token, file, position), rest}
-
-  defp term([{"~r" <> _ = token, position} | rest], file, _),
-    do: {Literal.regex_sigil!(token, file, position), rest}
 
   defp term([{<<"~", sigil, "[", _::binary>> = token, position} | rest], file, _)
        when sigil in [?D, ?T, ?N, ?U],

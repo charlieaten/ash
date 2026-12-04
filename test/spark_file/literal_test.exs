@@ -66,6 +66,13 @@ defmodule Ash.SparkFile.LiteralTest do
         :module_state,
         :tomorrow,
         :native_tag,
+        :raw_text,
+        :escaped_text,
+        :chars,
+        :raw_chars,
+        :here_text,
+        :alternate_words,
+        :nested_text,
         :word_strings,
         :word_raw,
         :word_chars,
@@ -89,6 +96,13 @@ defmodule Ash.SparkFile.LiteralTest do
     assert record.delay == Duration.new!(day: 1, microsecond: {1000, 6})
     assert record.tomorrow == ~D[2026-12-05]
     assert record.tag == %{__struct__: SparkExamples.Literals.Tag, name: "base"}
+    assert record.raw_text == ~S|Use "#{name}" and \n literally|
+    assert record.escaped_text == ~s<First\nSecond>
+    assert record.chars == ~c[é\t]
+    assert record.raw_chars == ~C{é\t}
+    assert record.here_text == "first\n  second\n"
+    assert record.alternate_words == ~w"ready pending"a
+    assert record.nested_text == ~S|keep # this} and "quotes"|
     assert record.word_strings == expr(~w(left\sright escaped\)delimiter))
     assert record.word_raw == expr(~W{raw\sword unmatched[})
     assert record.word_chars == expr(~w[a b]c)
@@ -373,6 +387,28 @@ defmodule Ash.SparkFile.LiteralTest do
                  message: ^message
                }
              ] = Ash.SparkFile.Diagnostics.check([{"ci_string.spark", source}])
+    end
+  end
+
+  test "text sigils diagnose dynamic content, modifiers and missing closers" do
+    for {literal, message} <- [
+          {~S|~s"hello #{name}"|, "string literals require static text"},
+          {~S|~c[hello #{name}]|, "charlist literals require static text"},
+          {"~S{path}u", "string literals do not accept modifiers"},
+          {"~C<end", "unclosed charlist literal; expected '>'"}
+        ] do
+      source = """
+      spark 1
+      resource Example.TextSigil do
+          domain nil
+          attributes do
+              attribute :value, :term, default: #{literal}
+          end
+      end
+      """
+
+      assert [%{line: 5, severity: :error, message: ^message}] =
+               Ash.SparkFile.Diagnostics.check([{"text_sigil.spark", source}])
     end
   end
 
