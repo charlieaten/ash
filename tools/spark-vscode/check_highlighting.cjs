@@ -318,6 +318,8 @@ async function main() {
   expect(literals, "alternate_tag", "variable.other.property", "meta.block");
   expect(literals, "# Keep the decimal type on its own line.", "comment.line.number-sign");
 
+  expect(recursiveTypes, "SparkExamples.Types.RecursiveRecord", "entity.name.type");
+  expect(recursiveTypes, "payload", "variable.other.property", "meta.block");
   expect(recursiveTypes, "SparkExamples.Types.Tree", "entity.name.type");
   expect(recursiveTypes, "SparkExamples.Types.Tree", "support.type", "meta.block");
   expect(recursiveTypes, "SparkExamples.Types.Branch", "support.type", "meta.list");

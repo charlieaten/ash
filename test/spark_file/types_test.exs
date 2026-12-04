@@ -192,12 +192,13 @@ defmodule Ash.SparkFile.TypesTest do
     assert {:ok, stored} = Ash.Type.dump_to_native(type, nested, constraints)
     assert {:ok, ^nested} = Ash.Type.cast_stored(type, stored, constraints)
 
-    assert {:error, _} =
-             Ash.Type.cast_input(
-               type,
-               put_in(input.value.children, List.duplicate(leaf, 4)),
-               constraints
-             )
+    resource = SparkExamples.Types.RecursiveRecord
+    assert {:ok, %{id: id, payload: ^nested}} = Ash.create(resource, %{payload: input})
+    assert %{payload: ^nested} = Ash.get!(resource, id)
+
+    invalid = put_in(input.value.children, List.duplicate(leaf, 4))
+    assert {:error, _} = Ash.Type.cast_input(type, invalid, constraints)
+    assert {:error, %Ash.Error.Invalid{}} = Ash.create(resource, %{payload: invalid})
   end
 
   test "a cycle between eagerly initialized types reports the participating declarations" do

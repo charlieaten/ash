@@ -10,3 +10,13 @@ new_type SparkExamples.Types.Tree {
     lazy_init? true
     constraints [types: [leaf: [type: integer], branch: [type: SparkExamples.Types.Branch]]]
 }
+
+resource SparkExamples.Types.RecursiveRecord {
+    domain SparkExamples.Types.Recursive
+    storage ets
+    attributes {
+        id uuid primary_key
+        attribute payload, SparkExamples.Types.Tree, allow_nil?: false
+    }
+    actions { defaults [read, create: [payload]] }
+}

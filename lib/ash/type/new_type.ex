@@ -225,7 +225,9 @@ defmodule Ash.Type.NewType do
       @impl Ash.Type
       if lazy_init? do
         def init(constraints) do
-          {:ok, constraints}
+          # Runtime callbacks can also receive constraints already initialized by
+          # Ash.Type.NewType.constraints/2.
+          {:ok, Keyword.put(constraints, :__ash_deferred_init__, true)}
         end
       else
         def init(constraints) do
@@ -235,6 +237,8 @@ defmodule Ash.Type.NewType do
 
       @doc false
       def do_init(constraints) do
+        constraints = Keyword.delete(constraints, :__ash_deferred_init__)
+
         with :ok <- validate_constraints(constraints),
              {:ok, validated_custom} <-
                validate_custom_constraints(constraints),
@@ -510,6 +514,13 @@ defmodule Ash.Type.NewType do
       end
 
       defp subtype_constraints(constraints) do
+        constraints =
+          if unquote(lazy_init?) and Keyword.get(constraints, :__ash_deferred_init__) do
+            Ash.Type.NewType.constraints(__MODULE__, constraints)
+          else
+            constraints
+          end
+
         Keyword.drop(constraints, custom_constraint_keys())
       end
 
