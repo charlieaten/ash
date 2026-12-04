@@ -12,6 +12,8 @@ defmodule Ash.SparkFile.Completion.Fields do
 
   @actions ~w(read create update destroy action)
 
+  @sort_directions ~w(asc desc asc_nils_first asc_nils_last desc_nils_first desc_nils_last)
+
   def items(root, path, segments, sources, registered_extensions, bindings) do
     case List.pop_at(segments, -1) do
       {{:argument, spelling}, _scope} ->
@@ -19,6 +21,12 @@ defmodule Ash.SparkFile.Completion.Fields do
 
       {{:filter_keys, selectors}, scope} ->
         filter_items(root, path, selectors, sources, registered_extensions, bindings, scope)
+
+      {{:sort_fields, relationships}, scope} ->
+        sort_items(root, path, scope ++ relationships, sources, registered_extensions, bindings)
+
+      {:sort_directions, _scope} ->
+        Enum.map(@sort_directions, &%{label: ":" <> &1, kind: 12, insertText: ":" <> &1})
 
       _ ->
         field_items(root, path, segments, sources, registered_extensions, bindings)
@@ -155,6 +163,22 @@ defmodule Ash.SparkFile.Completion.Fields do
       for name <- fields |> Map.keys() |> Enum.sort(),
           Identifier.field?(name) and name not in @reserved,
           do: %{label: name, kind: 5, insertText: name}
+    else
+      _ -> []
+    end
+  end
+
+  defp sort_items(root, path, scope, sources, registered_extensions, bindings) do
+    with {:ok, module} <- resource_name(root),
+         {:ok, scope} <- expression_scope(path, scope) do
+      {modules, schemas} = field_inventory(root, module, sources, registered_extensions, bindings)
+      fields = fields_at([module], scope, modules, schemas, :sort)
+
+      for {name, %{section: section, sortable?: true}} <- Enum.sort(fields),
+          section != "relationships" do
+        text = if Identifier.field?(name), do: name, else: ":" <> Jason.encode!(name)
+        %{label: name, kind: 5, insertText: text}
+      end
     else
       _ -> []
     end
@@ -321,7 +345,8 @@ defmodule Ash.SparkFile.Completion.Fields do
     do: fields_at([target | stack], rest, modules, schemas, mode)
 
   defp fields_at([current | _] = stack, [{:enter, {:path, path}} | rest], modules, schemas, mode) do
-    case related_module(current, path, modules, schemas, mode) do
+    # Entering a relationship's query scope is separate from sorting through it.
+    case related_module(current, path, modules, schemas, :expression) do
       nil -> %{}
       destination -> fields_at([destination | stack], rest, modules, schemas, mode)
     end
@@ -336,6 +361,9 @@ defmodule Ash.SparkFile.Completion.Fields do
 
   defp related_module(module, [segment | rest], modules, schemas, mode) do
     case Map.get(fields_for(module, modules, schemas, MapSet.new(), mode), segment) do
+      %{sortable?: false} when mode == :sort ->
+        nil
+
       %{destination: destination} when is_binary(destination) ->
         related_module(destination, rest, modules, schemas, mode)
 
@@ -376,7 +404,7 @@ defmodule Ash.SparkFile.Completion.Fields do
 
         Enum.reduce(node.children, fields, fn
           %Node{name: "timestamps"}, fields when section == "attributes" ->
-            info = attribute(false)
+            info = attribute(false, true)
             Map.merge(fields, %{"inserted_at" => info, "updated_at" => info})
 
           %Node{name: entity, arguments: [name | args]} = field, fields ->
@@ -398,7 +426,7 @@ defmodule Ash.SparkFile.Completion.Fields do
 
   defp put_field(fields, node, name, "attributes", _args, _module, options, _mode) do
     writable? = option(node, "writable?", options[:writable?][:default]) not in ["false", false]
-    Map.put(fields, name, attribute(writable?))
+    Map.put(fields, name, attribute(writable?, sortable?(node, options)))
   end
 
   defp put_field(
@@ -413,35 +441,39 @@ defmodule Ash.SparkFile.Completion.Fields do
        )
        when mode != :expression do
     fields =
-      if mode == :filter,
-        do:
-          Map.put(fields, name, %{
-            section: "relationships",
-            destination: destination("relationships", args, module)
-          }),
+      if mode in [:filter, :sort],
+        do: Map.put(fields, name, field_info(node, "relationships", args, module, options)),
         else: fields
 
     if option(node, "define_attribute?", options[:define_attribute?][:default]) in ["true", true] do
       source = field_name(option(node, "source_attribute", nil)) || name <> "_id"
       writable = option(node, "writable?", options[:writable?][:default])
       writable = option(node, "attribute_writable?", writable)
-      Map.put_new(fields, source, attribute(writable not in ["false", false]))
+      Map.put_new(fields, source, attribute(writable not in ["false", false], true))
     else
       fields
     end
   end
 
-  defp put_field(fields, _node, name, section, args, module, _options, mode)
-       when mode in [:expression, :filter],
-       do:
-         Map.put(fields, name, %{
-           section: section,
-           destination: destination(section, args, module)
-         })
+  defp put_field(fields, node, name, section, args, module, options, mode)
+       when mode in [:expression, :filter, :sort],
+       do: Map.put(fields, name, field_info(node, section, args, module, options))
 
   defp put_field(fields, _node, _name, _section, _args, _module, _options, _mode), do: fields
 
-  defp attribute(writable?), do: %{section: "attributes", writable?: writable?}
+  defp attribute(writable?, sortable?),
+    do: %{section: "attributes", writable?: writable?, sortable?: sortable?}
+
+  defp field_info(node, section, args, module, options) do
+    %{
+      section: section,
+      destination: destination(section, args, module),
+      sortable?: sortable?(node, options)
+    }
+  end
+
+  defp sortable?(node, options),
+    do: option(node, "sortable?", options[:sortable?][:default]) not in ["false", false]
 
   defp option(node, name, default) do
     Enum.reduce(node.arguments ++ List.wrap(node.children), default, fn

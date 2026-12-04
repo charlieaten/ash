@@ -408,7 +408,79 @@ defmodule Ash.SparkFile.CompletionTest do
 
     assert [] == labels.(read <> "filter [status: [in: [")
     assert [] == labels.(read <> "filter [missing: [")
-    assert [] == labels.(read <> "prepare build(sort: [")
+    refute "eq" in labels.(read <> "prepare build(sort: [")
+  end
+
+  test "sorts suggest sortable fields and directions in the correct resource" do
+    prefix = """
+    spark 1
+    resource Example.Post do
+        attributes do
+            attribute :title, :string
+            attribute :status, :atom, sortable?: false
+        end
+        relationships do
+            belongs_to :author, Example.Author
+            belongs_to :hidden_author, Example.Author, sortable?: false
+        end
+    """
+
+    sources = fn ->
+      [
+        prefix <> "end",
+        """
+        spark 1
+        resource Example.Author do
+            attributes do
+                attribute :name, :string
+            end
+        end
+        """
+      ]
+    end
+
+    suggestions = fn suffix -> Completion.items(prefix <> suffix, [], %{}, sources) end
+    labels = fn suffix -> Enum.map(suggestions.(suffix), & &1.label) end
+    read = "    actions do\n      read :list do\n        "
+    related = "    relationships do\n      belongs_to :author, Example.Author do\n        "
+    calculate = "    calculations do\n      calculate :counted, :integer, expr("
+
+    for suffix <- [
+          read <> "stable_sort ",
+          read <> "stable_sort [",
+          read <> "prepare build(sort: [",
+          "    actions do\n      read :list, stable_sort: ["
+        ] do
+      assert "title" in labels.(suffix)
+      assert "author_id" in labels.(suffix)
+      refute "status" in labels.(suffix)
+      refute "author" in labels.(suffix)
+    end
+
+    for suffix <- [
+          related <> "sort [",
+          related <> "default_sort [",
+          "    relationships do\n      belongs_to :hidden_author, Example.Author, sortable?: false do\n        sort [",
+          read <> "prepare build(sort: [:author.",
+          calculate <> "count(author, query: [sort: [",
+          calculate <> "count(Example.Author, query: [sort: ["
+        ] do
+      assert labels.(suffix) == ["name"], suffix
+    end
+
+    assert [] == labels.(read <> "prepare build(sort: [:hidden_author.")
+
+    for suffix <- [
+          read <> "stable_sort [title: ",
+          read <> "prepare build(sort: [{:title, ",
+          related <> "default_sort [name: ",
+          calculate <> "count(author, query: [sort: [name: "
+        ] do
+      directions = labels.(suffix)
+      assert ":asc" in directions
+      assert ":desc_nils_first" in directions
+      refute "title" in directions
+    end
   end
 
   test "completes action argument names from both sides of the cursor" do

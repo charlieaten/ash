@@ -86,20 +86,23 @@ defmodule Ash.SparkFile.RelationshipsTest do
                priority_count: 1,
                priority_exists: true,
                related_priority_count: 1,
-               global_priority_count: 1
+               global_priority_count: 1,
+               latest_position: 2
              },
              %{
                priority_count: 0,
                priority_exists: false,
                related_priority_count: 0,
-               global_priority_count: 1
+               global_priority_count: 1,
+               latest_position: 4
              }
            ] =
              Ash.load!([post, other_post], [
                :priority_count,
                :priority_exists,
                :related_priority_count,
-               :global_priority_count
+               :global_priority_count,
+               :latest_position
              ])
 
     assert %{sort: [%Ash.Query.Calculation{opts: opts}, :label]} =

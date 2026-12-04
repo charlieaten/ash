@@ -33,6 +33,9 @@ resource SparkExamples.OrderedTags.Post do
         calculate :global_priority_count, :integer, expr(
             count(SparkExamples.OrderedTags.PostTag, filter: %{"position" => [lte: 1]})
         )
+        calculate :latest_position, :integer, expr(
+            first(post_tags, field: :position, query: [sort: [position: :desc]])
+        )
         calculate :related_priority_count, :integer, expr(
             count(post_tags, query: [filter: [position: [lte: 1]]])
         )
