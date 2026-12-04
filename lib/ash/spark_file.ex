@@ -14,8 +14,9 @@ defmodule Ash.SparkFile do
   domain blocks for domain configuration. To refer to a domain managed by the
   host application, use `domain MyApp.Blog external` or
   `use_options do domain MyApp.Blog end`. When using these forms, the host domain
-  registers the resource. Use `domain none` or `use_options do domain nil end`
-  to declare a resource without a default domain.
+  registers the resource. Use `domain nil`, `domain none`, or
+  `use_options do domain nil end` to declare a resource without a default
+  domain.
 
   For example, put the following in `spark/post.spark`:
 
@@ -74,7 +75,8 @@ defmodule Ash.SparkFile do
   pass those words as symbols. Native call-style declarations such as
   `attribute(:title, :string)` and `timestamps()` also work. A space before
   an opening parenthesis starts a tuple value, as in `change (MyApp.Change, [])`.
-  The optional `dsl do ... end` wrapper is also accepted. Use `__MODULE__`
+  The optional `dsl do ... end` wrapper can include resource directives such
+  as `domain` and `storage`. Use `__MODULE__`
   for the enclosing module in a declaration, for example
   `belongs_to :parent, __MODULE__`. A shorthand such as `title string required`
   declares a public attribute.
@@ -588,8 +590,8 @@ defmodule Ash.SparkFile do
         "expected a resource, domain, enum, new_type, typed_struct, signals, reactor, or fragment block"
       )
 
-  defp domain_for!(resource, options, embedded?) do
-    case Enum.find(resource.children, &(&1.name == "domain")) do
+  defp domain_for!(resource, directives, options, embedded?) do
+    case Enum.find(directives, &(&1.name == "domain")) do
       nil ->
         case Keyword.fetch(options, :domain) do
           {:ok, domain} -> {domain, :external}
@@ -608,7 +610,9 @@ defmodule Ash.SparkFile do
     end
   end
 
-  defp domain_declaration!(%Node{arguments: ["none"], children: nil}), do: {nil, :external}
+  defp domain_declaration!(%Node{arguments: [domain], children: nil})
+       when domain in ["none", "nil"],
+       do: {nil, :external}
 
   defp domain_declaration!(%Node{arguments: [domain], children: nil} = node),
     do: {module!(node, domain), :generated}
@@ -618,7 +622,10 @@ defmodule Ash.SparkFile do
 
   defp domain_declaration!(node),
     do:
-      error!(node, "expected 'domain ModuleName', 'domain ModuleName external', or 'domain none'")
+      error!(
+        node,
+        "expected 'domain ModuleName', 'domain ModuleName external', 'domain nil', or 'domain none'"
+      )
 
   defp emit_fragments(nodes, config) do
     prepared =
@@ -838,27 +845,39 @@ defmodule Ash.SparkFile do
   end
 
   defp emit_resource(resource, config) do
-    {directives, nodes} = Enum.split_with(resource.children, &(&1.name in ["domain", "storage"]))
+    nodes = unwrap_sections!(:resource, resource.children, config)
+    {directives, nodes} = Enum.split_with(nodes, &(&1.name in ["domain", "storage"]))
     reject_duplicates!(directives, & &1.name, "resource section")
 
-    storage = storage_options(resource)
-    {options, body, extensions} = emit_sections(:resource, nodes, config, storage)
+    {options, body, extensions} =
+      :resource
+      |> prepare_unwrapped_sections(nodes, config, storage_options(directives))
+      |> emit_prepared_sections(config)
 
     embedded? = Declarations.embedded_resource?(options, config.fragments)
-    {domain, _origin} = domain_info = domain_for!(resource, options, embedded?)
+    {domain, _origin} = domain_info = domain_for!(resource, directives, options, embedded?)
     resource_use = use(Ash.Resource, Keyword.put(options, :domain, domain), extensions)
     form = block(:defmodule, [declaration_module!(resource)], [resource_use | body])
 
     %{node: resource, form: form, domain: domain_info, embedded?: embedded?}
   end
 
-  defp storage_options(resource) do
-    case Enum.find(resource.children, &(&1.name == "storage")) do
+  defp storage_options(directives) do
+    case Enum.find(directives, &(&1.name == "storage")) do
       nil ->
         []
 
-      %Node{arguments: [storage], children: nil} when is_map_key(@storage, storage) ->
-        [data_layer: Map.fetch!(@storage, storage)]
+      %Node{arguments: [storage], children: nil} = node ->
+        storage =
+          case storage do
+            {:symbol, name} -> name
+            name -> name
+          end
+
+        case Map.fetch(@storage, storage) do
+          {:ok, data_layer} -> [data_layer: data_layer]
+          :error -> error!(node, "invalid storage declaration")
+        end
 
       node ->
         error!(node, "invalid storage declaration")
@@ -914,11 +933,15 @@ defmodule Ash.SparkFile do
   end
 
   defp prepare_sections(scope, nodes, config, options) do
+    prepare_unwrapped_sections(scope, unwrap_sections!(scope, nodes, config), config, options)
+  end
+
+  defp unwrap_sections!(scope, nodes, config) do
+    if Map.has_key?(config.sections, {scope, "dsl"}), do: nodes, else: unwrap_dsl!(nodes)
+  end
+
+  defp prepare_unwrapped_sections(scope, nodes, config, options) do
     sections = config.sections
-
-    nodes =
-      if Map.has_key?(sections, {scope, "dsl"}), do: nodes, else: unwrap_dsl!(nodes)
-
     {custom, declarations} = Enum.split_with(nodes, &is_map_key(sections, {scope, &1.name}))
     reject_duplicates!(custom, & &1.name, "#{scope} section")
 

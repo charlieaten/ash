@@ -247,7 +247,7 @@
           }
         },
         {
-          "match": "(?:^|(?<=[{;}])|(?<=\\bdo)|(?<=\\bend))[ \\t]*(domain)[ \\t]+(none)(?=[ \\t]*(?:[;}#]|(?<![A-Za-z_0-9.:])end(?![A-Za-z_0-9.?!:])|$))",
+          "match": "(?:^|(?<=[{;}])|(?<=\\bdo)|(?<=\\bend))[ \\t]*(domain)[ \\t]+(none|nil)(?=[ \\t]*(?:[;}#]|(?<![A-Za-z_0-9.:])end(?![A-Za-z_0-9.?!:])|$))",
           "captures": {
             "1": {
               "name": "keyword.control.ash-spark"
@@ -280,7 +280,7 @@
           }
         },
         {
-          "match": "(?:^|(?<=[{;}])|(?<=\\bdo)|(?<=\\bend))[ \\t]*(storage)[ \\t]+(embedded|ets|mnesia|simple)\\b",
+          "match": "(?:^|(?<=[{;}])|(?<=\\bdo)|(?<=\\bend))[ \\t]*(storage)[ \\t]+(:?(?:embedded|ets|mnesia|simple))\\b",
           "captures": {
             "1": {
               "name": "keyword.control.ash-spark"

@@ -159,6 +159,87 @@ defmodule Ash.SparkFileTest do
     assert {:ok, []} = apply(SparkExamples.Repeated.Blog.Posts, :list_posts, [])
   end
 
+  test "domain and storage directives work inside the optional dsl wrapper" do
+    source = """
+    spark 1
+    resource SparkExamples.Wrapped.Post do
+        dsl do
+            domain SparkExamples.Wrapped.Blog
+            storage :ets
+            attributes do
+                uuid_primary_key :id
+            end
+        end
+        actions do defaults [:read] end
+    end
+    resource SparkExamples.Wrapped.Payload do
+        dsl do
+            domain nil
+            storage :embedded
+            attributes do
+                attribute :title, :string, public?: true
+            end
+        end
+    end
+    """
+
+    modules =
+      [{"wrapped_directives.spark", source}]
+      |> SparkFile.compile!()
+      |> Code.compile_string("generated_wrapped_directives.ex")
+
+    on_exit(fn -> unload_modules(modules) end)
+
+    post = SparkExamples.Wrapped.Post
+    blog = SparkExamples.Wrapped.Blog
+    payload = SparkExamples.Wrapped.Payload
+
+    assert Ash.Resource.Info.domain(post) == blog
+    assert post in Ash.Domain.Info.resources(blog)
+    assert Ash.Resource.Info.data_layer(post) == Ash.DataLayer.Ets
+    assert Ash.Resource.Info.embedded?(payload)
+    assert Ash.Resource.Info.domain(payload) == nil
+    assert {:ok, %{title: "Spark"}} = Ash.Type.cast_input(payload, %{title: "Spark"})
+  end
+
+  test "wrapped embedded storage can omit the domain directive" do
+    source = """
+    spark 1
+    resource Example.Embedded do
+        dsl do
+            storage(:embedded)
+        end
+    end
+    """
+
+    assert SparkFile.compile!([{"wrapped_embed.spark", source}]) =~
+             "use Ash.Resource, domain: nil, data_layer: :embedded"
+  end
+
+  test "duplicate directives are still rejected across the outer and wrapped declarations" do
+    for key <- ["domain", "storage"] do
+      value = if key == "domain", do: "Example.Blog", else: "ets"
+
+      source = """
+      spark 1
+      resource Example.Post do
+          #{key} #{value}
+          dsl do
+              #{key} #{value}
+          end
+      end
+      """
+
+      error =
+        assert_raise CompileError, fn ->
+          SparkFile.compile!([{"duplicate_directives.spark", source}])
+        end
+
+      assert error.line == 5
+      assert error.description == ~s|duplicate resource section "#{key}"|
+    end
+  end
+
   test "duplicate storage directives remain an error" do
     source = "spark 1\nresource Example.Post do\nstorage ets\nstorage simple\nend"
 

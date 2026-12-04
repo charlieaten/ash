@@ -810,6 +810,8 @@ resource App.Next {}`;
   expect(externalDomain, "use_options", "keyword.control.section", "meta.block");
   expect(externalDomain, "SparkExamples.Declarations.External", "support.type", "meta.block");
   expect("resource App.Post { domain none }", "none", "constant.language", "meta.block");
+  expect("resource App.Post do dsl do domain nil end end", "nil", "constant.language", "meta.block");
+  expect("resource App.Post do dsl do storage :ets end end", ":ets", "constant.language", "meta.block");
   expect("resource App.Post { use_options { domain nil } }", "nil", "constant.language", "meta.block");
 
   expect(tags, "replace_tags", "entity.name.function", "meta.block");
