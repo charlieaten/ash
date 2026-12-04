@@ -140,9 +140,25 @@ defmodule Ash.SparkFile.Completion do
       name: section.name,
       schema: section.schema,
       sections: Enum.map(section.sections, &section(&1, path, extensions)),
-      entities: Declarations.section_entities(section, path, extensions)
+      entities:
+        Declarations.section_entities(section, path, extensions) ++ imported_entities(path)
     }
   end
+
+  defp imported_entities([:attributes]) do
+    [
+      %{
+        name: :timestamps,
+        describe: "Declares the inserted_at and updated_at timestamp attributes.",
+        args: [],
+        schema: Keyword.delete(Ash.Resource.Attribute.create_timestamp_schema(), :name),
+        entities: [],
+        recursive_as: nil
+      }
+    ]
+  end
+
+  defp imported_entities(_path), do: []
 
   defp containers(container, []), do: [container]
 
@@ -214,6 +230,9 @@ defmodule Ash.SparkFile.Completion do
 
   defp root_options(:resource, [], :body),
     do: Enum.map(~w(domain storage), &item(&1, 10, &1 <> " "))
+
+  defp root_options(:resource, [%{name: "storage"}], {:block_value, "storage"}),
+    do: Enum.map(Ash.SparkFile.storage_names(), &item(&1, 12, &1))
 
   defp root_options(_, _, _), do: []
 

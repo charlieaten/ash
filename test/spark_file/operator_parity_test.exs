@@ -155,6 +155,44 @@ defmodule Ash.SparkFile.OperatorParityTest do
     assert error.line == 2
   end
 
+  test "conditional expressions accept native Ash if spelling" do
+    for source <- [
+          "if true do 1 else 2 end",
+          "if false do 1 end",
+          "if false, do: 1, else: 3",
+          "if true, do: 3"
+        ] do
+      assert evaluate(emit(source)) == evaluate(Code.string_to_quoted!(source)), source
+    end
+
+    assert without_metadata(emit("if == :enabled")) ==
+             without_metadata(Code.string_to_quoted!("if == :enabled"))
+  end
+
+  test "a parenthesized negation works as a membership operand" do
+    source = "(not true) in [false]"
+    assert evaluate(emit(source))
+    assert evaluate(Code.string_to_quoted!(source))
+  end
+
+  test "native pins are optional for portable Ash template calls" do
+    for source <- [
+          "actor(:id)",
+          "arg(:id)",
+          "context(:id)",
+          "ref(:id)",
+          "atomic_ref(:points)",
+          "combinations(:id)",
+          "tenant()"
+        ] do
+      assert emit("^" <> source) == emit(source), source
+    end
+
+    assert_raise CompileError, ~r/only Ash template calls can be pinned/, fn ->
+      emit("^my_host_variable")
+    end
+  end
+
   defp emit(source) do
     [node] = Parser.parse!("operators.spark", "filter expr(#{source})")
     [{:call, "expr", [expression]}] = node.arguments

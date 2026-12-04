@@ -27,6 +27,25 @@ defmodule Ash.SparkFile.DeclarationsTest do
     use Spark.Dsl.Extension, sections: [@ranking, @ranking_labels]
   end
 
+  defmodule BundledRanking do
+    @bundle %Spark.Dsl.Section{name: :bundle}
+    use Spark.Dsl.Extension, sections: [@bundle], add_extensions: [RankingOptions]
+  end
+
+  defmodule RegisteredStorage do
+    @behaviour Ash.DataLayer
+
+    @section %Spark.Dsl.Section{
+      name: :registered_storage,
+      schema: [table: [type: :atom, required: true]]
+    }
+
+    use Spark.Dsl.Extension, sections: [@section]
+
+    defdelegate resource_to_query(resource, domain), to: Ash.DataLayer.Ets
+    defdelegate can?(resource, feature), to: Ash.DataLayer.Ets
+  end
+
   defmodule ExternalKeys do
     @attribute Ash.Resource.Dsl.sections()
                |> Enum.find(&(&1.name == :attributes))
@@ -115,6 +134,53 @@ defmodule Ash.SparkFile.DeclarationsTest do
     assert Spark.Dsl.Extension.get_opt(featured, [:ranking], :threshold) == 12
     assert RankingOptions in Spark.extensions(featured)
     refute RankingOptions in Spark.extensions(SparkExamples.Declarations.Unranked)
+  end
+
+  test "the direct owner of a section takes precedence over an extension bundle" do
+    source = """
+    spark 1
+    resource Example.Ranked do
+        domain none
+        ranking threshold: 10
+    end
+    """
+
+    generated =
+      Ash.SparkFile.compile!([{"bundle.spark", source}],
+        extensions: [resource: [BundledRanking, RankingOptions]]
+      )
+
+    assert generated =~ "extensions: Ash.SparkFile.DeclarationsTest.RankingOptions"
+    refute generated =~ "BundledRanking"
+  end
+
+  test "registered data layers become the resource data layer when used as a section" do
+    source = """
+    spark 1
+    resource SparkExamples.Declarations.RegisteredStorage do
+        domain none
+        registered_storage table: articles
+        attributes do
+            uuid_primary_key id
+        end
+    end
+    """
+
+    modules =
+      [{"registered_storage.spark", source}]
+      |> Ash.SparkFile.compile!(extensions: [resource: [RegisteredStorage]])
+      |> Code.compile_string("registered_storage.ex")
+
+    on_exit(fn ->
+      Enum.each(modules, fn {module, _binary} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    resource = SparkExamples.Declarations.RegisteredStorage
+    assert Ash.Resource.Info.data_layer(resource) == RegisteredStorage
+    assert Spark.Dsl.Extension.get_opt(resource, [:registered_storage], :table) == :articles
   end
 
   test "only resources that use a patched attribute enable its extension" do

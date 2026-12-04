@@ -30,8 +30,8 @@ defmodule Ash.SparkFile.ExpressionTest do
               update advance do
                   accept []
                   argument increment, integer, allow_nil?: false
-                  change atomic_update(points, expr(points + arg("increment")))
-                  change atomic_update(points, expr(atomic_ref(:points) * 2))
+                  change atomic_update(points, expr(points + ^arg("increment")))
+                  change atomic_update(points, expr(^atomic_ref(:points) * 2))
               end
               create save {
                   accept [id, points, parent_score_id]
@@ -57,7 +57,7 @@ defmodule Ash.SparkFile.ExpressionTest do
               calculate template_label, string, expr(f"Score \#{points} (\#{band})")
               calculate adjusted, integer, expr(fragment(implementation("scores:increment"), points))
               calculate boosted, integer, expr(fragment(implementation("scores:boost"), points))
-              calculate threshold, integer, expr(lazy(implementation("scores:threshold")))
+              calculate threshold, integer, expr(lazy(implementation(:"scores:threshold")))
               calculate value_map, map, expr(%{"score": points, :"score" => points + 1, label: band})
               calculate score_from_map, integer, expr(value_map["score"])
               calculate range, integer, expr(points * arg("factor")) {
@@ -201,7 +201,7 @@ defmodule Ash.SparkFile.ExpressionTest do
     bindings = %{
       "scores:increment" => &__MODULE__.increment/1,
       "scores:boost" => {__MODULE__, :boost, [5]},
-      "scores:threshold" => {__MODULE__, :threshold, []}
+      "scores:threshold" => &__MODULE__.threshold/0
     }
 
     modules =

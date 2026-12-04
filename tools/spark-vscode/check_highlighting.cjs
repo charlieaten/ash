@@ -587,6 +587,14 @@ resource App.Next do end`;
   ), "Storage declarations must only be highlighted in a DSL block");
   checks++;
 
+  expect("attributes do attribute(:title, :string) end", "attribute", "keyword.declaration");
+  expect("attributes do timestamps() end", "timestamps", "keyword.declaration");
+  expect("attributes do uuid_primary_key uuid end", "uuid_primary_key", "keyword.declaration");
+  expect("belongs_to :parent, __MODULE__", "__MODULE__", "variable.language");
+  expect("filter expr(^actor(:id) == author_id)", "^", "keyword.operator");
+  expect("expr(if active? do 1 else 0 end)", "if", "keyword.control.conditional");
+  expect("expr(if active? do 1 else 0 end)", "do", "keyword.control.elixir");
+  expect("expr(if active?, do: 1, else: 0)", "do", "variable.parameter.option");
   const binding = 'change implementation("posts:stamp")';
   expect(binding, "implementation", "support.function.binding", "meta.call.binding");
   expect(binding, "posts:stamp", "variable.other.binding", "meta.call.binding");
@@ -598,6 +606,7 @@ resource App.Next do end`;
   expect('expr("posts:stamp")', "posts:stamp", "string.quoted.double", "meta.expression");
 
   expect("change implementation(stamp)", "stamp", "variable.other.binding", "meta.call.binding");
+  expect("change implementation(:stamp)", ":stamp", "variable.other.binding", "meta.call.binding");
   expect(
     "expr(fragment(implementation(\n  boost # configured by the Elixir app\n), points))",
     "boost", "variable.other.binding", "meta.call.binding"

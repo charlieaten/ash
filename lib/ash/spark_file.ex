@@ -26,13 +26,15 @@ defmodule Ash.SparkFile do
           storage ets
 
           attributes do
-              id uuid primary_key
-              title string required
+              uuid_primary_key :id
+              attribute :title, :string, public?: true, allow_nil?: false
           end
 
           actions do
-              read list
-              create publish accepts [title]
+              read :list
+              create :publish do
+                  accept [:title]
+              end
           end
       end
 
@@ -69,8 +71,13 @@ defmodule Ash.SparkFile do
   Declarations use `do` and `end` for blocks. For example,
   `attributes do id uuid primary_key end`. Existing brace-delimited blocks
   still compile, and map literals use `%{...}`. Use `:do` and `:end` to
-  pass those words as symbols. The optional `dsl do ... end` wrapper is
-  also accepted.
+  pass those words as symbols. Native call-style declarations such as
+  `attribute(:title, :string)` and `timestamps()` also work. A space before
+  an opening parenthesis starts a tuple value, as in `change (MyApp.Change, [])`.
+  The optional `dsl do ... end` wrapper is also accepted. Use `__MODULE__`
+  for the enclosing module in a declaration, for example
+  `belongs_to :parent, __MODULE__`. A shorthand such as `title string required`
+  declares a public attribute.
 
   Values include strings, numbers, booleans, symbols, module references, lists,
   tuples, and maps. Triple double quotes delimit multiline strings and
@@ -193,7 +200,8 @@ defmodule Ash.SparkFile do
   Use `if(condition) do value else other_value end` for a two-way branch, or
   omit `else` to return `nil` when the condition is false. Expressions also
   accept template calls such as `ref(:field)` and conflict references such
-  as `upsert_conflict(:title)`. Use a quoted string for a string key,
+  as `upsert_conflict(:title)`. Template calls also accept Ash's native pin
+  spelling, for example `^actor(:id)` and `^arg(:name)`. Use a quoted string for a string key,
   for example `actor("state")`, or mix symbols and strings in a path
   such as `context([:visibility, "preferred-title"])`.
   Use `arg("name")` in an action filter or policy to read an action argument.
@@ -225,8 +233,11 @@ defmodule Ash.SparkFile do
   `manual (implementation("posts:priority-tags"), [max_position: 1])`
   or a bound two-argument callback through
   `manual implementation("posts:first-two-tags")`.
-  Quote binding names that contain punctuation, for example
-  `implementation("posts:stamp")`. The name can be bound differently in
+  Binding names can also use symbol spelling, as in `implementation(:post_title)`.
+  Quote names that contain punctuation, for example `implementation("posts:stamp")`.
+  A lifecycle hook such as `change before_action(implementation("posts:format"))`
+  expects a remote function capture with the arity required by that hook.
+  The name can be bound differently in
   another host. For example, an Elixir binding for `format` can be a capture
   such as `&MyApp.Format.title/1` or an MFA such as
   `{MyApp.Format, :title, [locale]}`. An MFA supplies its bound arguments
@@ -239,8 +250,10 @@ defmodule Ash.SparkFile do
       config :ash, :spark_file_extensions, resource: [MyApp.Search]
 
   A resource or resource fragment enables the extension by using a section
-  it owns or an entity it patches into an existing section. Domain fragments
-  use the corresponding domain registration. In Elixir, these modules must
+  it owns or an entity it patches into an existing section. A registered
+  extension that implements a native Ash data layer, authorizer, or notifier
+  is activated in that role. Domain fragments use the corresponding domain
+  registration. In Elixir, these modules must
   already be compiled when the generator runs.
 
   An application can register experimental section emitters through
@@ -286,6 +299,9 @@ defmodule Ash.SparkFile do
     "domain" => {:domain, Ash.Domain},
     "signals" => {:signals, Ash.Signals}
   }
+
+  @doc false
+  def storage_names, do: Map.keys(@storage)
 
   @doc false
   def type_option_schema(name) do
@@ -820,10 +836,8 @@ defmodule Ash.SparkFile do
   end
 
   defp emit_resource(resource, config) do
-    reject_duplicates!(resource.children, & &1.name, "resource section")
-
-    nodes =
-      Enum.reject(resource.children, &(&1.name in ["domain", "storage"]))
+    {directives, nodes} = Enum.split_with(resource.children, &(&1.name in ["domain", "storage"]))
+    reject_duplicates!(directives, & &1.name, "resource section")
 
     storage = storage_options(resource)
     {options, body, extensions} = emit_sections(:resource, nodes, config, storage)
@@ -863,7 +877,11 @@ defmodule Ash.SparkFile do
             nil -> {[], []}
           end
 
-        explicit = for {:resource, _, [resource | _]} <- declarations, do: resource
+        explicit =
+          for {:resources, _, args} <- body,
+              {:resource, _, [resource | _]} <- block_entries(args),
+              do: resource
+
         implicit = inferred_registrations(resources -- explicit, fragments)
         options = Keyword.put(options, :do, {:__block__, block_meta, declarations ++ implicit})
         before ++ [{:resources, meta, [options]} | later]

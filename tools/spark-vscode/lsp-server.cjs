@@ -131,7 +131,13 @@ async function complete(id, params) {
 
   const partial = /(?<![A-Za-z_0-9?!"]):[A-Za-z_0-9?!]*$|[A-Za-z_0-9?!]*$/.exec(before)[0];
   const prefix = lines.slice(0, line * 2).join("") + before.slice(0, character - partial.length);
-  const range = {start: {line, character: character - partial.length}, end: {line, character}};
+  const remainder = lines[line * 2].slice(character);
+  const suffix = /^[A-Za-z_0-9?!]*/.exec(remainder)[0];
+  const following = remainder.slice(suffix.length);
+  const range = {
+    start: {line, character: character - partial.length},
+    end: {line, character: character + suffix.length}
+  };
   const controller = new AbortController();
   completions.set(id, controller);
   let directory;
@@ -143,10 +149,13 @@ async function complete(id, params) {
     await fs.writeFile(input, prefix);
     await runMix(document.root, ["ash.spark.complete", "--input", input, "--output", output], controller.signal);
     const suggestions = JSON.parse(await fs.readFile(output, "utf8"));
-    send({id, result: suggestions.map(item => ({
-      ...item,
-      textEdit: {range, newText: item.insertText}
-    }))});
+    send({id, result: suggestions.map(item => {
+      const {insertText} = item;
+      const separator = following.startsWith(":") && insertText.endsWith(": ") ? 2 :
+        /^[ \t(]/.test(following) && insertText.endsWith(" ") && !insertText.endsWith(": ") ? 1 : 0;
+
+      return {...item, textEdit: {range, newText: insertText.slice(0, insertText.length - separator)}};
+    })});
   } catch (error) {
     if (!controller.signal.aborted) {
       send({method: "window/logMessage", params: {type: 1, message: error.stderr?.trim() || error.message}});

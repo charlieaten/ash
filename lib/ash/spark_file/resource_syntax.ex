@@ -15,23 +15,31 @@ defmodule Ash.SparkFile.ResourceSyntax do
     "primary_key" => {:option, "primary_key?", "true"}
   }
 
-  def normalize(%Node{name: "attributes", children: children} = node) when is_list(children),
-    do: %{node | children: Enum.map(children, &attribute/1)}
+  def normalize(%Node{name: "attributes", children: children} = node, attribute_names)
+      when is_list(children) do
+    %{
+      node
+      | children:
+          Enum.map(children, fn child ->
+            if MapSet.member?(attribute_names, child.name), do: child, else: attribute(child)
+          end)
+    }
+  end
 
-  def normalize(%Node{name: "relationships", children: children} = node)
+  def normalize(%Node{name: "relationships", children: children} = node, _)
       when is_list(children),
       do: %{node | children: Enum.map(children, &relationship/1)}
 
-  def normalize(%Node{name: "actions", children: children} = node) when is_list(children),
+  def normalize(%Node{name: "actions", children: children} = node, _) when is_list(children),
     do: %{node | children: Enum.map(children, &action/1)}
 
-  def normalize(%Node{name: "aggregates", children: children} = node) when is_list(children),
+  def normalize(%Node{name: "aggregates", children: children} = node, _) when is_list(children),
     do: %{node | children: Enum.map(children, &aggregate/1)}
 
-  def normalize(%Node{name: "calculations", children: children} = node) when is_list(children),
+  def normalize(%Node{name: "calculations", children: children} = node, _) when is_list(children),
     do: %{node | children: Enum.map(children, &calculation/1)}
 
-  def normalize(node), do: node
+  def normalize(node, _attribute_names), do: node
 
   defp attribute(%Node{name: name, arguments: ["uuid", "primary_key"], children: nil} = node),
     do: %{node | name: "uuid_primary_key", arguments: [name]}

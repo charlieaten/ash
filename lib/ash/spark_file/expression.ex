@@ -144,7 +144,31 @@ defmodule Ash.SparkFile.Expression do
          {:call, "lazy", [{:call, "implementation", [argument]}]},
          {node, bindings}
        ) do
-    call(:lazy, [binding!(argument, node, bindings)])
+    {name, implementation} = resolve_binding!(argument, node, bindings)
+
+    mfa =
+      case implementation do
+        function when is_function(function, 0) ->
+          info = Function.info(function)
+
+          if info[:type] != :external do
+            error!(node, "lazy implementation '#{name}' requires a remote capture or an MFA")
+          end
+
+          {info[:module], info[:name], []}
+
+        {module, function, args} = mfa
+        when is_atom(module) and is_atom(function) and is_list(args) ->
+          mfa
+
+        _ ->
+          error!(
+            node,
+            "lazy implementation '#{name}' requires a remote capture of arity 0 or an MFA"
+          )
+      end
+
+    call(:lazy, [escape_binding!(mfa, name, node)])
   end
 
   defp emit(
@@ -278,16 +302,27 @@ defmodule Ash.SparkFile.Expression do
 
   @doc false
   def binding!(argument, node, bindings) do
+    {name, implementation} = resolve_binding!(argument, node, bindings)
+    escape_binding!(implementation, name, node)
+  end
+
+  defp resolve_binding!(argument, node, bindings) do
     name =
       case argument do
-        {:reference, [name]} -> name
-        {:literal, name} when is_binary(name) and byte_size(name) > 0 -> name
-        _ -> error!(node, "expected a bare or quoted binding name")
+        {:reference, [name]} ->
+          name
+
+        {kind, name}
+        when kind in [:literal, :symbol] and is_binary(name) and byte_size(name) > 0 ->
+          name
+
+        _ ->
+          error!(node, "expected a binding name as an identifier, string, or symbol")
       end
 
     case Map.fetch(bindings, name) do
       {:ok, implementation} ->
-        escape_binding!(implementation, name, node)
+        {name, implementation}
 
       :error ->
         error!(node, "no implementation bound for '#{name}'")
@@ -451,6 +486,13 @@ defmodule Ash.SparkFile.Expression do
   defp term([{"\"" <> _ = string, line} | rest], file, _),
     do: {{:literal, Parser.string!(string, file, line)}, rest}
 
+  defp term([{"^", _}, {name, position}, {"(", _} | rest], file, _)
+       when is_map_key(@template_calls, name),
+       do: parse_call!(name, rest, file, position)
+
+  defp term([{"^", position} | _], file, _),
+    do: Parser.error!(file, position, "only Ash template calls can be pinned")
+
   defp term([{operator, _} | rest], file, line) when operator in ["not", "-"] do
     {operand, rest} = term(skip_lines(rest), file, line)
     {operand, rest} = access(operand, rest, file)
@@ -494,6 +536,29 @@ defmodule Ash.SparkFile.Expression do
     end
   end
 
+  defp term([{"if", line} | tokens], file, _) do
+    case if_condition(tokens, file, line) do
+      {condition, [{"do", _} | rest]} ->
+        if_block([condition], rest, file, line)
+
+      {condition, [{",", _}, {"do", _}, {":", _} | rest]} ->
+        {body, rest} = expression(rest, file, line, 1)
+        args = [condition, {:option, "do", body}]
+
+        case rest do
+          [{",", _}, {"else", _}, {":", _} | rest] ->
+            {other, rest} = expression(rest, file, line, 1)
+            {{:call, "if", args ++ [{:option, "else", other}]}, rest}
+
+          _ ->
+            {{:call, "if", args}, rest}
+        end
+
+      _ ->
+        {{:reference, ["if"]}, tokens}
+    end
+  end
+
   defp term([{name, line}, {"(", _} | rest], file, _) do
     if !Regex.match?(@path, name), do: Parser.error!(file, line, "expected a function name")
     parse_call!(name, rest, file, line)
@@ -514,6 +579,12 @@ defmodule Ash.SparkFile.Expression do
   end
 
   defp term(_, file, line), do: Parser.error!(file, line, "expected an expression")
+
+  defp if_condition(tokens, file, line) do
+    expression(tokens, file, line, 1)
+  rescue
+    CompileError -> nil
+  end
 
   defp if_block([condition], tokens, file, line) do
     {body, rest} = expression(tokens, file, line, 1)

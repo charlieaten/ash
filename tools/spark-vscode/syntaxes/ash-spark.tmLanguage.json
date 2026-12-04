@@ -231,6 +231,14 @@
     "declarations": {
       "patterns": [
         {
+          "match": "(?:^|(?<=[{;}])|(?<=\\bdo)|(?<=\\bend))[ \\t]*(attribute|argument|calculate|identity|belongs_to|has_one|has_many|many_to_many|uuid_primary_key|uuid_v7_primary_key|integer_primary_key|create_timestamp|update_timestamp|timestamps|create|read|update|destroy|action|define|define_calculation)(?=\\()",
+          "captures": {
+            "1": {
+              "name": "keyword.declaration.ash-spark"
+            }
+          }
+        },
+        {
           "match": "(?:^|(?<=[{;}])|(?<=\\bdo)|(?<=\\bend))[ \\t]*(transaction)(?=[ \\t]+:?(?:all|batch|false)[ \\t]*(?:[;}#]|(?<![A-Za-z_0-9.:])end(?![A-Za-z_0-9.?!:])|$))",
           "captures": {
             "1": {
@@ -524,7 +532,7 @@
     "attributes-body": {
       "patterns": [
         {
-          "match": "(?:^|(?<=[{;}])|(?<=\\bdo)|(?<=\\bend))[ \\t]*([a-z_][A-Za-z_0-9]*)(?=[ \\t]+(?:uuid|integer|boolean|string|atom)(?:[ \\t]+(?:required|primary_key))?[ \\t]*(?:$|[;}#]|(?<![A-Za-z_0-9.:])end(?![A-Za-z_0-9.?!:])))",
+          "match": "(?:^|(?<=[{;}])|(?<=\\bdo)|(?<=\\bend))[ \\t]*(?!(?:attribute|uuid_primary_key|uuid_v7_primary_key|integer_primary_key|create_timestamp|update_timestamp|timestamps)\\b)([a-z_][A-Za-z_0-9]*)(?=[ \\t]+(?:uuid|integer|boolean|string|atom)(?:[ \\t]+(?:required|primary_key))?[ \\t]*(?:$|[;}#]|(?<![A-Za-z_0-9.:])end(?![A-Za-z_0-9.?!:])))",
           "captures": {
             "1": {
               "name": "variable.other.property.ash-spark"
@@ -617,7 +625,7 @@
           "patterns": [{ "include": "#string-escape" }]
         },
         {
-          "match": "(?<![.])\\b[A-Za-z_][A-Za-z_0-9]*[?!]?(?=[ \\t]*(?:\\)|#|$))",
+          "match": "(?<![.])(?::)?\\b[A-Za-z_][A-Za-z_0-9]*[?!]?(?=[ \\t]*(?:\\)|#|$))",
           "name": "variable.other.binding.ash-spark"
         },
         { "include": "#expression" }
@@ -649,10 +657,29 @@
     "conditional-expression": {
       "patterns": [
         {
+          "include": "#bare-if-expression"
+        },
+        {
           "include": "#if-expression"
         },
         {
           "include": "#cond-expression"
+        }
+      ]
+    },
+    "bare-if-expression": {
+      "name": "meta.conditional.ash-spark",
+      "begin": "(?<![A-Za-z_0-9.])(if)[ \\t]+(?=[A-Za-z_0-9:\"%\\[-])",
+      "end": "(?<=\\bend)|(?=[)\\]}])",
+      "beginCaptures": {
+        "1": { "name": "keyword.control.conditional.ash-spark" }
+      },
+      "patterns": [
+        {
+          "include": "#conditional-body"
+        },
+        {
+          "include": "#expression"
         }
       ]
     },
@@ -939,7 +966,7 @@
       ]
     },
     "expression-field": {
-      "match": "\\b(?!f\")(?!(?:and|or|not|in|true|false|nil|do|else|end)(?![A-Za-z_0-9]|[?!](?!=))|cond[ \\t]*(?:do(?![A-Za-z_0-9.?!:])|#|$))(?>[a-z_][A-Za-z_0-9]*(?:[?!](?!=))?)(?!\\.|:|[ \\t]*(?:\\(|:(?![A-Za-z_*\\\"])))",
+      "match": "\\b(?!f\"|if[ \\t]+[A-Za-z_0-9:\"%\\[-])(?!(?:and|or|not|in|true|false|nil|do|else|end)(?![A-Za-z_0-9]|[?!](?!=))|cond[ \\t]*(?:do(?![A-Za-z_0-9.?!:])|#|$))(?>[a-z_][A-Za-z_0-9]*(?:[?!](?!=))?)(?!\\.|:|[ \\t]*(?:\\(|:(?![A-Za-z_*\\\"])))",
       "name": "variable.other.property.ash-spark"
     },
     "string-template": {
@@ -1120,6 +1147,10 @@
           "name": "storage.type.ash-spark"
         },
         {
+          "match": "\\b__MODULE__\\b",
+          "name": "variable.language.ash-spark"
+        },
+        {
           "match": "\\b(?:true|false|nil)\\b",
           "name": "constant.language.ash-spark"
         },
@@ -1132,7 +1163,7 @@
           "name": "constant.numeric.ash-spark"
         },
         {
-          "match": "\\b(?:and|or|not|in)\\b|&&|\\|\\||\\|>|=>|->|==|!=|>=|<=|\\+|-|\\*|/|<>|>|<",
+          "match": "\\b(?:and|or|not|in)\\b|&&|\\|\\||\\|>|=>|->|==|!=|>=|<=|\\^|\\+|-|\\*|/|<>|>|<",
           "name": "keyword.operator.ash-spark"
         },
         {

@@ -634,6 +634,8 @@ defmodule Ash.Expr do
   @doc false
   def do_expr(expr, escape? \\ true)
 
+  def do_expr({:__block__, _, [expression]}, escape?), do: do_expr(expression, escape?)
+
   def do_expr({:|>, _, [first, {func, meta, args}]}, escape?) do
     do_expr({func, meta, [first | args]}, escape?)
   end

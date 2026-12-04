@@ -40,6 +40,133 @@ defmodule Ash.SparkFileTest do
   end
   """
 
+  test "native parenthesized declarations lower the same as bare Spark declarations" do
+    parenthesized = """
+    spark 1
+    resource Example.Post do
+        domain(Example.Blog)
+        attributes() do
+            uuid_primary_key(:id)
+            attribute(
+                :title,
+                :string,
+                allow_nil?: false,
+                public?: true
+            )
+            timestamps()
+        end
+        actions do
+            read(:list)
+            create(:publish) do
+                accept([:title])
+            end
+        end
+    end
+    """
+
+    bare = """
+    spark 1
+    resource Example.Post do
+        domain Example.Blog
+        attributes do
+            uuid_primary_key :id
+            attribute :title, :string, allow_nil?: false, public?: true
+            timestamps
+        end
+        actions do
+            read :list
+            create :publish do
+                accept [:title]
+            end
+        end
+    end
+    """
+
+    assert SparkFile.compile!([{"native.spark", parenthesized}]) ==
+             SparkFile.compile!([{"bare.spark", bare}])
+  end
+
+  test "a spaced parenthesized value is still a tuple" do
+    source = """
+    spark 1
+    resource Example.TupleValue do
+        storage embedded
+        attributes do
+            attribute(:value, (array, string), default: ["one"])
+            attribute value_pair, tuple, default: (1, 2)
+        end
+        changes do
+            change (Example.Change, [enabled?: true])
+        end
+    end
+    """
+
+    generated = SparkFile.compile!([{"tuple_value.spark", source}])
+    assert generated =~ "attribute(:value, {:array, :string}, default: [\"one\"])"
+    assert generated =~ "attribute(:value_pair, :tuple, default: {1, 2})"
+    assert generated =~ "change({Example.Change, enabled?: true})"
+  end
+
+  test "repeated sections, self relationships and bare field names compile through native Ash" do
+    source = """
+    spark 1
+    domain SparkExamples.Repeated.Blog do
+        resources do
+            resource SparkExamples.Repeated.Comment
+        end
+        resources do
+            resource SparkExamples.Repeated.Post, namespace: Posts do
+                define list_posts, action: :read
+            end
+        end
+    end
+    resource SparkExamples.Repeated.Post do
+        domain SparkExamples.Repeated.Blog
+        storage ets
+        use_options do primary_read_warning? false end
+        use_options do validate_domain_inclusion? true end
+        attributes do
+            uuid_primary_key uuid
+        end
+        attributes do
+            create_timestamp string
+            title string required
+        end
+        relationships do
+            belongs_to :parent, __MODULE__, destination_attribute: :uuid
+        end
+        actions do defaults [:read] end
+    end
+    resource SparkExamples.Repeated.Comment do
+        domain SparkExamples.Repeated.Blog
+        storage ets
+        attributes do uuid_primary_key id end
+    end
+    """
+
+    modules =
+      [{"repeated.spark", source}]
+      |> SparkFile.compile!()
+      |> Code.compile_string("generated_repeated.ex")
+
+    on_exit(fn -> unload_modules(modules) end)
+
+    resource = SparkExamples.Repeated.Post
+    assert Ash.Resource.Info.primary_key(resource) == [:uuid]
+    assert Ash.Resource.Info.attribute(resource, :string).type == Ash.Type.UtcDatetimeUsec
+    assert Ash.Resource.Info.attribute(resource, :title).type == Ash.Type.String
+    assert Ash.Resource.Info.relationship(resource, :parent).destination == resource
+    assert {:ok, []} = apply(SparkExamples.Repeated.Blog.Posts, :list_posts, [])
+  end
+
+  test "duplicate storage directives remain an error" do
+    source = "spark 1\nresource Example.Post do\nstorage ets\nstorage simple\nend"
+
+    assert_raise CompileError, ~r/duplicate resource section "storage"/, fn ->
+      SparkFile.compile!([{"storage.spark", source}])
+    end
+  end
+
   test "do/end and legacy brace declarations produce the same modules" do
     source = """
     spark 1
@@ -271,7 +398,7 @@ defmodule Ash.SparkFileTest do
         search { index title }
         attributes {
             id uuid primary_key
-            attribute title, string, default: implementation(post_title), allow_nil?: false
+            attribute title, string, default: implementation(:post_title), allow_nil?: false
         }
         actions { defaults [read, create] }
     }

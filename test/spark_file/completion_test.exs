@@ -78,6 +78,16 @@ defmodule Ash.SparkFile.CompletionTest do
     assert labels(resource <> "use_options primary_read_warning?: ") == ["false", "true"]
   end
 
+  test "suggests storage choices and the native timestamps helper" do
+    resource = "spark 1\nresource Example.Post do\n  "
+    assert labels(resource <> "storage ") == ["embedded", "ets", "mnesia", "simple"]
+
+    attributes = resource <> "attributes do\n    "
+    assert "timestamps" in labels(attributes)
+    assert "public?" in labels(attributes <> "timestamps ")
+    assert "string" in labels(attributes <> "attribute(:title, ")
+  end
+
   test "suggests named type options and valid subtype values" do
     enum = "spark 1\nenum Example.Status"
     type = "spark 1\nnew_type Example.Title"

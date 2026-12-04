@@ -34,9 +34,6 @@ defmodule Ash.SparkFile.Declarations do
     host = Map.fetch!(@hosts, scope)
     {use_options, sections} = Enum.split_with(declarations, &(&1.name == "use_options"))
 
-    sections =
-      if scope == :resource, do: Enum.map(sections, &ResourceSyntax.normalize/1), else: sections
-
     options =
       use_options
       |> Enum.map(&inline_section_options/1)
@@ -77,12 +74,13 @@ defmodule Ash.SparkFile.Declarations do
 
     sections = normalize_section_options(sections, section_schemas)
     options = enable_patches!(scope, host, options, available, inherited, sections)
+    extensions = enabled_extensions(scope, host, options, inherited)
+    sections = normalize_resource(scope, sections, extensions)
 
     body = Enum.map(sections, &emit_node(&1, config.bindings))
 
     body =
       if config.check_declarations? && body != [] do
-        extensions = enabled_extensions(scope, host, options, inherited)
         diagnostics = section_diagnostics(host, extensions, sections)
 
         List.update_at(body, 0, fn {name, meta, arguments} ->
@@ -94,6 +92,20 @@ defmodule Ash.SparkFile.Declarations do
 
     {options, body}
   end
+
+  defp normalize_resource(:resource, sections, extensions) do
+    attribute_names =
+      for extension <- extensions,
+          %{name: :attributes} = section <- extension.sections(),
+          entity <- section_entities(section, [:attributes], extensions),
+          into: MapSet.new(),
+          do: Atom.to_string(entity.name)
+
+    attribute_names = MapSet.put(attribute_names, "timestamps")
+    Enum.map(sections, &ResourceSyntax.normalize(&1, attribute_names))
+  end
+
+  defp normalize_resource(_scope, sections, _extensions), do: sections
 
   # Spark section macros receive a block. Emit their inline options as the
   # same setters as block options while keeping the original key locations.
@@ -415,7 +427,7 @@ defmodule Ash.SparkFile.Declarations do
       options
     else
       implicit = Map.get(@implicit_extensions, scope, [])
-      candidates = implicit ++ Enum.map(available, &{&1, :extensions})
+      candidates = implicit ++ for(extension <- available, do: {extension, nil})
 
       matching =
         candidates
@@ -428,8 +440,12 @@ defmodule Ash.SparkFile.Declarations do
             )
         end)
 
-      case matching do
+      direct =
+        Enum.filter(matching, fn {extension, _} -> section_available?([extension], node.name) end)
+
+      case if(direct == [], do: matching, else: direct) do
         [{extension, kind}] ->
+          kind = kind || extension_kind!(host, extension, node)
           put_option!(options, kind, extension, host, node)
 
         [] ->
@@ -441,6 +457,42 @@ defmodule Ash.SparkFile.Declarations do
       end
     end
   end
+
+  defp extension_kind!(host, extension, node) do
+    behaviours =
+      extension.module_info(:attributes) |> Keyword.get_values(:behaviour) |> List.flatten()
+
+    schema = host.opt_schema()
+
+    kinds =
+      for kind <- host.single_extension_kinds() ++ host.many_extension_kinds(),
+          behaviour = extension_behaviour(schema[kind][:type]),
+          behaviour != Spark.Dsl.Extension && behaviour in behaviours,
+          do: kind
+
+    case kinds do
+      [] ->
+        :extensions
+
+      [kind] ->
+        kind
+
+      kinds ->
+        choices = Enum.map_join(kinds, ", ", &inspect/1)
+
+        error!(
+          node,
+          "#{inspect(extension)} can serve as #{choices}; select its role in use_options"
+        )
+    end
+  end
+
+  defp extension_behaviour({:behaviour, behaviour}), do: behaviour
+
+  defp extension_behaviour({wrapper, type}) when wrapper in [:wrap_list, :list],
+    do: extension_behaviour(type)
+
+  defp extension_behaviour(_), do: nil
 
   defp enabled_extensions(scope, host, options, inherited) do
     Enum.uniq(
@@ -495,7 +547,13 @@ defmodule Ash.SparkFile.Declarations do
 
             case matching do
               [extension] ->
-                put_option!(options, :extensions, extension, host, node)
+                put_option!(
+                  options,
+                  extension_kind!(host, extension, node),
+                  extension,
+                  host,
+                  node
+                )
 
               [] ->
                 options
@@ -745,6 +803,7 @@ defmodule Ash.SparkFile.Declarations do
   defp value!(<<letter, _::binary>> = module, node, _bindings) when letter in ?A..?Z,
     do: module!(node, module)
 
+  defp value!("__MODULE__", _node, _bindings), do: {:__MODULE__, [], nil}
   defp value!(name, node, _bindings), do: identifier!(node, name)
 
   defp call_arg!({:template, _parts}, node, _bindings),

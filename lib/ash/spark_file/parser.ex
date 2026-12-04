@@ -304,7 +304,9 @@ defmodule Ash.SparkFile.Parser do
     if name == "do" or !Regex.match?(@word, name),
       do: error!(file, line, "expected a declaration, got #{inspect(name)}")
 
-    {located_arguments, rest} = arguments(rest, file, [])
+    {located_arguments, rest} =
+      declaration_arguments(rest, file, {line, column + byte_size(name)})
+
     {children, rest} = block(rest, file)
 
     option_locations =
@@ -325,6 +327,11 @@ defmodule Ash.SparkFile.Parser do
 
     declarations(rest, file, block, [node | nodes])
   end
+
+  defp declaration_arguments([{"(", position} | rest], file, position),
+    do: located_values(rest, ")", file, position, [])
+
+  defp declaration_arguments(tokens, file, _position), do: arguments(tokens, file, [])
 
   defp block(tokens, file) do
     case skip_lines(tokens) do
@@ -417,25 +424,28 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp values(tokens, close, file, line) do
-    case skip_lines(tokens) do
-      [{^close, _} | rest] -> {[], rest}
-      tokens -> value_list(tokens, close, file, line, [])
-    end
+    {located, rest} = located_values(tokens, close, file, line, [])
+    {Enum.map(located, &elem(&1, 0)), rest}
   end
 
-  defp value_list([{close, _} | rest], close, _file, _line, values),
-    do: {Enum.reverse(values), rest}
+  defp located_values(tokens, close, file, line, values) do
+    case skip_lines(tokens) do
+      [{^close, _} | rest] ->
+        {Enum.reverse(values), rest}
 
-  defp value_list([], close, file, line, _values), do: error!(file, line, "expected '#{close}'")
+      [{token, position} | _] = tokens ->
+        {value, rest} = value(tokens, file)
+        values = [{value, token, position} | values]
 
-  defp value_list(tokens, close, file, line, values) do
-    {value, rest} = value(tokens, file)
-    values = [value | values]
+        case skip_lines(rest) do
+          [{^close, _} | rest] -> {Enum.reverse(values), rest}
+          [{",", _} | rest] -> located_values(rest, close, file, line, values)
+          [{_, unexpected} | _] -> error!(file, unexpected, "expected ',' or '#{close}'")
+          [] -> error!(file, line, "expected ',' or '#{close}'")
+        end
 
-    case skip_lines(rest) do
-      [{^close, _} | rest] -> {Enum.reverse(values), rest}
-      [{",", _} | rest] -> value_list(skip_lines(rest), close, file, line, values)
-      _ -> error!(file, line, "expected ',' or '#{close}'")
+      [] ->
+        error!(file, line, "expected '#{close}'")
     end
   end
 
