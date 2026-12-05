@@ -453,6 +453,56 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            ] = Diagnostics.check([{"inline.spark", source}])
   end
 
+  test "type constraint diagnostics underline inline, block, and nested array keys" do
+    source = """
+    spark 1
+    alias Ash.Type.String, as: Text
+
+    new_type SparkDiagnostics.Label subtype_of: :string, constraints: [trim_whitespace?: true]
+
+    resource SparkDiagnostics.Constrained do
+      storage embedded
+      attributes do
+        uuid_v7_primary_key :id, constraints: [strcit?: true]
+        attribute :name, Text do
+          constraints min_lenght: 2
+        end
+        attribute :matrix, {:array, {:array, :string}},
+          constraints: [items: [items: [max_lenght: 3]]]
+        attribute :labels, {:array, :string},
+          constraints: [min_length: 1, items: [min_length: 2]]
+      end
+      actions do
+        action :render, :string, constraints: [length_countt: :bytes]
+      end
+    end
+    """
+
+    diagnostics = Diagnostics.check([{"constraints.spark", source}])
+
+    expected = [
+      {4, "trim_whitespace?", "new_type"},
+      {9, "strcit?", "uuid_v7_primary_key"},
+      {11, "min_lenght", "attribute"},
+      {14, "max_lenght", "attribute"},
+      {19, "length_countt", "action"}
+    ]
+
+    assert length(diagnostics) == length(expected)
+
+    for {diagnostic, {line, key, declaration}} <- Enum.zip(diagnostics, expected) do
+      {column, size} = :binary.match(Enum.at(String.split(source, "\n"), line - 1), key)
+
+      assert diagnostic.line == line
+      assert diagnostic.column == column
+      assert diagnostic.end_column == column + size
+      assert diagnostic.severity == :error
+
+      assert diagnostic.message ==
+               "Unknown constraint '#{key}' on the '#{declaration}' declaration"
+    end
+  end
+
   test "unknown options in comma-separated attribute options highlight each key" do
     source = """
     spark 1

@@ -14,7 +14,8 @@ defmodule Ash.SparkFile.Declarations do
     Literal,
     Parser,
     Parser.Node,
-    ResourceSyntax
+    ResourceSyntax,
+    Types
   }
 
   require Literal
@@ -539,7 +540,10 @@ defmodule Ash.SparkFile.Declarations do
   end
 
   defp entity_diagnostics(node, entities, imports, recursive) do
+    typed = Enum.filter(entities, &Keyword.has_key?(&1.schema, :constraints))
+
     option_diagnostics(node, entities) ++
+      Types.diagnostics(node, typed) ++
       entity_block_diagnostics(node, entities, imports, recursive)
   end
 

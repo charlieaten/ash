@@ -8,6 +8,29 @@ defmodule Ash.SparkFile.Aliases do
 
   import Parser, only: [module_name?: 1]
 
+  @module_alias ~r/\A[A-Z][A-Za-z_0-9]*(?:\.[A-Z][A-Za-z_0-9]*)*\z/
+
+  def compiled_module(name) when is_binary(name) do
+    if Regex.match?(@module_alias, name), do: module_atom(name)
+  end
+
+  def compiled_module(_), do: nil
+
+  defp module_atom("Elixir." <> _ = name), do: existing_or_compiled_atom(name)
+  defp module_atom(name), do: existing_or_compiled_atom("Elixir." <> name)
+
+  defp existing_or_compiled_atom(name) do
+    String.to_existing_atom(name)
+  rescue
+    ArgumentError ->
+      # The code path may contain a BEAM that has not been loaded in this VM.
+      # An editor request should only intern names found on the code path.
+      case :code.where_is_file(String.to_charlist(name <> ".beam")) do
+        :non_existing -> nil
+        _path -> String.to_atom(name)
+      end
+  end
+
   def resolve([%Node{name: "spark"} = version | nodes], mode),
     do: [version | resolve_file(nodes, mode)]
 

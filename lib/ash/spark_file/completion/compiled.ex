@@ -5,9 +5,7 @@
 defmodule Ash.SparkFile.Completion.Compiled do
   @moduledoc false
 
-  alias Ash.SparkFile.Declarations
-
-  @module_alias ~r/\A[A-Z][A-Za-z_0-9]*(?:\.[A-Z][A-Za-z_0-9]*)*\z/
+  alias Ash.SparkFile.{Aliases, Declarations}
 
   def project_names(apps) do
     domains =
@@ -25,30 +23,8 @@ defmodule Ash.SparkFile.Completion.Compiled do
     %{domain: Enum.map(domains, &inspect/1), resource: Enum.map(resources, &inspect/1)}
   end
 
-  def type_module({:tuple, [array, type]}) when array in ["array", {:symbol, "array"}] do
-    if module = type_module(type), do: {:array, module}
-  end
-
-  def type_module({:symbol, name}), do: type_module(name)
-
-  def type_module(name) when is_binary(name) do
-    module =
-      Enum.find_value(Ash.Type.Registry.short_names(), fn {key, module} ->
-        if Atom.to_string(key) == name, do: module
-      end) || module_alias(name)
-
-    if module && Ash.Type.ash_type?(module), do: module
-  end
-
-  def type_module(name) when is_atom(name) and not is_nil(name) do
-    type = Ash.Type.get_type(name)
-    if Ash.Type.ash_type?(type), do: type
-  end
-
-  def type_module(_value), do: nil
-
   def fragment(name) do
-    with module when is_atom(module) and not is_nil(module) <- module_alias(name),
+    with module when is_atom(module) and not is_nil(module) <- Aliases.compiled_module(name),
          true <- Declarations.loaded_fragment?(module, Ash.Resource),
          true <- function_exported?(module, :spark_dsl_config, 0) do
       attachments = Declarations.loaded_fragment_attachments(module, Ash.Resource)
@@ -150,32 +126,11 @@ defmodule Ash.SparkFile.Completion.Compiled do
   defp destination(_), do: nil
 
   defp resource(name) do
-    with module when is_atom(module) and not is_nil(module) <- module_alias(name),
+    with module when is_atom(module) and not is_nil(module) <- Aliases.compiled_module(name),
          true <- Ash.Resource.Info.resource?(module) do
       {:ok, module}
     else
       _ -> :error
     end
-  end
-
-  defp module_alias(name) when is_binary(name) do
-    if Regex.match?(@module_alias, name), do: module_atom(name)
-  end
-
-  defp module_alias(_), do: nil
-
-  defp module_atom("Elixir." <> _ = name), do: existing_or_compiled_atom(name)
-  defp module_atom(name), do: existing_or_compiled_atom("Elixir." <> name)
-
-  defp existing_or_compiled_atom(name) do
-    String.to_existing_atom(name)
-  rescue
-    ArgumentError ->
-      # The code path may contain a BEAM that has not been loaded in this VM.
-      # A completion request alone should not intern arbitrary module names.
-      case :code.where_is_file(String.to_charlist(name <> ".beam")) do
-        :non_existing -> nil
-        _path -> String.to_atom(name)
-      end
   end
 end

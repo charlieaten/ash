@@ -2167,6 +2167,19 @@ defmodule Ash.SparkFile.CompletionTest do
            )
   end
 
+  test "bare constraint options complete keys, nested array constraints, and values" do
+    prefix = "spark 1\nresource Example.Post do\n  attributes do\n"
+    scalar = prefix <> "    attribute :title, :string do\n      constraints "
+
+    assert "max_length" in labels(scalar)
+    assert "max_length" in labels(scalar <> "min_length: 2, ")
+    refute "min_length" in labels(scalar <> "min_length: 2, ")
+    assert labels(scalar <> "trim?: ") == ["false", "true"]
+
+    array = prefix <> "    attribute :titles, {:array, :string} do\n      constraints "
+    assert "max_length" in labels(array <> "items: [")
+  end
+
   test "completes constraints for named and positional Ash types" do
     named = "spark 1\nnew_type Example.Title"
     attributes = "spark 1\nresource Example.Post do\n  attributes do\n    "
