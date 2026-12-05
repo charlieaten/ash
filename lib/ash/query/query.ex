@@ -3783,11 +3783,7 @@ defmodule Ash.Query do
     args = Map.put(args, :as, as_name)
 
     if resource_calculation = Ash.Resource.Info.calculation(query.resource, calc_name) do
-      if opts[:load_through] do
-        load_resource_calculation(query, resource_calculation, args)
-      else
-        load_resource_calculation(query, resource_calculation, args, opts[:load_through])
-      end
+      load_resource_calculation(query, resource_calculation, args, opts[:load_through])
     else
       add_error(query, "No such calculation: #{inspect(calc_name)}")
     end
