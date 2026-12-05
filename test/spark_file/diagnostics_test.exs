@@ -647,22 +647,46 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            ] = Diagnostics.check([{"keyword_suffix.spark", source}])
   end
 
-  test "an invalid option in an explicit section list highlights its key" do
+  test "an invalid inline section option highlights its key" do
     source = """
     spark 1
     domain SparkDiagnostics.ExecutionOptions do
-      execution([trace_name: "audit", timout: 1500])
+      execution trace_name: "audit", timout: 1500
     end
     """
 
     assert [
              %{
                line: 3,
-               column: 34,
-               end_column: 40,
+               column: 33,
+               end_column: 39,
                message: "Unknown option 'timout' on the 'execution' section"
              }
            ] = Diagnostics.check([{"section_list.spark", source}])
+  end
+
+  test "module and named section blocks require bare declarations with do and end" do
+    for {source, line, marker, message} <- [
+          {"spark 1\nresource SparkDiagnostics.BlockStyle {\n  storage embedded\n}\n", 2, "{",
+           "write resource blocks with 'do' and 'end'"},
+          {"spark 1\nresource SparkDiagnostics.BlockStyle do\n  storage embedded\n  attributes {}\nend\n",
+           4, "{", "write attributes blocks with 'do' and 'end'"},
+          {"spark 1\nresource SparkDiagnostics.BlockStyle do\n  storage embedded\n  attributes() do\n  end\nend\n",
+           4, "(", "write attributes declarations without parentheses"},
+          {"spark 1\nresource SparkDiagnostics.BlockStyle do\n  storage embedded\n  attributes do: attribute :title, :string\nend\n",
+           4, "do", "write attributes blocks with 'do' and 'end'"},
+          {"spark 1\ndomain SparkDiagnostics.BlockStyle do\n  execution [timeout: 1500]\nend\n",
+           3, "[", "write execution options as comma-separated keywords"}
+        ] do
+      {offset, length} =
+        source |> String.split("\n") |> Enum.at(line - 1) |> :binary.match(marker)
+
+      column = offset
+      end_column = column + length
+
+      assert [%{line: ^line, column: ^column, end_column: ^end_column, message: ^message}] =
+               Diagnostics.check([{"block_style.spark", source}])
+    end
   end
 
   test "attribute declarations require comma-separated options or a do block" do

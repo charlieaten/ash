@@ -109,6 +109,8 @@ and the `do … end` editing command.
 
 ## Declaration style
 
+Use `do` and `end` for module and section blocks. Braces delimit tuple and map values.
+
 Spark follows the layout used in Ash resources. Sections, DSL entities, and
 block options use bare syntax. Calls used as argument values keep their
 parentheses, as in `validate present(:title)` or `change relate_actor(:user)`.

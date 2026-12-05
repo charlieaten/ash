@@ -2,8 +2,8 @@ spark 1
 
 resource SparkExamples.Accounts.User do
     domain SparkExamples.Accounts
-    mnesia(do: table(:spark_comment_like_users))
-    attributes do: uuid_primary_key :id
+    mnesia do table :spark_comment_like_users end
+    attributes do uuid_primary_key :id end
     actions do
         defaults [read]
         create :create, accept: []

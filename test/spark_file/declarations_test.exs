@@ -702,14 +702,14 @@ defmodule Ash.SparkFile.DeclarationsTest do
   test "schema discovery uses explicitly selected extensions before lowering any sections" do
     source = """
     spark 1
-    resource SparkExamples.Declarations.Ranked {
+    resource SparkExamples.Declarations.Ranked do
         domain SparkExamples.Declarations.Ranking
         storage ets
-        ranking { threshold 10 }
-        attributes { uuid_primary_key id }
-        actions { defaults [read] }
-        use_options { extensions [Ash.SparkFile.DeclarationsTest.RankingOptions] }
-    }
+        ranking do threshold 10 end
+        attributes do uuid_primary_key id end
+        actions do defaults [read] end
+        use_options do extensions [Ash.SparkFile.DeclarationsTest.RankingOptions] end
+    end
     """
 
     modules =
@@ -731,18 +731,18 @@ defmodule Ash.SparkFile.DeclarationsTest do
   test "project extensions enable natural sections only for the resources that declare them" do
     source = """
     spark 1
-    resource SparkExamples.Declarations.Featured {
+    resource SparkExamples.Declarations.Featured do
         domain SparkExamples.Declarations.ExtensionDomain
         storage ets
-        attributes { id uuid primary_key }
-        ranking { threshold 12 }
-        actions { defaults [read] }
-    }
-    resource SparkExamples.Declarations.Unranked {
+        attributes do id uuid primary_key end
+        ranking do threshold 12 end
+        actions do defaults [read] end
+    end
+    resource SparkExamples.Declarations.Unranked do
         domain SparkExamples.Declarations.ExtensionDomain
-        attributes { id uuid primary_key }
-        actions { defaults [read] }
-    }
+        attributes do id uuid primary_key end
+        actions do defaults [read] end
+    end
     """
 
     modules =
@@ -1259,10 +1259,10 @@ defmodule Ash.SparkFile.DeclarationsTest do
   test "a domain use option cannot silently contradict a domain declaration" do
     source = """
     spark 1
-    resource Example.Article {
+    resource Example.Article do
         domain Example.Blog
-        use_options { domain Example.Reviews }
-    }
+        use_options do domain Example.Reviews end
+    end
     """
 
     error =
@@ -1309,13 +1309,13 @@ defmodule Ash.SparkFile.DeclarationsTest do
   test "data layer sections cannot silently contradict explicit resource storage" do
     source = """
     spark 1
-    resource SparkExamples.Declarations.Conflicting {
+    resource SparkExamples.Declarations.Conflicting do
         domain SparkExamples.Declarations
         storage ets
-        dsl {
-            mnesia { table inconsistent }
-        }
-    }
+        dsl do
+            mnesia do table inconsistent end
+        end
+    end
     """
 
     error =
@@ -1363,10 +1363,10 @@ defmodule Ash.SparkFile.DeclarationsTest do
   test "core sections compile with typed options and named host implementations" do
     source = """
     spark 1
-    resource SparkExamples.Declarations.Post {
+    resource SparkExamples.Declarations.Post do
         domain SparkExamples.Declarations
         storage ets
-        dsl {
+        dsl do
             resource do
                 base_filter [status: [not_eq: "draft"]]
                 default_context %{
@@ -1374,15 +1374,15 @@ defmodule Ash.SparkFile.DeclarationsTest do
                         "preferred-title" => "Spark", source: :generated}
                 }
             end
-            attributes {
+            attributes do
                 uuid_primary_key id
                 attribute :title, :string do
                     constraints [min_length: 2, match: regex("^[A-Z]")]
                     allow_nil? false
                 end
                 attribute status, string, default: "draft"
-            }
-            actions {
+            end
+            actions do
                 defaults [read]
                 read matching_title do
                     filter expr(title == context([:visibility, "preferred-title"]))
@@ -1410,34 +1410,34 @@ defmodule Ash.SparkFile.DeclarationsTest do
                     validate present([title, status], at_least: 1)
                     change implementation(stamp)
                 end
-            }
-            calculations {
+            end
+            calculations do
                 calculate published, boolean, expr(status != "draft")
-            }
-        }
-    }
-    domain SparkExamples.Declarations {
-        dsl {
-            domain {
+            end
+        end
+    end
+    domain SparkExamples.Declarations do
+        dsl do
+            domain do
                 description "Posts from Spark files"
-            }
-            resources {
+            end
+            resources do
                 resource SparkExamples.Declarations.Post do
                     define publish, action: publish
                 end
-            }
-        }
-    }
-    reactor SparkExamples.Declarations.Publish {
+            end
+        end
+    end
+    reactor SparkExamples.Declarations.Publish do
         input title
-        ash {
+        ash do
             default_domain SparkExamples.Declarations
-        }
-        create create_post, SparkExamples.Declarations.Post, publish {
+        end
+        create create_post, SparkExamples.Declarations.Post, publish do
             inputs %{title: input(title)}
-        }
+        end
         return create_post
-    }
+    end
     """
 
     generated =
@@ -1566,26 +1566,26 @@ defmodule Ash.SparkFile.DeclarationsTest do
   test "generates typed structs, signals, and embedded resources" do
     source = """
     spark 1
-    typed_struct SparkExamples.Declarations.Label {
-        typed_struct {
+    typed_struct SparkExamples.Declarations.Label do
+        typed_struct do
             field value, string, allow_nil?: false
-        }
-    }
-    signals SparkExamples.Declarations.Events {
-        signals {
+        end
+    end
+    signals SparkExamples.Declarations.Events do
+        signals do
             signal liked do
                 argument comment_id, uuid, allow_nil?: false
             end
-        }
-    }
-    resource SparkExamples.Declarations.Embed {
+        end
+    end
+    resource SparkExamples.Declarations.Embed do
         storage embedded
-        dsl {
-            attributes {
+        dsl do
+            attributes do
                 attribute label, SparkExamples.Declarations.Label
-            }
-        }
-    }
+            end
+        end
+    end
     """
 
     modules =
@@ -2144,14 +2144,14 @@ defmodule Ash.SparkFile.DeclarationsTest do
   test "an unbound implementation reports its Spark source" do
     source = """
     spark 1
-    resource Post {
+    resource Post do
       domain Blog
-      dsl {
-        actions {
+      dsl do
+        actions do
           create :publish do change implementation(stamp) end
-        }
-      }
-    }
+        end
+      end
+    end
     """
 
     error =
@@ -2166,12 +2166,12 @@ defmodule Ash.SparkFile.DeclarationsTest do
   test "a closure bound as an implementation reports its Spark source" do
     source = """
     spark 1
-    resource Post {
+    resource Post do
       domain Blog
-      attributes {
+      attributes do
         attribute title, string, default: implementation(title)
-      }
-    }
+      end
+    end
     """
 
     bindings = %{"title" => fn -> "Spark" end}

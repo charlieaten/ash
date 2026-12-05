@@ -9,20 +9,20 @@ defmodule Ash.SparkFile.ExpressionTest do
 
   @source """
   spark 1
-  resource SparkExamples.Expression.Score {
+  resource SparkExamples.Expression.Score do
       domain SparkExamples.Expression
       storage ets
-      ets { private? true }
-      dsl {
-          relationships {
+      ets do private? true end
+      dsl do
+          relationships do
               belongs_to parent_score, SparkExamples.Expression.Score, attribute_type: integer
-          }
-          attributes {
+          end
+          attributes do
               attribute id, integer, primary_key?: true, allow_nil?: false
               attribute points, integer, allow_nil?: false
               attribute :metadata, :map
-          }
-          actions {
+          end
+          actions do
               defaults [read]
               read :by_parent do
                   filter expr do
@@ -77,8 +77,8 @@ defmodule Ash.SparkFile.ExpressionTest do
                   upsert_fields [points]
                   upsert_condition expr(points!=upsert_conflict(:points))
               end
-          }
-          calculations {
+          end
+          calculations do
               calculate band, string, expr(cond([do: (
                   # Continue the block on the next line.
                   ref(:points) >= 10 -> "high"
@@ -136,20 +136,20 @@ defmodule Ash.SparkFile.ExpressionTest do
                   parent_score. # Use the parent calculation.
                       range(factor: 2)
               )
-          }
-      }
-  }
+          end
+      end
+  end
   """
 
   test "explicit expression calls require a function name symbol" do
     source = """
     spark 1
-    resource Example.Score {
+    resource Example.Score do
         domain Example
-        calculations {
+        calculations do
             calculate doubled, integer, expr(call("range", factor: 2))
-        }
-    }
+        end
+    end
     """
 
     error =

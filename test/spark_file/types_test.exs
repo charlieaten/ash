@@ -62,20 +62,20 @@ defmodule Ash.SparkFile.TypesTest do
   test "types declared later can be used in typed structs and new type constraints" do
     source = """
     spark 1
-    typed_struct SparkExamples.Types.Envelope {
-        typed_struct {
+    typed_struct SparkExamples.Types.Envelope do
+        typed_struct do
             field payload, SparkExamples.Types.Payload, allow_nil?: false
-        }
-    }
-    new_type SparkExamples.Types.Payload {
+        end
+    end
+    new_type SparkExamples.Types.Payload do
         subtype_of union
         constraints [types: [label: [type: SparkExamples.Types.Label]]]
-    }
-    typed_struct SparkExamples.Types.Label {
-        typed_struct {
+    end
+    typed_struct SparkExamples.Types.Label do
+        typed_struct do
             field title, string, allow_nil?: false
-        }
-    }
+        end
+    end
     """
 
     modules =
@@ -203,9 +203,9 @@ defmodule Ash.SparkFile.TypesTest do
   test "a nonembedded data layer option still requires a domain declaration" do
     source = """
     spark 1
-    resource Example.WithoutDomain {
-        use_options { data_layer Ash.DataLayer.Ets }
-    }
+    resource Example.WithoutDomain do
+        use_options do data_layer Ash.DataLayer.Ets end
+    end
     """
 
     error =
@@ -265,8 +265,8 @@ defmodule Ash.SparkFile.TypesTest do
   test "a cycle between eagerly initialized types reports the participating declarations" do
     source = """
     spark 1
-    new_type A { subtype_of B }
-    new_type B { subtype_of A }
+    new_type A do subtype_of B end
+    new_type B do subtype_of A end
     """
 
     error =
@@ -279,8 +279,8 @@ defmodule Ash.SparkFile.TypesTest do
   end
 
   test "lazy initialization rejects cycles consisting of subtype aliases" do
-    left = "spark 1\nnew_type A { subtype_of B; lazy_init? true }"
-    right = "spark 1\nnew_type B { subtype_of A; lazy_init? true }"
+    left = "spark 1\nnew_type A do subtype_of B; lazy_init? true end"
+    right = "spark 1\nnew_type B do subtype_of A; lazy_init? true end"
 
     error =
       assert_raise CompileError, ~r/cyclic new-type subtypes: A, B/, fn ->
@@ -390,7 +390,7 @@ defmodule Ash.SparkFile.TypesTest do
   test "declarations missing a required type option identify the Spark source" do
     error =
       assert_raise CompileError, ~r/new_type requires a 'subtype_of' option/, fn ->
-        Ash.SparkFile.compile!([{"types.spark", "spark 1\nnew_type Missing {}"}])
+        Ash.SparkFile.compile!([{"types.spark", "spark 1\nnew_type Missing do end"}])
       end
 
     assert error.file == "types.spark"

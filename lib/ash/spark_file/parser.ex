@@ -1766,6 +1766,24 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
+  @doc false
+  def validate_bare_declaration!(%Node{name: name, file: file} = node) do
+    cond do
+      node.call_opener ->
+        error!(file, node.call_opener, "write #{name} declarations without parentheses")
+
+      match?({:keyword, _}, node.block_opener) ->
+        {:keyword, opener} = node.block_opener
+        error!(file, opener, "write #{name} blocks with 'do' and 'end'")
+
+      match?({"{", _}, node.block_opener) ->
+        error!(file, node.block_opener, "write #{name} blocks with 'do' and 'end'")
+
+      true ->
+        :ok
+    end
+  end
+
   def error!(file, {token, {line, column}}, description) when is_binary(token) do
     first_line = token |> String.split(@newline, parts: 2) |> hd()
     error!(file, {line, column, column + utf16_length(first_line)}, description)
@@ -1995,17 +2013,17 @@ defmodule Ash.SparkFile.Parser do
 
   defp declaration_arguments([{"(", position} | rest], file, position, name) do
     case located_values(rest, ")", file, position, [], name) do
-      {:keyword_block, arguments, children, rest} ->
-        {arguments, children, rest, :keyword_block}
+      {:keyword_block, arguments, children, rest, opener} ->
+        {arguments, children, rest, opener}
 
       {arguments, rest} ->
         case block_keyword(rest, file, ["do"]) do
-          {"do", {_, position}, body} ->
+          {"do", {_, position} = opener, body} ->
             {children, rest} = inline_block(body, file, position)
 
             case inline_block_suffix(rest, ")", file, position) do
               {options, rest} ->
-                {arguments ++ options, children, rest, :keyword_block}
+                {arguments ++ options, children, rest, {:keyword, opener}}
 
               :none ->
                 error!(
@@ -2023,7 +2041,7 @@ defmodule Ash.SparkFile.Parser do
 
   defp declaration_arguments(tokens, file, _position, name) do
     case arguments(tokens, file, [], name) do
-      {:keyword_block, arguments, children, rest} -> {arguments, children, rest, :keyword_block}
+      {:keyword_block, arguments, children, rest, opener} -> {arguments, children, rest, opener}
       {arguments, rest} -> declaration_body(arguments, rest, file)
     end
   end
@@ -2032,10 +2050,10 @@ defmodule Ash.SparkFile.Parser do
     rest = skip_lines(tokens)
 
     case block_keyword(rest, file, ["do"]) do
-      {"do", {_, position}, body} ->
+      {"do", {_, position} = opener, body} ->
         {children, rest} = inline_block(body, file, position)
         {options, rest} = inline_block_suffix(rest, nil, file, position)
-        {arguments ++ options, children, rest, :keyword_block}
+        {arguments ++ options, children, rest, {:keyword, opener}}
 
       nil ->
         case rest do
@@ -2108,13 +2126,13 @@ defmodule Ash.SparkFile.Parser do
 
   defp arguments([{"[", opening} | rest] = tokens, file, arguments, name) when is_binary(name) do
     case keyword_block(rest, file, opening) do
-      {:ok, options, children, rest} ->
+      {:ok, options, children, rest, opener} ->
         case rest do
           [{boundary, _} | _] when boundary in [:end_line, ";", "end", "}", ")", "]"] ->
-            {:keyword_block, Enum.reverse(arguments, options), children, rest}
+            {:keyword_block, Enum.reverse(arguments, options), children, rest, opener}
 
           [] ->
-            {:keyword_block, Enum.reverse(arguments, options), children, []}
+            {:keyword_block, Enum.reverse(arguments, options), children, [], opener}
 
           _ ->
             take_argument(tokens, file, arguments, name)
@@ -2634,10 +2652,13 @@ defmodule Ash.SparkFile.Parser do
 
       [{"[", opening} | rest] = tokens when close == ")" and is_binary(name) ->
         case keyword_block(rest, file, opening) do
-          {:ok, options, children, rest} ->
+          {:ok, options, children, rest, opener} ->
             case skip_lines(rest) do
-              [{")", _} | rest] -> {:keyword_block, Enum.reverse(values, options), children, rest}
-              _ -> located_value(tokens, close, file, line, values, name)
+              [{")", _} | rest] ->
+                {:keyword_block, Enum.reverse(values, options), children, rest, opener}
+
+              _ ->
+                located_value(tokens, close, file, line, values, name)
             end
 
           :none ->
@@ -2670,12 +2691,12 @@ defmodule Ash.SparkFile.Parser do
   # Other lists keep their original value representation.
   defp keyword_block(tokens, file, opening) do
     with {options, rest} <- located_values(tokens, "]", file, opening, [], ""),
-         {"do", {_, position}, body} <- block_keyword(rest, file, ["do"]),
+         {"do", {_, position} = opener, body} <- block_keyword(rest, file, ["do"]),
          true <- Enum.all?(options, &match?({{:option, _, _}, _, _}, &1)),
          true <- keyword_declarations?(skip_lines(body)),
          {children, rest} <- inline_block(body, file, position),
          {suffix, rest} <- inline_block_suffix(rest, "]", file, position) do
-      {:ok, options ++ suffix, children, rest}
+      {:ok, options ++ suffix, children, rest, {:keyword, opener}}
     else
       _ -> :none
     end

@@ -112,7 +112,6 @@ defmodule Ash.SparkFile.Declarations do
       check_extensions(sections, unresolved, scope, config.check_declarations?)
 
     extensions = enabled_extensions(scope, host, options, inherited)
-    sections = Graphql.normalize_sections(sections, scope, extensions)
 
     {top_level_schemas, section_schemas} =
       extensions |> Enum.flat_map(& &1.sections()) |> Enum.split_with(& &1.top_level?)
@@ -130,7 +129,10 @@ defmodule Ash.SparkFile.Declarations do
         config.check_declarations?
       )
 
-    sections = normalize_resource(scope, sections, extensions)
+    sections =
+      sections
+      |> Graphql.normalize_sections(scope, extensions)
+      |> then(&normalize_resource(scope, &1, extensions))
 
     diagnostics =
       if config.check_declarations? do
@@ -172,33 +174,54 @@ defmodule Ash.SparkFile.Declarations do
             normalize_entity(node, entities, [], check?)
 
           matching ->
-            node = inline_section_options(node)
-
-            if is_list(node.children) do
-              section_path = path ++ [hd(matching).name]
-              nested_sections = Enum.flat_map(matching, & &1.sections)
-
-              nested_entities =
-                Enum.flat_map(matching, &section_entities(&1, section_path, extensions))
-
-              {children, errors} =
-                normalize_dsl_options(
-                  node.children,
-                  nested_sections,
-                  nested_entities,
-                  extensions,
-                  section_path,
-                  check?
-                )
-
-              {[%{node | children: children}], errors}
-            else
-              {[node], []}
-            end
+            normalize_section(node, matching, extensions, path, check?)
         end
 
       {nodes, errors ++ diagnostics}
     end)
+  end
+
+  defp normalize_section(node, matching, extensions, path, check?) do
+    Parser.validate_bare_declaration!(node)
+
+    if invalid = Enum.find_index(node.arguments, &(not match?({:option, _, _}, &1))) do
+      Parser.error!(
+        node.file,
+        Enum.at(node.argument_tokens, invalid),
+        "write #{node.name} options as comma-separated keywords"
+      )
+    end
+
+    node = inline_section_options(node)
+
+    if is_list(node.children) do
+      section_path = path ++ [hd(matching).name]
+      nested_sections = Enum.flat_map(matching, & &1.sections)
+
+      nested_entities =
+        Enum.flat_map(matching, &section_entities(&1, section_path, extensions))
+
+      {children, errors} =
+        normalize_dsl_options(
+          node.children,
+          nested_sections,
+          nested_entities,
+          extensions,
+          section_path,
+          check?
+        )
+
+      {[%{node | children: children}], errors}
+    else
+      {[node], []}
+    end
+  rescue
+    error in Parser.Error ->
+      if check? do
+        {[], [Ash.SparkFile.compile_error_diagnostic(error)]}
+      else
+        reraise error, __STACKTRACE__
+      end
   end
 
   defp normalize_entity(%Node{children: children} = node, entities, recursive, check?) do
@@ -292,6 +315,7 @@ defmodule Ash.SparkFile.Declarations do
 
   defp validate_entity_syntax!(node, [%{name: name, target: target} = entity | _])
        when {name, target} in @bare_entities do
+    Parser.validate_bare_declaration!(node)
     max_positional = length(Spark.Dsl.Entity.arg_names(entity))
 
     {positional, options} =
@@ -311,23 +335,6 @@ defmodule Ash.SparkFile.Declarations do
     options = Enum.drop(positional, positional_count) ++ options
 
     cond do
-      node.call_opener ->
-        Parser.error!(
-          node.file,
-          node.call_opener,
-          "write #{name} declarations without parentheses"
-        )
-
-      node.block_opener == :keyword_block ->
-        Parser.error!(
-          node.file,
-          {node.line, node.column, node.end_column},
-          "write #{name} blocks with 'do' and 'end'"
-        )
-
-      match?({"{", _}, node.block_opener) ->
-        Parser.error!(node.file, node.block_opener, "write #{name} blocks with 'do' and 'end'")
-
       invalid = Enum.find_index(options, &(not match?({:option, _, _}, &1))) ->
         Parser.error!(
           node.file,

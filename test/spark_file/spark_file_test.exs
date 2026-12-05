@@ -61,12 +61,12 @@ defmodule Ash.SparkFileTest do
   end
   """
 
-  test "native parenthesized declarations lower the same as bare Spark declarations" do
+  test "parenthesized helpers lower the same as older bare helper spellings" do
     parenthesized = """
     spark 1
     resource Example.Post do
         domain(Example.Blog)
-        attributes() do
+        attributes do
             uuid_primary_key :id
             attribute :title, :string, allow_nil?: false, public?: true
             timestamps()
@@ -102,13 +102,13 @@ defmodule Ash.SparkFileTest do
              SparkFile.compile!([{"bare.spark", bare}])
   end
 
-  test "a grouped inline block compiles every declaration in order" do
+  test "single-line section blocks compile every declaration in order" do
     grouped = """
     spark 1
     resource SparkExamples.GroupedInline.Post do
         storage embedded
-        attributes(do: (uuid_primary_key :id; attribute :title, :string))
-        actions do: (
+        attributes do uuid_primary_key :id; attribute :title, :string end
+        actions do
             read :list do
                 description "List posts"
                 filter expr(true)
@@ -117,7 +117,7 @@ defmodule Ash.SparkFileTest do
                 description "Publish a post"
                 accept [:title]
             end
-        )
+        end
     end
     """
 
@@ -157,18 +157,14 @@ defmodule Ash.SparkFileTest do
     resource = SparkExamples.GroupedInline.Post
     assert %{title: "A post"} = Ash.create!(resource, %{title: "A post"}, action: :publish)
     assert Ash.Resource.Info.action(resource, :list).description == "List posts"
-
-    assert_raise CompileError, ~r/expected '\)', got 'end'/, fn ->
-      SparkFile.compile!([{"unfinished.spark", String.replace(grouped, "    )\nend", "end")}])
-    end
   end
 
-  test "explicit keyword lists accept grouped and single-declaration blocks" do
+  test "keyword list values stay distinct from declaration blocks" do
     source = """
     spark 1
     resource SparkExamples.ExplicitDo.Post do
         storage embedded
-        attributes([do: (
+        attributes do
             uuid_primary_key :id
             attribute :title, :string do
                 public? true
@@ -177,7 +173,7 @@ defmodule Ash.SparkFileTest do
             attribute :metadata, :term do
                 default [do: (item, :other)]
             end
-        )])
+        end
         actions do
             action :greet do description "A greeting" end
             action :bye, description: "A farewell"
@@ -259,31 +255,7 @@ defmodule Ash.SparkFileTest do
     assert Ash.Resource.Info.attribute(resource, :metadata).default == [do: :literal, other: 42]
   end
 
-  test "inline DSL blocks are equivalent to do and end blocks" do
-    source = """
-    spark 1
-    resource Example.Post do
-        domain Example.Blog
-        mnesia(do: table(:posts))
-        attributes do: uuid_primary_key :id
-        actions do
-            read :list do filter expr(true) end
-            create :publish do accept [] end
-        end
-    end
-    """
-
-    expanded =
-      source
-      |> String.replace("mnesia(do: table(:posts))", "mnesia do table(:posts) end")
-      |> String.replace(
-        "attributes do: uuid_primary_key :id",
-        "attributes do uuid_primary_key :id end"
-      )
-
-    assert SparkFile.compile!([{"inline.spark", source}]) ==
-             SparkFile.compile!([{"expanded.spark", expanded}])
-
+  test "an inline block spelling with no declaration reports its source" do
     unfinished = """
     spark 1
     resource Example.Post do
@@ -385,13 +357,10 @@ defmodule Ash.SparkFileTest do
     end
   end
 
-  test "explicit section options are applied with or without a body" do
+  test "section options are applied in keyword and block forms" do
     for {name, declaration, trace_name} <- [
-          {ExecutionBare, "execution [timeout: 1500]", "execution_bare"},
-          {ExecutionParenthesized, "execution([timeout: 1500])", "execution_parenthesized"},
-          {ExecutionWithBlock, ~s|execution([timeout: 1500]) do trace_name "block" end|, "block"},
-          {ExecutionDoFirst, ~s|execution([do: trace_name("first"), timeout: 1500])|, "first"},
-          {ExecutionDoLast, ~s|execution([timeout: 1500, do: trace_name("last")])|, "last"}
+          {ExecutionBare, "execution timeout: 1500", "execution_bare"},
+          {ExecutionWithBlock, ~s|execution do timeout 1500; trace_name "block" end|, "block"}
         ] do
       domain = Module.concat(SparkExamples.OptionLists, name)
       source = "spark 1\ndomain #{inspect(domain)} do\n  #{declaration}\nend\n"
@@ -552,7 +521,7 @@ defmodule Ash.SparkFileTest do
     end
   end
 
-  test "do/end and legacy brace declarations produce the same modules" do
+  test "do/end blocks accept comments and preserve braces inside values" do
     source = """
     spark 1
     resource Example.Post # The block opens on the next line.
@@ -567,19 +536,8 @@ defmodule Ash.SparkFileTest do
     end
     """
 
-    legacy = """
-    spark 1
-    resource Example.Post {
-      domain Example
-      attributes {
-        attribute metadata, map, default: %{marker: :end, message: "do end"}
-      }
-      actions { read list do end }
-    }
-    """
-
-    assert SparkFile.compile!([{"post.spark", source}]) ==
-             SparkFile.compile!([{"post.spark", legacy}])
+    generated = SparkFile.compile!([{"post.spark", source}])
+    assert generated =~ ~s(default: %{marker: :end, message: "do end"})
   end
 
   test "do/end diagnostics identify missing and mismatched terminators" do
@@ -617,21 +575,21 @@ defmodule Ash.SparkFileTest do
   test "the generated domain collects resources across files and emits GraphQL DSL in both scopes" do
     domain = """
     spark 1
-    domain Ash.SparkFileTest.Blog {
-        graphql {
-            queries { list posts, Ash.SparkFileTest.Blog.Post.list }
-        }
-    }
+    domain Ash.SparkFileTest.Blog do
+        graphql do
+            queries do list posts, Ash.SparkFileTest.Blog.Post.list end
+        end
+    end
     """
 
     author = """
     spark 1
-    resource Ash.SparkFileTest.Blog.Author {
+    resource Ash.SparkFileTest.Blog.Author do
         domain Ash.SparkFileTest.Blog
-        attributes { id uuid primary_key }
-        actions { read list }
-        graphql { type Author; queries { list authors, list } }
-    }
+        attributes do id uuid primary_key end
+        actions do read list end
+        graphql do type Author; queries do list authors, list end end
+    end
     """
 
     sources = [{"domain.spark", domain}, {"post.spark", @post}, {"author.spark", author}]
@@ -684,12 +642,12 @@ defmodule Ash.SparkFileTest do
   test "packages can contribute a natural section through a registered emitter" do
     source = """
     spark 1
-    domain Ash.SparkFileTest.Search {
-        dsl {
-            search { index title }
+    domain Ash.SparkFileTest.Search do
+        dsl do
+            search do index title end
             search_results limit: 30
-        }
-    }
+        end
+    end
     """
 
     sections = %{{:domain, "search"} => {__MODULE__, :search_section}}
@@ -707,12 +665,12 @@ defmodule Ash.SparkFileTest do
   test "duplicate extension sections are rejected across the DSL wrapper" do
     source = """
     spark 1
-    domain Ash.SparkFileTest.Search {
-        search { index title }
-        dsl {
-            search { index body }
-        }
-    }
+    domain Ash.SparkFileTest.Search do
+        search do index title end
+        dsl do
+            search do index body end
+        end
+    end
     """
 
     sections = %{{:domain, "search"} => {__MODULE__, :search_section}}
@@ -730,7 +688,7 @@ defmodule Ash.SparkFileTest do
     error =
       assert_raise CompileError, ~r/unknown resource section 'search'/, fn ->
         SparkFile.compile!([
-          {"bad.spark", "spark 1\nresource Post {\ndomain Blog\nsearch {}\n}"}
+          {"bad.spark", "spark 1\nresource Post do\ndomain Blog\nsearch do end\nend"}
         ])
       end
 
@@ -788,16 +746,16 @@ defmodule Ash.SparkFileTest do
 
     File.write!(input, """
     spark 1
-    resource Ash.SparkFileTest.Configured.Post {
+    resource Ash.SparkFileTest.Configured.Post do
         domain Ash.SparkFileTest.Configured
         storage ets
-        search { index title }
-        attributes {
+        search do index title end
+        attributes do
             id uuid primary_key
             attribute title, string, default: implementation(:post_title), allow_nil?: false
-        }
-        actions { defaults [read, create] }
-    }
+        end
+        actions do defaults [read, create] end
+    end
     """)
 
     task = "ash.spark.generate"

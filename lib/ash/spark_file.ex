@@ -184,8 +184,8 @@ defmodule Ash.SparkFile do
 
   Use `{:array, :element_type}` or `(array, element_type)` for an array.
   Tuples can use braces, as in `default {:draft}`, `default: {"draft", 1}`,
-  and `change {MyApp.Change, []}`. Use `default({})` or `default({value})`
-  when the braces alone would look like a legacy block.
+  and `change {MyApp.Change, []}`. Use `default({})` for an empty tuple.
+  Resource, domain, fragment, and DSL section blocks use `do` and `end`.
   Tuple values can also use parentheses. In an expression, `(value)` groups
   the value, while `(value,)` and `{value}` are single-element tuples.
   An array of named tuple fields can declare constraints and a literal default.
@@ -204,10 +204,8 @@ defmodule Ash.SparkFile do
   declared extension's sections available, including when the options block
   appears after the section.
 
-  A named section can put its options on the declaration line, such as
-  `ets private?: true` or `ets([private?: true])`. An inline section can also
-  have a `do … end` body.
-  Ash receives the same section option declarations as it does from a block.
+  A named section can use inline keyword options, such as
+  `ets private?: true`, or put its options inside a `do … end` block.
 
   A relationship load for a module-backed calculation can use a named
   Ash read query, such as
@@ -686,6 +684,10 @@ defmodule Ash.SparkFile do
   defp parse_source!({file, source}) do
     case Parser.parse_with_locations!(file, source) do
       [%Node{name: "spark", arguments: ["1"], children: nil} | declarations] ->
+        Enum.each(declarations, fn node ->
+          if node.block_opener, do: Parser.validate_bare_declaration!(node)
+        end)
+
         declarations
 
       [node | _] ->

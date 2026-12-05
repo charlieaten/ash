@@ -8,50 +8,50 @@ defmodule Ash.SparkFile.FragmentTest do
   test "generated fragments merge through Spark before resources and domain interfaces compile" do
     consumers = """
     spark 1
-    resource SparkExamples.Fragment.Post {
+    resource SparkExamples.Fragment.Post do
         domain SparkExamples.Fragment
         storage ets
         use_options fragments: [SparkExamples.Fragment.State]
-        dsl {
-            use_options { fragments [SparkExamples.Fragment.Fields, SparkExamples.Fragment.Fields] }
-            actions {
+        dsl do
+            use_options do fragments [SparkExamples.Fragment.Fields, SparkExamples.Fragment.Fields] end
+            actions do
                 create :publish do accept [:title] end
-            }
-        }
-    }
-    domain SparkExamples.Fragment {
-        dsl {
-            use_options { fragments [SparkExamples.Fragment.Interface] }
-            resources {
+            end
+        end
+    end
+    domain SparkExamples.Fragment do
+        dsl do
+            use_options do fragments [SparkExamples.Fragment.Interface] end
+            resources do
                 resource SparkExamples.Fragment.Post do
                     define publish
                 end
-            }
-        }
-    }
+            end
+        end
+    end
     """
 
     fragments = """
     spark 1
-    fragment SparkExamples.Fragment.Interface for domain {
-        resources {
+    fragment SparkExamples.Fragment.Interface for domain do
+        resources do
             resource SparkExamples.Fragment.Post do
                 define read_posts, action: read
             end
-        }
-    }
+        end
+    end
 
-    fragment SparkExamples.Fragment.Fields for resource {
-        attributes {
+    fragment SparkExamples.Fragment.Fields for resource do
+        attributes do
             uuid_primary_key id
             attribute title, string, allow_nil?: false
-        }
-        actions { defaults [read] }
-    }
+        end
+        actions do defaults [read] end
+    end
 
-    fragment SparkExamples.Fragment.State for resource {
-        attributes { attribute status, atom, default: draft }
-    }
+    fragment SparkExamples.Fragment.State for resource do
+        attributes do attribute status, atom, default: draft end
+    end
     """
 
     modules =
@@ -187,17 +187,17 @@ defmodule Ash.SparkFile.FragmentTest do
     source = """
     spark 1
 
-    signals SparkExamples.Fragment.Events {
-        use_options { fragments [SparkExamples.Fragment.SharedEvents] }
-    }
+    signals SparkExamples.Fragment.Events do
+        use_options do fragments [SparkExamples.Fragment.SharedEvents] end
+    end
 
-    fragment SparkExamples.Fragment.SharedEvents for signals {
-        signals {
+    fragment SparkExamples.Fragment.SharedEvents for signals do
+        signals do
             signal published do
                 argument title, string, allow_nil?: false
             end
-        }
-    }
+        end
+    end
 
     """
 
@@ -220,8 +220,8 @@ defmodule Ash.SparkFile.FragmentTest do
   test "circular fragment attachments report the Spark source" do
     source = """
     spark 1
-    fragment First for resource { use_options { fragments [Second] } }
-    fragment Second for resource { use_options { fragments [First] } }
+    fragment First for resource do use_options do fragments [Second] end end
+    fragment Second for resource do use_options do fragments [First] end end
     """
 
     error =
@@ -235,7 +235,7 @@ defmodule Ash.SparkFile.FragmentTest do
 
   test "a compiled fragment cannot close a cycle into the current batch" do
     first =
-      "spark 1\nfragment SparkExamples.Fragment.Compiled for resource { use_options { fragments [SparkExamples.Fragment.Current] } }"
+      "spark 1\nfragment SparkExamples.Fragment.Compiled for resource do use_options fragments: [SparkExamples.Fragment.Current] end"
 
     modules =
       [{"compiled_fragment.spark", first}]
@@ -250,7 +250,7 @@ defmodule Ash.SparkFile.FragmentTest do
     end)
 
     second =
-      "spark 1\nfragment SparkExamples.Fragment.Current for resource { use_options { fragments [SparkExamples.Fragment.Compiled] } }"
+      "spark 1\nfragment SparkExamples.Fragment.Current for resource do use_options fragments: [SparkExamples.Fragment.Compiled] end"
 
     error =
       assert_raise CompileError,
@@ -265,7 +265,7 @@ defmodule Ash.SparkFile.FragmentTest do
 
   test "only known hosts can declare fragments" do
     assert_raise CompileError, ~r/expected 'fragment ModuleName for/, fn ->
-      Ash.SparkFile.compile!([{"bad.spark", "spark 1\nfragment Bad for custom {}"}])
+      Ash.SparkFile.compile!([{"bad.spark", "spark 1\nfragment Bad for custom do end"}])
     end
   end
 end

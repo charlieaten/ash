@@ -218,12 +218,12 @@ defmodule Ash.SparkFile.LiteralTest do
         Enum.join(
           [
             "spark 1",
-            "resource Example.Broken {",
+            "resource Example.Broken do",
             "domain Example",
-            "resource { description \"\"\"line one",
-            "line two\"\"\" }",
-            "unknown_section {}",
-            "}"
+            "resource do description \"\"\"line one",
+            "line two\"\"\" end",
+            "unknown_section do end",
+            "end"
           ],
           newline
         )
@@ -276,12 +276,12 @@ defmodule Ash.SparkFile.LiteralTest do
   test "invalid declarative literals report their Spark source" do
     source = """
     spark 1
-    resource Example.Entry {
+    resource Example.Entry do
         domain Example
-        attributes {
+        attributes do
             attribute due, date, default: date("2026-02-30")
-        }
-    }
+        end
+    end
     """
 
     error =
@@ -299,8 +299,8 @@ defmodule Ash.SparkFile.LiteralTest do
     resource SparkExamples.Literals.SingletonDefaults do
       storage embedded
 
-      actions {}
-      attributes { timestamps() }
+      actions do end
+      attributes do timestamps() end
 
       attributes do
         attribute :status, :term do
@@ -1055,12 +1055,12 @@ defmodule Ash.SparkFile.LiteralTest do
   test "invalid range bounds report their Spark source" do
     source = """
     spark 1
-    resource Example.Range {
+    resource Example.Range do
         domain Example
-        attributes {
+        attributes do
             attribute window, range, default: range(1, 10, bounds: "invalid")
-        }
-    }
+        end
+    end
     """
 
     error =
@@ -1101,12 +1101,12 @@ defmodule Ash.SparkFile.LiteralTest do
   test "a byte outside the unsigned byte range reports its Spark source" do
     source = """
     spark 1
-    resource Example.Binary {
+    resource Example.Binary do
         domain Example
-        attributes {
+        attributes do
             attribute invalid, binary, default: bytes(0, 256)
-        }
-    }
+        end
+    end
     """
 
     error =
