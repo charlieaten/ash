@@ -48,6 +48,7 @@ defmodule Ash.SparkFile.Expression do
     "for_read" =>
       {:for_read, 2..4, "resource_or_query, action, optional_inputs, optional_options"},
     "filter" => {:filter, 2..2, "resource_or_query, filter"},
+    "combination_of" => {:combination_of, 2..2, "resource_or_query, combinations"},
     "filter_input" => {:filter_input, 2..3, "resource_or_query, filter, optional_options"},
     "sort" => {:sort, 2..3, "resource_or_query, sort, optional_options"},
     "sort_input" => {:sort_input, 2..3, "resource_or_query, sort, optional_options"},
@@ -68,12 +69,16 @@ defmodule Ash.SparkFile.Expression do
     "set_tenant" => {:set_tenant, 2..2, "resource_or_query, tenant"},
     "as_of" => {:as_of, 2..2, "resource_or_query, time"}
   }
+  @combination_calls Map.new(~w(base union union_all except intersect)a, fn function ->
+                       {"Ash.Query.Combination." <> Atom.to_string(function), function}
+                     end)
   @query_stages Enum.map(Map.keys(@query_calls), &("Ash.Query." <> &1))
   @query_functions Enum.map(Map.values(@query_calls), &elem(&1, 0))
 
   def query_stage?(name), do: name in @query_stages
   def query_function?(name), do: name in @query_functions
   def query_call(name), do: Map.fetch(@query_calls, name)
+  def combination_call(name), do: Map.fetch(@combination_calls, name)
 
   defp call_name("Ash.Expr." <> name)
        when name in @ash_macros or is_map_key(@template_calls, name),

@@ -1138,6 +1138,19 @@ defmodule Ash.SparkFile.Declarations do
     )
   end
 
+  defp declaration_call!("Ash.Query.Combination." <> _ = name, arguments, node) do
+    case {Expression.combination_call(name), arguments} do
+      {{:ok, function}, [options]} ->
+        {{:., [], [Ash.Query.Combination, function]}, [], [options]}
+
+      {{:ok, _function}, _} ->
+        error!(node, "expected #{name}(options)")
+
+      {:error, _} ->
+        call(identifier!(node, name), arguments)
+    end
+  end
+
   defp declaration_call!("Ash.Query." <> name = qualified, arguments, node) do
     case Expression.query_call(name) do
       {:ok, {function, arities, signature}} ->

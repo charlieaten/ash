@@ -148,6 +148,35 @@ defmodule Ash.SparkFile.DeclarationsTest do
                 query: Ash.Query.build(SparkExamples.ReadQuery.Detail, filter: expr(title == "Extra context")))
               |> Ash.Query.sort(title: :asc)
           ]
+        calculate :combined_titles, {:array, :string}, Ash.SparkFile.DeclarationsTest.LoadedTitles,
+          load: [
+            comments: SparkExamples.ReadQuery.Comment
+              |> Ash.Query.combination_of([
+                Ash.Query.Combination.base(
+                  filter: expr(listed?),
+                  calculations: %{part: calc(1, type: :integer)}
+                ),
+                Ash.Query.Combination.union_all(
+                  filter: expr(title == "Hidden"),
+                  calculations: %{part: calc(2, type: :integer)}
+                ),
+                Ash.Query.Combination.except([
+                  filter: expr(title == "Hidden comment"),
+                  calculations: %{part: calc(1, type: :integer)}
+                ]),
+                Ash.Query.Combination.union(
+                  filter: expr(title == "Shown"),
+                  calculations: %{part: calc(1, type: :integer)}
+                ),
+                Ash.Query.Combination.intersect(
+                  filter: expr(title != "Hidden comment"),
+                  calculations: %{part: calc(if(listed?, 1, 2), type: :integer)}
+                )
+              ])
+              |> Ash.Query.filter(^combinations(:part) in [1, 2])
+              |> Ash.Query.sort(title: :asc)
+              |> Ash.Query.ensure_selected([:title])
+          ]
       end
     end
 
@@ -306,6 +335,19 @@ defmodule Ash.SparkFile.DeclarationsTest do
 
     assert [%{aggregates: %{visible_details: 3, all_details: 4, global_details: 1}}] =
              Ash.read!(comments_query)
+
+    assert [comments: combined] = Ash.Resource.Info.calculation(posts, :combined_titles).load
+
+    assert Enum.map(combined.combination_of, & &1.type) ==
+             [:base, :union_all, :except, :union, :intersect]
+
+    assert [
+             %{title: "Hidden", calculations: %{part: 2}},
+             %{title: "Shown", calculations: %{part: 1}}
+           ] = Ash.read!(combined)
+
+    assert %{combined_titles: ["Hidden", "Shown"]} =
+             Ash.get!(posts, post.id, load: [:combined_titles])
 
     assert %{visible_titles: ["Shown"]} = Ash.get!(posts, post.id, load: [:visible_titles])
 

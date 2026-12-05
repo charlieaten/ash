@@ -1474,6 +1474,20 @@ defmodule Ash.SparkFile.CompletionTest do
 
     assert ":author" in labels.(query <> " |> Ash.Query.build(aggregate: {:sample, :count, :")
 
+    branches = query <> " |> Ash.Query.combination_of(["
+    base = branches <> "Ash.Query.Combination.base("
+    union = branches <> "Ash.Query.Combination.base([]), Ash.Query.Combination.union(["
+
+    for branch <- [base, union] do
+      assert "calculations" in labels.(branch)
+      refute "aggregate" in labels.(branch)
+      assert "body" in labels.(branch <> "filter: expr(")
+      assert "body" in labels.(branch <> "sort: [")
+      assert labels.(branch <> "filter: expr(author.") == ["name"]
+      refute "title" in labels.(branch <> "calculations: %{other: calc(")
+      assert "body" in labels.(branch <> "calculations: %{other: calc(")
+    end
+
     assert ":asc" in labels.(query <> " |> Ash.Query.sort(body: ")
 
     assert "body" in labels.(~s|Ash.Query.build(Example.Comment, ["filter": expr(|)

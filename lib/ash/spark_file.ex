@@ -203,6 +203,18 @@ defmodule Ash.SparkFile do
           |> Ash.Query.limit(10)
       ]
 
+  Use `Ash.Query.combination_of` with `Ash.Query.Combination.base`, `union`,
+  `union_all`, `except`, or `intersect` to combine query branches. Each
+  branch takes Ash's combination options, including a local filter, sort,
+  selection, and calculated fields. The outer query can refer to those
+  fields with `^combinations(:field)`.
+
+      MyApp.Comment
+      |> Ash.Query.combination_of([
+        Ash.Query.Combination.base(filter: expr(published?)),
+        Ash.Query.Combination.union(filter: expr(featured?))
+      ])
+
   Typed literals are available in options and expressions. For example:
 
       attribute amount, decimal, default: decimal("10.10")

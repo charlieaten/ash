@@ -591,7 +591,7 @@ defmodule Ash.SparkFile.Parser do
   defp expression_completion({:call, "Ash.Query.build", [source | arguments]}) do
     expression_completion(source) ||
       with {:module, _} = target <- query_target(source),
-           cursor when is_list(cursor) <- build_query_cursor(arguments) do
+           cursor when is_list(cursor) <- query_options_cursor(arguments, :query_build_options) do
         [{:enter, target} | cursor]
       else
         _ -> nil
@@ -610,6 +610,7 @@ defmodule Ash.SparkFile.Parser do
        when name in [
               "Ash.Query.aggregate",
               "Ash.Query.calculate",
+              "Ash.Query.combination_of",
               "Ash.Query.distinct",
               "Ash.Query.filter",
               "Ash.Query.sort",
@@ -680,6 +681,11 @@ defmodule Ash.SparkFile.Parser do
 
   defp query_modifier_cursor("Ash.Query.aggregate", _), do: nil
 
+  defp query_modifier_cursor("Ash.Query.combination_of", [combinations]),
+    do: combination_cursor(combinations)
+
+  defp query_modifier_cursor("Ash.Query.combination_of", _), do: nil
+
   defp query_modifier_cursor("Ash.Query.calculate", [_name, type | arguments]) do
     cast_type_cursor(type) || expression_completion(arguments)
   end
@@ -693,6 +699,16 @@ defmodule Ash.SparkFile.Parser do
     do: sort_completion_segments(sort) || expression_completion(sort)
 
   defp query_modifier_cursor(_sort, []), do: nil
+
+  defp combination_cursor({:list, combinations}),
+    do: Enum.find_value(combinations, &combination_cursor/1)
+
+  defp combination_cursor({:call, name, arguments}) do
+    if match?({:ok, _}, Expression.combination_call(name)),
+      do: query_options_cursor(arguments, :query_combination_options)
+  end
+
+  defp combination_cursor(_), do: nil
 
   defp named_read_cursor([action | arguments]) do
     if aggregate_placeholder?(action) do
@@ -724,7 +740,7 @@ defmodule Ash.SparkFile.Parser do
 
   defp query_read_input_cursor(_action, _arguments), do: nil
 
-  defp build_query_cursor(arguments) do
+  defp query_options_cursor(arguments, marker) do
     options =
       case List.last(arguments) do
         {:list, options} -> options
@@ -732,7 +748,7 @@ defmodule Ash.SparkFile.Parser do
       end
 
     if Enum.any?(options, &aggregate_placeholder?/1) do
-      [{:query_build_options, named_option_keys(options)}]
+      [{marker, named_option_keys(options)}]
     else
       Enum.find_value(options, &build_query_option_cursor/1)
     end

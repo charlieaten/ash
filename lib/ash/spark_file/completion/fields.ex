@@ -72,6 +72,12 @@ defmodule Ash.SparkFile.Completion.Fields do
       {{:query_build_options, selected}, _scope} ->
         option_items(Keyword.keys(Ash.Query.build_opts()), selected)
 
+      {{:query_combination_options, selected}, _scope} ->
+        options =
+          %Ash.Query.Combination{} |> Map.from_struct() |> Map.keys() |> List.delete(:type)
+
+        option_items(options, selected)
+
       {{:aggregate_values, values}, _scope} ->
         Enum.map(values, &%{label: &1, kind: 12, insertText: &1})
 
