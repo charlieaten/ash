@@ -579,6 +579,16 @@ defmodule Ash.SparkFile.Parser do
     end)
   end
 
+  defp expression_completion({:call, "Ash.Query.build", [source | arguments]}) do
+    expression_completion(source) ||
+      with {:module, _} = target <- build_query_target(source),
+           cursor when is_list(cursor) <- build_query_cursor(arguments) do
+        [{:enter, target} | cursor]
+      else
+        _ -> nil
+      end
+  end
+
   defp expression_completion({:call, "arg", [_]} = call), do: field_cursor(call)
 
   defp expression_completion({:call, "Ash.Sort.expr_sort", [expression | type]}) do
@@ -604,6 +614,44 @@ defmodule Ash.SparkFile.Parser do
     do: value |> Tuple.to_list() |> expression_completion()
 
   defp expression_completion(_), do: nil
+
+  defp build_query_target({:call, name, [source | _]})
+       when name in ["Ash.Query.new", "Ash.Query.for_read", "Ash.Query.build"],
+       do: build_query_target(source)
+
+  defp build_query_target(source), do: expression_target(source)
+
+  defp build_query_cursor(arguments) do
+    options =
+      case List.last(arguments) do
+        {:list, options} -> options
+        _ -> arguments
+      end
+
+    if Enum.any?(options, &aggregate_placeholder?/1) do
+      [{:query_build_options, named_option_keys(options)}]
+    else
+      Enum.find_value(options, &build_query_option_cursor/1)
+    end
+  end
+
+  defp build_query_option_cursor({:option, key, value}) do
+    case option_key(key) do
+      "filter" ->
+        case filter_key_cursor(value, []) do
+          nil -> expression_completion(value)
+          selectors -> [{:filter_keys, selectors}]
+        end
+
+      key when key in ["sort", "default_sort", "distinct_sort"] ->
+        sort_completion_segments(value) || expression_completion(value)
+
+      _ ->
+        expression_completion(value)
+    end
+  end
+
+  defp build_query_option_cursor(_option), do: nil
 
   defp sort_completion_segments(value) do
     if cursor = sort_cursor(value), do: [cursor]
@@ -655,7 +703,7 @@ defmodule Ash.SparkFile.Parser do
 
         target ->
           if Enum.any?(options, &aggregate_placeholder?/1) do
-            [{:aggregate_options, name, aggregate_option_keys(options)}]
+            [{:aggregate_options, name, named_option_keys(options)}]
           else
             case Enum.find_value(options, &aggregate_option_cursor/1) do
               nil -> nil
@@ -701,7 +749,7 @@ defmodule Ash.SparkFile.Parser do
 
   defp aggregate_option_cursor({:option, "query", {:list, options}}) do
     if Enum.any?(options, &aggregate_placeholder?/1),
-      do: [{:aggregate_query_options, aggregate_option_keys(options)}],
+      do: [{:query_build_options, named_option_keys(options)}],
       else: Enum.find_value(options, &aggregate_option_cursor/1)
   end
 
@@ -792,9 +840,12 @@ defmodule Ash.SparkFile.Parser do
         {:symbol, @completion_marker}
       ]
 
-  defp aggregate_option_keys(options) do
-    for {:option, key, _} <- options, is_binary(key), do: key
+  defp named_option_keys(options) do
+    for {:option, key, _} <- options, do: option_key(key)
   end
+
+  defp option_key({kind, key}) when kind in [:symbol, :string], do: key
+  defp option_key(key), do: key
 
   defp scoped_cursor(expression, scope) do
     case field_cursor(expression) do

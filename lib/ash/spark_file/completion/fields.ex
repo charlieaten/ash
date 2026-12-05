@@ -53,8 +53,8 @@ defmodule Ash.SparkFile.Completion.Fields do
       {{:aggregate_options, name, selected}, _scope} ->
         aggregate_options(name, selected)
 
-      {{:aggregate_query_options, selected}, _scope} ->
-        aggregate_option_items(Keyword.keys(Ash.Query.build_opts()), selected)
+      {{:query_build_options, selected}, _scope} ->
+        option_items(Keyword.keys(Ash.Query.build_opts()), selected)
 
       {{:aggregate_values, values}, _scope} ->
         Enum.map(values, &%{label: &1, kind: 12, insertText: &1})
@@ -231,13 +231,13 @@ defmodule Ash.SparkFile.Completion.Fields do
           present in selected,
           do: alternative
 
-    aggregate_option_items(
+    option_items(
       [:filter | Ash.Query.Aggregate.opt_keys()] -- internal,
       selected ++ omitted
     )
   end
 
-  defp aggregate_option_items(options, selected) do
+  defp option_items(options, selected) do
     for name <- options |> Enum.map(&Atom.to_string/1) |> Enum.sort(),
         name not in selected,
         do: %{label: name, kind: 10, insertText: name <> ": "}

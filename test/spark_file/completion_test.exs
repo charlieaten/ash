@@ -1383,6 +1383,65 @@ defmodule Ash.SparkFile.CompletionTest do
     end
   end
 
+  test "completes query-builder options, filters, and sorts using the queried resource" do
+    prefix = """
+    spark 1
+    resource Example.Post do
+      attributes do attribute :title, :string end
+      calculations do
+    """
+
+    sources = fn ->
+      [
+        """
+        spark 1
+        resource Example.Comment do
+          attributes do
+            attribute :body, :string
+            attribute :published?, :boolean
+          end
+          relationships do belongs_to :author, Example.Author end
+        end
+
+        resource Example.Author do
+          attributes do attribute :name, :string end
+        end
+        """
+      ]
+    end
+
+    load =
+      String.trim_trailing(prefix) <>
+        "\n    calculate :sample, :string, Example.Calculation, load: [comments: "
+
+    labels = fn suffix ->
+      Completion.items(load <> suffix, [], %{}, sources) |> Enum.map(& &1.label)
+    end
+
+    for form <- [
+          "Ash.Query.build(Example.Comment, ",
+          "Ash.Query.build(Example.Comment, Example.Blog, [",
+          "Ash.Query.build(Ash.Query.for_read(Ash.Query.new(Example.Comment), :read), "
+        ] do
+      assert "filter" in labels.(form)
+      assert "sort" in labels.(form <> "filter: [published?: true], ")
+      refute "filter" in labels.(form <> "filter: [published?: true], ")
+
+      for suffix <- ["filter: expr(", "filter: [", "sort: [", "default_sort: ["] do
+        suggestions = labels.(form <> suffix)
+        assert "body" in suggestions, inspect({form, suffix, suggestions})
+        refute "title" in suggestions
+      end
+
+      assert ":asc" in labels.(form <> "sort: [body: ")
+    end
+
+    assert "body" in labels.(~s|Ash.Query.build(Example.Comment, ["filter": expr(|)
+    assert labels.("Ash.Query.build(Example.Comment, filter: expr(author.") == ["name"]
+    assert labels.("Ash.Query.build(Example.Comment, sort: [author.") == ["name"]
+    assert labels.("Ash.Query.build(Example.Unknown, filter: expr(") == []
+  end
+
   test "suggests Ash types in cast expressions and auto for inferred calculations" do
     root = """
     spark 1
