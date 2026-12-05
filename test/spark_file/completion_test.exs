@@ -914,6 +914,35 @@ defmodule Ash.SparkFile.CompletionTest do
     assert labels.(aggregate <> inspect(CompiledFields) <> ", read_action: ") == []
   end
 
+  test "completion follows relative destinations in source fragments" do
+    prefix = """
+    spark 1
+    resource Example.Post do
+        use_options fragments: [__MODULE__.Fields]
+        actions do
+            read :list do
+                filter expr(note.
+    """
+
+    sources = fn ->
+      [
+        """
+        spark 1
+        fragment Example.Post.Fields for resource do
+            relationships do belongs_to :note, __MODULE__.Note end
+        end
+        resource Example.Post.Fields.Note do
+            attributes do attribute :body, :string end
+        end
+        """
+      ]
+    end
+
+    assert Completion.items(String.trim_trailing(prefix), [], %{}, sources)
+           |> Enum.map(& &1.label) ==
+             ["body"]
+  end
+
   test "live Spark fragment source takes precedence over a compiled fragment" do
     sources = fn ->
       [

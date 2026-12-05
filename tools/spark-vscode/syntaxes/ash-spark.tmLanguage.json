@@ -1059,7 +1059,7 @@
     },
     "struct-literal": {
       "name": "meta.struct.ash-spark",
-      "begin": "(%)([A-Z][A-Za-z_0-9]*(?:\\.[A-Z][A-Za-z_0-9]*)*)[ \\t]*(\\{)",
+      "begin": "(%)((?:__MODULE__\\.)?[A-Z][A-Za-z_0-9]*(?:\\.[A-Z][A-Za-z_0-9]*)*)[ \\t]*(\\{)",
       "end": "\\}",
       "beginCaptures": {
         "1": {
@@ -1648,6 +1648,15 @@
           "name": "storage.type.ash-spark"
         },
         {
+          "name": "meta.module.path.ash-spark",
+          "match": "\\b(__MODULE__)(\\.)([A-Z][A-Za-z_0-9]*(?:\\.[A-Z][A-Za-z_0-9]*)*)\\b",
+          "captures": {
+            "1": { "name": "variable.language.ash-spark" },
+            "2": { "name": "punctuation.separator.ash-spark" },
+            "3": { "name": "support.type.ash-spark" }
+          }
+        },
+        {
           "match": "\\b__MODULE__\\b",
           "name": "variable.language.ash-spark"
         },
@@ -1734,7 +1743,7 @@
     },
     "continued-module": {
       "name": "meta.module.path.ash-spark",
-      "begin": "(?<![A-Za-z_0-9.])([A-Z][A-Za-z_0-9]*(?:\\.[A-Z][A-Za-z_0-9]*)*)(\\.)(?=[ \\t]*(?:#|$))",
+      "begin": "(?<![A-Za-z_0-9.])((?:__MODULE__|[A-Z][A-Za-z_0-9]*)(?:\\.[A-Z][A-Za-z_0-9]*)*)(\\.)(?=[ \\t]*(?:#|$))",
       "end": "^(?:[ \\t]*([A-Z][A-Za-z_0-9]*(?:\\.[A-Z][A-Za-z_0-9]*)*)\\b(?!\\.)|(?=[ \\t]*[^A-Z \\t#\\r\\n]))",
       "beginCaptures": {
         "1": {

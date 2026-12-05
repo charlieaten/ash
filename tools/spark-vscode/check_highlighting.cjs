@@ -247,6 +247,12 @@ resource App.Next do end`;
   assert.deepEqual(blockEnd("\tdo", 3, "\t", "\r\n"), {text: "\r\n\t\t\r\n\tend", cursor: 7});
   checks++;
 
+  expect("belongs_to :note, __MODULE__.Note", "__MODULE__", "variable.language", "meta.module.path");
+  expect("belongs_to :note, __MODULE__.Note", "Note", "support.type", "meta.module.path");
+  expect("belongs_to :note, __MODULE__.\n    Note", "Note", "support.type", "meta.module.path");
+  expect("expr(^__MODULE__.Note)", "Note", "support.type", "meta.module.path");
+  expect('expr(%__MODULE__.Note{title: "Draft"})', "__MODULE__.Note", "support.type", "meta.struct");
+
   const sigilDelimiters = [
     ["/", "/"], ['"', '"'], ["'", "'"], ["|", "|"], ["(", ")"],
     ["[", "]"], ["{", "}"], ["<", ">"], ['"""', '"""'], ["\x27\x27\x27", "\x27\x27\x27"],

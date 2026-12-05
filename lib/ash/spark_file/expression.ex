@@ -503,10 +503,23 @@ defmodule Ash.SparkFile.Expression do
 
   defp term([{"%", line}, {"{", _} | rest], file, _), do: map(rest, file, line)
 
-  defp term([{"%", line}, {<<initial, _::binary>> = module, _}, {"{", _} | rest], file, _)
-       when initial in ?A..?Z do
+  defp term([{"%", line}, {module, position}, {"{", _} | rest], file, _)
+       when is_binary(module) do
+    name = reference_value(module)
+
+    case name do
+      {:local_module_reference, _} ->
+        :ok
+
+      {:reference, [<<initial, _::binary>> | _]} when initial in ?A..?Z ->
+        :ok
+
+      _ ->
+        Parser.error!(file, {module, position}, "expected a struct module name")
+    end
+
     {fields, rest} = map(rest, file, line)
-    {{:call, "struct", [{:reference, String.split(module, ".")}, fields]}, rest}
+    {{:call, "struct", [name, fields]}, rest}
   end
 
   defp term([{"(", line} | rest], file, _),
@@ -649,8 +662,7 @@ defmodule Ash.SparkFile.Expression do
 
       :error ->
         if Identifier.path?(value) do
-          path = value |> String.normalize(:nfc) |> String.split(".")
-          {{:reference, path}, rest}
+          {reference_value(value), rest}
         else
           Parser.error!(file, token, "expected an expression, got #{inspect(value)}")
         end
@@ -658,6 +670,13 @@ defmodule Ash.SparkFile.Expression do
   end
 
   defp term(_, file, line), do: Parser.error!(file, line, "expected an expression")
+
+  defp reference_value(value) do
+    case Parser.local_module_suffix(value) do
+      nil -> {:reference, value |> String.normalize(:nfc) |> String.split(".")}
+      name -> {:local_module_reference, name}
+    end
+  end
 
   defp map(tokens, file, line) do
     {values, rest} = arguments(tokens, "}", file, line)
@@ -671,6 +690,7 @@ defmodule Ash.SparkFile.Expression do
   defp static_pin_value?({kind, _value}) when kind in [:literal, :symbol, :bitstring], do: true
   defp static_pin_value?({:regex_sigil, _, _, _}), do: true
   defp static_pin_value?({:reference, ["__MODULE__"]}), do: true
+  defp static_pin_value?({:local_module_reference, _name}), do: true
 
   defp static_pin_value?({:reference, [<<initial, _::binary>> | _]}) when initial in ?A..?Z,
     do: true

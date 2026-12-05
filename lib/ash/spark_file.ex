@@ -80,7 +80,9 @@ defmodule Ash.SparkFile do
   The optional `dsl do ... end` wrapper can include resource directives such
   as `domain` and `storage`. Use `__MODULE__`
   for the enclosing module in a declaration, for example
-  `belongs_to :parent, __MODULE__`. A shorthand such as `title string required`
+  `belongs_to :parent, __MODULE__`. A relative reference such as
+  `belongs_to :detail, __MODULE__.Detail` resolves against the enclosing
+  declaration. A shorthand such as `title string required`
   declares a public attribute. Field and action names can use Unicode, for
   example `attribute :café, :string` and `filter expr(café == "open")`.
   Unquoted names use Unicode NFC normalization, following Elixir.

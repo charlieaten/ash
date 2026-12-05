@@ -424,6 +424,80 @@ defmodule Ash.SparkFile.DeclarationsTest do
     assert Ash.Policy.Authorizer in Ash.Resource.Info.authorizers(resource)
   end
 
+  test "relative module references lower against each enclosing declaration" do
+    source = """
+    spark 1
+    resource SparkExamples.Declarations.Relative do
+        storage ets
+        domain __MODULE__.Blog
+        use_options fragments: [__MODULE__.Links]
+        attributes do
+            uuid_primary_key :id
+            attribute :metadata, __MODULE__.Metadata, default: %__MODULE__.Metadata{title: "Draft"}
+            attribute :spelling, :string, default: "__MODULE__.Metadata"
+        end
+        calculations do
+            calculate :metadata_module, :atom, expr(^__MODULE__.Metadata)
+            calculate :metadata_title, :string, expr(%__MODULE__.Metadata{title: "Computed"}[:title])
+        end
+        actions do defaults [:read, :create] end
+    end
+
+    fragment SparkExamples.Declarations.Relative.Links for resource do
+        relationships do
+            belongs_to :note, __MODULE__.
+                Note
+        end
+    end
+
+    resource SparkExamples.Declarations.Relative.Links.Note do
+        storage ets
+        domain SparkExamples.Declarations.Relative.Blog
+        attributes do uuid_primary_key :id end
+        actions do defaults [:read] end
+    end
+
+    typed_struct SparkExamples.Declarations.Relative.Metadata do
+        typed_struct do
+            field :title, :string
+            field :tag, __MODULE__.Tag
+        end
+    end
+
+    typed_struct SparkExamples.Declarations.Relative.Metadata.Tag do
+        typed_struct do field :label, :string end
+    end
+    """
+
+    modules =
+      [{"relative_modules.spark", source}]
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string("generated_relative_modules.ex")
+
+    on_exit(fn ->
+      Enum.each(modules, fn {module, _binary} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    alias SparkExamples.Declarations.Relative
+
+    assert Ash.Resource.Info.domain(Relative) == Relative.Blog
+    assert Relative in Ash.Domain.Info.resources(Relative.Blog)
+    assert Ash.Resource.Info.relationship(Relative, :note).destination == Relative.Links.Note
+    assert Ash.Resource.Info.attribute(Relative, :metadata).type == Relative.Metadata
+    assert Ash.TypedStruct.Info.field(Relative.Metadata, :tag).type == Relative.Metadata.Tag
+    assert Ash.calculate!(Relative, :metadata_module) == Relative.Metadata
+    assert Ash.calculate!(Relative, :metadata_title) == "Computed"
+
+    assert %{
+             metadata: %{__struct__: Relative.Metadata, title: "Draft"},
+             spelling: "__MODULE__.Metadata"
+           } =
+             Ash.create!(Relative, %{})
+  end
+
   test "generated resources can join a domain that is authored in Elixir" do
     fixture = Path.join([__DIR__, "fixtures", "external_domain.spark"])
 

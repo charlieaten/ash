@@ -33,6 +33,7 @@ defmodule Ash.SparkFile.Parser do
   alias Ash.SparkFile.{Expression, Identifier, Literal}
   require Literal
 
+  @root_declarations ~w(resource domain typed_struct signals reactor enum new_type fragment)
   @initial Identifier.start_pattern()
   @continue Identifier.continue_pattern()
   @word ~r/\A#{@initial}(?:#{@continue}|\.)*[?!]?\z/u
@@ -108,12 +109,11 @@ defmodule Ash.SparkFile.Parser do
 
   def parse_with_locations!(file, source) do
     {nodes, []} = declarations(tokens(source), file, nil, [])
-    nodes
+    resolve_local_modules(nodes)
   end
 
   @completion_marker "__ash_spark_completion__"
   @sort_options ~w(sort stable_sort default_sort)
-  @root_declarations ~w(resource domain typed_struct signals reactor enum new_type fragment)
 
   def completion_context(prefix) do
     completion_path(prefix <> @completion_marker, :cursor) ||
@@ -144,7 +144,7 @@ defmodule Ash.SparkFile.Parser do
       position = {1, 0}
       suffix = [{:end_line, position} | Enum.map(closers, &{&1, position})]
       {nodes, []} = declarations(tokens ++ suffix, "completion.spark", nil, [])
-      {:ok, find_completion(nodes, mode, [])}
+      {:ok, find_completion(resolve_local_modules(nodes), mode, [])}
     end
   rescue
     Error -> :invalid
@@ -883,10 +883,52 @@ defmodule Ash.SparkFile.Parser do
 
   defp parse_type_inventory(tokens) do
     {nodes, []} = declarations(tokens, "completion.spark", nil, [])
-    {:ok, nodes}
+    {:ok, resolve_local_modules(nodes)}
   rescue
     Error -> :invalid
   end
+
+  # Resolve relative modules before compiling or indexing fields. Keep the
+  # declaration's own name absolute, and give each fragment its own scope.
+  defp resolve_local_modules(nodes) do
+    Enum.map(nodes, fn
+      %Node{name: kind, arguments: [name | _]} = node
+      when kind in @root_declarations and is_binary(name) ->
+        resolve_local_module(node, name)
+
+      node ->
+        node
+    end)
+  end
+
+  defp resolve_local_module(%Node{arguments: arguments, children: children} = node, module),
+    do: %{
+      node
+      | arguments: resolve_local_module(arguments, module),
+        children: resolve_local_module(children, module)
+    }
+
+  defp resolve_local_module({:local_module, relative_name}, module),
+    do: module <> "." <> relative_name
+
+  defp resolve_local_module({:local_module_reference, relative_name}, module),
+    do: {:reference, String.split(module <> "." <> relative_name, ".")}
+
+  defp resolve_local_module({:literal, _} = literal, _module), do: literal
+
+  defp resolve_local_module(values, module) when is_list(values),
+    do: Enum.map(values, &resolve_local_module(&1, module))
+
+  defp resolve_local_module(value, module) when is_tuple(value),
+    do: value |> Tuple.to_list() |> resolve_local_module(module) |> List.to_tuple()
+
+  defp resolve_local_module(value, _module), do: value
+
+  def local_module_suffix("__MODULE__." <> suffix) do
+    if module_name?(suffix), do: suffix
+  end
+
+  def local_module_suffix(_name), do: nil
 
   defp module_name?(name),
     do: Regex.match?(~r/\A[A-Z][A-Za-z_0-9]*(?:\.[A-Z][A-Za-z_0-9]*)*\z/, name)
@@ -1323,10 +1365,13 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp plain_value([{"%", line}, {module, position}, {"{", _} | rest], file) do
-    if !(is_binary(module) and module_name?(module)),
+    name = local_module_suffix(module)
+
+    if !(name || (is_binary(module) and module_name?(module))),
       do: error!(file, position, "expected a struct module name")
 
     {values, rest} = values(rest, "}", file, line)
+    module = if name, do: {:local_module, name}, else: module
     {{:struct, module, {:map, values}}, rest}
   end
 
@@ -1371,7 +1416,13 @@ defmodule Ash.SparkFile.Parser do
     if !(is_binary(value) and Regex.match?(@argument, value)),
       do: error!(file, token, "unexpected token #{inspect(value)}")
 
-    {String.normalize(value, :nfc), rest}
+    value =
+      case local_module_suffix(value) do
+        nil -> String.normalize(value, :nfc)
+        name -> {:local_module, name}
+      end
+
+    {value, rest}
   end
 
   def bitstring!(tokens, file, position) do
