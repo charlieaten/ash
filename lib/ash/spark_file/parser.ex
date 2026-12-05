@@ -292,7 +292,11 @@ defmodule Ash.SparkFile.Parser do
       # Expression maps need a key/value pair even while the user is typing a key.
       case completion_at(node, :cursor, parents) do
         {{:expression, segments}, _path} = completion ->
-          if match?({:filter_keys, _}, List.last(segments)), do: completion
+          case List.last(segments) do
+            {:filter_keys, _} -> completion
+            {:query_read_inputs, _, _} -> completion
+            _ -> nil
+          end
 
         _ ->
           nil
@@ -581,11 +585,19 @@ defmodule Ash.SparkFile.Parser do
 
   defp expression_completion({:call, "Ash.Query.build", [source | arguments]}) do
     expression_completion(source) ||
-      with {:module, _} = target <- build_query_target(source),
+      with {:module, _} = target <- query_target(source),
            cursor when is_list(cursor) <- build_query_cursor(arguments) do
         [{:enter, target} | cursor]
       else
         _ -> nil
+      end
+  end
+
+  defp expression_completion({:call, "Ash.Query.for_read", [source | arguments]}) do
+    expression_completion(source) ||
+      case {query_target(source), named_read_cursor(arguments)} do
+        {{:module, _} = target, cursor} when not is_nil(cursor) -> [{:enter, target}, cursor]
+        _ -> expression_completion(arguments)
       end
   end
 
@@ -615,11 +627,41 @@ defmodule Ash.SparkFile.Parser do
 
   defp expression_completion(_), do: nil
 
-  defp build_query_target({:call, name, [source | _]})
+  defp query_target({:call, name, [source | _]})
        when name in ["Ash.Query.new", "Ash.Query.for_read", "Ash.Query.build"],
-       do: build_query_target(source)
+       do: query_target(source)
 
-  defp build_query_target(source), do: expression_target(source)
+  defp query_target(source), do: expression_target(source)
+
+  defp named_read_cursor([action | arguments]) do
+    if aggregate_placeholder?(action) do
+      :query_read_actions
+    else
+      case action do
+        {:reference, [name]} -> query_read_input_cursor(name, arguments)
+        {:symbol, name} -> query_read_input_cursor(name, arguments)
+        _ -> nil
+      end
+    end
+  end
+
+  defp named_read_cursor(_arguments), do: nil
+
+  defp query_read_input_cursor(action, [{kind, entries} | _]) when kind in [:list, :map] do
+    if Enum.any?(entries, &filter_key_placeholder?/1) do
+      used =
+        for {kind, key, _} <- entries, kind in [:option, :entry] do
+          case key do
+            {:literal, name} -> name
+            key -> option_key(key)
+          end
+        end
+
+      {:query_read_inputs, action, used}
+    end
+  end
+
+  defp query_read_input_cursor(_action, _arguments), do: nil
 
   defp build_query_cursor(arguments) do
     options =

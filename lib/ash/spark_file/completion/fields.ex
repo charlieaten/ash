@@ -44,8 +44,24 @@ defmodule Ash.SparkFile.Completion.Fields do
       {{:join_target, name, spelling}, _scope} ->
         [relationship_target(name, spelling)]
 
-      {:aggregate_read_action, scope} ->
-        aggregate_read_actions(root, path, scope, sources, registered_extensions, bindings)
+      {kind, scope} when kind in [:aggregate_read_action, :query_read_actions] ->
+        for %{name: name, requires_inputs?: required?} <-
+              scoped_read_actions(root, path, scope, sources, registered_extensions, bindings),
+            kind == :query_read_actions or not required?,
+            uniq: true,
+            do: symbol_item(name)
+
+      {{:query_read_inputs, action, used}, scope} ->
+        actions = scoped_read_actions(root, path, scope, sources, registered_extensions, bindings)
+
+        inputs =
+          for %{name: ^action, inputs: inputs} <- actions,
+              name <- inputs,
+              name not in used,
+              uniq: true,
+              do: name
+
+        inputs |> Enum.sort() |> Enum.map(&filter_item(&1, 10))
 
       {:aggregate_field, scope} ->
         aggregate_fields(root, path, scope, sources, registered_extensions, bindings)
@@ -130,7 +146,7 @@ defmodule Ash.SparkFile.Completion.Fields do
     end
   end
 
-  defp aggregate_read_actions(root, path, scope, sources, extensions, bindings) do
+  defp scoped_read_actions(root, path, scope, sources, extensions, bindings) do
     with {:ok, module} <- resource_name(root),
          {:ok, scope} <- expression_scope(path, scope) do
       {modules, schemas} = field_inventory(root, module, sources, extensions, bindings)
@@ -139,8 +155,7 @@ defmodule Ash.SparkFile.Completion.Fields do
       |> resource_at(scope, modules, schemas, :expression)
       |> read_actions_for(modules, MapSet.new())
       |> Enum.uniq()
-      |> Enum.sort()
-      |> Enum.map(&symbol_item/1)
+      |> Enum.sort_by(& &1.name)
     else
       _ -> []
     end
@@ -186,10 +201,10 @@ defmodule Ash.SparkFile.Completion.Fields do
 
         default_reads =
           if is_list(defaults) and Enum.any?(defaults, &(field_name(&1) == "read")),
-            do: ["read"],
+            do: [%{name: "read", inputs: [], requires_inputs?: false}],
             else: []
 
-        default_reads ++ Enum.flat_map(List.wrap(children), &read_action_names/1)
+        default_reads ++ Enum.flat_map(List.wrap(children), &read_action_details/1)
 
       _ ->
         []
@@ -198,22 +213,29 @@ defmodule Ash.SparkFile.Completion.Fields do
 
   defp read_actions(_), do: []
 
-  defp read_action_names(%Node{name: "read", arguments: [name | _], children: children}) do
-    required? =
-      Enum.any?(List.wrap(children), fn
-        %Node{name: "argument"} = argument ->
-          option(argument, "allow_nil?", true) in ["false", false] and
-            option(argument, "default", nil) in ["nil", nil]
+  defp read_action_details(%Node{name: "read", arguments: [name | _], children: children}) do
+    arguments = for %Node{name: "argument"} = argument <- List.wrap(children), do: argument
 
-        _ ->
-          false
+    required? =
+      Enum.any?(arguments, fn argument ->
+        option(argument, "allow_nil?", true) in ["false", false] and
+          option(argument, "default", nil) in ["nil", nil]
       end)
 
-    name = field_name(name)
-    if !required? and is_binary(name), do: [name], else: []
+    inputs =
+      for %Node{arguments: [name | _]} = argument <- arguments,
+          option(argument, "public?", true) not in ["false", false],
+          name = field_name(name),
+          do: name
+
+    if name = field_name(name) do
+      [%{name: name, inputs: inputs, requires_inputs?: required?}]
+    else
+      []
+    end
   end
 
-  defp read_action_names(_), do: []
+  defp read_action_details(_), do: []
 
   defp aggregate_options(name, selected) do
     internal = [:agg_name, :path, :resource, :related?]
@@ -716,9 +738,15 @@ defmodule Ash.SparkFile.Completion.Fields do
     do: option(node, "sortable?", options[:sortable?][:default]) not in ["false", false]
 
   defp option(node, name, default) do
-    Enum.reduce(node.arguments ++ List.wrap(node.children), default, fn
+    arguments =
+      case List.last(node.arguments) do
+        options when is_list(options) -> node.arguments ++ options
+        _ -> node.arguments
+      end
+
+    Enum.reduce(arguments ++ List.wrap(node.children), default, fn
       {:option, ^name, value}, _ -> value
-      {:option, {:symbol, ^name}, value}, _ -> value
+      {:option, {kind, ^name}, value}, _ when kind in [:symbol, :string] -> value
       %Node{name: ^name, arguments: [value]}, _ -> value
       _, value -> value
     end)

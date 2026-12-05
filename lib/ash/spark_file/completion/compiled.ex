@@ -119,15 +119,24 @@ defmodule Ash.SparkFile.Completion.Compiled do
 
   def fragment_read_actions(config) do
     defaults = Spark.Dsl.Extension.get_opt(config, [:actions], :defaults, [])
-    default_read = if :read in List.wrap(defaults), do: ["read"], else: []
-    default_read ++ configured_read_actions(config)
+
+    default_reads =
+      if :read in List.wrap(defaults),
+        do: [%{name: "read", inputs: [], requires_inputs?: false}],
+        else: []
+
+    default_reads ++ configured_read_actions(config)
   end
 
   defp configured_read_actions(config) do
     for %Ash.Resource.Actions.Read{name: name, arguments: arguments} <-
-          Ash.Resource.Info.actions(config),
-        not Enum.any?(arguments, &(!&1.allow_nil? and is_nil(&1.default))),
-        do: Atom.to_string(name)
+          Ash.Resource.Info.actions(config) do
+      %{
+        name: Atom.to_string(name),
+        inputs: for(argument <- arguments, argument.public?, do: Atom.to_string(argument.name)),
+        requires_inputs?: Enum.any?(arguments, &(!&1.allow_nil? and is_nil(&1.default)))
+      }
+    end
   end
 
   defp destination(%{destination: module}) when is_atom(module) and not is_nil(module),

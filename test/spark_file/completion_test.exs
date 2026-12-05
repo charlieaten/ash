@@ -44,6 +44,7 @@ defmodule Ash.SparkFile.CompletionTest do
 
       read :with_required_argument do
         argument :term, :string, allow_nil?: false
+        argument :internal, :boolean, public?: false
       end
     end
   end
@@ -1440,6 +1441,80 @@ defmodule Ash.SparkFile.CompletionTest do
     assert labels.("Ash.Query.build(Example.Comment, filter: expr(author.") == ["name"]
     assert labels.("Ash.Query.build(Example.Comment, sort: [author.") == ["name"]
     assert labels.("Ash.Query.build(Example.Unknown, filter: expr(") == []
+  end
+
+  test "completes named read actions and their declared query inputs" do
+    prefix = """
+    spark 1
+    resource Example.Post do
+      calculations do
+        calculate :sample, :string, Example.Calculation, load: [comments:
+    """
+
+    sources = fn ->
+      [
+        """
+        spark 1
+        resource Example.Comment do
+          use_options fragments: [Example.CommentReads, #{inspect(CompiledFields)}]
+          actions do
+            defaults [:read]
+            read :visible do
+              argument(:listed, :boolean, ["allow_nil?": false])
+              argument :"display-label", :string
+              argument :internal, :boolean, public?: false
+            end
+            create :publish
+          end
+        end
+
+        fragment Example.CommentReads for resource do
+          actions do
+            read :latest do
+              argument :since, :date, allow_nil?: false
+            end
+          end
+        end
+        """
+      ]
+    end
+
+    items = fn suffix ->
+      Completion.items(String.trim_trailing(prefix) <> " " <> suffix, [], %{}, sources)
+    end
+
+    labels = fn suffix -> Enum.map(items.(suffix), & &1.label) end
+
+    for suffix <- [
+          "Ash.Query.for_read(Example.Comment, ",
+          "Ash.Query.for_read(Ash.Query.new(Example.Comment), :",
+          "Ash.Query.build(Ash.Query.for_read(Example.Comment, "
+        ] do
+      assert labels.(suffix) == [
+               ":fragment_list",
+               ":latest",
+               ":read",
+               ":visible",
+               ":with_required_argument"
+             ]
+    end
+
+    assert labels.("Ash.Query.for_read(Ash.Test.Flow.User, ") == [":by_name", ":for_org", ":read"]
+
+    action = "Ash.Query.for_read(Example.Comment, :visible, "
+    assert labels.(action <> "%{") == ["display-label", "listed"]
+    assert labels.(action <> "[") == ["display-label", "listed"]
+    assert labels.(action <> "[listed: true, ") == ["display-label"]
+    assert labels.(action <> ~s|%{"listed" => true, |) == ["display-label"]
+
+    assert %{insertText: ~s|"display-label": |} =
+             Enum.find(items.(action <> "%{"), &(&1.label == "display-label"))
+
+    assert labels.("Ash.Query.for_read(Ash.Test.Flow.User, :by_name, %{") == ["name"]
+    assert labels.("Ash.Query.for_read(Example.Comment, :latest, %{") == ["since"]
+    assert labels.("Ash.Query.for_read(Example.Comment, :with_required_argument, [") == ["term"]
+    assert labels.("Ash.Query.for_read(Example.Comment, :read, %{") == []
+    assert labels.("Ash.Query.for_read(Example.Comment, :publish, %{") == []
   end
 
   test "suggests Ash types in cast expressions and auto for inferred calculations" do
