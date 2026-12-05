@@ -19,6 +19,8 @@ defmodule Ash.SparkFile.Completion do
   }
 
   @type_kind 22
+  @relative_module_prefix "__MODULE__."
+  @relative_module_suffix ~r/(?<!#{Ash.SparkFile.Identifier.continue_pattern()}|[.!?:])__MODULE__\.\z/u
 
   def items(
         prefix,
@@ -28,7 +30,14 @@ defmodule Ash.SparkFile.Completion do
         document \\ nil,
         compiled_names \\ fn -> %{} end
       ) do
-    case Parser.completion_context(prefix) do
+    relative? = Regex.match?(@relative_module_suffix, prefix)
+
+    prefix =
+      if relative?, do: String.replace_suffix(prefix, @relative_module_prefix, ""), else: prefix
+
+    context = Parser.completion_context(prefix)
+
+    case context do
       {:binding, spelling} ->
         binding_items(bindings, spelling)
 
@@ -71,7 +80,24 @@ defmodule Ash.SparkFile.Completion do
       _ ->
         []
     end
+    |> relative_modules(context, relative?)
   end
+
+  defp relative_modules(items, _context, false), do: items
+
+  defp relative_modules(items, {_, [%Parser.Node{arguments: [module | _]} | _]}, true)
+       when is_binary(module) do
+    prefix = module <> "."
+
+    for %{label: label, kind: kind} = item <- items,
+        kind in [9, @type_kind],
+        String.starts_with?(label, prefix) do
+      name = @relative_module_prefix <> String.replace_prefix(label, prefix, "")
+      %{item | label: name, insertText: name}
+    end
+  end
+
+  defp relative_modules(_items, _context, true), do: []
 
   defp declaration_container(scope, root, path, extensions, bindings, sources, document) do
     document_nodes = if document, do: Parser.project_declarations([document]), else: []

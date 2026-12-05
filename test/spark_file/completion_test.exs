@@ -914,6 +914,46 @@ defmodule Ash.SparkFile.CompletionTest do
     assert labels.(aggregate <> inspect(CompiledFields) <> ", read_action: ") == []
   end
 
+  test "module completion uses relative spelling after the enclosing module prefix" do
+    sources = fn ->
+      [
+        """
+        spark 1
+        resource Example.Post.Relations.Note do
+            storage embedded
+        end
+        resource Example.Other.Note do
+            storage embedded
+        end
+        typed_struct Example.Post.Fields.Details do
+            typed_struct do field :title, :string end
+        end
+        typed_struct Example.Other.Details do
+            typed_struct do field :title, :string end
+        end
+        """
+      ]
+    end
+
+    prefix = "spark 1\nresource Example.Post do\n"
+    items = fn suffix -> Completion.items(prefix <> suffix, [], %{}, sources) end
+
+    assert [%{label: "__MODULE__.Relations.Note", insertText: "__MODULE__.Relations.Note"}] =
+             items.("  relationships do\n    belongs_to :note, __MODULE__.")
+
+    assert Enum.any?(items.("  relationships do\n    belongs_to :note, "), fn item ->
+             item.label == "Example.Post.Relations.Note"
+           end)
+
+    assert Enum.map(items.("  attributes do\n    attribute :details, __MODULE__."), & &1.label) ==
+             [
+               "__MODULE__.Fields.Details",
+               "__MODULE__.Relations.Note"
+             ]
+
+    assert items.("__MODULE__.") == []
+  end
+
   test "completion follows relative destinations in source fragments" do
     prefix = """
     spark 1

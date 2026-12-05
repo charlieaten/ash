@@ -64,9 +64,10 @@ generated source files into the project.
 
 The checkout registers the same language server in `.grok/lsp.json`.
 Start Grok Build at the root of a trusted Ash checkout with Node.js and Mix on
-PATH to get compiler errors and warnings after Grok edits a Spark file. Use the VS Code or Cursor
-extension for syntax highlighting, completion, and the `do … end` editing
-command.
+PATH to get compiler errors and warnings after Grok edits a Spark file.
+Grok Build's terminal renderer uses a built-in grammar bundle. The VS Code
+and Cursor extension supplies Spark syntax highlighting, completion, and the
+`do … end` editing command.
 
 ## Autocomplete
 
@@ -78,7 +79,8 @@ available inside array declarations such as `(array, Example.Status)`.
 Relationship targets and domain registrations suggest resources from Spark
 sources and from compiled Ash domains configured for the Mix project. Domain
 options include those configured domains and the domains declared or inferred
-from Spark resources. Relationships to compiled resources use Ash metadata
+from Spark resources. Type `__MODULE__.` to complete nested module names
+relative to the enclosing declaration. Relationships to compiled resources use Ash metadata
 for field and action suggestions. Attached compiled resource fragments also
 contribute inherited fields and read actions. Live Spark declarations take
 precedence when available. Expressions suggest declared attributes,
