@@ -6,10 +6,12 @@ const path = require("node:path");
 const {fileURLToPath} = require("node:url");
 const {promisify} = require("node:util");
 const {connect} = require("./lsp-transport.cjs");
+const {manifestName, projectServer} = require("./project-lsp.cjs");
 
 const run = promisify(execFile);
 const documents = new Map();
 const projects = new Map();
+const backends = new Map();
 const completions = new Map();
 let shutdown = false;
 let mix = "mix";
@@ -17,10 +19,45 @@ let mix = "mix";
 function projectRoot(file) {
   let directory = path.dirname(file);
   for (;;) {
-    if (existsSync(path.join(directory, "mix.exs"))) return directory;
+    if (existsSync(path.join(directory, manifestName)) || existsSync(path.join(directory, "mix.exs"))) return directory;
     const parent = path.dirname(directory);
     if (parent === directory) return undefined;
     directory = parent;
+  }
+}
+
+function backendFor(root) {
+  if (!existsSync(path.join(root, manifestName))) return undefined;
+  if (backends.has(root)) return backends.get(root);
+
+  try {
+    const backend = projectServer(root, message => {
+      if (shutdown) return;
+      if (message.method === "textDocument/publishDiagnostics" &&
+          documents.get(message.params.uri)?.backend !== backend) return;
+      send(message);
+    });
+    backends.set(root, backend);
+    return backend;
+  } catch (error) {
+    send({method: "window/logMessage", params: {type: 1, message: error.message}});
+    return null;
+  }
+}
+
+async function completeFromBackend(id, backend, params) {
+  const controller = new AbortController();
+  completions.set(id, controller);
+  try {
+    const result = await backend.complete(params, controller.signal);
+    if (!shutdown) send({id, result});
+  } catch (error) {
+    if (!shutdown) {
+      send({method: "window/logMessage", params: {type: 1, message: error.message}});
+      send({id, result: []});
+    }
+  } finally {
+    completions.delete(id);
   }
 }
 
@@ -121,10 +158,19 @@ async function complete(id, params) {
     return;
   }
 
+  if (document.backend) return completeFromBackend(id, document.backend, params);
+
   const {line, character} = params.position;
   const lines = document.text.split(/(\r\n|\n|\r)/);
   const before = lines[line * 2]?.slice(0, character);
   if (before === undefined) {
+    send({id, result: []});
+    return;
+  }
+
+  const trigger = params.context?.triggerCharacter;
+  if ((trigger === "(" && !/\b(?:implementation|arg|exists)[ \t]*\($/.test(before)) ||
+      (trigger === "." && !/[A-Za-z_][A-Za-z_0-9]*[?!]?\.$/.test(before))) {
     send({id, result: []});
     return;
   }
@@ -208,8 +254,11 @@ function receive({id, method, params}) {
       if (path.extname(file) !== ".spark") break;
       const root = projectRoot(file);
       if (!root) break;
-      documents.set(uri, {file, root, text});
-      schedule(root);
+      const backend = backendFor(root);
+      if (backend === null) break;
+      documents.set(uri, {file, root, text, backend});
+      if (backend) backend.notify(method, params);
+      else schedule(root);
       break;
     }
     case "textDocument/didChange":
@@ -219,7 +268,8 @@ function receive({id, method, params}) {
       if (!document) break;
       const text = method === "textDocument/didChange" ? params.contentChanges.at(-1)?.text : params.text;
       if (typeof text === "string") documents.set(uri, {...document, text});
-      schedule(document.root);
+      if (document.backend) document.backend.notify(method, params, document.text);
+      else schedule(document.root);
       break;
     }
     case "textDocument/didClose": {
@@ -227,7 +277,8 @@ function receive({id, method, params}) {
       const document = documents.get(uri);
       documents.delete(uri);
       publish(uri, []);
-      if (document) schedule(document.root);
+      if (document?.backend) document.backend.notify(method, params);
+      else if (document) schedule(document.root);
       break;
     }
     case "textDocument/completion":
@@ -251,6 +302,7 @@ function receive({id, method, params}) {
 function stop() {
   shutdown = true;
   for (const controller of completions.values()) controller.abort();
+  for (const backend of backends.values()) backend.stop();
   for (const project of projects.values()) {
     clearTimeout(project.timeout);
     project.controller?.abort();

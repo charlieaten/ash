@@ -1,8 +1,8 @@
-function connect(input, output, receive) {
+function connect(input, output, receive, onError) {
   let pending = Buffer.alloc(0);
   let bodyLength;
 
-  input.on("data", chunk => {
+  function parse(chunk) {
     pending = Buffer.concat([pending, chunk]);
     while (pending.length) {
       if (bodyLength === undefined) {
@@ -19,6 +19,16 @@ function connect(input, output, receive) {
       pending = pending.subarray(bodyLength);
       bodyLength = undefined;
       receive(message);
+    }
+  }
+
+  input.on("data", chunk => {
+    try {
+      parse(chunk);
+    } catch (error) {
+      if (!onError) throw error;
+      input.pause();
+      onError(error);
     }
   });
 

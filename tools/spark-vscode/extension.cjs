@@ -33,11 +33,6 @@ function activate(context) {
         context.subscriptions.push(
           vscode.languages.registerCompletionItemProvider({language: "ash-spark", scheme: "file"}, {
             provideCompletionItems(document, position, token, completionContext) {
-              const before = document.lineAt(position.line).text.slice(0, position.character);
-              if ((completionContext.triggerCharacter === "(" && !/\b(?:implementation|arg|exists)[ \t]*\($/.test(before)) ||
-                  (completionContext.triggerCharacter === "." && !/[A-Za-z_][A-Za-z_0-9]*[?!]?\.$/.test(before))) {
-                return [];
-              }
               return new Promise(resolve => {
                 if (!server.connected || token.isCancellationRequested) {
                   resolve([]);
@@ -54,7 +49,11 @@ function activate(context) {
                 completions.set(id, {resolve, cancelled});
                 send({id, method: "textDocument/completion", params: {
                   textDocument: {uri: document.uri.toString()},
-                  position: {line: position.line, character: position.character}
+                  position: {line: position.line, character: position.character},
+                  context: {
+                    triggerKind: completionContext.triggerKind + 1,
+                    triggerCharacter: completionContext.triggerCharacter
+                  }
                 }});
               });
             }
@@ -77,15 +76,28 @@ function activate(context) {
         const {resolve, cancelled} = completions.get(message.id);
         completions.delete(message.id);
         cancelled.dispose();
-        resolve((message.result || []).map(item => {
-          const completion = new vscode.CompletionItem(item.label, item.kind - 1);
-          const {start, end} = item.textEdit.range;
-          completion.range = new vscode.Range(start.line, start.character, end.line, end.character);
-          completion.insertText = item.insertTextFormat === 2 ?
-            new vscode.SnippetString(item.textEdit.newText) : item.textEdit.newText;
-          completion.documentation = item.documentation;
+        const result = message.result;
+        const items = (Array.isArray(result) ? result : result?.items ?? []).map(item => {
+          const completion = new vscode.CompletionItem(item.label, item.kind ? item.kind - 1 : undefined);
+          const edit = item.textEdit;
+          const range = edit?.range ?? edit?.replace;
+          if (range) {
+            const {start, end} = range;
+            completion.range = new vscode.Range(start.line, start.character, end.line, end.character);
+          }
+          const insertText = edit?.newText ?? item.insertText;
+          if (insertText !== undefined) {
+            completion.insertText = item.insertTextFormat === 2 ?
+              new vscode.SnippetString(insertText) : insertText;
+          }
+          completion.detail = item.detail;
+          completion.sortText = item.sortText;
+          completion.filterText = item.filterText;
+          completion.documentation = item.documentation?.kind === "markdown" ?
+            new vscode.MarkdownString(item.documentation.value) : item.documentation?.value ?? item.documentation;
           return completion;
-        }));
+        });
+        resolve(result?.isIncomplete ? new vscode.CompletionList(items, true) : items);
       } else if (message.method === "textDocument/publishDiagnostics") {
         const {uri, diagnostics: items} = message.params;
         diagnostics.set(vscode.Uri.parse(uri), items.map(item => {
@@ -93,7 +105,7 @@ function activate(context) {
           const diagnostic = new vscode.Diagnostic(
             new vscode.Range(start.line, start.character, end.line, end.character),
             item.message,
-            item.severity === 2 ? vscode.DiagnosticSeverity.Warning : vscode.DiagnosticSeverity.Error
+            item.severity >= 1 && item.severity <= 4 ? item.severity - 1 : vscode.DiagnosticSeverity.Error
           );
           diagnostic.source = item.source;
           return diagnostic;

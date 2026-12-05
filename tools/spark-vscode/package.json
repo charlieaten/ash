@@ -2,7 +2,7 @@
   "name": "ash-spark",
   "displayName": "Ash Spark",
   "description": "Syntax highlighting, autocomplete, and diagnostics for Ash .spark files.",
-  "version": "0.1.85",
+  "version": "0.1.86",
   "publisher": "ash-local",
   "license": "MIT",
   "engines": {
@@ -14,7 +14,7 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "Compiler diagnostics run Mix in trusted workspaces."
+      "description": "Language server commands run in trusted workspaces."
     }
   },
   "contributes": {

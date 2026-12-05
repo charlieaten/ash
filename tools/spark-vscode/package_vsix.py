@@ -91,6 +91,7 @@ with ZipFile(output, "w", compression=ZIP_DEFLATED) as archive:
         "block-edit.cjs",
         "lsp-server.cjs",
         "lsp-transport.cjs",
+        "project-lsp.cjs",
     ]:
         archive.write(root / path, f"extension/{path}")
     for grammar in package["contributes"]["grammars"]:

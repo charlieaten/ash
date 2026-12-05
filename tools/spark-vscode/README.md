@@ -63,6 +63,32 @@ location, or to the originating declaration otherwise.
 Diagnostics compile the modules in a separate Mix process without writing
 generated source files into the project.
 
+## Other Spark hosts
+
+In a trusted project, put `spark-lsp.json` next to the sources to use the
+language server supplied by that project:
+
+```json
+{
+  "command": "./bin/my-spark-server",
+  "args": ["--stdio"],
+  "languageId": "spark"
+}
+```
+
+The command runs from the directory containing the manifest. It must speak
+the Language Server Protocol over stdin and stdout. `args` defaults to an
+empty array and `languageId` defaults to `spark`.
+
+The nearest `spark-lsp.json` or `mix.exs` selects the host for each file.
+A manifest takes precedence when both are in the same directory. The same
+discovery works in Cursor, VS Code, and Grok Build when they use the bundled
+language server. Reload the editor after changing the manifest. The host
+supplies diagnostics and completion items for its own schemas and extensions.
+The bridge supports standard UTF-16 positions, document synchronization,
+published diagnostics, and completion. Run `node --test tools/spark-vscode/check_project_lsp.cjs`
+to exercise the bridge with a non-Ash language server.
+
 ## Grok Build
 
 The checkout registers the same language server in `.grok/lsp.json`.
