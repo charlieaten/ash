@@ -18,12 +18,8 @@ resource SparkExamples.Temporal.Post do
     end
 
     calculations do
-        calculate :original_bodies, {:array, :string}, Ash.SparkFile.TemporalTest.LoadedBodies,
-          load: [
-            comments: SparkExamples.Temporal.Comment
-              |> Ash.Query.as_of(~U[2020-01-01 00:00:00.000000Z])
-              |> Ash.Query.ensure_selected([:body])
-          ]
+        calculate :original_bodies, {:array, :string},
+            {implementation(historical_bodies), as_of: ~U[2020-01-01 00:00:00.000000Z]}
     end
 end
 

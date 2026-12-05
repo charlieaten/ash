@@ -503,7 +503,7 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp declared_aggregate_slot(value, {:argument, 1}, _aggregate, [], path) do
-    case aggregate_target_cursor(value) do
+    case declared_path_cursor(value) do
       [{:aggregate_target, relationships, spelling}] ->
         {{:declared_aggregate_target, relationships, spelling}, path}
 
@@ -528,7 +528,7 @@ defmodule Ash.SparkFile.Parser do
          path
        ) do
     with {:path, relationships} <- expression_target(target),
-         [{:aggregate_target, prefix, spelling}] <- aggregate_target_cursor(value),
+         [{:aggregate_target, prefix, spelling}] <- declared_path_cursor(value),
          true <- Enum.take(relationships, length(prefix)) == prefix,
          next when is_binary(next) <- Enum.at(relationships, length(prefix)) do
       {{:expression, [{:join_target, next, spelling}]}, path}
@@ -551,6 +551,14 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp declared_aggregate_option(_value, _key, _aggregate, _path), do: nil
+
+  defp declared_path_cursor({:reference, [_, _ | _]}), do: nil
+
+  defp declared_path_cursor(value) when is_binary(value) do
+    if !String.contains?(value, "."), do: aggregate_target_cursor(value)
+  end
+
+  defp declared_path_cursor(value), do: aggregate_target_cursor(value)
 
   defp structured_sort_cursor(value, {:argument, 0}, %Node{name: name})
        when name in @sort_options,
@@ -1306,6 +1314,8 @@ defmodule Ash.SparkFile.Parser do
             _ -> nil
           end
       end
+    else
+      _ -> nil
     end
   end
 

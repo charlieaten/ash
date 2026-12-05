@@ -663,28 +663,6 @@
           }
         },
         {
-          "match": "(?:(?:^|(?<=[({;}])|(?<=\\bdo)|(?<=\\bdo:)|(?<=\\bend))[ \\t]*(through)[ \\t]+|\\b(through)(?::[ \\t]*|[ \\t]+:[ \\t]+))([\\p{Ll}\\p{Lo}\\p{Lm}\\p{Nl}_][\\p{L}\\p{Nl}\\p{M}\\p{Nd}\\p{Pc}]*(?:\\.[\\p{Ll}\\p{Lo}\\p{Lm}\\p{Nl}_][\\p{L}\\p{Nl}\\p{M}\\p{Nd}\\p{Pc}]*)+[?!]?)(?![\\p{L}\\p{Nl}\\p{M}\\p{Nd}\\p{Pc}?!:.])",
-          "captures": {
-            "1": {
-              "name": "variable.parameter.option.ash-spark"
-            },
-            "2": {
-              "name": "variable.parameter.option.ash-spark"
-            },
-            "3": {
-              "name": "meta.relationship.path.ash-spark",
-              "patterns": [
-                {
-                  "include": "#path"
-                },
-                {
-                  "include": "#tokens"
-                }
-              ]
-            }
-          }
-        },
-        {
           "match": "(?:^|(?<=[({;}])|(?<=\\bdo)|(?<=\\bdo:)|(?<=\\bend))[ \\t]*(?!(?:do|end)(?![\\p{L}\\p{Nl}\\p{M}\\p{Nd}\\p{Pc}?!]))(?!(?:expr|calc|where|or_where|call|implementation|date|time|naive_datetime|utc_datetime|decimal|ci_string|duration|regex|struct|bytes|range)[ \\t]*\\()([\\p{Ll}\\p{Lo}\\p{Lm}\\p{Nl}_][\\p{L}\\p{Nl}\\p{M}\\p{Nd}\\p{Pc}]*[?!]?)(?=[ \\t]+(?!:[ \\t]+)[^ \\t;{}#,])",
           "captures": {
             "1": {

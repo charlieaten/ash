@@ -207,57 +207,23 @@ defmodule Ash.SparkFile do
   A named section can use inline keyword options, such as
   `ets private?: true`, or put its options inside a `do … end` block.
 
-  A relationship load for a module-backed calculation can use a named
-  Ash read query, such as
-  `load: [comments: Ash.Query.for_read(MyApp.Comment, :visible, %{listed: true})]`.
-  Use `Ash.Query.build(MyApp.Comment, filter: expr(published?), sort: [title: :asc])`
-  for a query without a named action. Native `Ash.Query.build` options apply
-  in order. Pass a resource, an `Ash.Query.new` call, or a named read query
-  to `Ash.Query.build`. A named read is prepared during compilation. The
-  referenced resource and any domain needed to prepare the read are
-  compiled before the caller when declared in the same batch. Calculation
-  and domain fragments participate in that ordering. Query stages compose
-  with `|>`. A filter expression can follow `Ash.Query.filter do` in a
-  pipeline or `Ash.Query.filter(MyApp.Comment) do` in a direct call.
-  Close the expression with `end`. Use `filter`, `filter_input`, `sort`, `sort_input`, `default_sort`,
-  `distinct`, `distinct_sort`, `limit`, `offset`, `load`, `select`, `deselect`,
-  and `ensure_selected` to shape the query. Use `Ash.Query.unset([:limit, :offset])`
-  in a pipeline to reset query clauses. Use `calculate` with an `expr(...)`
-  or a calculation module. Load an existing calculation under a different name
-  with `Ash.Query.load_calculation_as(:headline, :display_title, args: %{suffix: "!"})`
-  in a pipeline. Use `Ash.Query.aggregate(:comment_count, :count, :comments)`
-  to add an aggregate to the query. An aggregate can take a relationship path,
-  an unrelated resource, and native aggregate options such as `query: [filter: expr(visible?)]`.
-  Aggregate a computed value with `expr: expr(amount * quantity), expr_type: :decimal`.
-  Use `join_filters: %{[:comments] => expr(visible?)}` to filter a specific join.
-  Use `set_context` and `set_tenant` for context and tenancy,
-  and `as_of` with a UTC datetime for historical reads. Use `set_argument`,
-  `set_arguments`, and `delete_argument` before `for_read` to prepare inputs.
-  Use `page(limit: 10, count: true)` for pagination, `timeout` for a timeout
-  supported by the data layer, `unload` to remove loads, and `put_context`
-  to update one context key. Use `set_domain` to set the query domain,
-  `load_through(:attribute, :annotation, [:display_label])` to load through a
-  typed field, and `lock` to request a lock supported by the data layer.
+  Configure ordinary reads with Ash's action DSL and built-in preparations.
+  Aggregate queries can use declarative options such as
+  `query: [filter: expr(visible?), sort: [title: :asc]]`. Use a calculation's
+  `load` option for ordinary fields and relationships.
 
-      load: [
-        comments: MyApp.Comment
-          |> Ash.Query.for_read(:visible, %{listed: true})
-          |> Ash.Query.filter(published?)
-          |> Ash.Query.sort(title: :asc)
-          |> Ash.Query.limit(10)
-      ]
+  When a calculation needs a programmatically constructed query, bind a
+  reusable host calculation that implements Ash's `load/3` callback. The
+  Spark declaration can pass static options to that implementation:
 
-  Use `Ash.Query.combination_of` with `Ash.Query.Combination.base`, `union`,
-  `union_all`, `except`, or `intersect` to combine query branches. Each
-  branch takes Ash's combination options, including a local filter, sort,
-  selection, and calculated fields. The outer query can refer to those
-  fields with `^combinations(:field)`.
+      calculate :original_bodies, {:array, :string},
+        {implementation(historical_bodies), as_of: ~U[2020-01-01 00:00:00Z]}
 
-      MyApp.Comment
-      |> Ash.Query.combination_of([
-        Ash.Query.Combination.base(filter: expr(published?)),
-        Ash.Query.Combination.union(filter: expr(featured?))
-      ])
+  A read that needs custom query setup can reference a host preparation:
+
+      read :visible do
+        prepare implementation(configure_visibility)
+      end
 
   Typed literals are available in options and expressions. For example:
 
@@ -342,10 +308,10 @@ defmodule Ash.SparkFile do
           end
       end
 
-  Aggregates and their `join_filter` declarations accept dotted paths such as
-  `comment.bite.group.memberships`. Use the same syntax in a `through` option
-  on a `has_one` or `has_many` relationship, for example
-  `through post_tags.tag`. The equivalent list forms are also available.
+  In aggregate declarations, `join_filter` declarations, and relationship
+  `through` options, write multi-step paths as lists of atoms, for example
+  `through [:post_tags, :tag]`. Ash expressions can follow relationships
+  with dotted field references such as `expr(author.name)`.
 
   Use `calc(expression, type: type)` for an Ash expression calculation in a
   sort, including relationship references. For example, a read action can use
@@ -374,11 +340,9 @@ defmodule Ash.SparkFile do
   `else` to return `nil` when the condition is false.
 
   Use `^42`, `^[:draft, :published]`, or `^%{enabled: true}` to pin a static
-  value. Named host implementations can use `^implementation(name)`. Inline
-  aggregates can take an explicit query, such as
-  `count(comments, query: ^Ash.Query.filter(MyApp.Comment, approved?))`.
-  Parenthesize a pinned pipeline, as in
-  `count(comments, query: ^(MyApp.Comment |> Ash.Query.filter(approved?)))`.
+  value. Named host implementations can supply values with `^implementation(name)`.
+  Inline aggregates can configure a query declaratively, as in
+  `count(comments, query: [filter: expr(approved?)])`.
   The caret is optional for Ash template calls such as `ref(:field)`,
   `^actor(:id)`, and `^arg(:name)`. A relationship path can use template
   helpers, as in `^ref([arg(:relationship)], :title)`.
@@ -449,9 +413,6 @@ defmodule Ash.SparkFile do
   and Reactor action implementations accept qualified names such as
   `Ash.Resource.Validation.Builtins.present(:title)` and lexical aliases for
   their modules.
-  Query pipelines also accept named callbacks, for example
-  `Ash.Query.before_action(implementation(read_before))` and
-  `Ash.Query.after_action(&MyApp.Posts.after_read/2)`.
   The name can be bound differently in
   another host. For example, an Elixir binding for `format` can be a capture
   such as `&MyApp.Format.title/1` or an MFA such as

@@ -4,7 +4,6 @@ resource SparkExamples.OrderedTags.Post do
     domain SparkExamples.OrderedTags
     storage ets
     ets do private? true end
-    alias Elixir.Ash.Query, as: Query
 
     attributes do id uuid primary_key end
     actions do
@@ -44,19 +43,8 @@ resource SparkExamples.OrderedTags.Post do
         calculate :latest_position, :integer, expr(
             first(post_tags, field: :position, query: [sort: [position: :desc]])
         )
-        calculate :queried_latest_position, :integer, expr(
-            first(post_tags, field: :position, query: ^Query.build(
-                SparkExamples.OrderedTags.PostTag, sort: [position: :desc]
-            ))
-        )
-        calculate :queried_priority_count, :integer, expr(
-            count(post_tags, query: ^(
-                SparkExamples.OrderedTags.PostTag
-                |> Query.for_read(:ordered)
-                |> Elixir.Ash.Query.filter do
-                    position <= 1
-                end
-            ))
+        calculate :ordered_priority_count, :integer, expr(
+            count(post_tags, read_action: :ordered, query: [filter: expr(position <= 1)])
         )
         calculate :twice_positions, :integer, expr(
             sum(post_tags, expr: expr(position * 2), expr_type: {:integer, [min: 0]})
@@ -84,20 +72,20 @@ resource SparkExamples.OrderedTags.Post do
             manual implementation("posts:first-two-tags")
             sort [position: :desc]
         end
-        has_many priority_tags, SparkExamples.OrderedTags.Tag, through: priority_post_tags.tag
+        has_many priority_tags, SparkExamples.OrderedTags.Tag, through: [:priority_post_tags, :tag]
         has_many manual_linked_rows, SparkExamples.OrderedTags.PostTag, through: priority_post_tags
         has_many first_post_tags, SparkExamples.OrderedTags.PostTag do
             filter where(position != 2, or_where(position == 1, position in [2, 3]))
         end
         has_many first_tags, SparkExamples.OrderedTags.Tag do
-            through first_post_tags.tag
+            through [:first_post_tags, :tag]
         end
-        has_many all_tags, SparkExamples.OrderedTags.Tag, through: post_tags.tag
+        has_many all_tags, SparkExamples.OrderedTags.Tag, through: [:post_tags, :tag]
         has_one top_post_tag, SparkExamples.OrderedTags.PostTag do
             from_many? true
             sort [position]
         end
-        has_one top_tag, SparkExamples.OrderedTags.Tag, through: top_post_tag.tag
+        has_one top_tag, SparkExamples.OrderedTags.Tag, through: [:top_post_tag, :tag]
         many_to_many tags, SparkExamples.OrderedTags.Tag do
             through SparkExamples.OrderedTags.PostTag
             join_relationship post_tags

@@ -8,7 +8,6 @@ defmodule Ash.SparkFile.ResourceSyntax do
   alias Ash.SparkFile.Parser.Node
 
   @short_types ~w(uuid string integer boolean atom)
-  @aggregates ~w(count first max min sum avg exists custom list)
   def normalize(%Node{name: "attributes", children: children} = node, attribute_names)
       when is_list(children) do
     %{
@@ -19,13 +18,6 @@ defmodule Ash.SparkFile.ResourceSyntax do
           end)
     }
   end
-
-  def normalize(%Node{name: "relationships", children: children} = node, _)
-      when is_list(children),
-      do: %{node | children: Enum.map(children, &relationship/1)}
-
-  def normalize(%Node{name: "aggregates", children: children} = node, _) when is_list(children),
-    do: %{node | children: Enum.map(children, &aggregate/1)}
 
   def normalize(%Node{name: "calculations", children: children} = node, _) when is_list(children),
     do: %{node | children: Enum.map(children, &calculation/1)}
@@ -43,55 +35,6 @@ defmodule Ash.SparkFile.ResourceSyntax do
   end
 
   defp attribute(node), do: node
-
-  defp relationship(%Node{name: kind, arguments: arguments, children: children} = node)
-       when kind in ["has_one", "has_many"] do
-    arguments =
-      Enum.map(arguments, fn
-        {:option, "through", value} -> {:option, "through", relationship_path(value)}
-        argument -> argument
-      end)
-
-    children =
-      if is_list(children) do
-        Enum.map(children, fn
-          %Node{name: "through", arguments: [value]} = option ->
-            %{option | arguments: [relationship_path(value)]}
-
-          option ->
-            option
-        end)
-      end
-
-    %{node | arguments: arguments, children: children}
-  end
-
-  defp relationship(node), do: node
-
-  defp aggregate(%Node{name: kind, arguments: [name, path | options]} = node)
-       when kind in @aggregates do
-    children = if is_list(node.children), do: Enum.map(node.children, &join_filter/1)
-    %{node | arguments: [name, relationship_path(path) | options], children: children}
-  end
-
-  defp aggregate(node), do: node
-
-  defp join_filter(%Node{name: "join_filter", arguments: [path | options]} = node),
-    do: %{node | arguments: [relationship_path(path) | options]}
-
-  defp join_filter(node), do: node
-
-  defp relationship_path(path) when is_binary(path) do
-    case String.split(path, ".") do
-      [_first, _second | _] = parts ->
-        if Enum.all?(parts, &Ash.SparkFile.Identifier.field?/1), do: parts, else: path
-
-      [_single] ->
-        path
-    end
-  end
-
-  defp relationship_path(path), do: path
 
   defp calculation(%Node{name: "calculate", arguments: arguments, children: children} = node) do
     arguments =

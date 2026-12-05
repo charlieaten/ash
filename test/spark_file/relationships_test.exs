@@ -57,7 +57,7 @@ defmodule Ash.SparkFile.RelationshipsTest do
     :ok
   end
 
-  test "dotted through paths follow the configured intermediate relationships" do
+  test "through lists follow the configured intermediate relationships" do
     post_resource = SparkExamples.OrderedTags.Post
     tag_resource = SparkExamples.OrderedTags.Tag
     join_resource = SparkExamples.OrderedTags.PostTag
@@ -89,8 +89,7 @@ defmodule Ash.SparkFile.RelationshipsTest do
                global_priority_count: 1,
                latest_position: 2,
                declared_latest_position: 2,
-               queried_latest_position: 2,
-               queried_priority_count: 1,
+               ordered_priority_count: 1,
                twice_positions: 6,
                first_priority_label: "Zebra",
                zebra_count: 1
@@ -102,8 +101,7 @@ defmodule Ash.SparkFile.RelationshipsTest do
                global_priority_count: 1,
                latest_position: 4,
                declared_latest_position: 4,
-               queried_latest_position: 4,
-               queried_priority_count: 0,
+               ordered_priority_count: 0,
                twice_positions: 14,
                first_priority_label: nil,
                zebra_count: 1
@@ -116,8 +114,7 @@ defmodule Ash.SparkFile.RelationshipsTest do
                :global_priority_count,
                :latest_position,
                :declared_latest_position,
-               :queried_latest_position,
-               :queried_priority_count,
+               :ordered_priority_count,
                :twice_positions,
                :first_priority_label,
                :zebra_count

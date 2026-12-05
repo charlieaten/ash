@@ -267,6 +267,7 @@ defmodule Ash.SparkFile.Declarations do
       validate_setter_syntax!(node, schema)
     else
       validate_entity_syntax!(node, matching)
+      validate_entity_paths!(node, matching)
     end
 
     if matching != [] and is_list(children) do
@@ -400,6 +401,48 @@ defmodule Ash.SparkFile.Declarations do
   end
 
   defp validate_entity_syntax!(_node, _entities), do: :ok
+
+  defp validate_entity_paths!(node, [%{target: Ash.Resource.Aggregate} | _]),
+    do: validate_path_argument!(node, 1)
+
+  defp validate_entity_paths!(node, [%{target: Ash.Resource.Aggregate.JoinFilter} | _]),
+    do: validate_path_argument!(node, 0)
+
+  defp validate_entity_paths!(node, [%{target: target} | _])
+       when target in [Ash.Resource.Relationships.HasOne, Ash.Resource.Relationships.HasMany] do
+    for {{:option, "through", path}, index} <- Enum.with_index(node.arguments) do
+      validate_path!(path, node, index)
+    end
+
+    for %Node{name: "through"} = option <- node.children || [] do
+      validate_path_argument!(option, 0)
+    end
+  end
+
+  defp validate_entity_paths!(_node, _entities), do: :ok
+
+  defp validate_path_argument!(node, index),
+    do: validate_path!(Enum.at(node.arguments, index), node, index)
+
+  defp validate_path!(path, node, index) when is_binary(path) do
+    case String.split(path, ".") do
+      [_, _ | _] = parts ->
+        if Enum.all?(parts, &Identifier.field?/1) do
+          example = Enum.map_join(parts, ", ", &(":" <> &1))
+
+          Parser.error!(
+            node.file,
+            Enum.at(node.argument_tokens, index) || {node.line, node.column, node.end_column},
+            "write the relationship path as a list, for example [#{example}]"
+          )
+        end
+
+      _ ->
+        :ok
+    end
+  end
+
+  defp validate_path!(_path, _node, _index), do: :ok
 
   defp entity_setter_schema([%{name: name, target: target, schema: schema} | _])
        when {name, target} in @bare_entities,

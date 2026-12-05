@@ -8,6 +8,17 @@ defmodule Ash.SparkFile.TemporalTest do
   defmodule LoadedBodies do
     use Ash.Resource.Calculation
 
+    @impl true
+    def load(_query, opts, _context) do
+      historical_query =
+        SparkExamples.Temporal.Comment
+        |> Ash.Query.as_of(Keyword.fetch!(opts, :as_of))
+        |> Ash.Query.ensure_selected([:body])
+
+      [comments: historical_query]
+    end
+
+    @impl true
     def calculate(records, _opts, _context) do
       {:ok, Enum.map(records, fn record -> Enum.map(record.comments, & &1.body) end)}
     end
@@ -18,7 +29,7 @@ defmodule Ash.SparkFile.TemporalTest do
 
     modules =
       [{fixture, File.read!(fixture)}]
-      |> Ash.SparkFile.compile!()
+      |> Ash.SparkFile.compile!(bindings: %{"historical_bodies" => LoadedBodies})
       |> Code.compile_string("generated_temporal.ex")
 
     resource = SparkExamples.Temporal.Comment
@@ -55,10 +66,6 @@ defmodule Ash.SparkFile.TemporalTest do
     assert %{body: "Edited", read_at: ^second} =
              Ash.get!(resource, original.id, as_of: second, load: [:read_at])
 
-    assert [comments: %Ash.Query{context: %{shared: %{as_of: ^first}}} = historical] =
-             Ash.Resource.Info.calculation(posts, :original_bodies).load
-
-    assert [%{body: "Original"}] = Ash.read!(historical)
     assert %{original_bodies: ["Original"]} = Ash.get!(posts, post.id, load: [:original_bodies])
   end
 

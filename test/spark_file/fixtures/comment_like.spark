@@ -25,7 +25,7 @@ resource SparkExamples.Reviews.CommentLike do
 
     aggregates do
         first :"reviewed-comment-id", [comment], :id
-        count active_members, comment.bite.group.memberships do
+        count active_members, [:comment, :bite, :group, :memberships] do
             join_filter [:comment, :bite], expr(not is_nil(id))
             filter expr(status == :active)
         end

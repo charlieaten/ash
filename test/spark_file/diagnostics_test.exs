@@ -1538,6 +1538,38 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     refute "policies" in labels
   end
 
+  test "dotted declaration paths report the equivalent list form" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.Paths do
+      storage embedded
+
+      relationships do
+        has_many :tags, Example.Tag, through: links.tag
+        has_many :labels, Example.Label do
+          through tags.label
+        end
+      end
+
+      aggregates do
+        count :total, links.tag
+        count :filtered, [:links, :tag] do
+          join_filter links.tag, expr(true)
+        end
+      end
+    end
+    """
+
+    assert [{6, links}, {8, tags}, {13, links}, {15, links}] =
+             for(
+               %{line: line, message: message} <- Diagnostics.check([{"paths.spark", source}]),
+               do: {line, message}
+             )
+
+    assert links == "write the relationship path as a list, for example [:links, :tag]"
+    assert tags == "write the relationship path as a list, for example [:tags, :label]"
+  end
+
   test "schema setters report incorrect arity in core and extension blocks" do
     source = """
     spark 1

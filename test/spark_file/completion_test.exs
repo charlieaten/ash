@@ -1123,7 +1123,7 @@ defmodule Ash.SparkFile.CompletionTest do
       ]
     end
 
-    related = prefix <> "        count :reviewers, comments.author do\n            "
+    related = prefix <> "        count :reviewers, [:comments, :author] do\n            "
     unrelated = prefix <> "        count :matching, Example.Author do\n            "
 
     candidates = fn text ->
@@ -1140,7 +1140,10 @@ defmodule Ash.SparkFile.CompletionTest do
              "text"
            ]
 
-    assert "title" in candidates.(related <> "join_filter comments.author, expr(parent(parent(")
+    assert "title" in candidates.(
+             related <> "join_filter [:comments, :author], expr(parent(parent("
+           )
+
     assert candidates.(unrelated <> "filter expr(") == ["name"]
     assert "title" in candidates.(unrelated <> "filter expr(source(")
   end
@@ -1288,7 +1291,7 @@ defmodule Ash.SparkFile.CompletionTest do
     assert "comments" in labels.("count :total, ")
     assert "Example.Comment" in labels.("count :total, ")
     refute "Example.CommentReads" in labels.("count :total, ")
-    assert labels.("count :total, comments.") == ["author"]
+    refute "author" in labels.("count :total, comments.")
     assert labels.("count :total, [:comments, ") == [":author"]
 
     for suffix <- [
@@ -1302,7 +1305,7 @@ defmodule Ash.SparkFile.CompletionTest do
       refute ":author" in labels.(suffix)
     end
 
-    assert labels.("first :author, comments.author, ") == [":name"]
+    assert labels.("first :author, [:comments, :author], ") == [":name"]
     assert labels.("first :some_author, Example.Author, ") == [":name"]
     assert "integer" in labels.("custom :position, :comments, ")
     refute ":body" in labels.("custom :position, :comments, ")
@@ -1310,12 +1313,12 @@ defmodule Ash.SparkFile.CompletionTest do
     refute "sort" in labels.("count :total, :comments do\n  ")
     assert "sort" in labels.("first :first_body, :comments, :body do\n  ")
 
-    assert labels.("count :total, comments.author do\n  join_filter ") == ["comments"]
+    assert labels.("count :total, [:comments, :author] do\n  join_filter ") == ["comments"]
 
-    assert labels.("count :total, comments.author do\n  join_filter [:comments, ") ==
+    assert labels.("count :total, [:comments, :author] do\n  join_filter [:comments, ") ==
              [":author"]
 
-    assert labels.("count :total, comments.author do\n  join_filter comments.") == ["author"]
+    refute "author" in labels.("count :total, [:comments, :author] do\n  join_filter comments.")
 
     for suffix <- [
           "count :total, :comments, read_action: ",
