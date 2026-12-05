@@ -135,16 +135,11 @@ defmodule Ash.SparkFile.DeclarationsTest do
       calculations do
         calculate :visible_titles, {:array, :string}, Ash.SparkFile.DeclarationsTest.LoadedTitles,
           load: [
-            comments: Ash.Query.build(
-              Ash.Query.for_read(
-                Ash.Query.new(SparkExamples.ReadQuery.Comment, domain: SparkExamples.ReadQuery),
-                :visible,
-                %{listed: true},
-                authorize?: false,
-                load: [:title]
-              ),
-              sort: [title: :asc]
-            )
+            comments:
+              SparkExamples.ReadQuery.Comment
+              |> Ash.Query.new(domain: SparkExamples.ReadQuery)
+              |> Ash.Query.for_read(:visible, %{listed: true}, authorize?: false, load: [:title])
+              |> Ash.Query.build(sort: [title: :asc])
           ]
       end
     end
@@ -170,7 +165,8 @@ defmodule Ash.SparkFile.DeclarationsTest do
           {Ash.SparkFile.DeclarationsTest.LoadedTitles, relationship: :details},
           load: [
             details: Ash.Query.build(
-              SparkExamples.ReadQuery.Detail,
+              SparkExamples.ReadQuery.Detail
+              |> Ash.Query.new(),
               SparkExamples.ReadQuery.Details,
               filter: expr(title != "Hidden detail"),
               load: [:title]
@@ -280,6 +276,32 @@ defmodule Ash.SparkFile.DeclarationsTest do
 
     domain = Ash.Resource.Info.domain(posts)
     assert length(domain.list_comments!()) == 2
+  end
+
+  test "an unsupported query pipeline stage reports its Spark source" do
+    source = """
+    spark 1
+    resource Example.UnsupportedStage do
+      storage embedded
+      calculations do
+        calculate :visible, :boolean, {Ash.Resource.Calculation.Literal, value: true},
+          load: [comments: Example.Comment |> Enum.to_list()]
+      end
+    end
+    """
+
+    assert [
+             %{
+               file: "unsupported_stage.spark",
+               line: 6,
+               column: 39,
+               end_column: 41,
+               severity: :error,
+               message: message
+             }
+           ] = Ash.SparkFile.Diagnostics.check([{"unsupported_stage.spark", source}])
+
+    assert message =~ "expected Ash.Query.new(...)"
   end
 
   test "a compile-time read query reports a resource dependency cycle" do

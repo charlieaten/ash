@@ -180,7 +180,14 @@ defmodule Ash.SparkFile do
   to `Ash.Query.build`. A named read is prepared during compilation. The
   referenced resource and any domain needed to prepare the read are
   compiled before the caller when declared in the same batch. Calculation
-  and domain fragments participate in that ordering.
+  and domain fragments participate in that ordering. Query builders also
+  compose with `|>`, for example:
+
+      load: [
+        comments: MyApp.Comment
+          |> Ash.Query.for_read(:visible, %{listed: true})
+          |> Ash.Query.build(sort: [title: :asc])
+      ]
 
   Typed literals are available in options and expressions. For example:
 

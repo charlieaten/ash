@@ -1422,7 +1422,9 @@ defmodule Ash.SparkFile.CompletionTest do
     for form <- [
           "Ash.Query.build(Example.Comment, ",
           "Ash.Query.build(Example.Comment, Example.Blog, [",
-          "Ash.Query.build(Ash.Query.for_read(Ash.Query.new(Example.Comment), :read), "
+          "Ash.Query.build(Ash.Query.for_read(Ash.Query.new(Example.Comment), :read), ",
+          "Example.Comment |> Ash.Query.new() |> Ash.Query.build(",
+          "Ash.Query.build(Example.Comment |> Ash.Query.new(), "
         ] do
       assert "filter" in labels.(form)
       assert "sort" in labels.(form <> "filter: [published?: true], ")
@@ -1488,7 +1490,8 @@ defmodule Ash.SparkFile.CompletionTest do
     for suffix <- [
           "Ash.Query.for_read(Example.Comment, ",
           "Ash.Query.for_read(Ash.Query.new(Example.Comment), :",
-          "Ash.Query.build(Ash.Query.for_read(Example.Comment, "
+          "Ash.Query.build(Ash.Query.for_read(Example.Comment, ",
+          "Example.Comment\n      |> Ash.Query.new()\n      |> Ash.Query.for_read("
         ] do
       assert labels.(suffix) == [
                ":fragment_list",

@@ -1741,6 +1741,7 @@ defmodule Ash.SparkFile.Parser do
 
   defp finish_value(left, rest, file) do
     {left, rest} = integer_range(left, rest, file)
+    {left, rest} = query_pipeline(left, rest, file)
 
     case rest do
       [{"=>", position} | rest] ->
@@ -1749,6 +1750,28 @@ defmodule Ash.SparkFile.Parser do
 
       _ ->
         {left, rest}
+    end
+  end
+
+  defp query_pipeline(left, tokens, file) do
+    case skip_lines(tokens) do
+      [{"|>", _} = pipe | rest] ->
+        with [{name, position}, {"(", _} | call_tokens] <- skip_lines(rest),
+             true <- Expression.query_stage?(name),
+             {{:call, ^name, arguments}, tail} <-
+               Expression.parse_call!(name, call_tokens, file, position) do
+          query_pipeline({:call, name, [left | arguments]}, tail, file)
+        else
+          _ ->
+            error!(
+              file,
+              pipe,
+              "expected Ash.Query.new(...), Ash.Query.for_read(...), or Ash.Query.build(...) after '|>'"
+            )
+        end
+
+      _ ->
+        {left, tokens}
     end
   end
 

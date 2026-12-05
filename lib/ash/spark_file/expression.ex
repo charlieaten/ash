@@ -42,6 +42,9 @@ defmodule Ash.SparkFile.Expression do
   }
 
   @ash_macros ~w(expr calc where or_where)
+  @query_stages ~w(Ash.Query.new Ash.Query.for_read Ash.Query.build)
+
+  def query_stage?(name), do: name in @query_stages
 
   defp call_name("Ash.Expr." <> name)
        when name in @ash_macros or is_map_key(@template_calls, name),
@@ -607,6 +610,9 @@ defmodule Ash.SparkFile.Expression do
   # Unlike `in`, the two-word `not in` negates only the membership it introduces.
   defp infix(:in, {:unary, :not, operand}, right),
     do: {:unary, :not, {:operator, :in, operand, right}}
+
+  defp infix(:|>, left, {:call, name, arguments}) when name in @query_stages,
+    do: {:call, name, [left | arguments]}
 
   defp infix(operator, left, right), do: {:operator, operator, left, right}
 
