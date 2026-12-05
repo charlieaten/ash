@@ -23,6 +23,27 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert message =~ "unclosed block"
   end
 
+  test "an invalid explicit use option highlights its key" do
+    source = """
+    spark 1
+    resource Example.Options do
+      use_options([data_layer: embedded,
+        unrecognized?: true])
+    end
+    """
+
+    assert [
+             %{
+               file: "use_options.spark",
+               line: 4,
+               column: 4,
+               end_column: 17,
+               severity: :error,
+               message: "unknown Ash use option :unrecognized?"
+             }
+           ] = Diagnostics.check([{"use_options.spark", source}])
+  end
+
   test "an unfinished option reports a syntax error at the option" do
     source = "spark 1\nnew_type Example.Title subtype_of: "
 

@@ -100,7 +100,7 @@
           }
         },
         {
-          "match": "(?:^|(?<=[{;}])|(?<=\\bdo)|(?<=\\bdo:)|(?<=\\bend))[ \\t]*(resource|domain|typed_struct|signals|reactor|enum|new_type)[ \\t]+([A-Z][A-Za-z_0-9]*(?:\\.[A-Z][A-Za-z_0-9]*)*)\\b",
+          "match": "(?:^|(?<=[{;}])|(?<=\\bdo)|(?<=\\bdo:)|(?<=\\bend))[ \\t]*(resource|domain|typed_struct|signals|reactor|enum|new_type)(?:[ \\t]+|[ \\t]*\\([ \\t]*)([A-Z][A-Za-z_0-9]*(?:\\.[A-Z][A-Za-z_0-9]*)*)\\b",
           "captures": {
             "1": {
               "name": "keyword.declaration.ash-spark"

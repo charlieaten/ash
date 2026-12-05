@@ -108,7 +108,8 @@ defmodule Ash.SparkFile do
   generated configuration and provides its usual defaults. Resources and domains
   support `use_options` as a block or inline. For example,
   `use_options domain: nil, primary_read_warning?: false` sets two resource
-  options. Embedded resources can omit the domain with
+  options. An explicit keyword list works too, as in
+  `use_options([domain: nil, primary_read_warning?: false])`. Embedded resources can omit the domain with
   `storage embedded`, `use_options do data_layer embedded end`, or a
   resource fragment that sets `data_layer: embedded`. Use
   `storage simple` for the data layer that reads supplied records in memory.
@@ -130,7 +131,9 @@ defmodule Ash.SparkFile do
 
   Named types can also put options on the declaration, for example
   `new_type MyApp.Title subtype_of: string, constraints: [min_length: 3]`.
-  An inline declaration can still have a block for additional options.
+  Named types also accept an explicit keyword list, as in
+  `new_type(MyApp.Title, [subtype_of: :string])`. An inline declaration
+  can still have a block for additional options.
 
   Use `{:array, :element_type}` or `(array, element_type)` for an array.
   Tuples can use braces, as in `default: {"draft", 1}` and

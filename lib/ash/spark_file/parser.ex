@@ -310,7 +310,8 @@ defmodule Ash.SparkFile.Parser do
         {{:filter_keys, selectors}, path}
 
       is_list(value) and @completion_marker in value ->
-        {{:list_element, position, List.delete(value, @completion_marker)}, path}
+        if List.last(path).name not in ["use_options", "new_type", "enum"],
+          do: {{:list_element, position, List.delete(value, @completion_marker)}, path}
 
       array_cursor?(value) ->
         case position do
@@ -863,6 +864,13 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp type_names(
+         [{kind, {line, _}} = heading, {"(", _}, {name, {line, _}} = module | rest],
+         names
+       )
+       when kind in ["enum", "new_type"] and is_binary(name),
+       do: type_names([heading, module | rest], names)
+
+  defp type_names(
          [{kind, {line, _}}, {name, {line, _}} | rest],
          names
        )
@@ -1228,6 +1236,8 @@ defmodule Ash.SparkFile.Parser do
     {located_arguments, children, rest} =
       declaration_arguments(rest, file, {line, column + utf16_length(name)}, name)
 
+    {located_arguments, children} = expand_keyword_options(located_arguments, children)
+
     option_locations =
       for {{:option, name, _value}, token, {line, column}} <- located_arguments do
         {name, line, column, column + utf16_length(token)}
@@ -1245,6 +1255,16 @@ defmodule Ash.SparkFile.Parser do
     }
 
     {node, rest}
+  end
+
+  defp expand_keyword_options(arguments, children) do
+    case List.pop_at(arguments, -1) do
+      {{{:keyword_options, options}, _, _}, positional} ->
+        {positional ++ options, children || []}
+
+      _ ->
+        {arguments, children}
+    end
   end
 
   defp declaration_arguments([{"(", position} | rest], file, position, name) do
@@ -1385,6 +1405,18 @@ defmodule Ash.SparkFile.Parser do
 
       _ ->
         value(tokens, file)
+    end
+  end
+
+  defp declaration_value([{"[", opening} | rest], file, name, arguments)
+       when (name == "use_options" and arguments == []) or
+              (name in ["enum", "new_type"] and length(arguments) == 1) do
+    {entries, rest} = located_values(rest, "]", file, opening, [], nil)
+
+    if Enum.all?(entries, &match?({{:option, _, _}, _, _}, &1)) do
+      {{:keyword_options, entries}, rest}
+    else
+      {Enum.map(entries, &elem(&1, 0)), rest}
     end
   end
 

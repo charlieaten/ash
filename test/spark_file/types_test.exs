@@ -124,6 +124,37 @@ defmodule Ash.SparkFile.TypesTest do
              Ash.create(article, %{wrapper: %{summary: %{title: "Spark"}}})
   end
 
+  test "literal keyword lists configure types and resources" do
+    source = """
+    spark 1
+    new_type(SparkExamples.KeywordOptions.Label, [subtype_of: :string, constraints: [min_length: 2]])
+    enum(SparkExamples.KeywordOptions.State, [values: [:draft, :published]])
+
+    resource SparkExamples.KeywordOptions.Post do
+        use_options([])
+        use_options([data_layer: embedded, primary_read_warning?: false])
+        attributes do
+            attribute :title, SparkExamples.KeywordOptions.Label, public?: true
+            attribute :state, SparkExamples.KeywordOptions.State, default: :draft
+        end
+    end
+    """
+
+    modules = Ash.SparkFile.compile!([{"keyword_options.spark", source}]) |> Code.compile_string()
+
+    on_exit(fn ->
+      Enum.each(modules, fn {module, _} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    post = SparkExamples.KeywordOptions.Post
+    assert Ash.Resource.Info.embedded?(post)
+    assert {:error, %Ash.Error.Invalid{}} = Ash.create(post, %{title: "A"})
+    assert {:ok, %{title: "Ash", state: :draft}} = Ash.create(post, %{title: "Ash"})
+  end
+
   test "module names in defaults are values, while default structs still order modules" do
     source = """
     spark 1

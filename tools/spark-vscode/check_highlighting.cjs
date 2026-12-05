@@ -257,6 +257,8 @@ resource App.Next do end`;
   expect("expr(state == :'ready-for-review')", "ready-for-review", "constant.other.symbol", "meta.expression");
   expect("default ['review-state': true]", "review-state", "variable.parameter.option", "meta.list");
   expect(String.raw`expr(state == :'it\'s ready')`, String.raw`\'`, "constant.character.escape", "constant.other.symbol");
+  expect("new_type(Example.Label, [subtype_of: :string])", "Example.Label", "entity.name.type");
+  expect("use_options([domain: nil])", "domain", "variable.parameter.option", "meta.list");
   const explicitGroup = "attributes([do: (uuid_primary_key :id; attribute :name, :string)])";
   expect(explicitGroup, ":id", "variable.other.property", "meta.block.inline");
   expect(explicitGroup, ":name", "variable.other.property", "meta.block.inline");

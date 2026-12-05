@@ -202,6 +202,26 @@ defmodule Ash.SparkFile.CompletionTest do
            )
   end
 
+  test "completes explicit keyword lists for use options and named types" do
+    resource = "spark 1\nresource Example.Post do\n    "
+    assert "domain" in labels(resource <> "use_options([")
+    assert "boolean" not in labels(resource <> "use_options([")
+    assert "string" in labels("spark 1\nnew_type(Example.Label, [subtype_of: ")
+    assert "values" in labels("spark 1\nenum(Example.State, [")
+
+    sources = fn ->
+      [
+        "spark 1\nnew_type(Example.Label, [subtype_of: :string])\nenum(Example.State, [values: [:draft]])"
+      ]
+    end
+
+    items =
+      Completion.items(resource <> "attributes do\n        attribute :name, ", [], %{}, sources)
+
+    assert Enum.any?(items, &(&1.label == "Example.Label"))
+    assert Enum.any?(items, &(&1.label == "Example.State"))
+  end
+
   test "suggests project resources in relationship and domain-registration slots" do
     sources = fn ->
       [

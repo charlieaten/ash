@@ -374,7 +374,7 @@ defmodule Ash.SparkFile.Declarations do
     {key, value} = use_option!(child, host, bindings)
     put_option!(options, key, value, host, child)
   rescue
-    CompileError -> options
+    _ in [CompileError, Parser.Error] -> options
   end
 
   defp expand_fragments(fragments, scope, known) do
@@ -451,8 +451,13 @@ defmodule Ash.SparkFile.Declarations do
     name = identifier!(node, name)
     kinds = host.single_extension_kinds() ++ host.many_extension_kinds()
 
-    if !(name in [:extensions, :fragments | kinds] or Keyword.has_key?(host.opt_schema(), name)),
-      do: error!(node, "unknown Ash use option #{inspect(name)}")
+    if !(name in [:extensions, :fragments | kinds] or Keyword.has_key?(host.opt_schema(), name)) do
+      Parser.error!(
+        node.file,
+        {node.line, node.column, node.end_column},
+        "unknown Ash use option #{inspect(name)}"
+      )
+    end
 
     {name, value!(value, node, bindings)}
   end
