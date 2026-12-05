@@ -103,7 +103,12 @@ defmodule Ash.SparkFile.Declarations do
       inherited_extensions(scope, fragments, config.fragments) ++
         configured_extensions(host, extensions: emitter_extensions)
 
-    options = resolve_extensions!(scope, host, options, available, inherited, sections)
+    {options, unresolved} =
+      resolve_extensions(scope, host, options, available, inherited, sections)
+
+    {sections, extension_diagnostics} =
+      check_extensions(sections, unresolved, scope, config.check_declarations?)
+
     extensions = enabled_extensions(scope, host, options, inherited)
 
     {top_level_schemas, section_schemas} =
@@ -112,22 +117,30 @@ defmodule Ash.SparkFile.Declarations do
     top_level_entities =
       Enum.flat_map(top_level_schemas, &section_entities(&1, [&1.name], extensions))
 
-    sections =
-      normalize_dsl_options(sections, section_schemas, top_level_entities, extensions, [])
+    {sections, syntax_diagnostics} =
+      normalize_dsl_options(
+        sections,
+        section_schemas,
+        top_level_entities,
+        extensions,
+        [],
+        config.check_declarations?
+      )
 
     sections = normalize_resource(scope, sections, extensions)
 
-    body = Enum.map(sections, &emit_node(&1, config.bindings))
+    diagnostics =
+      if config.check_declarations? do
+        extension_diagnostics ++
+          syntax_diagnostics ++ section_diagnostics(host, extensions, sections)
+      else
+        []
+      end
 
     body =
-      if config.check_declarations? && body != [] do
-        diagnostics = section_diagnostics(host, extensions, sections)
-
-        List.update_at(body, 0, fn {name, meta, arguments} ->
-          {name, Keyword.put(meta, :spark_diagnostics, diagnostics), arguments}
-        end)
-      else
-        body
+      case diagnostics do
+        [] -> Enum.map(sections, &emit_node(&1, config.bindings))
+        diagnostics -> [{:__block__, [spark_diagnostics: diagnostics], []}]
       end
 
     {options, body}
@@ -147,50 +160,68 @@ defmodule Ash.SparkFile.Declarations do
 
   defp normalize_resource(_scope, sections, _extensions), do: sections
 
-  defp normalize_dsl_options(nodes, sections, entities, extensions, path) do
-    Enum.map(nodes, fn node ->
-      case Enum.filter(sections, &(Atom.to_string(&1.name) == node.name)) do
-        [] ->
-          normalize_entity(node, entities, [])
+  defp normalize_dsl_options(nodes, sections, entities, extensions, path, check?) do
+    Enum.flat_map_reduce(nodes, [], fn node, diagnostics ->
+      {nodes, errors} =
+        case Enum.filter(sections, &(Atom.to_string(&1.name) == node.name)) do
+          [] ->
+            normalize_entity(node, entities, [], check?)
 
-        matching ->
-          node = inline_section_options(node)
+          matching ->
+            node = inline_section_options(node)
 
-          if is_list(node.children) do
-            section_path = path ++ [hd(matching).name]
-            nested_sections = Enum.flat_map(matching, & &1.sections)
+            if is_list(node.children) do
+              section_path = path ++ [hd(matching).name]
+              nested_sections = Enum.flat_map(matching, & &1.sections)
 
-            nested_entities =
-              Enum.flat_map(matching, &section_entities(&1, section_path, extensions))
+              nested_entities =
+                Enum.flat_map(matching, &section_entities(&1, section_path, extensions))
 
-            children =
-              normalize_dsl_options(
-                node.children,
-                nested_sections,
-                nested_entities,
-                extensions,
-                section_path
-              )
+              {children, errors} =
+                normalize_dsl_options(
+                  node.children,
+                  nested_sections,
+                  nested_entities,
+                  extensions,
+                  section_path,
+                  check?
+                )
 
-            %{node | children: children}
-          else
-            node
-          end
-      end
+              {[%{node | children: children}], errors}
+            else
+              {[node], []}
+            end
+        end
+
+      {nodes, errors ++ diagnostics}
     end)
   end
 
-  defp normalize_entity(%Node{children: children} = node, entities, recursive) do
+  defp normalize_entity(%Node{children: children} = node, entities, recursive, check?) do
     matching = Enum.filter(entities, &(Atom.to_string(&1.name) == node.name))
     validate_entity_syntax!(node, matching)
 
     if matching != [] and is_list(children) do
       node = merge_entity_block_options(node, matching)
       {nested, recursive} = nested_entities(matching, recursive)
-      %{node | children: Enum.map(children, &normalize_entity(&1, nested, recursive))}
+
+      {children, diagnostics} =
+        Enum.flat_map_reduce(children, [], fn child, diagnostics ->
+          {nodes, errors} = normalize_entity(child, nested, recursive, check?)
+          {nodes, errors ++ diagnostics}
+        end)
+
+      {[%{node | children: children}], diagnostics}
     else
-      node
+      {[node], []}
     end
+  rescue
+    error in Parser.Error ->
+      if check? do
+        {[], [Ash.SparkFile.compile_error_diagnostic(error)]}
+      else
+        reraise error, __STACKTRACE__
+      end
   end
 
   @bare_entities [
@@ -825,7 +856,7 @@ defmodule Ash.SparkFile.Declarations do
     end
   end
 
-  defp resolve_extensions!(scope, host, options, available, inherited, declarations) do
+  defp resolve_extensions(scope, host, options, available, inherited, declarations) do
     candidates =
       Enum.uniq_by(
         Map.get(@implicit_extensions, scope, []) ++ Enum.map(available, &{&1, nil}),
@@ -834,12 +865,12 @@ defmodule Ash.SparkFile.Declarations do
 
     patches = registered_patches(available)
 
-    resolve_extensions!(scope, host, options, inherited, declarations, candidates, patches)
+    resolve_extensions(scope, host, options, inherited, declarations, candidates, patches)
   end
 
   # A later declaration can select an extension needed by an earlier section
   # or patch. Revisit unresolved declarations after each round of activations.
-  defp resolve_extensions!(scope, host, options, inherited, declarations, candidates, patches) do
+  defp resolve_extensions(scope, host, options, inherited, declarations, candidates, patches) do
     {updated, pending} =
       Enum.reduce(declarations, {options, []}, fn node, {options, pending} = state ->
         extensions = enabled_extensions(scope, host, options, inherited)
@@ -853,16 +884,52 @@ defmodule Ash.SparkFile.Declarations do
       end)
       |> discover_patches(scope, host, inherited, declarations, patches)
 
-    case {updated == options, pending} do
-      {false, _} ->
-        resolve_extensions!(scope, host, updated, inherited, declarations, candidates, patches)
+    if updated == options do
+      {updated, pending}
+    else
+      resolve_extensions(scope, host, updated, inherited, declarations, candidates, patches)
+    end
+  end
 
-      {true, []} ->
-        updated
+  defp check_extensions(declarations, [], _scope, _check?), do: {declarations, []}
 
-      {true, _} ->
-        {node, kind, candidates} = List.last(pending)
-        unresolved_extension!(node, scope, kind, candidates)
+  defp check_extensions(_declarations, unresolved, scope, false) do
+    {node, kind, candidates} = List.last(unresolved)
+
+    Parser.error!(
+      node.file,
+      {node.line, node.column, node.end_column},
+      unresolved_extension_message(node, scope, kind, candidates)
+    )
+  end
+
+  defp check_extensions(declarations, unresolved, scope, true) do
+    invalid = MapSet.new(unresolved, fn {node, _, _} -> declaration_location(node) end)
+
+    diagnostics =
+      for {node, kind, candidates} <- unresolved do
+        %{
+          file: node.file,
+          line: node.line,
+          column: node.column,
+          end_column: node.end_column,
+          severity: :error,
+          message: unresolved_extension_message(node, scope, kind, candidates)
+        }
+      end
+
+    {remove_unresolved(declarations, invalid), Enum.uniq(diagnostics)}
+  end
+
+  defp declaration_location(node), do: {node.file, node.line, node.column}
+
+  defp remove_unresolved(nodes, invalid) do
+    for node <- nodes, not MapSet.member?(invalid, declaration_location(node)) do
+      if is_list(node.children) do
+        %{node | children: remove_unresolved(node.children, invalid)}
+      else
+        node
+      end
     end
   end
 
@@ -890,22 +957,12 @@ defmodule Ash.SparkFile.Declarations do
   defp activate_provider(_host, node, kind, candidates, {options, pending}),
     do: {options, [{node, kind, candidates} | pending]}
 
-  defp unresolved_extension!(node, scope, kind, []) do
-    Parser.error!(
-      node.file,
-      {node.line, node.column, node.end_column},
-      "unknown #{scope} #{kind} '#{node.name}'"
-    )
-  end
+  defp unresolved_extension_message(node, scope, kind, []),
+    do: "unknown #{scope} #{kind} '#{node.name}'"
 
-  defp unresolved_extension!(node, scope, kind, candidates) do
+  defp unresolved_extension_message(node, scope, kind, candidates) do
     names = Enum.map_join(candidates, ", ", fn {extension, _role} -> inspect(extension) end)
-
-    Parser.error!(
-      node.file,
-      {node.line, node.column, node.end_column},
-      "ambiguous #{scope} #{kind} '#{node.name}'; enabled by #{names}"
-    )
+    "ambiguous #{scope} #{kind} '#{node.name}'; enabled by #{names}"
   end
 
   defp extension_kind!(host, extension, node) do

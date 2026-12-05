@@ -13,6 +13,124 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     use Spark.Dsl.Extension, sections: [@catalog]
   end
 
+  defmodule CatalogPatch do
+    @attribute Ash.Resource.Dsl.sections()
+               |> Enum.find(&(&1.name == :attributes))
+               |> Map.fetch!(:entities)
+               |> Enum.find(&(&1.name == :attribute))
+
+    use Spark.Dsl.Extension,
+      dsl_patches: [
+        %Spark.Dsl.Patch.AddEntity{
+          section_path: [:attributes],
+          entity: %{@attribute | name: :catalog_key}
+        }
+      ]
+  end
+
+  defmodule AlternateCatalogPatch do
+    use Spark.Dsl.Extension, dsl_patches: CatalogPatch.dsl_patches()
+  end
+
+  test "unresolved sections, syntax errors, and unknown declarations accumulate across files" do
+    article = """
+    spark 1
+    resource SparkDiagnostics.Article do
+      storage embedded
+      ranking implementation("unconfigured")
+      attributes do
+        attribute(:title, :string)
+        foobar :summary
+        uuid_primary_key(:id)
+      end
+      search do end
+    end
+    """
+
+    review = """
+    spark 1
+    resource SparkDiagnostics.Review do
+      attributes do
+        attribute :rating, :integer, pubic?: true
+      end
+    end
+    """
+
+    diagnostics = Diagnostics.check([{"review.spark", review}, {"article.spark", article}])
+
+    assert Enum.map(diagnostics, &{&1.file, &1.line, &1.column, &1.end_column, &1.message}) == [
+             {"article.spark", 4, 2, 9, "unknown resource section 'ranking'"},
+             {"article.spark", 6, 13, 14, "write attribute declarations without parentheses"},
+             {"article.spark", 7, 4, 10,
+              "Unknown declaration 'foobar' in the 'attributes' section"},
+             {"article.spark", 8, 20, 21,
+              "write uuid_primary_key declarations without parentheses"},
+             {"article.spark", 10, 2, 8, "unknown resource section 'search'"},
+             {"review.spark", 2, 0, 8,
+              "resource must declare its domain with 'domain ModuleName'"},
+             {"review.spark", 4, 33, 39, "Unknown option 'pubic?' on the 'attribute' declaration"}
+           ]
+  end
+
+  test "an incomplete file does not suppress DSL diagnostics in another file" do
+    unfinished = "spark 1\nresource SparkDiagnostics.Unfinished do"
+
+    complete = """
+    spark 1
+    resource SparkDiagnostics.Ready do
+      storage embedded
+      attributes do
+        attribute :title, :string, pubic?: true
+      end
+    end
+    """
+
+    assert [
+             %{
+               file: "ready.spark",
+               line: 5,
+               column: 31,
+               end_column: 37,
+               message: "Unknown option 'pubic?' on the 'attribute' declaration"
+             },
+             %{
+               file: "unfinished.spark",
+               line: 2,
+               column: 37,
+               end_column: 39,
+               message: "unclosed block; expected 'end'"
+             }
+           ] = Diagnostics.check([{"unfinished.spark", unfinished}, {"ready.spark", complete}])
+  end
+
+  test "ambiguous patch diagnostics retain the providers alongside independent errors" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.Patched do
+      storage embedded
+      attributes do
+        catalog_key :id, :uuid
+        unrecognized :title
+      end
+    end
+    """
+
+    assert [
+             %{line: 5, column: 4, end_column: 15, message: ambiguity},
+             %{
+               line: 6,
+               message: "Unknown declaration 'unrecognized' in the 'attributes' section"
+             }
+           ] =
+             Diagnostics.check([{"patched.spark", source}],
+               extensions: [resource: [CatalogPatch, AlternateCatalogPatch]]
+             )
+
+    assert ambiguity =~ "ambiguous resource declaration 'catalog_key'"
+    assert ambiguity =~ inspect(CatalogPatch)
+    assert ambiguity =~ inspect(AlternateCatalogPatch)
+  end
+
   test "syntax errors retain the exact Spark location" do
     assert [
              %{
@@ -701,12 +819,12 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     for {source, line, marker, message} <- [
           {"typed_struct Example.Payload do\n  typed_struct do\n    field(:label, :string)\n  end\nend",
            4, "(", "write field declarations without parentheses"},
-          {"resource Example.Post do\n  attributes do\n    uuid_v7_primary_key(:id)\n  end\nend",
-           4, "(", "write uuid_v7_primary_key declarations without parentheses"},
-          {"resource Example.Post do\n  attributes do\n    update_timestamp :edited do public?(true) end\n  end\nend",
-           4, "(", "write the 'public?' option without parentheses"},
-          {"resource Example.Post do\n  actions do\n    create :publish do\n      metadata :label, :string, [allow_nil?: false]\n    end\n  end\nend",
-           5, "[", "write metadata options as comma-separated keywords"}
+          {"resource Example.Post do\n  storage embedded\n  attributes do\n    uuid_v7_primary_key(:id)\n  end\nend",
+           5, "(", "write uuid_v7_primary_key declarations without parentheses"},
+          {"resource Example.Post do\n  storage embedded\n  attributes do\n    update_timestamp :edited do public?(true) end\n  end\nend",
+           5, "(", "write the 'public?' option without parentheses"},
+          {"resource Example.Post do\n  storage embedded\n  actions do\n    create :publish do\n      metadata :label, :string, [allow_nil?: false]\n    end\n  end\nend",
+           6, "[", "write metadata options as comma-separated keywords"}
         ] do
       source = "spark 1\n" <> source
       {column, size} = :binary.match(Enum.at(String.split(source, "\n"), line - 1), marker)

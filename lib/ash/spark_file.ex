@@ -529,8 +529,9 @@ defmodule Ash.SparkFile do
 
   @doc false
   def compile_with_diagnostics(sources, opts) do
-    with {:ok, declarations} <- parse_sources(sources) do
-      {:ok, declarations |> compile_modules!(opts) |> render_source()}
+    case parse_sources(sources) do
+      {declarations, []} -> {:ok, declarations |> compile_modules!(opts) |> render_source()}
+      {_declarations, diagnostics} -> {:invalid, sort_diagnostics(diagnostics)}
     end
   rescue
     error in [Parser.Error, CompileError] -> {:invalid, [compile_error_diagnostic(error)]}
@@ -538,27 +539,27 @@ defmodule Ash.SparkFile do
 
   @doc false
   def compile_with_locations!(sources, opts \\ []) do
-    with {:ok, declarations} <- parse_sources(sources) do
+    {declarations, parser_diagnostics} = parse_sources(sources)
+
+    try do
       declarations
       |> compile_modules!(Keyword.put(opts, :check_declarations?, true))
-      |> render_diagnostics()
+      |> render_diagnostics(parser_diagnostics)
+    rescue
+      error in [Parser.Error, CompileError] ->
+        {:invalid, sort_diagnostics([compile_error_diagnostic(error) | parser_diagnostics])}
     end
   end
 
   defp parse_sources(sources) do
-    {declarations, diagnostics} =
-      Enum.map_reduce(sources, [], fn source, diagnostics ->
-        try do
-          {parse_source!(source), diagnostics}
-        rescue
-          error in [Parser.Error, CompileError] ->
-            {[], [compile_error_diagnostic(error) | diagnostics]}
-        end
-      end)
-
-    if diagnostics == [],
-      do: {:ok, Enum.concat(declarations)},
-      else: {:invalid, sort_diagnostics(diagnostics)}
+    Enum.flat_map_reduce(sources, [], fn source, diagnostics ->
+      try do
+        {parse_source!(source), diagnostics}
+      rescue
+        error in [Parser.Error, CompileError] ->
+          {[], [compile_error_diagnostic(error) | diagnostics]}
+      end
+    end)
   end
 
   defp render_source(modules) do
@@ -584,8 +585,8 @@ defmodule Ash.SparkFile do
     end
   end
 
-  defp render_diagnostics(modules) do
-    diagnostics =
+  defp render_diagnostics(modules, parser_diagnostics) do
+    schema_diagnostics =
       Enum.flat_map(modules, fn {_node, form} ->
         {_, diagnostics} =
           Macro.prewalk(form, [], fn
@@ -598,6 +599,8 @@ defmodule Ash.SparkFile do
 
         diagnostics
       end)
+
+    diagnostics = parser_diagnostics ++ schema_diagnostics
 
     if diagnostics == [] do
       render_with_locations(modules)
@@ -1401,7 +1404,10 @@ defmodule Ash.SparkFile do
 
     embedded? = Declarations.embedded_resource?(options, config.fragments)
     domain_node = Enum.find(directives, &(&1.name == "domain"))
-    {domain, _origin} = domain_info = domain_for!(resource, domain_node, options, embedded?)
+
+    {{domain, _origin} = domain_info, body} =
+      resource_domain(resource, domain_node, options, embedded?, body, config.check_declarations?)
+
     resource_use = use(Ash.Resource, Keyword.put(options, :domain, domain), extensions)
     form = block(:defmodule, [declaration_module!(resource)], [resource_use | body])
 
@@ -1412,6 +1418,23 @@ defmodule Ash.SparkFile do
       domain: domain_info,
       embedded?: embedded?
     }
+  end
+
+  defp resource_domain(resource, directive, options, embedded?, body, check?) do
+    {domain_for!(resource, directive, options, embedded?), body}
+  rescue
+    error in [Parser.Error, CompileError] ->
+      if check? do
+        node = directive || resource
+
+        diagnostic =
+          %{column: node.column, end_column: node.end_column}
+          |> Map.merge(compile_error_diagnostic(error))
+
+        {{nil, :external}, [{:__block__, [spark_diagnostics: [diagnostic]], []} | body]}
+      else
+        reraise error, __STACKTRACE__
+      end
   end
 
   defp storage_options(directives) do

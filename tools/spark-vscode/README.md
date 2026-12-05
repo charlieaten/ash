@@ -54,11 +54,12 @@ The server runs Mix non-interactively. When Mix cannot find Hex and Hex is
 already installed under `~/.mix/archives`, it retries with that archive path.
 Compiler startup failures appear in the **Ash Spark** output channel.
 
-The server reports the first syntax or file-header error from each affected
-Spark file. Once the sources parse, it checks DSL declarations together so
-references to domains, resources, and fragments resolve across files. Unknown
-declarations and inline options are underlined at their source. Compiler errors
-and warnings point to the affected Spark entry when the compiler provides a
+The server reports the first parser or file-header error from each affected
+Spark file and continues to check the files that parse. It reports independent
+DSL errors together, including unknown sections, ambiguous extensions, and
+invalid declaration syntax. Unknown declarations and inline options are
+underlined at their source. Once these checks pass, Ash compiler errors and
+warnings point to the affected Spark entry when the compiler provides a
 location, or to the originating declaration otherwise.
 Diagnostics compile the modules in a separate Mix process without writing
 generated source files into the project.
