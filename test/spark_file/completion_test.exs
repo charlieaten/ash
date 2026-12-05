@@ -1642,6 +1642,13 @@ defmodule Ash.SparkFile.CompletionTest do
     assert labels.("Message |> Query.filter(author.") == ["name"]
     assert "body" in labels.("Query.build(Message, filter: Expr.expr(")
 
+    page = query <> " |> Ash.Query.page("
+    assert labels.(page) == ["after", "before", "count", "filter", "limit", "offset"]
+    assert labels.(page <> "limit: 1, offset: 0, ") == ["count", "filter"]
+    assert labels.(page <> ~s|[after: "cursor", |) == ["count", "filter", "limit"]
+    assert labels.(page <> "filter: expr(author.") == ["name"]
+    assert "name" in labels.(page <> "filter: [author: [")
+
     assert ":asc" in labels.(query <> " |> Ash.Query.sort(body: ")
 
     assert "body" in labels.(~s|Ash.Query.build(Example.Comment, ["filter": expr(|)

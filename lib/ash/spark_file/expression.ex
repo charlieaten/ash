@@ -59,8 +59,11 @@ defmodule Ash.SparkFile.Expression do
     "distinct_sort" => {:distinct_sort, 2..3, "resource_or_query, sort, optional_options"},
     "limit" => {:limit, 2..2, "resource_or_query, limit"},
     "offset" => {:offset, 2..2, "resource_or_query, offset"},
+    "page" => {:page, 2..2, "resource_or_query, page_options"},
+    "timeout" => {:timeout, 2..2, "resource_or_query, timeout"},
     "unset" => {:unset, 2..2, "resource_or_query, key_or_keys"},
     "load" => {:load, 2..3, "resource_or_query, loads, optional_options"},
+    "unload" => {:unload, 2..2, "resource_or_query, loads"},
     "select" => {:select, 2..3, "resource_or_query, fields, optional_options"},
     "deselect" => {:deselect, 2..2, "resource_or_query, fields"},
     "ensure_selected" => {:ensure_selected, 2..2, "resource_or_query, fields"},
@@ -68,7 +71,11 @@ defmodule Ash.SparkFile.Expression do
     "calculate" =>
       {:calculate, 4..8,
        "resource_or_query, name, type, calculation, optional_arguments, optional_constraints, optional_context, optional_options"},
+    "set_argument" => {:set_argument, 3..3, "resource_or_query, argument, value"},
+    "set_arguments" => {:set_arguments, 2..2, "resource_or_query, arguments"},
+    "delete_argument" => {:delete_argument, 2..2, "resource_or_query, argument_or_arguments"},
     "set_context" => {:set_context, 2..2, "resource_or_query, context"},
+    "put_context" => {:put_context, 3..3, "resource_or_query, key, value"},
     "set_tenant" => {:set_tenant, 2..2, "resource_or_query, tenant"},
     "as_of" => {:as_of, 2..2, "resource_or_query, time"}
   }

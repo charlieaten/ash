@@ -1081,7 +1081,7 @@
     },
     "query-call": {
       "name": "meta.call.ash-spark",
-      "begin": "(?<![.\\w:])((?:Elixir\\.)?Ash\\.Query\\.(?:new|build|for_read|filter|filter_input|sort|sort_input|default_sort|distinct|distinct_sort|limit|offset|unset|load|select|deselect|ensure_selected|aggregate|calculate|set_context|set_tenant|as_of|combination_of|Combination\\.(?:base|union|union_all|except|intersect)))[ \\t]*(\\()",
+      "begin": "(?<![.\\w:])((?:Elixir\\.)?Ash\\.Query\\.(?:new|build|for_read|filter|filter_input|sort|sort_input|default_sort|distinct|distinct_sort|limit|offset|page|timeout|unset|load|unload|select|deselect|ensure_selected|aggregate|calculate|set_argument|set_arguments|delete_argument|set_context|put_context|set_tenant|as_of|combination_of|Combination\\.(?:base|union|union_all|except|intersect)))[ \\t]*(\\()",
       "end": "\\)",
       "beginCaptures": {
         "1": { "name": "support.function.ash-spark" },

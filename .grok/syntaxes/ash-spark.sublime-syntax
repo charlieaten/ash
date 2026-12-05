@@ -86,7 +86,7 @@ contexts:
       scope: support.function.ash-spark
     - match: '\b(?:arg|actor|context|implementation|expr|calc|call|where|or_where|exists|parent|atomic_ref|upsert_conflict|combinations)(?=[ \t]*\()'
       scope: support.function.ash-spark
-    - match: '(?<![.:\w])(?:Elixir\.)?(?:Ash\.Query\.(?:new|build|for_read|filter|filter_input|sort|sort_input|default_sort|distinct|distinct_sort|limit|offset|unset|load|select|deselect|ensure_selected|aggregate|calculate|set_context|set_tenant|as_of|combination_of|Combination\.(?:base|union|union_all|except|intersect))|Ash\.Sort\.expr_sort)(?=[ \t]*\()'
+    - match: '(?<![.:\w])(?:Elixir\.)?(?:Ash\.Query\.(?:new|build|for_read|filter|filter_input|sort|sort_input|default_sort|distinct|distinct_sort|limit|offset|page|timeout|unset|load|unload|select|deselect|ensure_selected|aggregate|calculate|set_argument|set_arguments|delete_argument|set_context|put_context|set_tenant|as_of|combination_of|Combination\.(?:base|union|union_all|except|intersect))|Ash\.Sort\.expr_sort)(?=[ \t]*\()'
       scope: support.function.ash-spark
     - match: '\b[A-Z][A-Za-z0-9_]*(?:\.[A-Z][A-Za-z0-9_]*)*\b|\b__MODULE__\b'
       scope: entity.name.type.ash-spark

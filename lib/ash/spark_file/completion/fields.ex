@@ -72,6 +72,9 @@ defmodule Ash.SparkFile.Completion.Fields do
       {{:query_build_options, selected}, _scope} ->
         option_items(Keyword.keys(Ash.Query.build_opts()), selected)
 
+      {{:query_page_options, selected}, _scope} ->
+        page_options(selected)
+
       {{:query_combination_options, selected}, _scope} ->
         options =
           %Ash.Query.Combination{} |> Map.from_struct() |> Map.keys() |> List.delete(:type)
@@ -267,6 +270,20 @@ defmodule Ash.SparkFile.Completion.Fields do
       [:filter | Ash.Query.Aggregate.opt_keys()] -- internal,
       selected ++ omitted
     )
+  end
+
+  defp page_options(selected) do
+    options = Keyword.merge(Ash.Page.Offset.page_opts(), Ash.Page.Keyset.page_opts())
+
+    incompatible =
+      cond do
+        "offset" in selected -> ["before", "after"]
+        "before" in selected -> ["offset", "after"]
+        "after" in selected -> ["offset", "before"]
+        true -> []
+      end
+
+    option_items(Keyword.keys(options), selected ++ incompatible)
   end
 
   defp option_items(options, selected) do

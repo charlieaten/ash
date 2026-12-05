@@ -620,6 +620,7 @@ defmodule Ash.SparkFile.Parser do
               "Ash.Query.combination_of",
               "Ash.Query.distinct",
               "Ash.Query.filter",
+              "Ash.Query.page",
               "Ash.Query.sort",
               "Ash.Query.default_sort",
               "Ash.Query.distinct_sort"
@@ -674,6 +675,9 @@ defmodule Ash.SparkFile.Parser do
     do: build_query_option_cursor({:option, "filter", filter}) || field_cursor(filter)
 
   defp query_modifier_cursor("Ash.Query.filter", _), do: nil
+
+  defp query_modifier_cursor("Ash.Query.page", arguments),
+    do: query_options_cursor(arguments, :query_page_options)
 
   defp query_modifier_cursor("Ash.Query.aggregate", [name, kind, target, {:list, options}]),
     do: query_modifier_cursor("Ash.Query.aggregate", [name, kind, target | options])

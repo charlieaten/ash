@@ -148,6 +148,21 @@ defmodule Ash.SparkFile.DeclarationsTest do
                 query: Ash.Query.build(SparkExamples.ReadQuery.Detail, filter: expr(title == "Extra context")))
               |> Ash.Query.sort(title: :asc)
           ]
+        calculate :paged_titles, {:array, :string}, Ash.SparkFile.DeclarationsTest.LoadedTitles,
+          load: [
+            comments: SparkExamples.ReadQuery.Comment
+              |> Ash.Query.set_arguments(%{discarded: true, excluded: "Omit"})
+              |> Ash.Query.delete_argument([:discarded])
+              |> Ash.Query.set_argument(:listed, true)
+              |> Ash.Query.for_read(:paged)
+              |> Ash.Query.put_context(:spark_page, true)
+              |> Ash.Query.load([:details])
+              |> Ash.Query.unload([:details])
+              |> Ash.Query.sort(:title)
+              |> Ash.Query.page(limit: 1, offset: 0, count: true)
+          ]
+        calculate :timed_titles, {:array, :string}, Ash.SparkFile.DeclarationsTest.LoadedTitles,
+          load: [comments: Ash.Query.timeout(SparkExamples.ReadQuery.Comment, :timer.seconds(5))]
         calculate :combined_titles, {:array, :string}, Ash.SparkFile.DeclarationsTest.LoadedTitles,
           load: [
             comments: SparkExamples.ReadQuery.Comment
@@ -189,6 +204,15 @@ defmodule Ash.SparkFile.DeclarationsTest do
         read :visible do
           argument :listed, :boolean, allow_nil?: false
           filter expr(listed? == ^arg(:listed))
+        end
+        read :paged do
+          argument :listed, :boolean, allow_nil?: false
+          argument :excluded, :string, allow_nil?: false
+          filter expr(listed? == ^arg(:listed) and title != ^arg(:excluded))
+          pagination do
+            offset? true
+            countable true
+          end
         end
       end
       attributes do
@@ -341,6 +365,24 @@ defmodule Ash.SparkFile.DeclarationsTest do
 
     assert [%{aggregates: %{visible_details: 3, all_details: 4, global_details: 1}}] =
              Ash.read!(comments_query)
+
+    assert [
+             comments:
+               %Ash.Query{
+                 action: %{name: :paged},
+                 arguments: %{listed: true, excluded: "Omit"},
+                 context: %{spark_page: true},
+                 load: []
+               } = paged
+           ] = Ash.Resource.Info.calculation(posts, :paged_titles).load
+
+    assert paged.arguments == %{listed: true, excluded: "Omit"}
+
+    assert [comments: %Ash.Query{errors: [%Ash.Error.Invalid.TimeoutNotSupported{}]}] =
+             Ash.Resource.Info.calculation(posts, :timed_titles).load
+
+    assert %Ash.Page.Offset{results: [%{title: "Hidden comment"}], count: 2, more?: true} =
+             Ash.read!(paged)
 
     assert [comments: combined] = Ash.Resource.Info.calculation(posts, :combined_titles).load
 

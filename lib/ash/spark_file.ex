@@ -217,7 +217,11 @@ defmodule Ash.SparkFile do
   Aggregate a computed value with `expr: expr(amount * quantity), expr_type: :decimal`.
   Use `join_filters: %{[:comments] => expr(visible?)}` to filter a specific join.
   Use `set_context` and `set_tenant` for context and tenancy,
-  and `as_of` with a UTC datetime for historical reads.
+  and `as_of` with a UTC datetime for historical reads. Use `set_argument`,
+  `set_arguments`, and `delete_argument` before `for_read` to prepare inputs.
+  Use `page(limit: 10, count: true)` for pagination, `timeout` for a timeout
+  supported by the data layer, `unload` to remove loads, and `put_context`
+  to update one context key.
 
       load: [
         comments: MyApp.Comment
