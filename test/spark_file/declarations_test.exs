@@ -1346,6 +1346,12 @@ defmodule Ash.SparkFile.DeclarationsTest do
       @title_constraints [max_length: @max_length]
       @fields [:title]
       @start_title "Draft"
+      @title_field :title
+      @lookup_key "lookup"
+      @context_path [:search, 42]
+      @pattern "^[a-z]+$"
+      @regex_options [:caseless, newline: :anycrlf]
+      @seconds 2
       storage embedded
 
       attributes do
@@ -1354,9 +1360,24 @@ defmodule Ash.SparkFile.DeclarationsTest do
 
       actions do
         defaults [:read, create: @fields]
+
+        read :matching_input do
+          argument :lookup, :string
+          filter expr(^ref(@title_field) == ^arg(@lookup_key))
+        end
+
+        read :matching_context do
+          filter expr(^ref(@title_field) == ^context(@context_path))
+        end
+
+        create :validated do
+          accept @fields
+          validate match(:title, Regex.compile!(@pattern, @regex_options))
+        end
       end
 
       calculations do
+        calculate :delay, :integer, expr(^:timer.seconds(@seconds))
         calculate :remaining, :integer, expr(@max_length - string_length(title))
         calculate :label, :string, expr(if(title == ^@start_title, "first", else: "edited"))
       end
@@ -1386,6 +1407,24 @@ defmodule Ash.SparkFile.DeclarationsTest do
     assert entry.subtitle == "Revision"
     assert Ash.calculate!(entry, :remaining) == 3
     assert Ash.calculate!(entry, :label) == "first"
+    assert Ash.calculate!(entry, :delay) == 2000
+
+    query = Ash.DataLayer.Simple.set_data(resource, [entry, %{entry | title: "Other"}])
+
+    assert [%{title: "Draft"}] =
+             query |> Ash.Query.for_read(:matching_input, %{lookup: "Draft"}) |> Ash.read!()
+
+    assert [%{title: "Draft"}] =
+             query
+             |> Ash.Query.set_context(%{search: %{42 => "Draft"}})
+             |> Ash.Query.for_read(:matching_context)
+             |> Ash.read!()
+
+    assert {:ok, %{title: "VALID"}} = Ash.create(resource, %{title: "VALID"}, action: :validated)
+
+    assert {:error, %Ash.Error.Invalid{}} =
+             Ash.create(resource, %{title: "42"}, action: :validated)
+
     assert {:ok, %{title: "Updated"}} = Ash.create(resource, %{title: "Updated"})
     assert {:error, %Ash.Error.Invalid{}} = Ash.create(resource, %{title: "A longer title"})
   end

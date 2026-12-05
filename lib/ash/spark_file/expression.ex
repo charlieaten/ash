@@ -282,14 +282,8 @@ defmodule Ash.SparkFile.Expression do
   defp emit({:call, name, arguments}, {node, _}) when Literal.is_constructor(name),
     do: call(:^, [Literal.emit!(name, arguments, node)])
 
-  defp emit({:call, name, args}, {node, _} = context) when is_map_key(@template_calls, name) do
-    {function, arities} = Map.fetch!(@template_calls, name)
-
-    if length(args) not in arities, do: error!(node, "invalid number of arguments to '#{name}'")
-
-    args = Enum.map(args, &template_value!(&1, function, context))
-    pinned(function, args)
-  end
+  defp emit({:call, name, args}, context) when is_map_key(@template_calls, name),
+    do: call(:^, [template_call!(name, args, context)])
 
   defp emit(
          {:call, "lazy", [{:call, "implementation", [argument]}]},
@@ -428,8 +422,30 @@ defmodule Ash.SparkFile.Expression do
     end)
   end
 
-  defp pinned(function, arguments),
-    do: call(:^, [{{:., [], [Ash.Expr, function]}, [], arguments}])
+  defp pinned(function, arguments), do: call(:^, [template_call(function, arguments)])
+
+  defp template_call(function, arguments), do: {{:., [], [Ash.Expr, function]}, [], arguments}
+
+  defp template_call!(name, args, {node, _} = context) do
+    {function, arities} = Map.fetch!(@template_calls, name)
+
+    if length(args) not in arities, do: error!(node, "invalid number of arguments to '#{name}'")
+
+    arguments = template_arguments!(function, Enum.map(args, &Literal.argument_value/1), context)
+    template_call(function, arguments)
+  end
+
+  defp template_arguments!(:ref, [{:list, path}, name], context),
+    do: [Enum.map(path, &reference_path_key!(&1, context)), template_value!(name, :ref, context)]
+
+  defp template_arguments!(function, arguments, context),
+    do: Enum.map(arguments, &template_value!(&1, function, context))
+
+  defp reference_path_key!({:call, name, args}, context)
+       when name in ["actor", "arg", "context", "tenant"],
+       do: template_call!(name, args, context)
+
+  defp reference_path_key!(value, context), do: template_value!(value, :ref, context)
 
   defp template_value!({:symbol, name}, _function, _context), do: String.to_atom(name)
 

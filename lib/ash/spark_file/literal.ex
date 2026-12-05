@@ -6,6 +6,7 @@ defmodule Ash.SparkFile.Literal do
   @moduledoc false
 
   import Ash.SparkFile, only: [error!: 2, module!: 2]
+  alias Ash.SparkFile.{Identifier, Parser}
 
   @formats %{
     "date" => {Date, :from_iso8601},
@@ -306,8 +307,48 @@ defmodule Ash.SparkFile.Literal do
     Ash.SparkFile.Parser.error!(file, location, "invalid #{name} literal: #{inspect(reason)}")
   end
 
+  # Module attributes are declared in value syntax, which stores strings, numbers,
+  # and containers differently from the expression parser.
+  def argument_value({:constant_expression, value}), do: argument_value(value)
+  def argument_value({:string, value}), do: {:literal, value}
+
+  def argument_value({kind, values}) when kind in [:list, :tuple, :map],
+    do: {kind, Enum.map(values, &argument_value/1)}
+
+  def argument_value({:call, name, arguments}),
+    do: {:call, name, Enum.map(arguments, &argument_value/1)}
+
+  def argument_value({:option, name, value}), do: {:option, name, argument_value(value)}
+
+  def argument_value({kind, key, value}) when kind in [:entry, :map_entry],
+    do: {kind, argument_value(key), argument_value(value)}
+
+  def argument_value(values) when is_list(values),
+    do: {:list, Enum.map(values, &argument_value/1)}
+
+  def argument_value("true"), do: {:literal, true}
+  def argument_value("false"), do: {:literal, false}
+  def argument_value("nil"), do: {:literal, nil}
+  def argument_value("__MODULE__"), do: {:reference, ["__MODULE__"]}
+
+  def argument_value(value) when is_binary(value) do
+    case Parser.number(value) do
+      {:ok, number} ->
+        {:literal, number}
+
+      :error ->
+        cond do
+          Parser.module_name?(value) -> {:reference, String.split(value, ".")}
+          Identifier.name?(value) -> {:symbol, value}
+          true -> value
+        end
+    end
+  end
+
+  def argument_value(value), do: value
+
   def emit!(name, arguments, node) do
-    case parse_literal(name, arguments) do
+    case parse_literal(name, Enum.map(arguments, &argument_value/1)) do
       {:ok, value} -> Macro.escape(value)
       {:runtime_ast, ast} -> ast
       {:error, reason} -> error!(node, "invalid #{name} literal: #{reason}")

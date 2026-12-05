@@ -441,6 +441,23 @@ defmodule Ash.SparkFile.OperatorParityTest do
     end
   end
 
+  test "template references may compose a relationship path from other template helpers" do
+    for source <- [
+          "^ref([arg(:owner)], :name)",
+          "^ref([context(:owner), actor(:team)], :name)"
+        ] do
+      native = Code.string_to_quoted!(source)
+      templates = %{args: %{owner: :author}, context: %{owner: :manager}, actor: %{team: :team}}
+
+      assert fill_template(emit(source), templates.context, templates.actor, templates.args) ==
+               fill_template(native, templates.context, templates.actor, templates.args)
+    end
+
+    assert_raise CompileError, ~r/invalid key or path for template 'ref'/, fn ->
+      emit(~S|^ref([String.to_atom("author")], :name)|)
+    end
+  end
+
   test "static pins retain their Ash meaning for scalars and nested literals" do
     for source <- [
           "^1 + ^2",
@@ -572,7 +589,7 @@ defmodule Ash.SparkFile.OperatorParityTest do
     end)
   end
 
-  defp fill_template(ast, context, actor) do
+  defp fill_template(ast, context, actor, args \\ %{}) do
     {template, _} =
       Code.eval_quoted(
         quote do
@@ -581,7 +598,7 @@ defmodule Ash.SparkFile.OperatorParityTest do
         end
       )
 
-    Ash.Expr.fill_template(template, context: context, actor: actor)
+    Ash.Expr.fill_template(template, context: context, actor: actor, args: args)
   end
 
   defp evaluate(ast) do

@@ -113,8 +113,9 @@ defmodule Ash.SparkFile do
   `@limit 10` or `@title_constraints [max_length: @limit]`. Later declarations
   in the same module can use those values, such as
   `attribute :title, :string, constraints: @title_constraints` or
-  `expr(@limit - string_length(title))`. A later assignment applies to
-  subsequent references in that module.
+  `expr(@limit - string_length(title))`. Static module attributes also work
+  inside literal constructors and template helpers such as `^arg(@lookup_key)`.
+  A later assignment applies to subsequent references in that module.
 
   Values include strings, numbers, booleans, symbols, module references, lists,
   tuples, and maps. Double-quoted strings and symbols accept Elixir escapes such
@@ -343,7 +344,9 @@ defmodule Ash.SparkFile do
   Use `^42`, `^[:draft, :published]`, or `^%{enabled: true}` to pin a static
   value. Named host implementations can use `^implementation(name)`.
   The caret is optional for Ash template calls such as `ref(:field)`,
-  `^actor(:id)`, and `^arg(:name)`. Use `upsert_conflict(:title)` to read the
+  `^actor(:id)`, and `^arg(:name)`. A relationship path can use template
+  helpers, as in `^ref([arg(:relationship)], :title)`.
+  Use `upsert_conflict(:title)` to read the
   incoming value during an upsert. Use `actor("state")` for a string key, or
   use paths such as `context([:visibility, "preferred-title"])`. Actor and
   context paths accept static map keys such as the integer in
