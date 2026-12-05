@@ -1111,7 +1111,7 @@ defmodule Ash.SparkFile.DeclarationsTest do
     assert Ash.calculate!(post, :labeled_status) == "Spark: published"
   end
 
-  test "Ash helpers accept nested bare calls in bare and parenthesized arguments" do
+  test "Ash helpers compose nested calls inside bare declarations" do
     source = """
     spark 1
     alias Ash.Resource.Validation.Builtins, as: Checks
@@ -1124,10 +1124,9 @@ defmodule Ash.SparkFile.DeclarationsTest do
         actions do
             create :draft do
                 argument :next_status, :string, allow_nil?: false
-                change set_attribute :status,
-                    arg :next_status
-                change set_attribute(:copied_status, arg :next_status)
-                validate negate Checks.absent :status
+                change set_attribute(:status, arg(:next_status))
+                change set_attribute(:copied_status, arg(:next_status))
+                validate negate(Checks.absent(:status))
             end
         end
     end

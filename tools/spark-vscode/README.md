@@ -290,7 +290,7 @@ end
 ```
 
 Action steps and policy declarations also use bare syntax. Their checks,
-changes, validations, and preparations can call helpers with parentheses.
+changes, validations, and preparations use parentheses on helper calls.
 
 ```spark
 create :publish do

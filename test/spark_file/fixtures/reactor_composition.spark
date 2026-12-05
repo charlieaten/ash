@@ -5,7 +5,7 @@ resource SparkExamples.Workflow.Publisher do
     actions do
         action :publish_preview, :map do
             argument :headline, :string, allow_nil?: false
-            run Elixir.Ash.Resource.Actions.Implementation.Builtins.reactor SparkExamples.Workflow.Parent, async?: false
+            run Elixir.Ash.Resource.Actions.Implementation.Builtins.reactor(SparkExamples.Workflow.Parent, async?: false)
         end
         action :repeat_preview, :map do
             primary? true

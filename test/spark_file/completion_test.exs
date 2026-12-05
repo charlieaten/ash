@@ -2504,13 +2504,6 @@ resource Example.Post do
                [],
                bindings
              )
-
-    assert [%{label: "three"}] =
-             Completion.items(
-               prefix <> "read :list do prepare Prepare.after_action implementation(",
-               [],
-               bindings
-             )
   end
 
   test "named host values complete inside module attributes and pinned collections" do

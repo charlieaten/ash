@@ -1110,6 +1110,28 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "resource directives use bare syntax and helper calls use parentheses" do
+    prefix = "spark 1\nresource SparkDiagnostics.CallStyle do\n"
+
+    for {body, line_number, marker, message} <- [
+          {"  domain(Example.Blog)\n  storage embedded\n", 3, "(",
+           "write domain declarations without parentheses"},
+          {"  storage(embedded)\n", 3, "(", "write storage declarations without parentheses"},
+          {"  storage embedded\n  actions do\n    create :post do\n      validate present :title\n    end\n  end\n",
+           6, "present", "write the 'present' helper call with parentheses"},
+          {"  storage embedded\n  actions do\n    create :post do\n      change set_attribute(:title, arg :title)\n    end\n  end\n",
+           6, "arg", "write the 'arg' helper call with parentheses"}
+        ] do
+      source = prefix <> body <> "end\n"
+      line = source |> String.split("\n") |> Enum.at(line_number - 1)
+      {column, length} = :binary.match(line, marker)
+      end_column = column + length
+
+      assert [%{line: ^line_number, column: ^column, end_column: ^end_column, message: ^message}] =
+               Diagnostics.check([{"call_style.spark", source}])
+    end
+  end
+
   test "nested domain interfaces highlight the exact invalid transform option" do
     source = """
     spark 1

@@ -61,45 +61,19 @@ defmodule Ash.SparkFileTest do
   end
   """
 
-  test "parenthesized helpers lower the same as older bare helper spellings" do
-    parenthesized = """
-    spark 1
-    resource Example.Post do
-        domain(Example.Blog)
-        attributes do
-            uuid_primary_key :id
-            attribute :title, :string, allow_nil?: false, public?: true
-            timestamps()
-        end
-        actions do
-            read :list
-            create :publish do
-                accept [:title]
-            end
-        end
-    end
-    """
-
-    bare = """
+  test "zero-argument helpers compile alongside bare resource directives" do
+    source = """
     spark 1
     resource Example.Post do
         domain Example.Blog
         attributes do
             uuid_primary_key :id
-            attribute :title, :string, allow_nil?: false, public?: true
-            timestamps
-        end
-        actions do
-            read :list
-            create :publish do
-                accept [:title]
-            end
+            timestamps()
         end
     end
     """
 
-    assert SparkFile.compile!([{"native.spark", parenthesized}]) ==
-             SparkFile.compile!([{"bare.spark", bare}])
+    assert SparkFile.compile!([{"native.spark", source}]) =~ "timestamps()"
   end
 
   test "single-line section blocks compile every declaration in order" do
@@ -492,7 +466,7 @@ defmodule Ash.SparkFileTest do
     spark 1
     resource Example.Embedded do
         dsl do
-            storage(:embedded)
+            storage :embedded
         end
     end
     """

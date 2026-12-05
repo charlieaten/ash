@@ -887,6 +887,7 @@ defmodule Ash.SparkFile do
         end
 
       node ->
+        Parser.validate_bare_declaration!(node)
         {domain, _origin} = declaration = domain_declaration!(node)
 
         if Keyword.get(options, :domain, domain) != domain do
@@ -1272,6 +1273,7 @@ defmodule Ash.SparkFile do
   defp storage_options!(nil), do: []
 
   defp storage_options!(%Node{arguments: [storage], children: nil} = node) do
+    Parser.validate_bare_declaration!(node)
     storage = if match?({:symbol, _}, storage), do: elem(storage, 1), else: storage
 
     case Map.fetch(@storage, storage) do

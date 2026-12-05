@@ -2414,7 +2414,7 @@ defmodule Ash.SparkFile.Parser do
     "calculate" => 2
   }
 
-  @bare_call_positions %{
+  @helper_argument_positions %{
     "change" => 0,
     "validate" => 0,
     "prepare" => 0,
@@ -2458,8 +2458,8 @@ defmodule Ash.SparkFile.Parser do
             end
         end
 
-      @bare_call_positions[name] == arity ->
-        bare_call_or_value(tokens, file)
+      @helper_argument_positions[name] == arity ->
+        parenthesized_helper_value(tokens, file)
 
       true ->
         value(tokens, file)
@@ -2468,14 +2468,17 @@ defmodule Ash.SparkFile.Parser do
 
   defp declaration_value(tokens, file, _name, _arguments), do: value(tokens, file)
 
-  defp bare_call_or_value([{_, _}, {"{", _} | rest] = tokens, file) do
+  defp parenthesized_helper_value([{_, _}, {"{", _} | rest] = tokens, file) do
     if tuple_argument?(skip_lines(rest), file),
-      do: Expression.parse_bare_call(tokens, file) || value(tokens, file),
-      else: value(tokens, file)
+      do: Expression.require_call_parentheses!(tokens, file)
+
+    value(tokens, file)
   end
 
-  defp bare_call_or_value(tokens, file),
-    do: Expression.parse_bare_call(tokens, file) || value(tokens, file)
+  defp parenthesized_helper_value(tokens, file) do
+    Expression.require_call_parentheses!(tokens, file)
+    value(tokens, file)
+  end
 
   defp located_argument_value([{"[", opening} | rest], file, name, arguments)
        when (name == "use_options" and arguments == []) or

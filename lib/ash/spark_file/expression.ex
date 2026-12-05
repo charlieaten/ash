@@ -76,32 +76,22 @@ defmodule Ash.SparkFile.Expression do
 
   @bare_argument_boundaries ~w| ( ) ] } : ; , do end else -> => .. // not |
 
-  def parse_bare_call([{name, line} = callee | [{next, _} | _] = operands], file)
+  def require_call_parentheses!([{name, _} = callee | [{next, _} | _] = operands], file)
       when is_binary(name) and
              name not in ["true", "false", "nil", "do", "end", "else", "__MODULE__"] and
              next != :end_line and next not in @bare_argument_boundaries do
     if Identifier.path?(name) and Identifier.field?(List.last(String.split(name, "."))) and
          bare_argument_start?(callee, operands) do
-      {arguments, rest} = bare_arguments(operands, file, line, [])
-      {normalize_call(name, arguments), rest}
+      Parser.error!(file, callee, "write the '#{name}' helper call with parentheses")
     end
   end
 
-  def parse_bare_call(_tokens, _file), do: nil
+  def require_call_parentheses!(_tokens, _file), do: :ok
 
   defp bare_argument_start?(callee, [{"[", _} = opener | _]),
     do: not Parser.adjacent?(callee, opener)
 
   defp bare_argument_start?(_callee, [{token, _} | _]), do: not is_map_key(@operators, token)
-
-  defp bare_arguments(tokens, file, line, arguments) do
-    {value, rest} = argument(tokens, file, line)
-
-    case skip_lines(rest) do
-      [{",", _} | rest] -> bare_arguments(skip_lines(rest), file, line, [value | arguments])
-      _ -> {Enum.reverse([value | arguments]), rest}
-    end
-  end
 
   defp normalize_call(name, arguments) do
     name = String.normalize(name, :nfc)
@@ -1011,7 +1001,8 @@ defmodule Ash.SparkFile.Expression do
         parse_block!(body, file, position, name)
 
       _ ->
-        parse_bare_call(tokens, file) || {reference_value(name), rest}
+        require_call_parentheses!(tokens, file)
+        {reference_value(name), rest}
     end
   end
 
