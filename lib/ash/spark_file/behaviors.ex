@@ -42,7 +42,7 @@ defmodule Ash.SparkFile.Behaviors do
     do: :action_implementation
 
   def position(declaration, {:option, "where"}, _parent)
-      when declaration in ~w(change validate prepare),
+      when declaration in ~w(change validate prepare emit pipe_through),
       do: :validation
 
   def position("where", {:argument, 0}, :unknown_parent), do: :validation

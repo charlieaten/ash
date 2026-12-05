@@ -543,7 +543,8 @@ resource App.Next do end`;
   }
   expect(commentLike, ":create", "entity.name.function");
   expect(commentLike, ":active", "constant.other.symbol");
-  expect(commentLike, "actor", "variable.language");
+  expect(commentLike, "actor", "support.function", "meta.call");
+  expect(commentLike, "^", "keyword.operator");
   expect("    ranking { threshold 10 }", "ranking", "entity.name.section");
   expect("    use_options { extensions [MyApp.Search] }", "use_options", "keyword.control.section");
   const inlineUseOptions = "    use_options domain: App.Blog, primary_read_warning?: false";

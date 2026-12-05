@@ -7,6 +7,9 @@ defmodule Ash.SparkFile.BehaviorsTest do
 
   alias Ash.SparkFile
   alias Ash.SparkFile.{Completion, Diagnostics}
+  alias SparkExamples.RegisteredBehavior.Signals
+
+  import Ash.Signals.Test, only: [assert_emits_signal: 4, refute_emits_signal: 3]
 
   defmodule ActorIsAdmin do
     use Ash.Policy.SimpleCheck
@@ -107,6 +110,14 @@ defmodule Ash.SparkFile.BehaviorsTest do
 
   @source """
   spark 1
+  signals SparkExamples.RegisteredBehavior.Signals do
+    signals do
+      signal :published do
+        argument :title, :string, allow_nil?: false
+      end
+    end
+  end
+
   resource SparkExamples.RegisteredBehavior.Post do
     domain SparkExamples.RegisteredBehavior
     storage ets
@@ -116,6 +127,12 @@ defmodule Ash.SparkFile.BehaviorsTest do
       uuid_primary_key :id
       attribute :title, :string, public?: true, constraints: [trim?: false]
       attribute :tax_id, :string, public?: true
+    end
+
+    pipelines do
+      pipeline :normalize do
+        change normalize_title(:title)
+      end
     end
 
     actions do
@@ -146,6 +163,14 @@ defmodule Ash.SparkFile.BehaviorsTest do
         change normalize_title(:title), where: [valid_tax_id(:tax_id)]
       end
 
+      create :publish_with_pipeline do
+        accept [:title, :tax_id]
+        pipe_through :normalize, where: [valid_tax_id(:tax_id)]
+        emit SparkExamples.RegisteredBehavior.Signals, :published do
+          where [valid_tax_id(:tax_id)]
+        end
+      end
+
       create :publish_block do
         accept [:title, :tax_id]
         change normalize_title(:title) do
@@ -168,7 +193,7 @@ defmodule Ash.SparkFile.BehaviorsTest do
         authorize_if always()
       end
 
-      policy action([:read, :examples, :greet, :publish, :publish_inline, :publish_block]) do
+      policy action([:read, :examples, :greet, :publish, :publish_inline, :publish_block, :publish_with_pipeline]) do
         authorize_if actor_is_admin()
       end
     end
@@ -242,6 +267,24 @@ defmodule Ash.SparkFile.BehaviorsTest do
                  authorize?: true
                )
     end
+
+    assert {:ok, %{title: "Example"}} =
+             assert_emits_signal(Signals, :published, %{title: "Example"}, fn ->
+               Ash.create(resource, input,
+                 action: :publish_with_pipeline,
+                 actor: admin,
+                 authorize?: true
+               )
+             end)
+
+    assert {:ok, %{title: " Example "}} =
+             refute_emits_signal(Signals, :published, fn ->
+               Ash.create(resource, %{input | tax_id: "invalid"},
+                 action: :publish_with_pipeline,
+                 actor: admin,
+                 authorize?: true
+               )
+             end)
 
     assert {:error, %Ash.Error.Forbidden{}} =
              Ash.create(resource, input,
@@ -416,6 +459,18 @@ defmodule Ash.SparkFile.BehaviorsTest do
     refute "valid_tax_id" in preparation_labels
     refute "normalize_title" in preparation_labels
     assert ~s|"Example"| in Enum.map(options.(preparation <> "with_title("), & &1.label)
+
+    for start <- [
+          "pipe_through :normalize, where: [",
+          "emit SparkExamples.RegisteredBehavior.Signals, :published do\n        where ["
+        ] do
+      [left, _right] = String.split(@source, start, parts: 2)
+      prefix = left <> start
+
+      assert "valid_tax_id" in Enum.map(options.(prefix), & &1.label)
+      assert ":tax_id" in Enum.map(options.(prefix <> "valid_tax_id("), & &1.label)
+      refute "normalize_title" in Enum.map(options.(prefix), & &1.label)
+    end
 
     for {call, registered, builtin, value} <- [
           {~s|display_label("Post")|, "display_label", "expr", ~s|"Post"|},

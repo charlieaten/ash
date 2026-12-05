@@ -7,7 +7,9 @@ defmodule Ash.SparkFile.CommentLikeTest do
 
   alias SparkExamples.Accounts.User
   alias SparkExamples.Groups.{Bite, Group, Membership}
-  alias SparkExamples.Reviews.{Comment, CommentLike}
+  alias SparkExamples.Reviews.{Comment, CommentLike, Signals}
+
+  import Ash.Signals.Test, only: [assert_emits_signal: 4]
 
   @resources [User, Group, Membership, Bite, Comment, CommentLike]
 
@@ -100,6 +102,20 @@ defmodule Ash.SparkFile.CommentLikeTest do
 
     assert Ash.Resource.Info.primary_key(CommentLike) == [:user_id, :comment_id]
     assert {:error, %Ash.Error.Invalid{}} = like(ctx.private, ctx.active)
+  end
+
+  test "a successful like emits the same-name signal fields from its record", ctx do
+    comment_id = ctx.private.id
+
+    assert {:ok, %{comment_id: ^comment_id, inserted_at: recorded_at}} =
+             assert_emits_signal(
+               Signals,
+               :comment_liked,
+               %{comment_id: ^comment_id, inserted_at: emitted_at},
+               fn -> like(ctx.private, ctx.active) end
+             )
+
+    assert emitted_at == recorded_at
   end
 
   test "reads filter group likes and any signed-in actor can like a public comment", ctx do

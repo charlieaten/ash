@@ -1,5 +1,14 @@
 spark 1
 
+signals SparkExamples.Reviews.Signals do
+    signals do
+        signal :comment_liked do
+            argument :comment_id, :uuid, allow_nil?: false
+            argument :inserted_at, :utc_datetime_usec, allow_nil?: false
+        end
+    end
+end
+
 resource SparkExamples.Accounts.User do
     domain SparkExamples.Accounts
     mnesia do table :spark_comment_like_users end
