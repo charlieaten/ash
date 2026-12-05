@@ -433,6 +433,23 @@ defmodule Ash.SparkFile.Completion do
     |> Enum.reject(&(&1.label in used))
   end
 
+  defp path_items(root, [_ | _] = path, :options) do
+    node = List.last(path)
+
+    used =
+      MapSet.new(node.option_locations, fn
+        {{kind, name}, _, _, _} when kind in [:symbol, :string] -> name
+        {name, _, _, _} -> name
+      end)
+
+    root
+    |> containers(path)
+    |> Enum.flat_map(&container_items(&1, :options, node))
+    |> Enum.reject(fn item ->
+      match?(%{kind: 10, label: _}, item) and MapSet.member?(used, item.label)
+    end)
+  end
+
   defp path_items(root, path, mode) do
     root
     |> containers(path)

@@ -86,6 +86,11 @@ defmodule Ash.SparkFile do
           allow_nil? false
       end
 
+  Action and calculation arguments use the same declaration layout. For example,
+  `argument :limit, :integer, default: 10` adds a default. Options can also
+  go inside an `argument :limit, :integer do` block. Read the value using
+  `^arg(:limit)` in an Ash expression.
+
   Relationships use the same layout. For example, write
   `belongs_to :author, MyApp.User, allow_nil?: false` or put the options
   inside a `belongs_to :author, MyApp.User do` block.

@@ -651,7 +651,8 @@ defmodule Ash.SparkFile.DeclarationsTest do
 
       actions do
         read(:search, [public?: true]) do
-          argument(:topic, :string, [allow_nil?: false]) do
+          argument :topic, :string do
+            allow_nil? false
             description "Search topic"
           end
         end

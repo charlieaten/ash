@@ -476,6 +476,37 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "action and calculation arguments follow the same declaration syntax" do
+    prefix = """
+    spark 1
+    resource SparkDiagnostics.ArgumentStyle do
+      storage embedded
+    """
+
+    for owner <- [
+          "  actions do\n    create :create do\n",
+          "  calculations do\n    calculate :label, :string, expr(arg(:label)) do\n"
+        ],
+        {entry, marker, message} <- [
+          {"argument(:label, :string)", "(", "write argument declarations without parentheses"},
+          {"argument :label :string", ":string", "separate argument arguments with commas"},
+          {"argument :label, :string, [allow_nil?: false]", "[",
+           "write argument options as comma-separated keywords"},
+          {"argument :label, :string, allow_nil?: false do end", "do",
+           "put argument options inside the 'do' block"},
+          {"argument :label, :string do allow_nil?(false) end", "(",
+           "write the 'allow_nil?' option without parentheses"}
+        ] do
+      line = "      " <> entry
+      {column, size} = :binary.match(line, marker)
+      end_column = column + size
+      source = prefix <> owner <> line <> "\n    end\n  end\nend\n"
+
+      assert [%{line: 6, column: ^column, end_column: ^end_column, message: ^message}] =
+               Diagnostics.check([{"argument_style.spark", source}])
+    end
+  end
+
   test "unknown inline options on sections retain the key ranges" do
     source = """
     spark 1

@@ -325,7 +325,7 @@ defmodule Ash.SparkFile.LiteralTest do
           default {Decimal.new("1.23")}
         end
         attribute :empty, :term do
-          default({})
+          default ()
         end
       end
     end

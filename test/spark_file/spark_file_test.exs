@@ -21,6 +21,27 @@ defmodule Ash.SparkFileTest do
     use Spark.Dsl.Extension, sections: [@search, @search_results]
   end
 
+  defmodule ExampleEntry do
+    defstruct [:name, :type, :description, :allow_nil?, :public?, __spark_metadata__: nil]
+  end
+
+  defmodule ExampleExtension do
+    @example %Spark.Dsl.Entity{
+      name: :example,
+      target: ExampleEntry,
+      args: [:name, :type],
+      schema: [
+        name: [type: :atom, required: true],
+        type: [type: :atom, required: true],
+        description: [type: :string],
+        allow_nil?: [type: :boolean],
+        public?: [type: :boolean]
+      ]
+    }
+
+    use Spark.Dsl.Extension, sections: [%Spark.Dsl.Section{name: :examples, entities: [@example]}]
+  end
+
   @post """
   spark 1
 
@@ -151,7 +172,7 @@ defmodule Ash.SparkFileTest do
                 description "The title"
             end
             attribute :metadata, :term do
-                default([do: (item, :other)])
+                default [do: (item, :other)]
             end
         )])
         actions do
@@ -185,22 +206,21 @@ defmodule Ash.SparkFileTest do
     spark 1
     resource SparkExamples.ExplicitDo.Ordered do
       storage embedded
+      use_options extensions: [Ash.SparkFileTest.ExampleExtension]
       attributes do
         attribute :metadata, :term do
-          default(["do": :literal, other: 42])
+          default ["do": :literal, other: 42]
         end
       end
-      actions do
-        create :create do
-            argument(:parenthesized_list, :string, [do: (description("Grouped"); allow_nil?(false)), public?: true])
-            argument(:parenthesized, :string, do: (description("Grouped"); allow_nil?(false)), public?: true)
-            argument :bare_list, :string, [do: (description("Grouped"); allow_nil?(false)), public?: true]
-            argument :bare, :string, do: (description("Grouped"); allow_nil?(false)), public?: true
-            argument(:single, :string, [do: description("Single"), public?: true])
-            argument(:quoted_list, :string, ["do": (description("Grouped"); allow_nil?(false)), public?: true])
-            argument(:quoted_inline, :string, 'do': (description("Grouped"); allow_nil?(false)), public?: true)
-            argument :quoted_bare, :string, "do": (description("Grouped"); allow_nil?(false)), public?: true
-        end
+      examples do
+        example(:parenthesized_list, :string, [do: (description("Grouped"); allow_nil?(false)), public?: true])
+        example(:parenthesized, :string, do: (description("Grouped"); allow_nil?(false)), public?: true)
+        example :bare_list, :string, [do: (description("Grouped"); allow_nil?(false)), public?: true]
+        example :bare, :string, do: (description("Grouped"); allow_nil?(false)), public?: true
+        example(:single, :string, [do: description("Single"), public?: true])
+        example(:quoted_list, :string, ["do": (description("Grouped"); allow_nil?(false)), public?: true])
+        example(:quoted_inline, :string, 'do': (description("Grouped"); allow_nil?(false)), public?: true)
+        example :quoted_bare, :string, "do": (description("Grouped"); allow_nil?(false)), public?: true
       end
     end
     """
@@ -216,7 +236,7 @@ defmodule Ash.SparkFileTest do
 
     resource = SparkExamples.ExplicitDo.Ordered
 
-    arguments = Ash.Resource.Info.action(resource, :create).arguments
+    examples = Spark.Dsl.Extension.get_entities(resource, [:examples])
 
     for name <- [
           :parenthesized_list,
@@ -228,10 +248,10 @@ defmodule Ash.SparkFileTest do
           :quoted_bare
         ] do
       assert %{description: "Grouped", allow_nil?: false, public?: true} =
-               Enum.find(arguments, &(&1.name == name))
+               Enum.find(examples, &(&1.name == name))
     end
 
-    assert %{description: "Single", public?: true} = Enum.find(arguments, &(&1.name == :single))
+    assert %{description: "Single", public?: true} = Enum.find(examples, &(&1.name == :single))
 
     assert Ash.Resource.Info.attribute(resource, :metadata).default == [do: :literal, other: 42]
   end

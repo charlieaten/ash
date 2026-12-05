@@ -223,38 +223,42 @@ defmodule Ash.SparkFile.CompletionTest do
     assert Enum.any?(items, &(&1.label == "Example.State"))
   end
 
-  test "completes keys and values in explicit entity keyword lists" do
-    resource = "spark 1\nresource Example.Post do\n"
-    arguments = resource <> "  actions do\n    create :create do\n      "
-    actions = resource <> "  actions do\n    "
+  test "completes canonical argument options inline and inside a block" do
+    action = "spark 1\nresource Example.Post do\n  actions do\n    create :create do\n      "
 
-    for prefix <- ["argument(:title, :string, [", "argument :title, :string, ["] do
-      items = Completion.items(arguments <> prefix)
+    calculation =
+      "spark 1\nresource Example.Post do\n  calculations do\n    calculate :title, :string, expr(arg(:prefix)) do\n      "
+
+    for owner <- [action, calculation] do
+      inline = owner <> "argument :prefix, :string, "
+      items = Completion.items(inline)
       assert %{insertText: "allow_nil?: "} = Enum.find(items, &(&1.label == "allow_nil?"))
-      assert "public?" in Enum.map(items, & &1.label)
+      assert "allow_nil?" not in labels(inline <> "allow_nil?: true, ")
+      assert ["false", "true"] == labels(inline <> "allow_nil?: ")
+      assert "allow_nil?" in labels(owner <> "argument :prefix, :string do\n        ")
     end
+  end
 
-    used = labels(arguments <> "argument(:title, :string, [public?: true, ")
-    assert "allow_nil?" in used
-    assert "public?" not in used
+  test "completes keys and values in explicit entity keyword lists" do
+    actions = "spark 1\nresource Example.Post do\n  actions do\n    "
 
     assert "description" in labels(actions <> "action(:greet, [")
     assert "returns" in labels(actions <> "action(:greet, [")
     assert "string" in labels(actions <> "action(:greet, [returns: ")
-    assert ["false", "true"] == labels(arguments <> ~s|argument(:title, :string, ["public?": |)
+    assert ["false", "true"] == labels(actions <> ~s|action(:greet, ["public?": |)
   end
 
   test "completes keyword options after an inline do body" do
-    arguments = "spark 1\nresource Example.Post do\n  actions do\n    create :create do\n      "
+    actions = "spark 1\nresource Example.Post do\n  actions do\n    "
 
     for prefix <- [
-          ~s|argument(:title, :string, do: (description "Title"), |,
-          ~s|argument(:title, :string, [do: (description "Title"), |,
-          ~s|argument(:title, :string, ["do": (description "Title"), |,
-          ~s|argument :title, :string, do: (description "Title"), |
+          ~s|action(:greet, :string, do: (description "Title"), |,
+          ~s|action(:greet, :string, [do: (description "Title"), |,
+          ~s|action(:greet, :string, ["do": (description "Title"), |,
+          ~s|action :greet, :string, do: (description "Title"), |
         ] do
-      assert "public?" in labels(arguments <> prefix)
-      assert ["false", "true"] == labels(arguments <> prefix <> "public?: ")
+      assert "public?" in labels(actions <> prefix)
+      assert ["false", "true"] == labels(actions <> prefix <> "public?: ")
     end
   end
 
@@ -1733,7 +1737,7 @@ defmodule Ash.SparkFile.CompletionTest do
           actions do
             defaults [:read]
             read :visible do
-              argument(:listed, :boolean, ["allow_nil?": false])
+              argument :listed, :boolean, "allow_nil?": false
               argument :"display-label", :string
               argument :internal, :boolean, public?: false
             end

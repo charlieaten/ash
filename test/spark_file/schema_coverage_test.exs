@@ -384,6 +384,8 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
     assert Enum.map(body, &shape/1) == Enum.map(declarations, &expected/1)
   end
 
+  defp expected({:bare, declaration}), do: expected(declaration)
+
   defp expected({:section, name, options, children}),
     do: {name, [], options ++ Enum.map(children, &expected/1)}
 
@@ -419,7 +421,11 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
   defp arguments(entity, :all), do: entity.args
   defp arguments(entity, :required), do: Enum.filter(entity.args, &is_atom/1)
 
-  @bare_entity_names [:attribute, :belongs_to, :has_one, :has_many, :many_to_many]
+  defp bare_entity?(%{name: :argument, target: target}),
+    do: target in [Ash.Resource.Actions.Argument, Ash.Resource.Calculation.Argument]
+
+  defp bare_entity?(%{name: name}),
+    do: name in [:attribute, :belongs_to, :has_one, :has_many, :many_to_many]
 
   defp entity(entity, form, argument_form) do
     args = Enum.map(arguments(entity, argument_form), &:"sample_#{argument_name(&1)}")
@@ -430,8 +436,10 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
         Enum.map(items, &entity(&1, form, argument_form))
       end)
 
+    bare? = bare_entity?(entity)
+
     form =
-      if entity.name in @bare_entity_names and (form == :mixed or nested != []),
+      if bare? and (form == :mixed or nested != []),
         do: :block,
         else: form
 
@@ -444,8 +452,9 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
 
     inline_options = Keyword.new(inline, fn {key, _} -> {key, :sample} end)
     children = options(block) ++ nested
-    children = if entity.name in @bare_entity_names and children == [], do: nil, else: children
-    {entity.name, append_options(args, inline_options), children}
+    children = if bare? and children == [], do: nil, else: children
+    declaration = {entity.name, append_options(args, inline_options), children}
+    if bare?, do: {:bare, declaration}, else: declaration
   end
 
   defp entity_option_schema(entity),
@@ -473,12 +482,12 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
     render_node({name, args, children}, form)
   end
 
-  defp render_node({name, args, children}, form) when name in @bare_entity_names do
+  defp render_node({:bare, {name, args, children}}, {options_form, _, blocks}) do
     header = "#{name} " <> Enum.map_join(args, ", ", &render_argument/1)
 
     case children do
       nil -> header
-      children -> "#{header} do\n#{render(children, form)}\nend"
+      children -> "#{header} do\n#{render(children, {options_form, :bare, blocks})}\nend"
     end
   end
 

@@ -194,6 +194,8 @@ defmodule Ash.SparkFile.Declarations do
   end
 
   @bare_entities [
+    {:argument, Ash.Resource.Actions.Argument},
+    {:argument, Ash.Resource.Calculation.Argument},
     {:attribute, Ash.Resource.Attribute},
     {:belongs_to, Ash.Resource.Relationships.BelongsTo},
     {:has_one, Ash.Resource.Relationships.HasOne},
@@ -242,7 +244,15 @@ defmodule Ash.SparkFile.Declarations do
         Parser.error!(node.file, node.block_opener, "put #{name} options inside the 'do' block")
 
       true ->
-        :ok
+        Enum.each(node.children || [], fn option ->
+          if option.call_opener && schema_member?(entity.schema, option.name) do
+            Parser.error!(
+              option.file,
+              option.call_opener,
+              "write the '#{option.name}' option without parentheses"
+            )
+          end
+        end)
     end
   end
 
