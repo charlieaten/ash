@@ -181,16 +181,32 @@ defmodule Ash.SparkFile.BehaviorsTest do
     end
   end
 
-  test "conditions resolve validations and report unknown or invalid calls" do
-    for {from, to, message} <- [
-          {"where: [valid_tax_id(:tax_id)]", "where: [actor_is_admin()]",
+  test "conditions highlight the offending call name in nested or repeated validations" do
+    for {from, to, call, message} <- [
+          {"where: [valid_tax_id(:tax_id)]",
+           ~s|where: [attribute_equals(:title, "🍕"), actor_is_admin()]|, "actor_is_admin",
            "unknown validation 'actor_is_admin'"},
-          {"all([valid_tax_id(:tax_id)])", "all([valid_tax_id(:title)])",
-           "invalid validation 'valid_tax_id'"}
+          {"all([valid_tax_id(:tax_id)])",
+           "all([valid_tax_id(:tax_id), any([negate(valid_tax_id(:title))])])", "valid_tax_id",
+           "invalid validation 'valid_tax_id'"},
+          {"all([valid_tax_id(:tax_id)])",
+           "all([\n        valid_tax_id(:tax_id),\n        valid_tax_id(:title)\n      ])",
+           "valid_tax_id", "invalid validation 'valid_tax_id'"}
         ] do
       source = String.replace(@source, from, to, global: false)
+      offending_call = if call == "valid_tax_id", do: call <> "(:title)", else: call <> "()"
 
-      assert [%{message: actual}] =
+      {text, line} =
+        source
+        |> String.split("\n")
+        |> Enum.with_index(1)
+        |> Enum.find(fn {text, _} -> String.contains?(text, offending_call) end)
+
+      [before_call, _] = String.split(text, offending_call, parts: 2)
+      column = div(byte_size(:unicode.characters_to_binary(before_call, :utf8, :utf16)), 2)
+      end_column = column + String.length(call)
+
+      assert [%{line: ^line, column: ^column, end_column: ^end_column, message: actual}] =
                Diagnostics.check([{"registered.spark", source}], behaviors: @behaviors)
 
       assert actual =~ message

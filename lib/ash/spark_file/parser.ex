@@ -31,6 +31,7 @@ defmodule Ash.SparkFile.Parser do
       inline_call?: false,
       completion_aliases: %{},
       argument_tokens: [],
+      behavior_call_tokens: %{},
       option_locations: [],
       constraint_locations: [],
       trailing_keyword_locations: []
@@ -1904,6 +1905,7 @@ defmodule Ash.SparkFile.Parser do
       unseparated_argument: unseparated_argument,
       argument_tokens:
         Enum.map(located_arguments, fn {_, token, position} -> {token, position} end),
+      behavior_call_tokens: behavior_call_tokens(name, located_arguments, tokens),
       option_locations: option_locations(located_arguments),
       constraint_locations: constraint_locations(name, located_arguments, tokens, file),
       trailing_keyword_locations: trailing_keyword_locations
@@ -2004,6 +2006,89 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp at_position(tokens, position), do: Enum.drop_while(tokens, &(elem(&1, 1) != position))
+
+  # Record call tokens separately so alias expansion and expression normalization
+  # can keep using the value AST without carrying source metadata.
+  defp behavior_call_tokens(name, arguments, tokens) do
+    arguments
+    |> Enum.with_index()
+    |> Enum.reduce(%{}, fn
+      {{{:option, key, value}, _, position}, index}, locations ->
+        if Behaviors.position(name, {:option, key}) do
+          case at_position(tokens, position) do
+            [_, {":", _} | rest] -> behavior_call_tokens(value, rest, [index], locations)
+            _ -> locations
+          end
+        else
+          locations
+        end
+
+      {{value, _, position}, index}, locations ->
+        if Behaviors.position(name, {:argument, index}) || (name == "where" && index == 0) do
+          behavior_call_tokens(value, at_position(tokens, position), [index], locations)
+        else
+          locations
+        end
+    end)
+  end
+
+  defp behavior_call_tokens(value, tokens, path, locations) do
+    case {value, skip_lines(tokens)} do
+      {value, [{"(", _} | rest]} ->
+        behavior_call_tokens(value, rest, path, locations)
+
+      {{:call, _, arguments}, [{name, _} = token | rest]} when is_binary(name) ->
+        if Regex.match?(@word, name) do
+          locations = Map.put(locations, path, token)
+
+          case {arguments, skip_lines(rest)} do
+            {[argument], [{"(", _} | argument_tokens]} ->
+              behavior_call_tokens(argument, argument_tokens, [0 | path], locations)
+
+            {[argument], argument_tokens} ->
+              behavior_call_tokens(argument, argument_tokens, [0 | path], locations)
+
+            _ ->
+              locations
+          end
+        else
+          locations
+        end
+
+      {{:list, entries}, [{"[", _} | rest]} ->
+        behavior_list_call_tokens(entries, rest, path, locations)
+
+      {entries, [{"[", _} | rest]} when is_list(entries) ->
+        behavior_list_call_tokens(entries, rest, path, locations)
+
+      _ ->
+        locations
+    end
+  end
+
+  defp behavior_list_call_tokens(entries, tokens, path, locations) do
+    {locations, _tokens} =
+      entries
+      |> Enum.with_index()
+      |> Enum.reduce({locations, tokens}, fn {entry, index}, {locations, tokens} ->
+        {behavior_call_tokens(entry, tokens, [index | path], locations),
+         next_list_entry(tokens, [])}
+      end)
+
+    locations
+  end
+
+  @value_closers %{"(" => ")", "[" => "]", "{" => "}", "<<" => ">>"}
+
+  defp next_list_entry([{",", _} | rest], []), do: rest
+  defp next_list_entry([{"]", _} | _], []), do: []
+  defp next_list_entry([{close, _} | rest], [close | stack]), do: next_list_entry(rest, stack)
+
+  defp next_list_entry([{open, _} | rest], stack) when is_map_key(@value_closers, open),
+    do: next_list_entry(rest, [@value_closers[open] | stack])
+
+  defp next_list_entry([_ | rest], stack), do: next_list_entry(rest, stack)
+  defp next_list_entry([], _stack), do: []
 
   defp expand_keyword_options(arguments, children) do
     case List.pop_at(arguments, -1) do
