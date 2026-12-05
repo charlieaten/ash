@@ -1070,7 +1070,7 @@
     },
     "query-call": {
       "name": "meta.call.ash-spark",
-      "begin": "(?<![.\\w:])(Ash\\.Query\\.(?:new|build|for_read))[ \\t]*(\\()",
+      "begin": "(?<![.\\w:])(Ash\\.Query\\.(?:new|build|for_read|filter|sort|default_sort|distinct_sort|limit|offset|load|select))[ \\t]*(\\()",
       "end": "\\)",
       "beginCaptures": {
         "1": { "name": "support.function.ash-spark" },

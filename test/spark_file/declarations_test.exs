@@ -138,8 +138,10 @@ defmodule Ash.SparkFile.DeclarationsTest do
             comments:
               SparkExamples.ReadQuery.Comment
               |> Ash.Query.new(domain: SparkExamples.ReadQuery)
+              |> Ash.Query.filter(title != "Hidden comment")
               |> Ash.Query.for_read(:visible, %{listed: true}, authorize?: false, load: [:title])
-              |> Ash.Query.build(sort: [title: :asc])
+              |> Ash.Query.filter(listed?: true)
+              |> Ash.Query.sort(title: :asc)
           ]
       end
     end
@@ -166,10 +168,15 @@ defmodule Ash.SparkFile.DeclarationsTest do
           load: [
             details: Ash.Query.build(
               SparkExamples.ReadQuery.Detail
-              |> Ash.Query.new(),
+              |> Ash.Query.new()
+              |> Ash.Query.filter(title != "Hidden detail")
+              |> Ash.Query.sort(title: :asc)
+              |> Ash.Query.offset(1)
+              |> Ash.Query.limit(1)
+              |> Ash.Query.load([:title])
+              |> Ash.Query.select([:title]),
               SparkExamples.ReadQuery.Details,
-              filter: expr(title != "Hidden detail"),
-              load: [:title]
+              []
             )
           ]
       end
@@ -263,7 +270,9 @@ defmodule Ash.SparkFile.DeclarationsTest do
     post = Ash.create!(posts, %{name: "Sample"})
     shown = Ash.create!(comments, %{title: "Shown", listed?: true, post_id: post.id})
     Ash.create!(comments, %{title: "Hidden", listed?: false, post_id: post.id})
+    Ash.create!(comments, %{title: "Hidden comment", listed?: true, post_id: post.id})
     Ash.create!(details, %{title: "Extra context", comment_id: shown.id})
+    Ash.create!(details, %{title: "Drop first", comment_id: shown.id})
     Ash.create!(details, %{title: "Hidden detail", comment_id: shown.id})
 
     assert {:error, %Ash.Error.Invalid{}} =
@@ -275,7 +284,7 @@ defmodule Ash.SparkFile.DeclarationsTest do
              Ash.get!(comments, shown.id, load: [:detail_titles])
 
     domain = Ash.Resource.Info.domain(posts)
-    assert length(domain.list_comments!()) == 2
+    assert length(domain.list_comments!()) == 3
   end
 
   test "an unsupported query pipeline stage reports its Spark source" do
@@ -301,7 +310,7 @@ defmodule Ash.SparkFile.DeclarationsTest do
              }
            ] = Ash.SparkFile.Diagnostics.check([{"unsupported_stage.spark", source}])
 
-    assert message =~ "expected Ash.Query.new(...)"
+    assert message =~ "expected a supported Ash.Query call"
   end
 
   test "a compile-time read query reports a resource dependency cycle" do

@@ -601,6 +601,22 @@ defmodule Ash.SparkFile.Parser do
       end
   end
 
+  defp expression_completion({:call, name, [source | arguments]})
+       when name in [
+              "Ash.Query.filter",
+              "Ash.Query.sort",
+              "Ash.Query.default_sort",
+              "Ash.Query.distinct_sort"
+            ] do
+    expression_completion(source) ||
+      with {:module, _} = target <- query_target(source),
+           cursor when is_list(cursor) <- query_modifier_cursor(name, arguments) do
+        [{:enter, target} | cursor]
+      else
+        _ -> nil
+      end
+  end
+
   defp expression_completion({:call, "arg", [_]} = call), do: field_cursor(call)
 
   defp expression_completion({:call, "Ash.Sort.expr_sort", [expression | type]}) do
@@ -627,11 +643,27 @@ defmodule Ash.SparkFile.Parser do
 
   defp expression_completion(_), do: nil
 
-  defp query_target({:call, name, [source | _]})
-       when name in ["Ash.Query.new", "Ash.Query.for_read", "Ash.Query.build"],
-       do: query_target(source)
+  defp query_target({:call, name, [source | _]}) do
+    if Expression.query_stage?(name), do: query_target(source)
+  end
 
   defp query_target(source), do: expression_target(source)
+
+  defp query_modifier_cursor("Ash.Query.filter", [{:option, _, _} | _] = filters),
+    do: build_query_option_cursor({:option, "filter", filters})
+
+  defp query_modifier_cursor("Ash.Query.filter", [filter]),
+    do: build_query_option_cursor({:option, "filter", filter}) || field_cursor(filter)
+
+  defp query_modifier_cursor("Ash.Query.filter", _), do: nil
+
+  defp query_modifier_cursor(_sort, [{:option, _, _} | _] = arguments),
+    do: sort_completion_segments(arguments)
+
+  defp query_modifier_cursor(_sort, [sort | _]),
+    do: sort_completion_segments(sort) || expression_completion(sort)
+
+  defp query_modifier_cursor(_sort, []), do: nil
 
   defp named_read_cursor([action | arguments]) do
     if aggregate_placeholder?(action) do
@@ -1766,7 +1798,7 @@ defmodule Ash.SparkFile.Parser do
             error!(
               file,
               pipe,
-              "expected Ash.Query.new(...), Ash.Query.for_read(...), or Ash.Query.build(...) after '|>'"
+              "expected a supported Ash.Query call after '|>'"
             )
         end
 

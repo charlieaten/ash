@@ -1439,6 +1439,17 @@ defmodule Ash.SparkFile.CompletionTest do
       assert ":asc" in labels.(form <> "sort: [body: ")
     end
 
+    query = "Example.Comment |> Ash.Query.new() |> Ash.Query.limit(10)"
+
+    for stage <- ["filter(", "filter([", "sort([", "default_sort([", "distinct_sort(["] do
+      suggestions = labels.(query <> " |> Ash.Query." <> stage)
+      assert "body" in suggestions, inspect({stage, suggestions})
+      refute "title" in suggestions
+    end
+
+    assert labels.(query <> " |> Ash.Query.filter(author.") == ["name"]
+    assert ":asc" in labels.(query <> " |> Ash.Query.sort(body: ")
+
     assert "body" in labels.(~s|Ash.Query.build(Example.Comment, ["filter": expr(|)
     assert labels.("Ash.Query.build(Example.Comment, filter: expr(author.") == ["name"]
     assert labels.("Ash.Query.build(Example.Comment, sort: [author.") == ["name"]

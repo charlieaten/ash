@@ -58,7 +58,7 @@ contexts:
       scope: support.function.ash-spark
     - match: '\b(?:arg|actor|context|implementation|expr|calc|call|where|or_where|exists|parent|atomic_ref|upsert_conflict)(?=[ \t]*\()'
       scope: support.function.ash-spark
-    - match: '(?<![.:\w])(?:Ash\.Query\.(?:new|build|for_read)|Ash\.Sort\.expr_sort)(?=[ \t]*\()'
+    - match: '(?<![.:\w])(?:Ash\.Query\.(?:new|build|for_read|filter|sort|default_sort|distinct_sort|limit|offset|load|select)|Ash\.Sort\.expr_sort)(?=[ \t]*\()'
       scope: support.function.ash-spark
     - match: '\b[A-Z][A-Za-z0-9_]*(?:\.[A-Z][A-Za-z0-9_]*)*\b|\b__MODULE__\b'
       scope: entity.name.type.ash-spark

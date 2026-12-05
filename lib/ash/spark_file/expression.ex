@@ -42,9 +42,26 @@ defmodule Ash.SparkFile.Expression do
   }
 
   @ash_macros ~w(expr calc where or_where)
-  @query_stages ~w(Ash.Query.new Ash.Query.for_read Ash.Query.build)
+  @query_calls %{
+    "new" => {:new, 1..2, "resource_or_query, optional_options"},
+    "build" => {:build, 2..3, "resource_or_query, optional_domain, options"},
+    "for_read" =>
+      {:for_read, 2..4, "resource_or_query, action, optional_inputs, optional_options"},
+    "filter" => {:filter, 2..2, "resource_or_query, filter"},
+    "sort" => {:sort, 2..3, "resource_or_query, sort, optional_options"},
+    "default_sort" => {:default_sort, 2..3, "resource_or_query, sort, optional_options"},
+    "distinct_sort" => {:distinct_sort, 2..3, "resource_or_query, sort, optional_options"},
+    "limit" => {:limit, 2..2, "resource_or_query, limit"},
+    "offset" => {:offset, 2..2, "resource_or_query, offset"},
+    "load" => {:load, 2..3, "resource_or_query, loads, optional_options"},
+    "select" => {:select, 2..3, "resource_or_query, fields, optional_options"}
+  }
+  @query_stages Enum.map(Map.keys(@query_calls), &("Ash.Query." <> &1))
+  @query_functions Enum.map(Map.values(@query_calls), &elem(&1, 0))
 
   def query_stage?(name), do: name in @query_stages
+  def query_function?(name), do: name in @query_functions
+  def query_call(name), do: Map.fetch(@query_calls, name)
 
   defp call_name("Ash.Expr." <> name)
        when name in @ash_macros or is_map_key(@template_calls, name),

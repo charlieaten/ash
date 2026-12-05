@@ -468,6 +468,12 @@ resource App.Next do end`;
     "Ash.Query.new", "support.function", "meta.call");
   expect("load [comments: Ash.Query.for_read(Ash.Query.new(Example.Comment), :read)]",
     "Ash.Query.for_read", "support.function", "meta.call");
+  for (const stage of ["filter", "sort", "default_sort", "distinct_sort", "limit",
+    "offset", "load", "select"]) {
+    const name = `Ash.Query.${stage}`;
+    expect(`load [comments: Example.Comment |> ${name}(:title)]`,
+      name, "support.function", "meta.call");
+  }
   expect("execution do timeout :timer.seconds(30) end", ":timer.seconds", "support.function.type");
   expect("default :timer.seconds", ":timer.seconds", "constant.other.symbol");
   expect("attribute due, date, allow_nil?:false", "false", "constant.language");

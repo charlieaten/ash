@@ -1059,6 +1059,32 @@ defmodule Ash.SparkFile.Declarations do
   defp value!({:call, "Ash.Sort.expr_sort", _}, node, _bindings),
     do: error!(node, "expected Ash.Sort.expr_sort(expression, optional_type)")
 
+  defp value!({:call, "Ash.Query.filter", [source | filters]}, node, bindings) do
+    query = call_arg!(source, node, bindings)
+
+    case filters do
+      [filter] when elem(filter, 0) in [:map, :list] ->
+        query_filter_value(query, filter, node, bindings)
+
+      [{:call, "expr", _} = filter] ->
+        query_filter_value(query, filter, node, bindings)
+
+      [expression] when not is_tuple(expression) or elem(expression, 0) != :option ->
+        filter = Expression.emit(expression, node, bindings)
+
+        {:__block__, [],
+         [
+           {:require, [], [Ash.Query]},
+           declaration_call!("Ash.Query.filter", [query, filter], node)
+         ]}
+
+      _ ->
+        if filters != [] and Enum.all?(filters, &match?({:option, _, _}, &1)),
+          do: query_filter_value(query, filters, node, bindings),
+          else: error!(node, "expected Ash.Query.filter(resource_or_query, filter)")
+    end
+  end
+
   defp value!({:call, name, args}, node, bindings) do
     {positional, options} =
       Enum.split_while(args, fn value -> !match?({:option, _, _}, value) end)
@@ -1104,21 +1130,25 @@ defmodule Ash.SparkFile.Declarations do
   defp value!("__MODULE__", _node, _bindings), do: {:__MODULE__, [], nil}
   defp value!(name, node, _bindings), do: identifier!(node, name)
 
-  @query_calls %{
-    "new" => {:new, 1..2, "resource_or_query, optional_options"},
-    "build" => {:build, 2..3, "resource_or_query, optional_domain, options"},
-    "for_read" =>
-      {:for_read, 2..4, "resource_or_query, action, optional_inputs, optional_options"}
-  }
+  defp query_filter_value(query, value, node, bindings) do
+    declaration_call!(
+      "Ash.Query.build",
+      [query, [filter: call_arg!(value, node, bindings)]],
+      node
+    )
+  end
 
-  defp declaration_call!("Ash.Query." <> name, arguments, node)
-       when is_map_key(@query_calls, name) do
-    {function, arities, signature} = Map.fetch!(@query_calls, name)
+  defp declaration_call!("Ash.Query." <> name = qualified, arguments, node) do
+    case Expression.query_call(name) do
+      {:ok, {function, arities, signature}} ->
+        if length(arguments) not in arities,
+          do: error!(node, "expected Ash.Query.#{name}(#{signature})")
 
-    if length(arguments) not in arities,
-      do: error!(node, "expected Ash.Query.#{name}(#{signature})")
+        {{:., [], [Ash.Query, function]}, [], arguments}
 
-    {{:., [], [Ash.Query, function]}, [], arguments}
+      :error ->
+        call(identifier!(node, qualified), arguments)
+    end
   end
 
   defp declaration_call!(name, arguments, node), do: call(identifier!(node, name), arguments)
