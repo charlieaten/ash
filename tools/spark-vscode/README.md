@@ -129,6 +129,21 @@ identities do
 end
 ```
 
+Action steps and policy declarations also use bare syntax. Their checks,
+changes, validations, and preparations can call helpers with parentheses.
+
+```spark
+create :publish do
+  validate present(:title), where: [changing(:title)]
+  change relate_actor(:author)
+end
+
+policy action_type(:read) do
+  forbid_unless actor_present()
+  authorize_if relates_to_actor_via(:author)
+end
+```
+
 Resource aggregates use the same style. Use an atom for a single relationship
 or a list for a path. Each join filter specifies its own path and expression.
 

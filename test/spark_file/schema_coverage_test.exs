@@ -440,6 +440,18 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
   defp bare_entity?(%{target: Ash.Resource.Aggregate}), do: true
   defp bare_entity?(%{target: Ash.Resource.Aggregate.JoinFilter}), do: true
 
+  defp bare_entity?(%{target: target})
+       when target in [
+              Ash.Policy.Check,
+              Ash.Policy.FieldPolicy,
+              Ash.Policy.Policy,
+              Ash.Policy.PolicyGroup,
+              Ash.Resource.Change,
+              Ash.Resource.Preparation,
+              Ash.Resource.Validation
+            ],
+       do: true
+
   defp bare_entity?(%{name: name}),
     do: name in [:attribute, :belongs_to, :has_one, :has_many, :many_to_many]
 

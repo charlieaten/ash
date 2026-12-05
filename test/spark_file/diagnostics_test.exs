@@ -602,6 +602,39 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "policy and action entries use bare declarations around parenthesized helpers" do
+    prefix = "spark 1\nresource SparkDiagnostics.PolicyStyle do\n  storage embedded\n"
+
+    for {scope, entry, marker, message} <- [
+          {"policies", "policy(action_type(:read)) do authorize_if always() end", "(",
+           "write policy declarations without parentheses"},
+          {"policies", "policy do authorize_if(always()) end", "(",
+           "write authorize_if declarations without parentheses"},
+          {"policies", "policy action_type(:read) do description(\"Readers\") end", "(\"Readers",
+           "write the 'description' option without parentheses"},
+          {"field_policies", "field_policy(:title) do forbid_if always() end", "(",
+           "write field_policy declarations without parentheses"},
+          {"actions do\n    create :post", "validate(present(:title))", "(",
+           "write validate declarations without parentheses"},
+          {"actions do\n    create :post", "change(relate_actor(:author))", "(",
+           "write change declarations without parentheses"},
+          {"actions do\n    read :search", "prepare(build(sort: [:title]))", "(",
+           "write prepare declarations without parentheses"}
+        ] do
+      nested? = String.contains?(scope, "\n")
+      indent = if nested?, do: "      ", else: "    "
+      line = indent <> entry
+      {column, _} = :binary.match(line, marker)
+      end_column = column + 1
+      line_number = if nested?, do: 6, else: 5
+      footer = if nested?, do: "\n    end\n  end\nend\n", else: "\n  end\nend\n"
+      source = prefix <> "  " <> scope <> " do\n" <> line <> footer
+
+      assert [%{line: ^line_number, column: ^column, end_column: ^end_column, message: ^message}] =
+               Diagnostics.check([{"policy_style.spark", source}])
+    end
+  end
+
   test "unknown inline options on sections retain the key ranges" do
     source = """
     spark 1

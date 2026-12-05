@@ -258,6 +258,21 @@ defmodule Ash.SparkFile.CompletionTest do
     assert "argument" in labels(calculations <> "calculate :score, :integer, expr(1) do\n      ")
   end
 
+  test "completes policies and checks in their respective nested scopes" do
+    policies = "spark 1\nresource Example.Post do\n  policies do\n    "
+    group = policies <> "policy_group action_type(:read) do\n      "
+    nested = group <> "policy_group [actor_present()] do\n        "
+    policy = nested <> "policy do\n          "
+
+    assert "bypass" in labels(policies)
+    assert "policy_group" in labels(group)
+    assert "policy" in labels(nested)
+    refute "authorize_if" in labels(nested)
+    assert "authorize_if" in labels(policy)
+    assert "forbid_unless" in labels(policy)
+    refute "field_policy" in labels(policy)
+  end
+
   test "suggests project resources in relationship and domain-registration slots" do
     sources = fn ->
       [
