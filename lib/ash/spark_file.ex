@@ -91,6 +91,8 @@ defmodule Ash.SparkFile do
   `change set_attribute :status, :published` pass arguments directly to the helper.
   A validation condition can use the same spelling, as in
   `validate present(:title), where: present :summary`.
+  A helper can take another bare call as an argument, as in
+  `validate negate absent :title` or `change set_attribute(:status, arg :next_status)`.
   The optional `dsl do ... end` wrapper can include resource directives such
   as `domain` and `storage`. Use `__MODULE__`
   for the enclosing module in a declaration, for example

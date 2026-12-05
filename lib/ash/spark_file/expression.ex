@@ -143,6 +143,35 @@ defmodule Ash.SparkFile.Expression do
     {normalize_call(name, arguments), rest}
   end
 
+  @bare_argument_boundaries ~w| ( ) ] } : ; , do end else -> => .. // not |
+
+  def parse_bare_call([{name, line} = callee | [{next, _} | _] = operands], file)
+      when is_binary(name) and
+             name not in ["true", "false", "nil", "do", "end", "else", "__MODULE__"] and
+             next != :end_line and next not in @bare_argument_boundaries do
+    if Identifier.path?(name) and Identifier.field?(List.last(String.split(name, "."))) and
+         bare_argument_start?(callee, operands) do
+      {arguments, rest} = bare_arguments(operands, file, line, [])
+      {normalize_call(name, arguments), rest}
+    end
+  end
+
+  def parse_bare_call(_tokens, _file), do: nil
+
+  defp bare_argument_start?(callee, [{"[", _} = opener | _]),
+    do: not Parser.adjacent?(callee, opener)
+
+  defp bare_argument_start?(_callee, [{token, _} | _]), do: not is_map_key(@operators, token)
+
+  defp bare_arguments(tokens, file, line, arguments) do
+    {value, rest} = argument(tokens, file, line)
+
+    case skip_lines(rest) do
+      [{",", _} | rest] -> bare_arguments(skip_lines(rest), file, line, [value | arguments])
+      _ -> {Enum.reverse([value | arguments]), rest}
+    end
+  end
+
   defp normalize_call(name, arguments) do
     name = String.normalize(name, :nfc)
 
@@ -618,36 +647,36 @@ defmodule Ash.SparkFile.Expression do
 
   defp argument([{"\"" <> _ = key, key_line}, {":", _} | rest], file, line) do
     key = Parser.quoted_key!(key, file, key_line)
-    {value, rest} = expression(rest, file, line, 1)
+    {value, rest} = expression_with_boundary(rest, file, line, 1)
     {{:option, key, value}, rest}
   end
 
   defp argument([{"'" <> _ = token, key_line}, {":", _} | rest], file, line) do
     key = Parser.symbol_key!(token, file, key_line)
-    {value, rest} = expression(rest, file, line, 1)
+    {value, rest} = expression_with_boundary(rest, file, line, 1)
     {{:option, key, value}, rest}
   end
 
   defp argument([{":" <> _ = token, key_line}, {":", _} | rest], file, line) when token != ":" do
     key = Parser.symbol_key!(token, file, key_line)
-    {value, rest} = expression(rest, file, line, 1)
+    {value, rest} = expression_with_boundary(rest, file, line, 1)
     {{:option, key, value}, rest}
   end
 
   defp argument([{key, _}, {":", _} | rest], file, line) when is_binary(key) do
     if !Identifier.name?(key), do: Parser.error!(file, line, "expected an option name")
-    {value, rest} = expression(rest, file, line, 1)
+    {value, rest} = expression_with_boundary(rest, file, line, 1)
     {{:option, String.normalize(key, :nfc), value}, rest}
   end
 
   defp argument(tokens, file, line), do: expression_argument(tokens, file, line)
 
   defp expression_argument(tokens, file, line) do
-    {left, rest} = expression(tokens, file, line, 1)
+    {left, rest} = expression_with_boundary(tokens, file, line, 1)
 
-    case rest do
+    case skip_lines(rest) do
       [{"=>", _} | rest] ->
-        {right, rest} = expression(rest, file, line, 1)
+        {right, rest} = expression_with_boundary(rest, file, line, 1)
         {{:entry, left, right}, rest}
 
       _ ->
@@ -926,14 +955,14 @@ defmodule Ash.SparkFile.Expression do
     parse_call!(name, rest, file, line)
   end
 
-  defp term([{value, position} = token | rest], file, _) when is_binary(value) do
+  defp term([{value, _} = token | rest] = tokens, file, _) when is_binary(value) do
     case Parser.number(value) do
       {:ok, number} ->
         {{:literal, number}, rest}
 
       :error ->
         if Identifier.path?(value) do
-          reference_term(value, rest, file, position)
+          reference_term(tokens, file)
         else
           Parser.error!(file, token, "expected an expression, got #{inspect(value)}")
         end
@@ -942,15 +971,11 @@ defmodule Ash.SparkFile.Expression do
 
   defp term(_, file, line), do: Parser.error!(file, line, "expected an expression")
 
-  defp reference_term(name, rest, file, position) do
-    if expr_spelling?(name) do
-      case skip_lines(rest) do
-        [{"do", _}, {":", _} | body] -> parse_inline!(body, file, position, name)
-        [{"do", _} | body] -> parse_block!(body, file, position, name)
-        _ -> {reference_value(name), rest}
-      end
-    else
-      {reference_value(name), rest}
+  defp reference_term([{name, position} | rest] = tokens, file) do
+    case expr_spelling?(name) && skip_lines(rest) do
+      [{"do", _}, {":", _} | body] -> parse_inline!(body, file, position, name)
+      [{"do", _} | body] -> parse_block!(body, file, position, name)
+      _ -> parse_bare_call(tokens, file) || {reference_value(name), rest}
     end
   end
 

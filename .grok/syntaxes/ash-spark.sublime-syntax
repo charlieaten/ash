@@ -9,7 +9,7 @@ scope: source.ash-spark
 variables:
   identifier: '[\p{L}\p{Nl}_][\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}]*[?!]?'
   atom: '{{identifier}}(?:\.{{identifier}})*'
-  bare_helper: '((?:[A-Z][A-Za-z_0-9]*\.)*(?!(?:expr|do|end|true|false|nil){{word_end}})[\p{Ll}\p{Lo}\p{Lm}\p{Nl}_][\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}]*[?!]?)(?=[ \t]+(?!(?:do|end){{word_end}}|:[ \t])[^ \t(),;{}#\]])'
+  bare_helper: '((?:[A-Z][A-Za-z_0-9]*\.)*(?!(?:expr|do|end|else|if|cond|true|false|nil|and|or|not|in|when){{word_end}})[\p{Ll}\p{Lo}\p{Lm}\p{Nl}_][\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}]*[?!]?)(?=[ \t]+(?!(?:do|end|else|and|or|not|in|when){{word_end}}|:(?:[ \t]|[0-9]))[^ \t(),;{}#\]+*/<>=!|&-])'
   string_escape: '\\(?:x[0-9a-fA-F]{2}|u(?:[0-9a-fA-F]{4}|\{[0-9a-fA-F]+\})|.|$)'
   word_end: '(?![\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}?!])'
   dsl_section: 'actions|aggregates|ash|attributes|authorization|calculations|changes|code_interface|domain|dsl|ets|execution|field_policies|graphql|identities|json_api|middlewares|mnesia|multitenancy|mutations|pagination|pipelines|policies|preparations|pub_sub|queries|reactor|relationships|resource|resources|signals|signals_in|subscriptions|temporal|typed_struct|use_options|validations'
@@ -82,6 +82,9 @@ contexts:
         1: variable.parameter.option.ash-spark
         2: punctuation.separator.ash-spark
         3: support.function.ash-spark
+    - match: '(?<![.\w:@&]){{bare_helper}}'
+      captures:
+        1: support.function.ash-spark
     - match: '(?<![.\w]){{identifier}}(?=[ \t]*:(?![:=]))'
       scope: variable.parameter.option.ash-spark
     - match: '(?<![.:\w])\b(?:if|cond|else){{word_end}}(?![.:])'

@@ -1498,6 +1498,11 @@ defmodule Ash.SparkFile.Parser do
     {next_line, next_column}
   end
 
+  def adjacent?({text, {line, column}}, {_, {line, following_column}}),
+    do: column + utf16_length(text) == following_column
+
+  def adjacent?(_, _), do: false
+
   defp utf16_length(text) do
     for <<codepoint::utf8 <- text>>, reduce: 0 do
       length -> length + if(codepoint > 0xFFFF, do: 2, else: 1)
@@ -2028,20 +2033,14 @@ defmodule Ash.SparkFile.Parser do
 
   defp declaration_value(tokens, file, _name, _arguments), do: value(tokens, file)
 
-  defp bare_call_or_value([{name, _} | [{next, _} | _] = arguments] = tokens, file)
-       when is_binary(name) and name not in ["true", "false", "nil", "do", "end", "__MODULE__"] and
-              next not in [:end_line, "(", ")", "]", "}", ":", ";", ",", "do", "end"] do
-    if Identifier.path?(name) && Identifier.field?(List.last(String.split(name, "."))) do
-      case arguments(arguments, file, [], nil) do
-        {[], _} -> value(tokens, file)
-        {arguments, rest} -> {{:call, name, Enum.map(arguments, &elem(&1, 0))}, rest}
-      end
-    else
-      value(tokens, file)
-    end
+  defp bare_call_or_value([{_, _}, {"{", _} | rest] = tokens, file) do
+    if tuple_argument?(skip_lines(rest), file, nil),
+      do: Expression.parse_bare_call(tokens, file) || value(tokens, file),
+      else: value(tokens, file)
   end
 
-  defp bare_call_or_value(tokens, file), do: value(tokens, file)
+  defp bare_call_or_value(tokens, file),
+    do: Expression.parse_bare_call(tokens, file) || value(tokens, file)
 
   defp located_argument_value([{"[", opening} | rest], file, name, arguments)
        when (name == "use_options" and arguments == []) or

@@ -1054,6 +1054,46 @@ defmodule Ash.SparkFile.DeclarationsTest do
     assert Ash.calculate!(post, :labeled_status) == "Spark: published"
   end
 
+  test "Ash helpers accept nested bare calls in bare and parenthesized arguments" do
+    source = """
+    spark 1
+    alias Ash.Resource.Validation.Builtins, as: Checks
+    resource SparkExamples.Declarations.NestedHelpers do
+        storage embedded
+        attributes do
+            attribute :status, :string
+            attribute :copied_status, :string
+        end
+        actions do
+            create :draft do
+                argument :next_status, :string, allow_nil?: false
+                change set_attribute :status,
+                    arg :next_status
+                change set_attribute(:copied_status, arg :next_status)
+                validate negate Checks.absent :status
+            end
+        end
+    end
+    """
+
+    modules =
+      [{"nested_helpers.spark", source}]
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string("generated_nested_helpers.ex")
+
+    on_exit(fn ->
+      Enum.each(modules, fn {module, _binary} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    resource = SparkExamples.Declarations.NestedHelpers
+
+    assert %{status: "draft", copied_status: "draft"} =
+             Ash.create!(resource, %{next_status: "draft"}, action: :draft, authorize?: false)
+  end
+
   test "relative module references lower against each enclosing declaration" do
     source = """
     spark 1

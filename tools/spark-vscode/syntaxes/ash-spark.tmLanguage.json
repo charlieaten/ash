@@ -226,6 +226,9 @@
           "include": "#expression-helper-call"
         },
         {
+          "include": "#bare-nested-call"
+        },
+        {
           "include": "#qualified-dsl-call"
         },
         {
@@ -259,6 +262,14 @@
           "include": "#tokens"
         }
       ]
+    },
+    "bare-nested-call": {
+      "match": "(?<![.\\w:@&])((?:[A-Z][A-Za-z_0-9]*\\.)*(?!(?:expr|do|end|else|if|cond|true|false|nil|and|or|not|in|when)\\b)[\\p{Ll}\\p{Lo}\\p{Lm}\\p{Nl}_][\\p{L}\\p{Nl}\\p{M}\\p{Nd}\\p{Pc}]*[?!]?)(?=[ \\t]+(?!(?:do|end|else|and|or|not|in|when)\\b|:(?:[ \\t]|[0-9]))[^ \\t(),;{}#\\]+*/<>=!|&-])",
+      "captures": {
+        "1": {
+          "name": "meta.call.ash-spark support.function.ash-spark"
+        }
+      }
     },
     "bare-validation-option": {
       "name": "meta.call.ash-spark",

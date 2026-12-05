@@ -1043,6 +1043,10 @@ resource App.Next do end`;
   expect(policyFields, "actor_attribute_equals", "support.function", "meta.call");
   expect(policyFields, "Ash.Resource.Preparation.Builtins.build", "support.function", "meta.call");
   expect(policyFields, "Ash.Resource.Calculation.Builtins.concat", "support.function", "meta.call");
+  expect("validate negate Validate.absent :status", "Validate.absent", "support.function", "meta.call");
+  expect("change set_attribute :status, arg :next_status", "arg", "support.function", "meta.call");
+  expect("change set_attribute(:status, arg :next_status)", "arg", "support.function", "meta.call");
+  expect("expr(visible? and approved?)", "visible?", "variable.other.property", "meta.expression");
   expect("validate present :title # needs a title", "present", "support.function", "meta.call");
   expect("validate present(:title), where: Validate.present :summary", "Validate.present",
     "support.function", "meta.call");
