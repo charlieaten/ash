@@ -472,6 +472,10 @@ defmodule Ash.SparkFile do
   def storage_names, do: Map.keys(@storage)
 
   @doc false
+  def storage_data_layer({:symbol, storage}), do: storage_data_layer(storage)
+  def storage_data_layer(storage), do: Map.fetch(@storage, storage)
+
+  @doc false
   def type_option_schema(name) do
     case @type_declarations[name] do
       {_, _, schema} -> schema
@@ -1274,13 +1278,13 @@ defmodule Ash.SparkFile do
 
   defp storage_options!(%Node{arguments: [storage], children: nil} = node) do
     Parser.validate_bare_declaration!(node)
-    storage = if match?({:symbol, _}, storage), do: elem(storage, 1), else: storage
 
-    case Map.fetch(@storage, storage) do
+    case storage_data_layer(storage) do
       {:ok, data_layer} ->
         [data_layer: data_layer]
 
       :error ->
+        storage = if match?({:symbol, _}, storage), do: elem(storage, 1), else: storage
         position = List.first(node.argument_tokens, {node.line, node.column, node.end_column})
         Parser.error!(node.file, position, "unknown storage #{inspect(storage)}")
     end

@@ -2112,6 +2112,30 @@ defmodule Ash.SparkFile.CompletionTest do
     assert labels(resource <> "use_options primary_read_warning?: ") == ["false", "true"]
   end
 
+  test "only offers sections for an explicitly selected or inherited data layer" do
+    prefix = "spark 1\nresource Example.Post do\n  domain Example.Blog\n  "
+
+    fragments = """
+    spark 1
+    fragment Example.Indexed for resource do
+      use_options data_layer: Ash.DataLayer.Ets
+    end
+    """
+
+    labels = fn suffix ->
+      Completion.items(prefix <> suffix, [], %{}, fn -> [fragments] end)
+      |> Enum.map(& &1.label)
+    end
+
+    assert "ets" in labels.("")
+    assert "mnesia" in labels.("")
+
+    for selection <- ["storage ets", "use_options fragments: [Example.Indexed]"] do
+      assert "ets" in labels.(selection <> "\n  ")
+      refute "mnesia" in labels.(selection <> "\n  ")
+    end
+  end
+
   test "suggests storage choices and the native timestamps helper" do
     resource = "spark 1\nresource Example.Post do\n  "
     assert labels(resource <> "storage ") == ["embedded", "ets", "mnesia", "simple"]

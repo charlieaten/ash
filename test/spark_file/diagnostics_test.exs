@@ -1110,6 +1110,46 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "data layer conflicts keep the exact section and independent diagnostics" do
+    resources = """
+    spark 1
+    resource SparkDiagnostics.LayerConflict.Post do
+      domain SparkDiagnostics.LayerConflict
+      STORAGE
+      mnesia do
+        table :posts
+      end
+      attributes do
+        foobar :title, :string
+      end
+    end
+    """
+
+    fragments = """
+    spark 1
+    fragment SparkDiagnostics.LayerConflict.Settings for resource do
+      use_options data_layer: Ash.DataLayer.Ets
+    end
+    """
+
+    for storage <- [
+          "storage ets",
+          "use_options fragments: [SparkDiagnostics.LayerConflict.Settings]"
+        ] do
+      source = String.replace(resources, "STORAGE", storage)
+
+      assert [
+               %{file: "layer.spark", line: 5, column: 2, end_column: 8, message: conflict},
+               %{file: "layer.spark", line: 9, column: 4, message: unknown}
+             ] = Diagnostics.check([{"layer.spark", source}, {"settings.spark", fragments}])
+
+      assert conflict =~ "conflicting data_layer options"
+      assert conflict =~ "Ash.DataLayer.Ets"
+      assert conflict =~ "Ash.DataLayer.Mnesia"
+      assert unknown == "Unknown declaration 'foobar' in the 'attributes' section"
+    end
+  end
+
   test "resource directives use bare syntax and helper calls use parentheses" do
     prefix = "spark 1\nresource SparkDiagnostics.CallStyle do\n"
 

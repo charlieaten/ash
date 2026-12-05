@@ -138,13 +138,24 @@ defmodule Ash.SparkFile.Declarations do
       inherited_extensions(scope, fragments, config.fragments) ++
         configured_extensions(host, extensions: emitter_extensions)
 
+    inherited_layer = inherited_data_layer(scope, fragments, config.fragments)
+    inherited_layer? = inherited_layer && !Keyword.has_key?(options, :data_layer)
+
     {options, unresolved} =
-      resolve_extensions(scope, host, options, available, inherited, sections)
+      resolve_extensions(
+        scope,
+        host,
+        with_inherited_data_layer(options, inherited_layer),
+        available,
+        inherited,
+        sections
+      )
 
     {sections, extension_diagnostics} =
       check_extensions(sections, unresolved, scope, config.check_declarations?)
 
     extensions = enabled_extensions(scope, host, options, inherited)
+    options = if inherited_layer?, do: Keyword.delete(options, :data_layer), else: options
 
     {top_level_schemas, section_schemas} =
       extensions |> Enum.flat_map(& &1.sections()) |> Enum.split_with(& &1.top_level?)
@@ -889,13 +900,15 @@ defmodule Ash.SparkFile.Declarations do
       extra = Enum.flat_map(options, &configured_extensions(host, &1))
       attachments = Enum.flat_map(options, &List.wrap(&1[:fragments]))
 
-      inherited =
+      {inherited, inherited_layer} =
         if attachments == [] do
-          []
+          {[], nil}
         else
           known = completion_fragments(attachments, scope, host, project, registered, bindings)
           fragments = expand_fragments(attachments, scope, known)
-          inherited_extensions(scope, fragments, known)
+
+          {inherited_extensions(scope, fragments, known),
+           inherited_data_layer(scope, fragments, known)}
         end
 
       candidates =
@@ -911,7 +924,15 @@ defmodule Ash.SparkFile.Declarations do
       available = Enum.uniq(Enum.filter(extra ++ inherited ++ available, &extension_module?/1))
 
       if mode == :selected do
-        {selected_extensions(scope, host, options, registered, inherited, roots), available}
+        {selected, data_layer} =
+          selected_extensions(scope, host, options, registered, inherited, inherited_layer, roots)
+
+        unavailable =
+          for {extension, :data_layer} <- Map.get(@implicit_extensions, scope, []),
+              data_layer && extension != data_layer,
+              do: extension
+
+        {selected, available -- unavailable}
       else
         available
       end
@@ -920,7 +941,7 @@ defmodule Ash.SparkFile.Declarations do
     end
   end
 
-  defp selected_extensions(scope, host, options, registered, inherited, roots) do
+  defp selected_extensions(scope, host, options, registered, inherited, inherited_layer, roots) do
     many = [:extensions | host.many_extension_kinds()]
 
     options =
@@ -930,8 +951,9 @@ defmodule Ash.SparkFile.Declarations do
         end)
       end)
 
+    options = with_inherited_data_layer(options, inherited_layer)
     resolved = completion_extension_options(scope, host, options, registered, inherited, roots)
-    enabled_extensions(scope, host, resolved, inherited)
+    {enabled_extensions(scope, host, resolved, inherited), resolved[:data_layer]}
   end
 
   defp completion_extension_options(scope, host, options, registered, inherited, roots) do
@@ -1015,16 +1037,28 @@ defmodule Ash.SparkFile.Declarations do
     {resolved, seen} =
       Enum.reduce(attachments, acc, &resolve_completion_fragment(&1, &2, context))
 
-    inherited =
-      attachments
-      |> expand_fragments(scope, resolved)
-      |> then(&inherited_extensions(scope, &1, resolved))
+    fragments = expand_fragments(attachments, scope, resolved)
+    inherited = inherited_extensions(scope, fragments, resolved)
+    inherited_layer = inherited_data_layer(scope, fragments, resolved)
 
-    options = completion_extension_options(scope, host, options, registered, inherited, [node])
+    effective_options =
+      options
+      |> with_inherited_data_layer(inherited_layer)
+      |> then(&completion_extension_options(scope, host, &1, registered, inherited, [node]))
+
+    options =
+      if inherited_layer && !Keyword.has_key?(options, :data_layer),
+        do: Keyword.delete(effective_options, :data_layer),
+        else: effective_options
+
     extensions = Enum.uniq(configured_extensions(host, options) ++ inherited)
 
-    {Map.put(resolved, module, %{scope: scope, attachments: attachments, extensions: extensions}),
-     seen}
+    {Map.put(resolved, module, %{
+       scope: scope,
+       attachments: attachments,
+       extensions: extensions,
+       options: options
+     }), seen}
   end
 
   defp completion_options(%Node{children: children}, host, bindings) when is_list(children) do
@@ -1037,6 +1071,13 @@ defmodule Ash.SparkFile.Declarations do
     Enum.reduce(children, options, fn
       %Node{name: "dsl", children: nested}, options when is_list(nested) ->
         completion_options(nested, host, bindings, options)
+
+      %Node{name: "storage", arguments: [storage], children: nil}, options
+      when host == Ash.Resource ->
+        case Ash.SparkFile.storage_data_layer(storage) do
+          {:ok, layer} -> Keyword.put(options, :data_layer, layer)
+          :error -> options
+        end
 
       %Node{name: "use_options"} = node, options ->
         node = inline_section_options(node)
@@ -1164,7 +1205,7 @@ defmodule Ash.SparkFile.Declarations do
   defp put_option!(options, key, value, host, node) do
     if key in host.single_extension_kinds() && Keyword.has_key?(options, key) &&
          options[key] != value do
-      error!(node, "conflicting #{key} options")
+      error!(node, "conflicting #{key} options: #{inspect(options[key])} and #{inspect(value)}")
     end
 
     if key in [:extensions, :fragments | host.many_extension_kinds()] do
@@ -1270,6 +1311,9 @@ defmodule Ash.SparkFile.Declarations do
   defp activate_provider(host, node, _kind, [{extension, role}], {options, pending}) do
     role = role || extension_kind!(host, extension, node)
     {put_option!(options, role, extension, host, node), pending}
+  rescue
+    error in [CompileError, Parser.Error] ->
+      {options, [{node, {:activation_error, error.description}, []} | pending]}
   end
 
   defp activate_provider(_host, node, kind, candidates, {options, pending}),
@@ -1278,6 +1322,9 @@ defmodule Ash.SparkFile.Declarations do
   defp unresolved_extension_message(%Node{name: "graphql"}, scope, "section", [])
        when scope in [:resource, :domain],
        do: "unknown #{scope} section 'graphql'; add the ash_graphql dependency to enable it"
+
+  defp unresolved_extension_message(_node, _scope, {:activation_error, message}, []),
+    do: message
 
   defp unresolved_extension_message(node, scope, kind, []),
     do: "unknown #{scope} #{kind} '#{node.name}'"
@@ -1415,6 +1462,15 @@ defmodule Ash.SparkFile.Declarations do
         data_layer == :embedded
     end
   end
+
+  defp inherited_data_layer(:resource, modules, fragments),
+    do: Enum.find_value(modules, &fragment_data_layer(&1, fragments))
+
+  defp inherited_data_layer(_scope, _modules, _fragments), do: nil
+
+  defp with_inherited_data_layer(options, nil), do: options
+
+  defp with_inherited_data_layer(options, layer), do: Keyword.put_new(options, :data_layer, layer)
 
   defp fragment_data_layer(module, fragments) do
     case Map.fetch(fragments, module) do
