@@ -966,6 +966,26 @@ defmodule Ash.SparkFile.Parser do
        when kind in [:literal, :symbol],
        do: [{:argument, :quoted}]
 
+  defp field_cursor({:call, "ref", [{:list, _} = path | arguments]}) do
+    case aggregate_target_cursor(path) do
+      [{:aggregate_target, relationships, spelling}] ->
+        [{:relationship_target, relationships, spelling}]
+
+      _ ->
+        field_cursor(path) ||
+          case arguments do
+            [field] -> if cursor_placeholder?(field), do: reference_field_cursor(path)
+            _ -> nil
+          end
+    end
+  end
+
+  defp field_cursor({:call, name, [field]}) when name in ["ref", "atomic_ref"] do
+    if cursor_placeholder?(field) do
+      [if(name == "ref", do: :reference_field, else: :atomic_reference_field)]
+    end
+  end
+
   defp field_cursor({:call, name, [expr]}) when name in ["parent", "source", "parent_expr"],
     do: scoped_cursor(expr, :parent)
 
@@ -1014,6 +1034,15 @@ defmodule Ash.SparkFile.Parser do
   defp field_cursor(value) when is_tuple(value), do: value |> Tuple.to_list() |> field_cursor()
 
   defp field_cursor(_), do: nil
+
+  defp reference_field_cursor({:list, []}), do: [:reference_field]
+
+  defp reference_field_cursor(path) do
+    case expression_target(path) do
+      {:path, _} = target -> [{:enter, target}, :reference_field]
+      _ -> nil
+    end
+  end
 
   defp aggregate_value_cursor(target, options) do
     Enum.find_value(options, &aggregate_join_filters_cursor/1) ||

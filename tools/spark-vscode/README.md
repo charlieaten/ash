@@ -221,7 +221,10 @@ relationships and inline aggregate `query:` options. Inside a field's predicate 
 Sorts suggest sortable fields from the current or related resource and
 directions such as `:asc` and `:desc_nils_last`.
 Inside an action or calculation, `arg(...)` and `arg.` suggest its declared
-arguments, including declarations below the cursor. Action options such as
+arguments, including declarations below the cursor. `ref(...)` suggests fields
+from the current resource, or from the destination when you supply a
+relationship list. In that list, each segment suggests the next relationship.
+`atomic_ref(...)` suggests attributes. Action options such as
 `accept` and identity keys suggest attributes from the resource and its
 fragments. `accept` suggests writable attributes.
 Options with a fixed set of values also offer those values, such as `true`,

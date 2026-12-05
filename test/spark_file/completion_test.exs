@@ -553,7 +553,7 @@ defmodule Ash.SparkFile.CompletionTest do
     sources = fn -> [source] end
 
     prefix =
-      "spark 1\nalias Ash.Expr, as: E\nresource Example.Post do\n  actions do\n    read list do\n      "
+      "spark 1\nalias Ash.Expr, as: E\nresource Example.Post do\n  actions do\n    read list do\n      argument :owner, :atom\n      "
 
     candidates = fn suffix -> Completion.items(prefix <> suffix, [], %{}, sources) end
 
@@ -588,7 +588,46 @@ defmodule Ash.SparkFile.CompletionTest do
     assert candidates.("filter E.expr do\n        author.") == candidates.("filter expr(author.")
     assert candidates.("filter expr do: ") == candidates.("filter expr(")
 
-    assert [] == candidates.("filter expr(ref(")
+    local_fields = [
+      ":authors",
+      ":display",
+      ":inserted_at",
+      ":published?",
+      ":summary",
+      ":title",
+      ":updated_at"
+    ]
+
+    for spelling <- ["ref(", "^ref(:", "^E.ref("] do
+      assert Enum.map(candidates.("filter expr(" <> spelling), & &1.label) == local_fields
+    end
+
+    assert [%{label: ":author", insertText: ":author"}] = candidates.("filter expr(ref([")
+    assert [%{label: ":profile"}] = candidates.("filter expr(ref([:author, :")
+    assert [%{label: ":name"}] = candidates.("filter expr(ref([:author], ")
+
+    assert [%{label: ":timezone"}] =
+             candidates.("filter expr(^Ash.Expr.ref([:author, :profile], ")
+
+    assert [] == candidates.("filter expr(ref([:missing], ")
+    assert [] == candidates.("filter expr(ref([arg(:owner)], ")
+    assert [%{label: ":owner"}] = candidates.("filter expr(ref([arg(")
+
+    atomic = fn suffix ->
+      Completion.items(
+        "spark 1\nresource Example.Post do\n  actions do\n    update :save do\n" <>
+          "      change atomic_update(:title, expr(" <> suffix,
+        [],
+        %{},
+        sources
+      )
+    end
+
+    for spelling <- ["atomic_ref(", "^Ash.Expr.atomic_ref(:"] do
+      assert Enum.map(atomic.(spelling), & &1.label) ==
+               local_fields -- [":authors", ":display"]
+    end
+
     assert [] == candidates.("filter expr(parent(")
     assert [] == candidates.("filter expr(actor.")
     assert [] == candidates.("filter expr(missing.")

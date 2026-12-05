@@ -66,6 +66,9 @@ defmodule Ash.SparkFile.Completion.Fields do
       {:aggregate_field, scope} ->
         scoped_fields(root, path, scope, sources, registered_extensions, bindings, :aggregate)
 
+      {kind, scope} when kind in [:reference_field, :atomic_reference_field] ->
+        scoped_fields(root, path, scope, sources, registered_extensions, bindings, kind)
+
       {:query_calculations, scope} ->
         scoped_fields(root, path, scope, sources, registered_extensions, bindings, :calculation)
 
@@ -162,6 +165,8 @@ defmodule Ash.SparkFile.Completion.Fields do
         case purpose do
           :aggregate -> {:filter, ["attributes", "calculations", "aggregates"]}
           :calculation -> {:expression, ["calculations"]}
+          :reference_field -> {:expression, ["attributes", "calculations", "aggregates"]}
+          :atomic_reference_field -> {:expression, ["attributes"]}
         end
 
       for {name, %{section: section}} <-
