@@ -155,7 +155,7 @@
           "include": "#expression-helper-call"
         },
         {
-          "include": "#query-call"
+          "include": "#qualified-dsl-call"
         },
         {
           "include": "#call"
@@ -220,7 +220,7 @@
           "include": "#expression-helper-call"
         },
         {
-          "include": "#query-call"
+          "include": "#qualified-dsl-call"
         },
         {
           "include": "#call"
@@ -1079,9 +1079,9 @@
         }
       ]
     },
-    "query-call": {
+    "qualified-dsl-call": {
       "name": "meta.call.ash-spark",
-      "begin": "(?<![.\\w:])((?:Elixir\\.)?Ash\\.Query\\.(?:new|build|for_read|before_transaction|around_transaction|after_transaction|before_action|after_action|authorize_results|filter|filter_input|sort|sort_input|default_sort|distinct|distinct_sort|limit|offset|page|timeout|lock|unset|load|unload|load_through|select|deselect|ensure_selected|aggregate|calculate|set_argument|set_arguments|delete_argument|set_context|put_context|set_domain|set_tenant|as_of|combination_of|Combination\\.(?:base|union|union_all|except|intersect)))[ \\t]*(\\()",
+      "begin": "(?<![.\\w:])((?:Elixir\\.)?Ash\\.(?:Query\\.(?:new|build|for_read|before_transaction|around_transaction|after_transaction|before_action|after_action|authorize_results|filter|filter_input|sort|sort_input|default_sort|distinct|distinct_sort|limit|offset|page|timeout|lock|unset|load|unload|load_through|select|deselect|ensure_selected|aggregate|calculate|set_argument|set_arguments|delete_argument|set_context|put_context|set_domain|set_tenant|as_of|combination_of|Combination\\.(?:base|union|union_all|except|intersect))|Resource\\.(?:Change\\.Builtins\\.(?:before_action|after_action|before_transaction|after_transaction)|Preparation\\.Builtins\\.(?:before_action|after_action))))[ \\t]*(\\()",
       "end": "\\)",
       "beginCaptures": {
         "1": { "name": "support.function.ash-spark" },

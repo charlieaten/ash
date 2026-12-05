@@ -2125,6 +2125,35 @@ resource Example.Post do
     assert [] == Completion.items(prefix <> "change implementation(")
   end
 
+  test "action hooks complete only remote bindings with the native callback arity" do
+    prefix = """
+    spark 1
+    alias Ash.Resource.Preparation.Builtins, as: Prepare
+    resource Example.Post do
+      actions do
+    """
+
+    bindings = %{
+      "one" => &String.trim/1,
+      "two" => &String.trim/2,
+      "three" => &String.replace/3
+    }
+
+    assert [%{label: "two"}] =
+             Completion.items(
+               prefix <> "update :write do change before_action(implementation(",
+               [],
+               bindings
+             )
+
+    assert [%{label: "three"}] =
+             Completion.items(
+               prefix <> "read :list do prepare Prepare.after_action(implementation(",
+               [],
+               bindings
+             )
+  end
+
   test "query hooks complete remote bindings of the expected arity" do
     prefix = """
     spark 1

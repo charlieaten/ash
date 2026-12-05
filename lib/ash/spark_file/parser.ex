@@ -33,7 +33,7 @@ defmodule Ash.SparkFile.Parser do
     ]
   end
 
-  alias Ash.SparkFile.{Aliases, Constants, Expression, Identifier, Literal}
+  alias Ash.SparkFile.{Aliases, Constants, Declarations, Expression, Identifier, Literal}
   require Literal
 
   @root_declarations ~w(resource domain typed_struct signals reactor enum new_type fragment)
@@ -581,12 +581,26 @@ defmodule Ash.SparkFile.Parser do
   defp array_cursor?(_), do: false
 
   defp expression_or_binding(value, path) do
-    binding_completion(value) ||
+    action_hook_binding(value, List.last(path)) || binding_completion(value) ||
       case expression_completion(value) do
         nil -> nil
         segments -> {{:expression, segments}, path}
       end
   end
+
+  defp action_hook_binding(
+         {:call, name, [{:call, "implementation", _} = callback | _]},
+         %Node{name: kind}
+       ) do
+    with {_, _, arity, _} <- Declarations.action_hook(kind, name),
+         {:binding, spelling} <- binding_completion(callback) do
+      {:binding, spelling, arity}
+    else
+      _ -> nil
+    end
+  end
+
+  defp action_hook_binding(_value, _node), do: nil
 
   defp expression_completion({:call, "build", options}) do
     Enum.find_value(options, fn

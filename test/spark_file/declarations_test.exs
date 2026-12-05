@@ -1483,14 +1483,35 @@ defmodule Ash.SparkFile.DeclarationsTest do
     def updated, do: "Updated"
     def uppercase(title), do: String.upcase(title)
 
+    def begin(changeset, _context),
+      do: Ash.Changeset.force_change_attribute(changeset, :status, "Ready")
+
     def stamp(changeset, _context) do
-      Ash.Changeset.force_change_attribute(changeset, :status, "Published")
+      status = Ash.Changeset.get_attribute(changeset, :status)
+      Ash.Changeset.force_change_attribute(changeset, :status, status <> " and published")
+    end
+
+    def mark_transaction(_changeset, {:ok, record}, _context),
+      do: {:ok, %{record | status: record.status <> "!"}}
+
+    def mark_transaction(_changeset, {:error, error}, _context), do: {:error, error}
+
+    def reading(query, _context), do: Ash.Query.put_context(query, :reading, true)
+
+    def loaded(query, records, _context) do
+      {:ok,
+       Enum.map(
+         records,
+         &%{&1 | title: &1.title <> if(query.context.reading, do: " read", else: "")}
+       )}
     end
   end
 
   test "remote function references work in native defaults, changes, and fragments" do
     source = """
     spark 1
+    alias Elixir.Ash.Resource.Change.Builtins, as: Change
+    alias Ash.Resource.Preparation.Builtins, as: Prepare
     resource SparkExamples.RemoteCallbacks.Entry do
       storage embedded
       attributes do
@@ -1503,9 +1524,15 @@ defmodule Ash.SparkFile.DeclarationsTest do
       end
       actions do
         defaults [:read, create: []]
+        read :marked do
+          prepare Prepare.before_action(&__MODULE__.Functions.reading/2)
+          prepare after_action(&__MODULE__.Functions.loaded/3)
+        end
         update :publish do
           accept []
+          change Ash.Resource.Change.Builtins.before_transaction(implementation(start_publish))
           change before_action(&__MODULE__.Functions.stamp/2)
+          change Change.after_transaction(&__MODULE__.Functions.mark_transaction/3, prepend?: true)
         end
       end
       calculations do
@@ -1517,7 +1544,9 @@ defmodule Ash.SparkFile.DeclarationsTest do
 
     modules =
       [{"remote_callbacks.spark", source}]
-      |> Ash.SparkFile.compile!()
+      |> Ash.SparkFile.compile!(
+        bindings: %{"start_publish" => &SparkExamples.RemoteCallbacks.Entry.Functions.begin/2}
+      )
       |> Code.compile_string("generated_remote_callbacks.ex")
 
     on_exit(fn ->
@@ -1535,7 +1564,40 @@ defmodule Ash.SparkFile.DeclarationsTest do
     assert entry.title == "Draft"
     assert Ash.calculate!(entry, :heading) == "DRAFT"
     assert Ash.calculate!(entry, :absolute) == 3
-    assert %{status: "Published", title: "Updated"} = Ash.update!(entry, %{}, action: :publish)
+
+    assert %{status: "Ready and published!", title: "Updated"} =
+             Ash.update!(entry, %{}, action: :publish)
+
+    assert [%{title: "Draft read"}] =
+             resource
+             |> Ash.DataLayer.Simple.set_data([entry])
+             |> Ash.Query.for_read(:marked)
+             |> Ash.read!()
+  end
+
+  test "change and preparation hooks report the expected callback arity" do
+    for {action, hook, arity} <- [
+          {"create", "change before_action", 2},
+          {"create", "change after_transaction", 3},
+          {"read", "prepare Ash.Resource.Preparation.Builtins.after_action", 3}
+        ] do
+      source = """
+      spark 1
+      resource Example.Callback do
+        storage embedded
+        actions do
+          #{action} :test do
+            #{hook}(&String.trim/1)
+          end
+        end
+      end
+      """
+
+      assert [%{line: 6, message: message}] =
+               Ash.SparkFile.Diagnostics.check([{"action_hook.spark", source}])
+
+      assert message =~ "#{hook} expects a remote function of arity #{arity}"
+    end
   end
 
   test "unsupported capture syntax reports the position of the reference" do

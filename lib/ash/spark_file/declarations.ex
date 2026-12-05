@@ -19,6 +19,31 @@ defmodule Ash.SparkFile.Declarations do
 
   require Literal
 
+  @action_hooks %{
+    "change" =>
+      {Ash.Resource.Change.Builtins,
+       %{
+         "before_action" => {:before_action, 2},
+         "before_transaction" => {:before_transaction, 2},
+         "after_action" => {:after_action, 3},
+         "after_transaction" => {:after_transaction, 3}
+       }},
+    "prepare" =>
+      {Ash.Resource.Preparation.Builtins,
+       %{"before_action" => {:before_action, 2}, "after_action" => {:after_action, 3}}}
+  }
+
+  @doc false
+  def action_hook(kind, name) do
+    with {module, hooks} <- Map.get(@action_hooks, kind),
+         hook <- String.replace_prefix(name, inspect(module) <> ".", ""),
+         {:ok, {function, arity}} <- Map.fetch(hooks, hook) do
+      {module, function, arity, hook != name}
+    else
+      _ -> nil
+    end
+  end
+
   @implicit_extensions %{
     resource: [
       {Ash.Policy.Authorizer, :authorizers},
@@ -1165,12 +1190,8 @@ defmodule Ash.SparkFile.Declarations do
         if length(arguments) not in arities,
           do: error!(node, "expected Ash.Query.#{name}(#{signature})")
 
-        if arity = Expression.query_hook_arity(function) do
-          callback = Enum.at(arguments, 1)
-
-          if not match?({:&, _, [{:/, _, [_, ^arity]}]}, callback),
-            do: error!(node, "Ash.Query.#{name} expects a remote function of arity #{arity}")
-        end
+        if arity = Expression.query_hook_arity(function),
+          do: validate_hook_arity!("Ash.Query.#{name}", Enum.at(arguments, 1), arity, node)
 
         {{:., [], [Ash.Query, function]}, [], arguments}
 
@@ -1179,7 +1200,27 @@ defmodule Ash.SparkFile.Declarations do
     end
   end
 
-  defp declaration_call!(name, arguments, node), do: call(identifier!(node, name), arguments)
+  defp declaration_call!(name, arguments, node) do
+    case action_hook(node.name, name) do
+      {module, function, arity, qualified?} ->
+        validate_hook_arity!("#{node.name} #{name}", List.first(arguments), arity, node)
+
+        if qualified? do
+          remote_call = {{:., [], [module, function]}, [], arguments}
+          {:__block__, [], [{:require, [], [module]}, remote_call]}
+        else
+          call(function, arguments)
+        end
+
+      nil ->
+        call(identifier!(node, name), arguments)
+    end
+  end
+
+  defp validate_hook_arity!(name, callback, arity, node) do
+    if not match?({:&, _, [{:/, _, [_, ^arity]}]}, callback),
+      do: error!(node, "#{name} expects a remote function of arity #{arity}")
+  end
 
   @doc false
   def emit_static_value(value, node, bindings \\ %{}), do: call_arg!(value, node, bindings)

@@ -553,6 +553,10 @@ resource App.Next do end`;
     expect(`load [comments: Example.Comment |> ${name}(:title)]`,
       name, "support.function", "meta.call");
   }
+  expect("change Ash.Resource.Change.Builtins.before_transaction(&Example.Hook.run/2)",
+    "Ash.Resource.Change.Builtins.before_transaction", "support.function", "meta.call");
+  expect("prepare Elixir.Ash.Resource.Preparation.Builtins.after_action(&Example.Hook.run/3)",
+    "Elixir.Ash.Resource.Preparation.Builtins.after_action", "support.function", "meta.call");
   expect("execution do timeout :timer.seconds(30) end", ":timer.seconds", "support.function.type");
   expect("default :timer.seconds", ":timer.seconds", "constant.other.symbol");
   expect("attribute due, date, allow_nil?:false", "false", "constant.language");
