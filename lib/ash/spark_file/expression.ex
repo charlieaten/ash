@@ -41,7 +41,7 @@ defmodule Ash.SparkFile.Expression do
     "tenant" => {:tenant, [0]}
   }
 
-  @invalid_pin "expected a static literal, Ash template call, or named implementation after '^'"
+  @invalid_pin "expected a static literal, Ash template call, named implementation, or supported Ash.Query builder after '^'"
 
   @ash_macros ~w(expr calc where or_where)
   @query_calls %{
@@ -203,6 +203,10 @@ defmodule Ash.SparkFile.Expression do
 
   defp emit({:pin, value}, {node, _bindings}) do
     call(:^, [Declarations.emit_static_value(value, node)])
+  end
+
+  defp emit({:query_pin, query}, {node, bindings}) do
+    call(:^, [Declarations.emit_static_value(query, node, bindings)])
   end
 
   defp emit({:grouped_not, operand}, context), do: emit({:unary, :not, operand}, context)
@@ -913,11 +917,16 @@ defmodule Ash.SparkFile.Expression do
     end
   end
 
-  def normalize_pin({:call, name, _} = call, _file, _position)
-      when is_map_key(@template_calls, name),
-      do: call
+  def resolve_pin({:call, name, _} = query, _file, _position) when name in @query_stages,
+    do: {:query_pin, query}
 
-  def normalize_pin(value, file, position) do
+  def resolve_pin(value, file, position), do: normalize_pin(value, file, position)
+
+  defp normalize_pin({:call, name, _} = call, _file, _position)
+       when is_map_key(@template_calls, name),
+       do: call
+
+  defp normalize_pin(value, file, position) do
     if static_pin_value?(value), do: {:pin, value}, else: {:unresolved_pin, value, file, position}
   end
 

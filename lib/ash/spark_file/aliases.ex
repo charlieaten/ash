@@ -116,7 +116,7 @@ defmodule Ash.SparkFile.Aliases do
   end
 
   defp expand({:unresolved_pin, value, file, position}, aliases, mode) do
-    case value |> expand(aliases, mode) |> Expression.normalize_pin(file, position) do
+    case value |> expand(aliases, mode) |> Expression.resolve_pin(file, position) do
       {:unresolved_pin, _, _, _} when mode == :strict -> Expression.invalid_pin!(file, position)
       resolved -> resolved
     end

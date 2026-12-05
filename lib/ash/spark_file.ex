@@ -342,7 +342,11 @@ defmodule Ash.SparkFile do
   `else` to return `nil` when the condition is false.
 
   Use `^42`, `^[:draft, :published]`, or `^%{enabled: true}` to pin a static
-  value. Named host implementations can use `^implementation(name)`.
+  value. Named host implementations can use `^implementation(name)`. Inline
+  aggregates can take an explicit query, such as
+  `count(comments, query: ^Ash.Query.filter(MyApp.Comment, approved?))`.
+  Parenthesize a pinned pipeline, as in
+  `count(comments, query: ^(MyApp.Comment |> Ash.Query.filter(approved?)))`.
   The caret is optional for Ash template calls such as `ref(:field)`,
   `^actor(:id)`, and `^arg(:name)`. A relationship path can use template
   helpers, as in `^ref([arg(:relationship)], :title)`.

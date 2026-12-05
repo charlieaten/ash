@@ -4,6 +4,7 @@ resource SparkExamples.OrderedTags.Post do
     domain SparkExamples.OrderedTags
     storage ets
     ets do private? true end
+    alias Elixir.Ash.Query, as: Query
 
     attributes do id uuid primary_key end
     actions do
@@ -42,6 +43,18 @@ resource SparkExamples.OrderedTags.Post do
         )
         calculate :latest_position, :integer, expr(
             first(post_tags, field: :position, query: [sort: [position: :desc]])
+        )
+        calculate :queried_latest_position, :integer, expr(
+            first(post_tags, field: :position, query: ^Query.build(
+                SparkExamples.OrderedTags.PostTag, sort: [position: :desc]
+            ))
+        )
+        calculate :queried_priority_count, :integer, expr(
+            count(post_tags, query: ^(
+                SparkExamples.OrderedTags.PostTag
+                |> Query.for_read(:ordered)
+                |> Elixir.Ash.Query.filter(position <= 1)
+            ))
         )
         calculate :zebra_count, :integer, expr(
             count([:post_tags, :tag], filter: [label: "Zebra"])

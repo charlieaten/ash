@@ -12,7 +12,7 @@ defmodule Ash.SparkFile.OperatorParityTest do
     assert error.line == 1
 
     assert error.description =~
-             "expected a static literal, Ash template call, or named implementation after '^'"
+             "expected a static literal, Ash template call, named implementation, or supported Ash.Query builder after '^'"
 
     source = """
     spark 1
@@ -28,7 +28,7 @@ defmodule Ash.SparkFile.OperatorParityTest do
     assert [%{line: 6, message: message}] =
              Ash.SparkFile.Diagnostics.check([{"aliased_pin.spark", source}])
 
-    assert message =~ "expected a static literal, Ash template call, or named implementation"
+    assert message =~ "expected a static literal, Ash template call, named implementation"
   end
 
   test "Ash expression helpers respect a locally shadowed module name" do
@@ -46,7 +46,7 @@ defmodule Ash.SparkFile.OperatorParityTest do
     assert [%{line: 6, message: message}] =
              Ash.SparkFile.Diagnostics.check([{"shadowed_helper.spark", source}])
 
-    assert message =~ "expected a static literal, Ash template call, or named implementation"
+    assert message =~ "expected a static literal, Ash template call, named implementation"
   end
 
   test "unparenthesized operator trees match native Ash expression syntax" do
@@ -415,7 +415,7 @@ defmodule Ash.SparkFile.OperatorParityTest do
     end
 
     assert_raise CompileError,
-                 ~r/expected a static literal, Ash template call, or named implementation/,
+                 ~r/expected a static literal, Ash template call, named implementation/,
                  fn ->
                    emit("^my_host_variable")
                  end
@@ -548,7 +548,7 @@ defmodule Ash.SparkFile.OperatorParityTest do
           "^%URI{scheme: fetch()}"
         ] do
       assert_raise CompileError,
-                   ~r/expected a static literal, Ash template call, or named implementation/,
+                   ~r/expected a static literal, Ash template call, named implementation/,
                    fn ->
                      emit(source)
                    end

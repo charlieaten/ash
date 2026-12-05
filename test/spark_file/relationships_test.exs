@@ -89,6 +89,8 @@ defmodule Ash.SparkFile.RelationshipsTest do
                global_priority_count: 1,
                latest_position: 2,
                declared_latest_position: 2,
+               queried_latest_position: 2,
+               queried_priority_count: 1,
                zebra_count: 1
              },
              %{
@@ -98,6 +100,8 @@ defmodule Ash.SparkFile.RelationshipsTest do
                global_priority_count: 1,
                latest_position: 4,
                declared_latest_position: 4,
+               queried_latest_position: 4,
+               queried_priority_count: 0,
                zebra_count: 1
              }
            ] =
@@ -108,6 +112,8 @@ defmodule Ash.SparkFile.RelationshipsTest do
                :global_priority_count,
                :latest_position,
                :declared_latest_position,
+               :queried_latest_position,
+               :queried_priority_count,
                :zebra_count
              ])
 

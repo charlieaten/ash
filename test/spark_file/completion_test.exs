@@ -1335,6 +1335,11 @@ defmodule Ash.SparkFile.CompletionTest do
     refute "limit" in Enum.map(query_options, & &1.label)
     refute "field" in Enum.map(query_options, & &1.label)
 
+    assert "body" in labels.("count(comments, query: ^Ash.Query.filter(Example.Comment, ")
+
+    assert labels.("count(comments, query: ^(Example.Comment |> Ash.Query.filter(author.") ==
+             ["name"]
+
     assert labels.("count(comments, uniq?: ") == ["false", "true"]
     assert labels.("count(comments, multitenancy: ") == [":bypass"]
   end
