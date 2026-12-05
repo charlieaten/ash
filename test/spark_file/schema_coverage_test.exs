@@ -441,16 +441,8 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
 
   defp render(declarations, form), do: Enum.map_join(declarations, "\n", &render_node(&1, form))
 
-  defp render_node({:section, name, options, members}, form) do
-    case {form, options, members} do
-      {:inline, [_ | _], []} ->
-        keywords = Enum.map(options, fn {key, [value], nil} -> {key, value} end)
-        "#{name} " <> render_argument(keywords)
-
-      _ ->
-        "#{name} do\n#{render(options ++ members, form)}\nend"
-    end
-  end
+  defp render_node({:section, name, options, members}, form),
+    do: "#{name} do\n#{render(options ++ members, form)}\nend"
 
   defp render_node({name, args, children}, form) do
     arguments = Enum.map_join(args, ", ", &render_argument/1)

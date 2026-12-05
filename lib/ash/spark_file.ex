@@ -55,8 +55,7 @@ defmodule Ash.SparkFile do
   When the application depends on `ash_graphql`, AshGraphql supplies the
   `graphql` section through the same extension selection as registered extensions.
   Sections accept native
-  AshGraphql declarations and options, including `graphql type: Post` on a
-  resource. Domain queries and mutations can also
+  AshGraphql declarations and options, including `type :post` inside a resource's `graphql` block. Domain queries and mutations can also
   name their target as `Resource.action`, for example
   `get post, MyApp.Blog.Post.read`.
 
@@ -204,8 +203,9 @@ defmodule Ash.SparkFile do
   declared extension's sections available, including when the options block
   appears after the section.
 
-  A named section can use inline keyword options, such as
-  `ets private?: true`, or put its options inside a `do … end` block.
+  Put named sections and their options inside a `do … end` block,
+  for example `ets do private? true end`. Entity declarations can use
+  inline keyword options, such as `attribute :title, :string, public?: true`.
 
   Configure ordinary reads with Ash's action DSL and built-in preparations.
   Aggregate queries can use declarative options such as

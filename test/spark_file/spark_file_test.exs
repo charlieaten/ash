@@ -357,25 +357,37 @@ defmodule Ash.SparkFileTest do
     end
   end
 
-  test "section options are applied in keyword and block forms" do
-    for {name, declaration, trace_name} <- [
-          {ExecutionBare, "execution timeout: 1500", "execution_bare"},
-          {ExecutionWithBlock, ~s|execution do timeout 1500; trace_name "block" end|, "block"}
-        ] do
-      domain = Module.concat(SparkExamples.OptionLists, name)
-      source = "spark 1\ndomain #{inspect(domain)} do\n  #{declaration}\nend\n"
+  test "section options run through the native Ash block" do
+    domain = SparkExamples.OptionLists.ExecutionWithBlock
 
-      [{"section_options.spark", source}]
-      |> SparkFile.compile!()
-      |> Code.compile_string("generated_section_options.ex")
+    source = """
+    spark 1
+    domain SparkExamples.OptionLists.ExecutionWithBlock do
+      execution do
+        timeout 1500
+        trace_name "block"
+      end
+    end
+    """
 
-      on_exit(fn ->
-        :code.purge(domain)
-        :code.delete(domain)
-      end)
+    [{"section_options.spark", source}]
+    |> SparkFile.compile!()
+    |> Code.compile_string("generated_section_options.ex")
 
-      assert Ash.Domain.Info.timeout(domain) == 1500
-      assert Ash.Domain.Info.trace_name(domain) == trace_name
+    on_exit(fn ->
+      :code.purge(domain)
+      :code.delete(domain)
+    end)
+
+    assert Ash.Domain.Info.timeout(domain) == 1500
+    assert Ash.Domain.Info.trace_name(domain) == "block"
+
+    for section <- ["execution timeout: 1500", "execution(timeout: 1500)", "execution"] do
+      invalid = "spark 1\ndomain #{inspect(domain)} do\n  #{section}\nend\n"
+
+      assert_raise CompileError, ~r/write .*execution/, fn ->
+        SparkFile.compile!([{"section_options.spark", invalid}])
+      end
     end
   end
 
@@ -645,7 +657,7 @@ defmodule Ash.SparkFileTest do
     domain Ash.SparkFileTest.Search do
         dsl do
             search do index title end
-            search_results limit: 30
+            search_results do limit 30 end
         end
     end
     """

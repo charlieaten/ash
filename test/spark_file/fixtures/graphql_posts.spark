@@ -26,7 +26,8 @@ end
 fragment SparkExamples.GraphQL.PostAPI for resource do
     use_options do fragments [SparkExamples.GraphQL.PostMutations] end
     dsl do
-        graphql type: Post do
+        graphql do
+            type :post
             queries do
                 list posts, read, description: "List all posts"
             end

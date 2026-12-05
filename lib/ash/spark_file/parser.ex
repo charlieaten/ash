@@ -28,7 +28,6 @@ defmodule Ash.SparkFile.Parser do
       :call_opener,
       :block_opener,
       :unseparated_argument,
-      inline_option?: false,
       inline_call?: false,
       completion_aliases: %{},
       argument_tokens: [],

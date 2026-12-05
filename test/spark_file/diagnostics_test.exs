@@ -248,7 +248,7 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     domain SparkDiagnostics.BareDomain do
       use_options validate_config_inclusion?: false
       resources
-      execution timout: 100
+      execution do timout 100 end
     end
     """
 
@@ -257,20 +257,20 @@ defmodule Ash.SparkFile.DiagnosticsTest do
                line: 9,
                column: 2,
                end_column: 11,
-               message: "expected a 'resources' block or inline options"
+               message: "write the 'resources' section as a 'do' and 'end' block"
              },
              %{
                line: 10,
-               column: 12,
-               end_column: 18,
-               message: "Unknown option 'timout' on the 'execution' section"
+               column: 15,
+               end_column: 21,
+               message: "Unknown declaration 'timout' in the 'execution' section"
              }
            ] = Diagnostics.check([{"resources.spark", source}])
 
     edited =
       source
       |> String.replace("  resources\n", "  resources do end\n")
-      |> String.replace("timout:", "timeout:")
+      |> String.replace("timout ", "timeout ")
 
     assert [] = Diagnostics.check([{"resources.spark", edited}])
 
@@ -311,7 +311,7 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     spark 1
     resource SparkDiagnostics.CatalogKey do
       storage embedded
-      catalog_keys enabled?: true
+      catalog_keys do enabled? true end
       attributes do
     """
 
@@ -809,7 +809,7 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            ] = Diagnostics.check([{"keyword_suffix.spark", source}])
   end
 
-  test "an invalid inline section option highlights its key" do
+  test "inline section options highlight the first option and require a block" do
     source = """
     spark 1
     domain SparkDiagnostics.ExecutionOptions do
@@ -820,9 +820,9 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert [
              %{
                line: 3,
-               column: 33,
-               end_column: 39,
-               message: "Unknown option 'timout' on the 'execution' section"
+               column: 12,
+               end_column: 22,
+               message: "write the 'execution' section as a 'do' and 'end' block"
              }
            ] = Diagnostics.check([{"section_list.spark", source}])
   end
@@ -838,7 +838,7 @@ defmodule Ash.SparkFile.DiagnosticsTest do
           {"spark 1\nresource SparkDiagnostics.BlockStyle do\n  storage embedded\n  attributes do: attribute :title, :string\nend\n",
            4, "do", "write attributes blocks with 'do' and 'end'"},
           {"spark 1\ndomain SparkDiagnostics.BlockStyle do\n  execution [timeout: 1500]\nend\n",
-           3, "[", "write execution options as comma-separated keywords"}
+           3, "[", "write the 'execution' section as a 'do' and 'end' block"}
         ] do
       {offset, length} =
         source |> String.split("\n") |> Enum.at(line - 1) |> :binary.match(marker)
@@ -1316,28 +1316,31 @@ defmodule Ash.SparkFile.DiagnosticsTest do
              )
   end
 
-  test "unknown inline options on sections retain the key ranges" do
+  test "unknown setters in section blocks retain their ranges" do
     source = """
     spark 1
     resource SparkDiagnostics.InlineSection do
       domain SparkDiagnostics
       storage ets
-      ets privte?: true, privatte?: false
+      ets do
+        privte? true
+        privatte? false
+      end
     end
     """
 
     assert [
              %{
-               line: 5,
-               column: 6,
-               end_column: 13,
-               message: "Unknown option 'privte?' on the 'ets' section"
+               line: 6,
+               column: 4,
+               end_column: 11,
+               message: "Unknown declaration 'privte?' in the 'ets' section"
              },
              %{
-               line: 5,
-               column: 21,
-               end_column: 30,
-               message: "Unknown option 'privatte?' on the 'ets' section"
+               line: 7,
+               column: 4,
+               end_column: 13,
+               message: "Unknown declaration 'privatte?' in the 'ets' section"
              }
            ] = Diagnostics.check([{"section.spark", source}])
   end
@@ -1347,7 +1350,7 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     spark 1
     resource SparkDiagnostics.GraphqlPost do
       storage embedded
-      graphql type: Post
+      graphql do type :post end
       attributes do
         attribute title, string, pubic?: true
         attribute content, string, requred?: false
@@ -1412,7 +1415,7 @@ defmodule Ash.SparkFile.DiagnosticsTest do
       graphql do
         local_type :post
       end
-      catalog_index enabled?: true
+      catalog_index do enabled? true end
     end
     """
 
@@ -1460,7 +1463,7 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     provider = """
     spark 1
     fragment SparkDiagnostics.GraphqlBase for resource do
-      catalog_index enabled?: true
+      catalog_index do enabled? true end
     end
     """
 

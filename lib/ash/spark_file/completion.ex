@@ -452,6 +452,7 @@ defmodule Ash.SparkFile.Completion do
   defp path_items(root, path, {:value, key}) do
     root
     |> containers(path)
+    |> Enum.reject(& &1[:block_only?])
     |> option_types(key)
     |> value_items()
   end
@@ -502,6 +503,7 @@ defmodule Ash.SparkFile.Completion do
     root
     |> containers(path)
     |> Enum.filter(fn
+      %{block_only?: true} -> false
       %{entity: entity} -> Declarations.entity_options_argument?(entity, count)
       %{schema: [_ | _]} -> count == 1
       _ -> false
@@ -648,6 +650,7 @@ defmodule Ash.SparkFile.Completion do
 
     %{
       name: section.name,
+      block_only?: true,
       schema: section.schema,
       sections: Enum.map(section.sections, &section(&1, path, schemas)),
       entities: section_completion_entities(section, path, schemas) ++ imported_entities(path)
@@ -706,6 +709,8 @@ defmodule Ash.SparkFile.Completion do
 
     Enum.flat_map(matches, &containers(&1, rest))
   end
+
+  defp container_items(%{block_only?: true}, :options, _node), do: []
 
   defp container_items(%{args: args} = container, :options, %Parser.Node{} = node) do
     count = Enum.count(node.arguments, fn value -> !match?({:option, _, _}, value) end)

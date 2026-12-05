@@ -3,7 +3,7 @@ spark 1
 resource SparkExamples.Temporal.Post do
     domain SparkExamples.Temporal
     storage ets
-    ets private?: true
+    ets do private? true end
 
     attributes do
         uuid_primary_key :id

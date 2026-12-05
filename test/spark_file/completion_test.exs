@@ -148,13 +148,6 @@ defmodule Ash.SparkFile.CompletionTest do
            )
   end
 
-  test "suggests DSL declarations after an inline block marker" do
-    prefix = "spark 1\nresource Example.Post do\n    "
-
-    assert "attribute" in labels(prefix <> "attributes do: ")
-    assert "attribute" in labels(prefix <> "attributes(do: ")
-  end
-
   test "suggests core types when the next positional argument is a type" do
     prefix = "spark 1\nresource Example.Post do\n  attributes do\n    attribute title, "
     items = Completion.items(prefix)
@@ -2352,24 +2345,21 @@ defmodule Ash.SparkFile.CompletionTest do
            )
   end
 
-  test "suggests static timer calls and infinity for execution timeouts" do
+  test "suggests execution options and values inside the section block" do
     domain = "spark 1\ndomain Example.Blog do\n"
+    section = domain <> "  execution do\n    "
 
-    for timeout <- ["  execution do\n    timeout ", "  execution timeout: "] do
-      items = Completion.items(domain <> timeout)
-      assert %{insertText: ":infinity"} = Enum.find(items, &(&1.label == ":infinity"))
-
-      assert %{insertText: ":timer.seconds(${1:30})", insertTextFormat: 2} =
-               Enum.find(items, &(&1.label == ":timer.seconds"))
-    end
-  end
-
-  test "completes explicit option lists on sections" do
-    section = "spark 1\ndomain Example.Blog do\n  execution(["
     assert "timeout" in labels(section)
-    assert ":timer.seconds" in labels(section <> "timeout: ")
-    assert "trace_name" in labels(section <> "timeout: 1500, ")
-    assert "timeout" not in labels(section <> "timeout: 1500, ")
+    assert "trace_name" in labels(section)
+    items = Completion.items(section <> "timeout ")
+    assert %{insertText: ":infinity"} = Enum.find(items, &(&1.label == ":infinity"))
+
+    assert %{insertText: ":timer.seconds(${1:30})", insertTextFormat: 2} =
+             Enum.find(items, &(&1.label == ":timer.seconds"))
+
+    assert [] == labels(domain <> "  execution ")
+    assert [] == labels(domain <> "  execution([")
+    assert [] == labels(domain <> "  execution timeout: ")
   end
 
   test "suggests host-specific use options and their values" do
@@ -2657,10 +2647,12 @@ resource Example.Post do
     bindings = %{"trim" => &String.trim/1, "replace" => &String.replace/3}
     extensions = [resource: [LocalExtension]]
 
-    for declaration <- ["ranking processor: ", "ranking do processor "] do
-      assert [%{label: "replace"}] =
-               Completion.items(prefix <> declaration <> "implementation(", extensions, bindings)
-    end
+    assert [%{label: "replace"}] =
+             Completion.items(
+               prefix <> "ranking do processor implementation(",
+               extensions,
+               bindings
+             )
   end
 
   test "action hooks complete only remote bindings with the native callback arity" do

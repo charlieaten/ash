@@ -215,42 +215,32 @@ defmodule Ash.SparkFile.Declarations do
   defp normalize_section(node, matching, extensions, path, check?) do
     Parser.validate_bare_declaration!(node)
 
-    if invalid = Enum.find_index(node.arguments, &(not match?({:option, _, _}, &1))) do
+    if !(node.arguments == [] and is_list(node.children)) do
       Parser.error!(
         node.file,
-        Enum.at(node.argument_tokens, invalid),
-        "write #{node.name} options as comma-separated keywords"
+        List.first(node.argument_tokens) || {node.line, node.column, node.end_column},
+        "write the '#{node.name}' section as a 'do' and 'end' block"
       )
     end
 
-    node = inline_section_options(node)
+    section_path = path ++ [hd(matching).name]
+    nested_sections = Enum.flat_map(matching, & &1.sections)
 
-    if is_list(node.children) do
-      section_path = path ++ [hd(matching).name]
-      nested_sections = Enum.flat_map(matching, & &1.sections)
+    nested_entities =
+      Enum.flat_map(matching, &section_entities(&1, section_path, extensions))
 
-      nested_entities =
-        Enum.flat_map(matching, &section_entities(&1, section_path, extensions))
-
-      {children, errors} =
-        normalize_dsl_options(
-          node.children,
-          nested_sections,
-          nested_entities,
-          Enum.flat_map(matching, & &1.schema),
-          extensions,
-          section_path,
-          check?
-        )
-
-      {[%{node | children: children}], errors}
-    else
-      Parser.error!(
-        node.file,
-        {node.line, node.column, node.end_column},
-        "expected a '#{node.name}' block or inline options"
+    {children, errors} =
+      normalize_dsl_options(
+        node.children,
+        nested_sections,
+        nested_entities,
+        Enum.flat_map(matching, & &1.schema),
+        extensions,
+        section_path,
+        check?
       )
-    end
+
+    {[%{node | children: children}], errors}
   rescue
     error in Parser.Error ->
       if check? do
@@ -495,13 +485,13 @@ defmodule Ash.SparkFile.Declarations do
 
   defp merge_entity_block_options(node, _entities), do: node
 
-  # Section macros receive a block of setters, including for inline options.
-  def inline_section_options(%Node{arguments: []} = node), do: node
+  # Host use options and named type declarations also accept keywords.
+  defp inline_section_options(%Node{arguments: []} = node), do: node
 
-  def inline_section_options(
-        %Node{arguments: [options], trailing_keyword_locations: [_ | _] = locations} = node
-      )
-      when is_list(options) do
+  defp inline_section_options(
+         %Node{arguments: [options], trailing_keyword_locations: [_ | _] = locations} = node
+       )
+       when is_list(options) do
     inline = %{
       node
       | arguments: options,
@@ -515,7 +505,7 @@ defmodule Ash.SparkFile.Declarations do
     end
   end
 
-  def inline_section_options(%Node{} = node) do
+  defp inline_section_options(%Node{} = node) do
     if Enum.all?(node.arguments, &match?({:option, _, _}, &1)) do
       {blocks, options} =
         node.arguments
@@ -562,7 +552,6 @@ defmodule Ash.SparkFile.Declarations do
       line: line,
       column: column,
       end_column: end_column,
-      inline_option?: origin == :option,
       inline_call?: origin == :call or node.inline_call?
     }
   end
@@ -597,24 +586,18 @@ defmodule Ash.SparkFile.Declarations do
 
         recursive = recursive_entities(entities)
 
-        Enum.flat_map(children, fn
-          %Node{inline_option?: true} = option ->
-            if Enum.any?(candidates, &schema_member?(&1.schema, option.name)),
-              do: [],
-              else: [unknown_declaration(option, List.last(path), "section")]
+        Enum.flat_map(children, fn node ->
+          case Enum.filter(entities, &(Atom.to_string(&1.name) == node.name)) do
+            [] ->
+              case section_entry_kind(candidates, imports, node.name) do
+                :declaration -> []
+                :option -> setter_diagnostics(node, List.last(path), "section")
+                nil -> [unknown_declaration(node, List.last(path), "section")]
+              end
 
-          node ->
-            case Enum.filter(entities, &(Atom.to_string(&1.name) == node.name)) do
-              [] ->
-                case section_entry_kind(candidates, imports, node.name) do
-                  :declaration -> []
-                  :option -> setter_diagnostics(node, List.last(path), "section")
-                  nil -> [unknown_declaration(node, List.last(path), "section")]
-                end
-
-              matching ->
-                entity_diagnostics(node, matching, imports, recursive, catalogs)
-            end
+            matching ->
+              entity_diagnostics(node, matching, imports, recursive, catalogs)
+          end
         end)
       end)
 
@@ -799,20 +782,13 @@ defmodule Ash.SparkFile.Declarations do
   end
 
   defp unknown_declaration(node, name, kind) do
-    message =
-      if node.inline_option? do
-        "Unknown option '#{node.name}' on the '#{name}' #{kind}"
-      else
-        "Unknown declaration '#{node.name}' in the '#{name}' #{kind}"
-      end
-
     %{
       file: node.file,
       line: node.line,
       column: node.column,
       end_column: node.end_column,
       severity: :error,
-      message: message
+      message: "Unknown declaration '#{node.name}' in the '#{name}' #{kind}"
     }
   end
 

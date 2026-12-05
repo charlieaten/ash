@@ -5,8 +5,7 @@
 defmodule Ash.SparkFile.Graphql do
   @moduledoc false
 
-  import Ash.SparkFile, only: [error!: 2]
-  alias Ash.SparkFile.{Declarations, Parser.Node}
+  alias Ash.SparkFile.Parser.Node
 
   def extension(:resource), do: AshGraphql.Resource
   def extension(:domain), do: AshGraphql.Domain
@@ -15,7 +14,7 @@ defmodule Ash.SparkFile.Graphql do
   def normalize_sections(sections, scope, extensions) do
     if extension(scope) in extensions do
       Enum.map(sections, fn
-        %Node{name: "graphql"} = node -> normalize_section!(node, scope)
+        %Node{name: "graphql"} = node -> normalize_section(node, scope)
         node -> node
       end)
     else
@@ -23,15 +22,8 @@ defmodule Ash.SparkFile.Graphql do
     end
   end
 
-  defp normalize_section!(node, scope) do
-    case Declarations.inline_section_options(node) do
-      %Node{arguments: [], children: nodes} = node when is_list(nodes) ->
-        %{node | children: Enum.map(nodes, &normalize(&1, scope))}
-
-      node ->
-        error!(node, "expected named graphql options or a graphql block")
-    end
-  end
+  defp normalize_section(%Node{children: nodes} = node, scope),
+    do: %{node | children: Enum.map(nodes, &normalize(&1, scope))}
 
   defp normalize(%Node{name: "type", arguments: [type]} = node, :resource)
        when is_binary(type),
