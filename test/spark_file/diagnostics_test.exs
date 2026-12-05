@@ -689,6 +689,50 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "known section setters are bare, including imported extension schemas" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.SectionSetters do
+      storage embedded
+      resource do
+        description("Catalog")
+      end
+      catalog do
+        queries do
+          limit(2)
+        end
+      end
+      validations do
+        validate present(:title)
+      end
+      attributes do
+        attribute :title, :string
+      end
+    end
+    """
+
+    options = [extensions: [resource: [CatalogExtension]]]
+
+    assert [
+             %{line: 5, column: 15, end_column: 16, message: description},
+             %{line: 9, column: 11, end_column: 12, message: limit}
+           ] = Diagnostics.check([{"setters.spark", source}], options)
+
+    assert description == "write the 'description' option without parentheses"
+    assert limit == "write the 'limit' option without parentheses"
+
+    assert_raise CompileError, ~r/write the 'description' option without parentheses/, fn ->
+      Ash.SparkFile.compile!([{"setters.spark", source}], options)
+    end
+
+    edited =
+      source
+      |> String.replace(~s|description("Catalog")|, ~s|description "Catalog"|)
+      |> String.replace("limit(2)", "limit 2")
+
+    assert [] = Diagnostics.check([{"setters.spark", edited}], options)
+  end
+
   test "attribute declarations require comma-separated options or a do block" do
     for {declaration, message} <- [
           {~s|attribute(:title, :string, [public?: true]) do allow_nil? false end|,

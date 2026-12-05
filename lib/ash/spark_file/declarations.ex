@@ -124,6 +124,7 @@ defmodule Ash.SparkFile.Declarations do
         sections,
         section_schemas,
         top_level_entities,
+        Enum.flat_map(top_level_schemas, & &1.schema),
         extensions,
         [],
         config.check_declarations?
@@ -166,12 +167,12 @@ defmodule Ash.SparkFile.Declarations do
 
   defp normalize_resource(_scope, sections, _extensions), do: sections
 
-  defp normalize_dsl_options(nodes, sections, entities, extensions, path, check?) do
+  defp normalize_dsl_options(nodes, sections, entities, schema, extensions, path, check?) do
     Enum.flat_map_reduce(nodes, [], fn node, diagnostics ->
       {nodes, errors} =
         case Enum.filter(sections, &(Atom.to_string(&1.name) == node.name)) do
           [] ->
-            normalize_entity(node, entities, [], check?)
+            normalize_entity(node, entities, [], check?, schema)
 
           matching ->
             normalize_section(node, matching, extensions, path, check?)
@@ -206,6 +207,7 @@ defmodule Ash.SparkFile.Declarations do
           node.children,
           nested_sections,
           nested_entities,
+          Enum.flat_map(matching, & &1.schema),
           extensions,
           section_path,
           check?
@@ -224,9 +226,14 @@ defmodule Ash.SparkFile.Declarations do
       end
   end
 
-  defp normalize_entity(%Node{children: children} = node, entities, recursive, check?) do
+  defp normalize_entity(%Node{children: children} = node, entities, recursive, check?, schema) do
     matching = Enum.filter(entities, &(Atom.to_string(&1.name) == node.name))
-    validate_entity_syntax!(node, matching)
+
+    if matching == [] do
+      validate_setter_syntax!(node, schema)
+    else
+      validate_entity_syntax!(node, matching)
+    end
 
     if matching != [] and is_list(children) do
       node = merge_entity_block_options(node, matching)
@@ -234,7 +241,7 @@ defmodule Ash.SparkFile.Declarations do
 
       {children, diagnostics} =
         Enum.flat_map_reduce(children, [], fn child, diagnostics ->
-          {nodes, errors} = normalize_entity(child, nested, recursive, check?)
+          {nodes, errors} = normalize_entity(child, nested, recursive, check?, [])
           {nodes, errors ++ diagnostics}
         end)
 
@@ -353,19 +360,21 @@ defmodule Ash.SparkFile.Declarations do
         Parser.error!(node.file, node.block_opener, "put #{name} options inside the 'do' block")
 
       true ->
-        Enum.each(node.children || [], fn option ->
-          if option.call_opener && schema_member?(entity.schema, option.name) do
-            Parser.error!(
-              option.file,
-              option.call_opener,
-              "write the '#{option.name}' option without parentheses"
-            )
-          end
-        end)
+        Enum.each(node.children || [], &validate_setter_syntax!(&1, entity.schema))
     end
   end
 
   defp validate_entity_syntax!(_node, _entities), do: :ok
+
+  defp validate_setter_syntax!(node, schema) do
+    if node.call_opener && schema_member?(schema, node.name) do
+      Parser.error!(
+        node.file,
+        node.call_opener,
+        "write the '#{node.name}' option without parentheses"
+      )
+    end
+  end
 
   # A publication topic can be a list, but it cannot be a keyword list.
   defp wrapped_optional_options?(name, [{:option, _, _} | _])

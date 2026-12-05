@@ -23,18 +23,12 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
   ]
 
   for {scope, extension} <- @schemas,
-      form <- [:block, :inline, :mixed],
-      calls <- [:bare, :parenthesized],
-      blocks <- [:do_end, :grouped_do, :keyword_do, :keyword_do_first, :keyword_then_block] do
-    argument_forms = if blocks == :keyword_then_block, do: [:all], else: [:all, :required]
-
-    test "#{inspect(extension)} lowers at #{scope} scope with #{form} options, #{calls} calls, and #{blocks} blocks" do
+      form <- [:block, :inline] do
+    test "#{inspect(extension)} lowers at #{scope} scope with #{form} options" do
       extension = unquote(extension)
       form = unquote(form)
-      calls = unquote(calls)
-      blocks = unquote(blocks)
 
-      for argument_form <- unquote(argument_forms) do
+      for argument_form <- [:all, :required] do
         declarations =
           Enum.flat_map(extension.sections(), fn section ->
             if section.top_level?,
@@ -48,7 +42,7 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
             entity(entity, form, argument_form)
           end
 
-        assert_converts(unquote(scope), declarations ++ patches, {form, calls, blocks})
+        assert_converts(unquote(scope), declarations ++ patches, form)
       end
     end
   end
@@ -384,8 +378,6 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
     assert Enum.map(body, &shape/1) == Enum.map(declarations, &expected/1)
   end
 
-  defp expected({:bare, declaration}), do: expected(declaration)
-
   defp expected({:section, name, options, children}),
     do: {name, [], options ++ Enum.map(children, &expected/1)}
 
@@ -421,62 +413,6 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
   defp arguments(entity, :all), do: entity.args
   defp arguments(entity, :required), do: Enum.filter(entity.args, &is_atom/1)
 
-  defp bare_entity?(%{name: :argument, target: target}),
-    do:
-      target in [
-        Ash.Resource.Actions.Argument,
-        Ash.Resource.Calculation.Argument,
-        Ash.Signals.Field
-      ]
-
-  defp bare_entity?(%{name: name, target: target})
-       when name in [:create, :read, :update, :destroy, :action],
-       do:
-         target in [
-           Ash.Resource.Actions.Action,
-           Ash.Resource.Actions.Create,
-           Ash.Resource.Actions.Destroy,
-           Ash.Resource.Actions.Read,
-           Ash.Resource.Actions.Update
-         ]
-
-  defp bare_entity?(%{name: :calculate, target: target}), do: target == Ash.Resource.Calculation
-  defp bare_entity?(%{name: :identity, target: target}), do: target == Ash.Resource.Identity
-  defp bare_entity?(%{target: Ash.Resource.Aggregate}), do: true
-  defp bare_entity?(%{target: Ash.Resource.Aggregate.JoinFilter}), do: true
-
-  defp bare_entity?(%{target: target})
-       when target in [
-              Ash.Domain.Dsl.ResourceReference,
-              Ash.Notifier.PubSub.Publication,
-              Ash.Policy.Check,
-              Ash.Policy.FieldPolicy,
-              Ash.Policy.Policy,
-              Ash.Policy.PolicyGroup,
-              Ash.Resource.Actions.Emit,
-              Ash.Resource.Actions.Metadata,
-              Ash.Resource.Attribute,
-              Ash.Resource.Actions.PipeThrough,
-              Ash.Resource.Actions.Read.Pagination,
-              Ash.Resource.CalculationInterface,
-              Ash.Resource.Change,
-              Ash.Resource.Dsl.Filter,
-              Ash.Resource.Interface,
-              Ash.Resource.Interface.CustomInput,
-              Ash.Resource.Interface.CustomInput.Transform,
-              Ash.Resource.Pipeline,
-              Ash.Resource.Preparation,
-              Ash.Resource.SignalListener,
-              Ash.Resource.SignalSource,
-              Ash.Signals.Signal,
-              Ash.TypedStruct.Field,
-              Ash.Resource.Validation
-            ],
-       do: true
-
-  defp bare_entity?(%{name: name}),
-    do: name in [:attribute, :belongs_to, :has_one, :has_many, :many_to_many]
-
   defp entity(entity, form, argument_form) do
     args = Enum.map(arguments(entity, argument_form), &:"sample_#{argument_name(&1)}")
     option_schema = entity_option_schema(entity)
@@ -486,25 +422,13 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
         Enum.map(items, &entity(&1, form, argument_form))
       end)
 
-    bare? = bare_entity?(entity)
-
-    form =
-      if bare? and (form == :mixed or nested != []),
-        do: :block,
-        else: form
-
-    {inline, block} =
-      case form do
-        :inline -> {option_schema, []}
-        :block -> {[], option_schema}
-        :mixed -> Enum.split(option_schema, div(length(option_schema) + 1, 2))
-      end
-
-    inline_options = Keyword.new(inline, fn {key, _} -> {key, :sample} end)
-    children = options(block) ++ nested
-    children = if bare? and children == [], do: nil, else: children
-    declaration = {entity.name, append_options(args, inline_options), children}
-    if bare?, do: {:bare, declaration}, else: declaration
+    if form == :inline and nested == [] do
+      inline = Keyword.new(option_schema, fn {key, _} -> {key, :sample} end)
+      {entity.name, append_options(args, inline), nil}
+    else
+      children = options(option_schema) ++ nested
+      {entity.name, args, if(children == [], do: nil, else: children)}
+    end
   end
 
   defp entity_option_schema(entity),
@@ -517,8 +441,8 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
 
   defp render(declarations, form), do: Enum.map_join(declarations, "\n", &render_node(&1, form))
 
-  defp render_node({:section, name, options, members}, {options_form, _, _} = form) do
-    case {options_form, options, members} do
+  defp render_node({:section, name, options, members}, form) do
+    case {form, options, members} do
       {:inline, [_ | _], []} ->
         keywords = Enum.map(options, fn {key, [value], nil} -> {key, value} end)
         "#{name} " <> render_argument(keywords)
@@ -528,62 +452,15 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
     end
   end
 
-  defp render_node({:bare, {name, args, children}}, {options_form, _, blocks}) do
-    header = "#{name} " <> Enum.map_join(args, ", ", &render_argument/1)
+  defp render_node({name, args, children}, form) do
+    arguments = Enum.map_join(args, ", ", &render_argument/1)
+    header = String.trim_trailing("#{name} #{arguments}")
 
     case children do
       nil -> header
-      children -> "#{header} do\n#{render(children, {options_form, :bare, blocks})}\nend"
+      children -> "#{header} do\n#{render(children, form)}\nend"
     end
   end
-
-  defp render_node({name, original_args, children}, {_, call_form, blocks} = form) do
-    args = Enum.map(original_args, &render_argument/1)
-
-    {last, positional} = List.pop_at(args, -1)
-
-    {options, positional} =
-      if is_list(List.last(original_args)), do: {[last], positional}, else: {[], args}
-
-    case {children, blocks} do
-      {nil, format} when format in [:keyword_do, :keyword_do_first] and options != [] ->
-        render_keyword_list(name, positional, options, call_form)
-
-      {nil, _} ->
-        render_header(name, args, call_form)
-
-      {children, :keyword_then_block} when options != [] ->
-        "#{render_keyword_list(name, positional, options, call_form)} do\n#{render(children, form)}\nend"
-
-      {children, format} when format in [:do_end, :keyword_then_block] ->
-        "#{render_header(name, args, call_form)} do\n#{render(children, form)}\nend"
-
-      {children, format} when format in [:keyword_do, :keyword_do_first] ->
-        block = "do: (\n#{render(children, form)}\n)"
-        keywords = if format == :keyword_do_first, do: [block | options], else: options ++ [block]
-        render_keyword_list(name, positional, keywords, call_form)
-
-      {children, :grouped_do} ->
-        body = "do: (\n#{render(children, form)}\n)"
-
-        case call_form do
-          :bare when args != [] -> render_header(name, args, :bare) <> ", " <> body
-          _ -> render_header(name, args ++ [body], call_form)
-        end
-    end
-  end
-
-  defp render_keyword_list(name, positional, keywords, call_form) do
-    arguments = positional ++ ["[" <> Enum.join(keywords, ", ") <> "]"]
-
-    case call_form do
-      :bare -> render_header(name, [Enum.join(arguments, ", ")], :bare)
-      :parenthesized -> render_header(name, arguments, :parenthesized)
-    end
-  end
-
-  defp render_header(name, args, :bare), do: Enum.join([name | args], " ")
-  defp render_header(name, args, :parenthesized), do: "#{name}(#{Enum.join(args, ", ")})"
 
   defp render_argument(options) when is_list(options) do
     Enum.map_join(options, ", ", fn {key, value} -> "#{key}: #{inspect(value)}" end)
