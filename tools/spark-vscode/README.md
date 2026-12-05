@@ -65,9 +65,10 @@ generated source files into the project.
 The checkout registers the same language server in `.grok/lsp.json`.
 Start Grok Build at the root of a trusted Ash checkout with Node.js and Mix on
 PATH to get compiler errors and warnings after Grok edits a Spark file.
-Grok Build's terminal renderer uses a built-in grammar bundle. The VS Code
-and Cursor extension supplies Spark syntax highlighting, completion, and the
-`do … end` editing command.
+Grok Build compiles its grammar bundle into the binary. To add Spark
+highlighting to a local source build, see `tools/spark-grok/README.md` in the
+Ash checkout. The VS Code and Cursor extension supplies syntax highlighting, completion,
+and the `do … end` editing command.
 
 ## Autocomplete
 

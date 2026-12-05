@@ -1,0 +1,143 @@
+%YAML 1.2
+---
+name: Ash Spark
+file_extensions:
+  - spark
+  - ash-spark
+scope: source.ash-spark
+
+variables:
+  identifier: '[\p{L}\p{Nl}_][\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}]*[?!]?'
+  atom: '{{identifier}}(?:\.{{identifier}})*'
+  word_end: '(?![\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}?!])'
+
+contexts:
+  main:
+    - match: '^[ \t]*(spark)\s+(\d+)'
+      captures:
+        1: keyword.control.ash-spark
+        2: constant.numeric.integer.ash-spark
+    - match: '^[ \t]*(resource|domain|fragment|enum|new_type|typed_struct|signals|reactor)\b(?=[ \t(]+[A-Z])'
+      captures:
+        1: keyword.declaration.ash-spark
+    - include: tokens
+
+  tokens:
+    - include: comments
+    - match: '(:)?("(?:\\.|[^"\\])*"|''(?:\\.|[^''\\])*'')(?=[ \t]*:)'
+      scope: variable.parameter.option.ash-spark
+    - match: ':"(?:\\.|[^"\\])*"|:''(?:\\.|[^''\\])*'''
+      scope: constant.other.symbol.ash-spark
+    - include: strings
+    - include: sigils
+    - match: '(?<![:\w]):(?:{{atom}}|[*+\-/<>=]+)'
+      scope: constant.other.symbol.ash-spark
+    - match: '\b(?:do|end){{word_end}}'
+      scope: keyword.control.ash-spark
+    - match: '(?<![.\w]){{identifier}}(?=[ \t]*:(?![:=]))'
+      scope: variable.parameter.option.ash-spark
+    - match: '\b(?:true|false|nil){{word_end}}'
+      scope: constant.language.ash-spark
+    - match: '(?:^|(?<=\bdo\s)|(?<=;))[ \t]*(attributes|relationships|actions|aggregates|calculations|identities|code_interface|changes|validations|preparations|policies|multitenancy|resource|resources|ets|mnesia|pub_sub|temporal|use_options|dsl|graphql|json_api){{word_end}}'
+      scope: entity.name.section.ash-spark
+    - match: '(?:^|(?<=\bdo\s)|(?<=;))[ \t]*({{identifier}})(?=[ \t(])'
+      captures:
+        1: entity.name.function.ash-spark
+    - match: '\b(?:Decimal\.new|Duration\.new!|bytes|ci_string|date|decimal|duration|naive_datetime|range|regex|struct|time|utc_datetime)(?=[ \t]*\()'
+      scope: support.function.ash-spark
+    - match: '\b(?:arg|actor|context|implementation|expr|calc|call|where|or_where|exists|parent|atomic_ref|upsert_conflict)(?=[ \t]*\()'
+      scope: support.function.ash-spark
+    - match: '\b[A-Z][A-Za-z0-9_]*(?:\.[A-Z][A-Za-z0-9_]*)*\b|\b__MODULE__\b'
+      scope: entity.name.type.ash-spark
+    - match: '\b(?:array|atom|binary|boolean|ci_string|date|datetime|decimal|duration|float|integer|map|module|range|string|struct|term|time|tuple|union|utc_datetime(?:_usec)?|uuid(?:_v7)?|vector){{word_end}}'
+      scope: support.type.ash-spark
+    - match: '(?<![\w.])-?(?:0[xX][\da-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d[\d_]*)?)'
+      scope: constant.numeric.ash-spark
+    - match: '\b(?:and|or|not|in|when){{word_end}}|\|>|==|!=|=~|<=|>=|=>|<-|\+\+|--|&&|\|\||\.\.|[+*/<>^!=-]'
+      scope: keyword.operator.ash-spark
+    - match: '[,.:;(){}\[\]]'
+      scope: punctuation.separator.ash-spark
+
+  comments:
+    - match: '#.*$'
+      scope: comment.line.number-sign.ash-spark
+
+  strings:
+    - match: 'f?"""'
+      scope: punctuation.definition.string.begin.ash-spark
+      push:
+        - meta_scope: string.quoted.double.heredoc.ash-spark
+        - match: '"""'
+          scope: punctuation.definition.string.end.ash-spark
+          pop: true
+    - match: 'f?"'
+      scope: punctuation.definition.string.begin.ash-spark
+      push:
+        - meta_scope: string.quoted.double.ash-spark
+        - match: '\\.'
+          scope: constant.character.escape.ash-spark
+        - match: '"'
+          scope: punctuation.definition.string.end.ash-spark
+          pop: true
+    - match: "'''"
+      scope: punctuation.definition.string.begin.ash-spark
+      push:
+        - meta_scope: string.quoted.single.heredoc.ash-spark
+        - match: "'''"
+          scope: punctuation.definition.string.end.ash-spark
+          pop: true
+    - match: "'"
+      scope: punctuation.definition.string.begin.ash-spark
+      push:
+        - meta_scope: string.quoted.single.ash-spark
+        - match: '\\.'
+          scope: constant.character.escape.ash-spark
+        - match: "'"
+          scope: punctuation.definition.string.end.ash-spark
+          pop: true
+
+  sigils:
+    - match: '~[cCDiNrSsTUwW]\['
+      scope: punctuation.definition.string.begin.ash-spark
+      push:
+        - meta_scope: string.other.sigil.ash-spark
+        - include: sigil-escape
+        - match: '\][a-z]*'
+          scope: punctuation.definition.string.end.ash-spark
+          pop: true
+    - match: '~[cCDiNrSsTUwW]\('
+      scope: punctuation.definition.string.begin.ash-spark
+      push:
+        - meta_scope: string.other.sigil.ash-spark
+        - include: sigil-escape
+        - match: '\)[a-z]*'
+          scope: punctuation.definition.string.end.ash-spark
+          pop: true
+    - match: '~[cCDiNrSsTUwW]\{'
+      scope: punctuation.definition.string.begin.ash-spark
+      push:
+        - meta_scope: string.other.sigil.ash-spark
+        - include: sigil-escape
+        - match: '\}[a-z]*'
+          scope: punctuation.definition.string.end.ash-spark
+          pop: true
+    - match: '~[cCDiNrSsTUwW]<'
+      scope: punctuation.definition.string.begin.ash-spark
+      push:
+        - meta_scope: string.other.sigil.ash-spark
+        - include: sigil-escape
+        - match: '>[a-z]*'
+          scope: punctuation.definition.string.end.ash-spark
+          pop: true
+    - match: '~[cCDiNrSsTUwW]([/|"''`])'
+      scope: punctuation.definition.string.begin.ash-spark
+      push:
+        - meta_scope: string.other.sigil.ash-spark
+        - include: sigil-escape
+        - match: '\1[a-z]*'
+          scope: punctuation.definition.string.end.ash-spark
+          pop: true
+
+  sigil-escape:
+    - match: '\\.'
+      scope: constant.character.escape.ash-spark

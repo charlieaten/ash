@@ -1,0 +1,17 @@
+--- a/crates/codegen/xai-grok-markdown/build.rs
++++ b/crates/codegen/xai-grok-markdown/build.rs
+@@ -12,6 +12,14 @@
+             .expect("parse Swift.sublime-syntax");
+     let mut builder = two_face::syntax::extra_newlines().into_builder();
+     builder.add(swift);
++    println!("cargo:rerun-if-env-changed=GROK_EXTRA_SYNTAX_DIR");
++    if let Some(directory) = env::var_os("GROK_EXTRA_SYNTAX_DIR") {
++        let directory = Path::new(&directory);
++        println!("cargo:rerun-if-changed={}", directory.display());
++        builder
++            .add_from_folder(directory, true)
++            .expect("parse additional Grok syntaxes");
++    }
+     let set = builder.build();
+     dump_to_uncompressed_file(
+         &set,
