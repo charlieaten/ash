@@ -286,6 +286,26 @@ resource App.Next do end`;
   expect("expr(^__MODULE__.Note)", "Note", "support.type", "meta.module.path");
   expect('expr(%__MODULE__.Note{title: "Draft"})', "__MODULE__.Note", "support.type", "meta.struct");
 
+  const heredoc = [
+    'resource do',
+    '  description """',
+    String.raw`    Value: \x41 and """ inside the string.`,
+    '    do',
+    '    """',
+    'end',
+  ].join("\n");
+  expect(heredoc, String.raw`\x41`, "constant.character.escape", "string.quoted.double.heredoc");
+  expect(heredoc, ' and """ inside the string.', "string.quoted.double.heredoc");
+  expect(heredoc, "    do", "string.quoted.double.heredoc");
+  expect(heredoc, "end", "keyword.control.elixir", "keyword.control.block.end");
+
+  const insideHeredoc = heredoc.indexOf("    do") + "    do".length;
+  assert.equal(blockEnd(heredoc, insideHeredoc, "    ", "\n"), undefined);
+  assert.equal(blockEnd(heredoc.slice(0, insideHeredoc), insideHeredoc, "    ", "\n"), undefined);
+  const afterHeredoc = heredoc + "\nattributes do";
+  assert.equal(blockEnd(afterHeredoc, afterHeredoc.length, "    ", "\n")?.text, "\n    \nend");
+  checks += 3;
+
   const insideCharlist = "description 'line\n    do";
   assert.equal(blockEnd(insideCharlist, insideCharlist.length, "    ", "\n"), undefined);
   checks++;

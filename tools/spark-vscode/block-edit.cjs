@@ -85,6 +85,14 @@ function skipTemplate(text, offset) {
 // Return the next offset after a literal. An unfinished multiline literal runs to EOF.
 function skipLiteral(text, opener, offset) {
   if (opener === '"""') {
+    const lineBreak = /[ \t]*\r?\n/y;
+    lineBreak.lastIndex = offset;
+    if (lineBreak.test(text)) {
+      const closing = /^[ \t]*"""/gm;
+      closing.lastIndex = lineBreak.lastIndex;
+      return closing.exec(text) ? closing.lastIndex : text.length;
+    }
+
     const end = text.indexOf(opener, offset);
     return end === -1 ? text.length : end + opener.length;
   }

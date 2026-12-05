@@ -446,6 +446,87 @@ defmodule Ash.SparkFile.LiteralTest do
     assert Ash.calculate!(resource, :template) == "size: 3"
   end
 
+  test "native double-quoted heredocs match Ash descriptions and expression values" do
+    source = ~S'''
+    spark 1
+    resource SparkExamples.Literals.Heredocs do
+      storage embedded
+
+      resource do
+        description """
+            First \x6cine
+              detail
+            Literal \#{placeholder}.
+            Tokens `"""` and do end.
+            """
+      end
+
+      attributes do
+        attribute :raw, :string, default: """Verbatim \n
+          continuation"""
+      end
+
+      calculations do
+        calculate :label, :string, expr("""
+            Field with é
+            """)
+        calculate :template, :string, expr(f"#{string_trim("""
+            do end
+            """)}")
+      end
+    end
+    '''
+
+    modules =
+      [{"heredocs.spark", source}]
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string("generated_heredocs.ex")
+
+    on_exit(fn ->
+      Enum.each(modules, fn {module, _} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    resource = SparkExamples.Literals.Heredocs
+
+    assert Ash.Resource.Info.description(resource) ==
+             "First line\n  detail\nLiteral \#{placeholder}.\nTokens `\"\"\"` and do end.\n"
+
+    assert Ash.Resource.Info.attribute(resource, :raw).default ==
+             "Verbatim \\n\n      continuation"
+
+    assert Ash.calculate!(resource, :label) == "Field with é\n"
+    assert Ash.calculate!(resource, :template) == "do end"
+  end
+
+  test "native string heredocs report dynamic text and missing closing delimiters" do
+    prefix = ~S'''
+    spark 1
+    resource Broken do
+      storage embedded
+      resource do
+        description """
+    '''
+
+    dynamic = prefix <> ~S(      #{unknown}) <> "\n      \"\"\"\n  end\nend\n"
+    unclosed = prefix <> ~S(      Not a closing delimiter """) <> "\n  end\nend\n"
+
+    assert [
+             %{
+               line: 5,
+               column: 16,
+               end_column: 19,
+               message: "string heredocs require static text"
+             }
+           ] =
+             Ash.SparkFile.Diagnostics.check([{"dynamic_heredoc.spark", dynamic}])
+
+    assert [%{line: 5, column: 16, end_column: 19, message: "unclosed multiline string"}] =
+             Ash.SparkFile.Diagnostics.check([{"unclosed_heredoc.spark", unclosed}])
+  end
+
   test "single-quoted charlists diagnose interpolation at its source" do
     source = ~S"""
     spark 1

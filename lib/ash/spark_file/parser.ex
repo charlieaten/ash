@@ -52,7 +52,11 @@ defmodule Ash.SparkFile.Parser do
   # Interpolation can contain maps, comments, and nested string templates.
   @template_patterns ~S'''
   (?(DEFINE)
-    (?<triple_quote> """ [\s\S]*? """)
+    (?<heredoc_start> [ \t]* (?:\r\n|\n) )
+    (?<triple_quote> """
+      (?: (?&heredoc_start) [\s\S]*? (?m: ^[ \t]* """)
+        | (?! (?&heredoc_start)) [\s\S]*? """ )
+    )
     (?<quoted_chars> (?: \\[^\r\n] | [^"\\\r\n] )*+ )
     (?<double_quote> "(?!"")(?&quoted_chars)")
     (?<single_quote> ' (?! '{2}) (?: \\[\s\S] | [^'\\] )*+ ' )
@@ -90,7 +94,8 @@ defmodule Ash.SparkFile.Parser do
   @token ~r/
     #{@template_patterns}
     (?<![A-Za-z_0-9?!])(?:(?&template)|f")
-    | """[\s\S]*?(?:"""|\z)
+    | (?&triple_quote)
+    | """[\s\S]*\z
     | (?<!#{@continue}|[?!"']):(?:(?&single_quote)|"(?!"")(?:[^"\\\r\n]|\\[^\r\n])*"|#{@initial}(?:#{@continue}|\.)*[?!]?|\*)
     | "(?:[^"\\\r\n]|\\[^\r\n])*"
     | (?&static_sigil)
@@ -1354,11 +1359,16 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
-  def string!(~s|"""| <> content, file, line) do
-    if String.ends_with?(content, ~s|"""|) do
-      binary_part(content, 0, byte_size(content) - 3)
-    else
-      error!(file, {~s|"""|, line}, "unclosed multiline string")
+  def string!(~s|"""| <> content = token, file, position) do
+    cond do
+      not String.ends_with?(content, ~s|"""|) ->
+        error!(file, {~s|"""|, position}, "unclosed multiline string")
+
+      Regex.match?(~r/\A[ \t]*(?:\r\n|\n)/, content) ->
+        Literal.string_heredoc!(token, file, position)
+
+      true ->
+        binary_part(content, 0, byte_size(content) - 3)
     end
   end
 

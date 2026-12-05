@@ -781,6 +781,13 @@
       },
       "patterns": [
         {
+          "name": "string.quoted.double.heredoc.ash-spark",
+          "contentName": "variable.other.binding.ash-spark",
+          "begin": "\"\"\"(?=[ \\t]*$)",
+          "end": "^[ \\t]*\"\"\"",
+          "patterns": [{ "include": "#heredoc-escape" }]
+        },
+        {
           "name": "string.quoted.triple.ash-spark",
           "contentName": "variable.other.binding.ash-spark",
           "begin": "\"\"\"",
@@ -1324,6 +1331,12 @@
           "name": "comment.line.number-sign.ash-spark"
         },
         {
+          "name": "string.quoted.double.heredoc.ash-spark",
+          "begin": "\"\"\"(?=[ \\t]*$)",
+          "end": "^[ \\t]*\"\"\"",
+          "patterns": [{ "include": "#heredoc-escape" }]
+        },
+        {
           "name": "string.quoted.triple.ash-spark",
           "begin": "\"\"\"",
           "end": "\"\"\""
@@ -1362,6 +1375,10 @@
     },
     "single-quote-escape": {
       "match": "\\\\(?:'|x[0-9a-fA-F]{2}|u\\{[0-9a-fA-F]+\\}|.)",
+      "name": "constant.character.escape.ash-spark"
+    },
+    "heredoc-escape": {
+      "match": "\\\\(?:x[0-9a-fA-F]{2}|u(?:[0-9a-fA-F]{4}|\\{[0-9a-fA-F]+\\})|.|$)",
       "name": "constant.character.escape.ash-spark"
     },
     "string-escape": {

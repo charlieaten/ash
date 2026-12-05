@@ -104,9 +104,11 @@ defmodule Ash.SparkFile do
   strings and `~c` and `~C` for static charlists. Native single-quoted
   charlists such as `'abc'` and single-quoted heredocs also work. Uppercase sigils preserve
   backslashes and interpolation markers as text. A heredoc such as `~s\"\"\"`
-  follows Elixir's indentation rules. Bare triple double quotes preserve the
-  characters between the delimiters, including indentation, line breaks,
-  backslashes, and `#` characters. Inline options use `name: value`. Continue
+  follows Elixir's indentation rules. An opening `\"""` followed by a newline
+  also uses Elixir's static heredoc rules, including indentation and escapes.
+  Start the closing delimiter on a new line. Start text on the same line as
+  `\"""` to preserve every character between the delimiters verbatim.
+  Inline options use `name: value`. Continue
   a declaration on the next line after a comma. An identifier path can continue after a dot
   at the end of a line. An opening `do` can follow its
   declaration on a new line. Ash validates the

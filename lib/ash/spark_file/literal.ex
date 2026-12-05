@@ -68,6 +68,23 @@ defmodule Ash.SparkFile.Literal do
 
   defguard is_static_sigil(kind) when is_map_key(@sigil_names, kind)
 
+  def string_heredoc!(token, file, position) do
+    case Code.string_to_quoted(token, emit_warnings: false) do
+      {:ok, value} when is_binary(value) ->
+        value
+
+      {:ok, _} ->
+        Ash.SparkFile.Parser.error!(
+          file,
+          {token, position},
+          "string heredocs require static text"
+        )
+
+      {:error, reason} ->
+        invalid_literal!(file, {token, position}, "string heredoc", reason)
+    end
+  end
+
   def charlist!(token, file, position), do: static_sigil!("~c" <> token, file, position, token)
 
   def static_sigil!(<<"~", kind, open, body::binary>> = token, file, position, spelling \\ nil) do

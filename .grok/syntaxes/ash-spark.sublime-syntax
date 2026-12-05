@@ -79,6 +79,15 @@ contexts:
     - match: '(?<![\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}?!])f"'
       scope: punctuation.definition.string.begin.ash-spark
       push: string-template
+    - match: '"""(?=[ \t]*$)'
+      scope: punctuation.definition.string.begin.ash-spark
+      push:
+        - meta_scope: string.quoted.double.heredoc.ash-spark
+        - match: '^[ \t]*"""'
+          scope: punctuation.definition.string.end.ash-spark
+          pop: true
+        - match: '\\(?:x[0-9a-fA-F]{2}|u(?:[0-9a-fA-F]{4}|\{[0-9a-fA-F]+\})|.|$)'
+          scope: constant.character.escape.ash-spark
     - match: '"""'
       scope: punctuation.definition.string.begin.ash-spark
       push:
