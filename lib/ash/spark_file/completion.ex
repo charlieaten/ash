@@ -6,7 +6,7 @@ defmodule Ash.SparkFile.Completion do
   @moduledoc false
 
   alias Ash.SparkFile.{Declarations, Parser}
-  alias Ash.SparkFile.Completion.Fields
+  alias Ash.SparkFile.Completion.{Compiled, Fields}
 
   @scopes %{
     "resource" => :resource,
@@ -106,7 +106,7 @@ defmodule Ash.SparkFile.Completion do
             declaration_container(scope, root, path, extensions, bindings, sources, document)
 
         container
-        |> path_items(path, mode)
+        |> scoped_items(root, path, mode)
         |> Enum.concat(root_options(scope, path, mode))
         |> expand_project_names(prefix, root, sources, compiled_names)
         |> Enum.uniq_by(& &1.label)
@@ -233,6 +233,76 @@ defmodule Ash.SparkFile.Completion do
     end
   end
 
+  defp scoped_items(container, root, path, {:type_constraints, {kind, depth, selector}}) do
+    path = if match?(%{name: "constraints"}, List.last(path)), do: Enum.drop(path, -1), else: path
+
+    container
+    |> declaration_types(root, path)
+    |> Enum.flat_map(fn reference ->
+      schema = reference |> Compiled.type_module() |> constraint_schema(depth)
+
+      case kind do
+        :keys ->
+          container_items(%{schema: schema}, :options, nil)
+          |> Enum.reject(&(&1.label in selector))
+
+        :value ->
+          [%{schema: schema}] |> option_types(selector) |> value_items()
+      end
+    end)
+  end
+
+  defp scoped_items(container, _root, path, mode), do: path_items(container, path, mode)
+
+  defp declaration_types(_container, %{name: "new_type"} = root, []),
+    do: [declaration_option(root, "subtype_of")]
+
+  defp declaration_types(container, _root, [_ | _] = path) do
+    node = List.last(path)
+
+    for %{entity: entity} <- containers(container, path),
+        Keyword.has_key?(entity.schema, :constraints) do
+      names = Spark.Dsl.Entity.arg_names(entity)
+
+      positional = Enum.take_while(node.arguments, &(!match?({:option, _, _}, &1)))
+
+      type =
+        names
+        |> Enum.with_index()
+        |> Enum.find_value(fn
+          {:type, index} -> Enum.at(positional, index)
+          _ -> nil
+        end)
+
+      type || declaration_option(node, "type")
+    end
+  end
+
+  defp declaration_types(_container, _root, []), do: []
+
+  defp declaration_option(node, name) do
+    options =
+      case List.last(node.arguments) do
+        options when is_list(options) -> options
+        _ -> node.arguments
+      end
+
+    Enum.find_value(options, fn
+      {:option, key, value} when key in [name, {:symbol, name}, {:string, name}] -> value
+      _ -> nil
+    end) ||
+      Enum.find_value(List.wrap(node.children), fn
+        %{name: ^name, arguments: [value]} -> value
+        _ -> nil
+      end)
+  end
+
+  defp constraint_schema({:array, type}, 0), do: Ash.Type.array_constraints(type)
+  defp constraint_schema({:array, type}, depth), do: constraint_schema(type, depth - 1)
+  defp constraint_schema(nil, _depth), do: []
+  defp constraint_schema(type, 0), do: Ash.Type.constraints(type)
+  defp constraint_schema(_type, _depth), do: []
+
   defp path_items(root, path, {:block_value, key}) do
     parents = containers(root, Enum.drop(path, -1))
 
@@ -351,7 +421,7 @@ defmodule Ash.SparkFile.Completion do
 
   defp literal_values(:boolean), do: [true, false]
   defp literal_values({:literal, value}), do: [value]
-  defp literal_values({:in, values}) when is_list(values), do: values
+  defp literal_values({kind, values}) when kind in [:in, :one_of] and is_list(values), do: values
   defp literal_values(_), do: []
 
   defp literal_text(value) when is_boolean(value) or is_nil(value) or is_number(value),

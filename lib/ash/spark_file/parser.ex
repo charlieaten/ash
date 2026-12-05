@@ -344,6 +344,9 @@ defmodule Ash.SparkFile.Parser do
       selectors = structured_filter_cursor(value, position, path) ->
         {{:filter_keys, selectors}, path}
 
+      cursor = constraint_cursor(value, position, path) ->
+        {{:type_constraints, cursor}, path}
+
       is_list(value) and @completion_marker in value ->
         if List.last(path).name not in ["use_options", "new_type", "enum"],
           do: {{:list_element, position, List.delete(value, @completion_marker)}, path}
@@ -491,6 +494,36 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp structured_filter_cursor(_value, _position, _path), do: nil
+
+  defp constraint_cursor(value, {:option, key}, _path)
+       when key in ["constraints", {:symbol, "constraints"}, {:string, "constraints"}],
+       do: constraint_entries(value, 0)
+
+  defp constraint_cursor(value, {:argument, 0}, path) do
+    if List.last(path).name == "constraints", do: constraint_entries(value, 0)
+  end
+
+  defp constraint_cursor(_value, _position, _path), do: nil
+
+  defp constraint_entries(values, depth) when is_list(values) do
+    entries =
+      for {:option, key, value} <- values do
+        key = if is_tuple(key), do: elem(key, 1), else: key
+        {key, value}
+      end
+
+    if @completion_marker in values do
+      {:keys, depth, Enum.map(entries, &elem(&1, 0))}
+    else
+      Enum.find_value(entries, fn
+        {key, @completion_marker} -> {:value, depth, key}
+        {"items", items} -> constraint_entries(items, depth + 1)
+        _ -> nil
+      end)
+    end
+  end
+
+  defp constraint_entries(_value, _depth), do: nil
 
   defp filter_key_cursor({kind, entries}, selectors) when kind in [:list, :map],
     do: filter_key_cursor(entries, selectors)

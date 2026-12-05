@@ -1632,6 +1632,47 @@ defmodule Ash.SparkFile.CompletionTest do
     assert labels(type <> " do\n  lazy_init? ") == ["false", "true"]
   end
 
+  test "completes constraints for named and positional Ash types" do
+    named = "spark 1\nnew_type Example.Title"
+    attributes = "spark 1\nresource Example.Post do\n  attributes do\n    "
+    typed = "spark 1\ntyped_struct Example.Entry do\n  typed_struct do\n    "
+    action = "spark 1\nresource Example.Post do\n  actions do\n    read :search do\n      "
+
+    for prefix <- [
+          named <> " subtype_of: string, constraints: [",
+          named <> " do\n  subtype_of :string\n  constraints [",
+          "spark 1\nnew_type(Example.Title, [subtype_of: :string, constraints: [",
+          attributes <> "attribute :title, :string, constraints: [",
+          attributes <> "attribute :title, :string do\n      constraints [",
+          attributes <> "attribute(:title, :string, [constraints: [",
+          attributes <> "attribute :title, Ash.Type.String, constraints: [",
+          typed <> "field :title, :string, constraints: [",
+          action <> "argument :title, :string, constraints: ["
+        ] do
+      assert %{insertText: "max_length: "} =
+               Enum.find(Completion.items(prefix), &(&1.label == "max_length"))
+
+      assert "trim?" in labels(prefix)
+      refute "trim?" in labels(prefix <> "trim?: true, ")
+      assert labels(prefix <> "trim?: ") == ["false", "true"]
+      assert labels(prefix <> "length_count: ") == [":bytes", ":codepoints", ":graphemes"]
+    end
+
+    array = attributes <> "attribute :titles, {:array, :string}, constraints: ["
+    assert "items" in labels(array)
+    refute "trim?" in labels(array)
+    assert "trim?" in labels(array <> "items: [")
+    assert labels(array <> "items: [trim?: ") == ["false", "true"]
+
+    nested = attributes <> "attribute :titles, {:array, {:array, :string}}, constraints: ["
+    assert "items" in labels(nested)
+    assert "items" in labels(nested <> "items: [")
+    assert "trim?" in labels(nested <> "items: [items: [")
+
+    assert labels(attributes <> "attribute :title, Example.Unknown, constraints: [") == []
+    assert labels(attributes <> ~s|attribute :title, :string, default: [|) == []
+  end
+
   test "suggests only registered names in both forms of implementation call" do
     prefix = "spark 1
 resource Example.Post do

@@ -25,6 +25,23 @@ defmodule Ash.SparkFile.Completion.Compiled do
     %{domain: Enum.map(domains, &inspect/1), resource: Enum.map(resources, &inspect/1)}
   end
 
+  def type_module({:tuple, [array, type]}) when array in ["array", {:symbol, "array"}] do
+    if module = type_module(type), do: {:array, module}
+  end
+
+  def type_module({:symbol, name}), do: type_module(name)
+
+  def type_module(name) when is_binary(name) do
+    module =
+      Enum.find_value(Ash.Type.Registry.short_names(), fn {key, module} ->
+        if Atom.to_string(key) == name, do: module
+      end) || module_alias(name)
+
+    if module && Ash.Type.ash_type?(module), do: module
+  end
+
+  def type_module(_value), do: nil
+
   def fragment(name) do
     with module when is_atom(module) and not is_nil(module) <- module_alias(name),
          true <- Declarations.loaded_fragment?(module, Ash.Resource),
