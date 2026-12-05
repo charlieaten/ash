@@ -47,12 +47,7 @@ defmodule Ash.SparkFileTest do
         domain(Example.Blog)
         attributes() do
             uuid_primary_key(:id)
-            attribute(
-                :title,
-                :string,
-                allow_nil?: false,
-                public?: true
-            )
+            attribute :title, :string, allow_nil?: false, public?: true
             timestamps()
         end
         actions do
@@ -151,7 +146,10 @@ defmodule Ash.SparkFileTest do
         storage embedded
         attributes([do: (
             uuid_primary_key(:id)
-            attribute(:title, :string, [public?: true, do: description "The title"])
+            attribute :title, :string do
+                public? true
+                description "The title"
+            end
             attribute :metadata, :term do
                 default([do: (item, :other)])
             end
@@ -188,16 +186,20 @@ defmodule Ash.SparkFileTest do
     resource SparkExamples.ExplicitDo.Ordered do
       storage embedded
       attributes do
-        attribute(:parenthesized_list, :string, [do: (description("Grouped"); allow_nil?(false)), public?: true])
-        attribute(:parenthesized, :string, do: (description("Grouped"); allow_nil?(false)), public?: true)
-        attribute :bare_list, :string, [do: (description("Grouped"); allow_nil?(false)), public?: true]
-        attribute :bare, :string, do: (description("Grouped"); allow_nil?(false)), public?: true
-        attribute(:single, :string, [do: description("Single"), public?: true])
-        attribute(:quoted_list, :string, ["do": (description("Grouped"); allow_nil?(false)), public?: true])
-        attribute(:quoted_inline, :string, 'do': (description("Grouped"); allow_nil?(false)), public?: true)
-        attribute :quoted_bare, :string, "do": (description("Grouped"); allow_nil?(false)), public?: true
         attribute :metadata, :term do
           default(["do": :literal, other: 42])
+        end
+      end
+      actions do
+        create :create do
+            argument(:parenthesized_list, :string, [do: (description("Grouped"); allow_nil?(false)), public?: true])
+            argument(:parenthesized, :string, do: (description("Grouped"); allow_nil?(false)), public?: true)
+            argument :bare_list, :string, [do: (description("Grouped"); allow_nil?(false)), public?: true]
+            argument :bare, :string, do: (description("Grouped"); allow_nil?(false)), public?: true
+            argument(:single, :string, [do: description("Single"), public?: true])
+            argument(:quoted_list, :string, ["do": (description("Grouped"); allow_nil?(false)), public?: true])
+            argument(:quoted_inline, :string, 'do': (description("Grouped"); allow_nil?(false)), public?: true)
+            argument :quoted_bare, :string, "do": (description("Grouped"); allow_nil?(false)), public?: true
         end
       end
     end
@@ -214,6 +216,8 @@ defmodule Ash.SparkFileTest do
 
     resource = SparkExamples.ExplicitDo.Ordered
 
+    arguments = Ash.Resource.Info.action(resource, :create).arguments
+
     for name <- [
           :parenthesized_list,
           :parenthesized,
@@ -224,11 +228,10 @@ defmodule Ash.SparkFileTest do
           :quoted_bare
         ] do
       assert %{description: "Grouped", allow_nil?: false, public?: true} =
-               Ash.Resource.Info.attribute(resource, name)
+               Enum.find(arguments, &(&1.name == name))
     end
 
-    assert %{description: "Single", public?: true} =
-             Ash.Resource.Info.attribute(resource, :single)
+    assert %{description: "Single", public?: true} = Enum.find(arguments, &(&1.name == :single))
 
     assert Ash.Resource.Info.attribute(resource, :metadata).default == [do: :literal, other: 42]
   end
@@ -317,7 +320,7 @@ defmodule Ash.SparkFileTest do
     resource Example.TupleValue do
         storage embedded
         attributes do
-            attribute(:value, (array, string), default: ["one"])
+            attribute :value, (array, string), default: ["one"]
             attribute value_pair, tuple, default: (1, 2)
         end
         changes do

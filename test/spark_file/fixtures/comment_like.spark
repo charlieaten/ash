@@ -9,12 +9,18 @@ resource SparkExamples.Reviews.CommentLike do
     end
 
     attributes do
-        timestamps
+        timestamps()
     end
 
     relationships do
-        belongs_to user SparkExamples.Accounts.User required primary_key
-        belongs_to comment SparkExamples.Reviews.Comment required primary_key
+        belongs_to :user, SparkExamples.Accounts.User do
+            allow_nil? false
+            primary_key? true
+        end
+        belongs_to :comment, SparkExamples.Reviews.Comment do
+            allow_nil? false
+            primary_key? true
+        end
     end
 
     aggregates do
@@ -35,16 +41,17 @@ resource SparkExamples.Reviews.CommentLike do
     end
 
     actions do
-        defaults [read, destroy]
+        defaults [:read, :destroy]
 
-        read by_membership do
-            argument expected_comment, uuid, allow_nil?: false
+        read :by_membership do
+            argument :expected_comment, :uuid, allow_nil?: false
             filter expr(has_active_membership)
         end
 
-        create create accepts [comment_id] do
-            primary
-            change relate_actor(user)
+        create :create do
+            primary? true
+            accept [:comment_id]
+            change relate_actor(:user)
         end
     end
 
@@ -59,7 +66,7 @@ resource SparkExamples.Reviews.CommentLike do
     end
 
     policies do
-        policy action_type(read) do
+        policy action_type(:read) do
             authorize_if expr(is_nil(comment.bite_id))
             authorize_if expr(comment.bite.exists(
                 group.
@@ -69,11 +76,11 @@ resource SparkExamples.Reviews.CommentLike do
             ))
         end
 
-        policy action(by_membership) do
+        policy action(:by_membership) do
             authorize_if expr(comment_id == arg("expected_comment"))
         end
 
-        policy action_type(create) do
+        policy action_type(:create) do
             forbid_unless actor_present()
             forbid_unless expr(
                 is_nil(comment.bite_id) or exists(
@@ -81,10 +88,10 @@ resource SparkExamples.Reviews.CommentLike do
                     user_id == actor.id and status == :active
                 )
             )
-            authorize_if relating_to_actor(user)
+            authorize_if relating_to_actor(:user)
         end
 
-        policy action_type(destroy) do
+        policy action_type(:destroy) do
             forbid_unless actor_present()
             forbid_unless expr(
                 is_nil(comment.bite_id) or exists(
@@ -92,7 +99,7 @@ resource SparkExamples.Reviews.CommentLike do
                     user_id == actor.id and status == :active
                 )
             )
-            authorize_if relates_to_actor_via(user)
+            authorize_if relates_to_actor_via(:user)
         end
     end
 end

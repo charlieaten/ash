@@ -48,6 +48,10 @@ defmodule Ash.SparkFile do
   that is already defined in Elixir, declare `domain MyApp.Blog external` in
   the resource and register that resource in the existing domain.
 
+  In a Spark file, the active DSL schema gives declaration names their meaning.
+  Ash supplies resource, domain, action, and attribute schemas to this compiler.
+  Other DSL hosts can give the same syntax a different meaning.
+
   The optional `graphql` section enables the corresponding AshGraphql extension
   on the generated module. The application must depend on `ash_graphql` to
   compile a generated GraphQL resource or domain. Sections accept native
@@ -56,50 +60,41 @@ defmodule Ash.SparkFile do
   name their target as `Resource.action`, for example
   `get post, MyApp.Blog.Post.read`.
 
-  Write core Ash sections directly in a resource or domain. The section,
-  entity, and option names follow the Spark schema. For example:
+  Write core Ash sections directly in a resource or domain. Follow the usual
+  Ash DSL layout: call declarations without parentheses, keep parentheses on
+  helpers used as values, and use `do` and `end` for blocks. Zero-argument
+  helpers such as `timestamps()` keep their parentheses.
 
       actions do
-          create publish do
-              accept [title]
-              change implementation(stamp_post)
+          create :publish do
+              accept [:title]
+              validate present(:title)
+              change set_attribute(:status, :published)
           end
       end
       calculations do
-          calculate published, boolean, expr(status == :published)
+          calculate :published, :boolean, expr(status == :published)
       end
 
-  Declarations use `do` and `end` for blocks. For example,
-  `attributes do id uuid primary_key end`. A single declaration can also use
-  `attributes do: uuid_primary_key :id` or `attributes(do: uuid_primary_key(:id))`.
-  Parentheses can group multiple declarations after `do:`, as in
-  `attributes(do: (uuid_primary_key :id; attribute :title, :string))`.
-  An explicit keyword list can contain a single declaration or a group.
-  For example, `attributes([do: uuid_primary_key :id])` declares an ID and
-  `action :greet, [do: description "A greeting"]` describes a generic action.
-  Other keyword options can follow a grouped `do:` body. Quoted keys such
-  as `"do":` also work in inline blocks and conditional expressions.
-  Ash expressions also accept `if condition, [do: success, else: failure]`
-  and grouped clauses such as `cond([do: (ready? -> 1; true -> 0)])`.
-  Existing brace-delimited blocks
-  still compile, and map literals use `%{...}`. Use `:do` and `:end` to
-  pass those words as symbols. Native call-style declarations such as
-  `attribute(:title, :string)` and `timestamps()` also work. A space before
-  an opening parenthesis starts a tuple value, as in `change (MyApp.Change, [])`.
-  Nested Ash helpers can omit their parentheses. For example,
-  `validate present :title`, `prepare build sort: [title: :asc]`, and
-  `change set_attribute :status, :published` pass arguments directly to the helper.
-  A validation condition can use the same spelling, as in
-  `validate present(:title), where: present :summary`.
-  A helper can take another bare call as an argument, as in
-  `validate negate absent :title` or `change set_attribute(:status, arg :next_status)`.
+  Write attributes with comma-separated options on the declaration or put
+  the options inside its block.
+
+      attribute :title, :string, public?: true
+
+      attribute :summary, :string do
+          public? true
+          allow_nil? false
+      end
+
+  Use `:do` and `:end` to pass those words as symbols. Map literals use
+  `%{...}`. A space before an opening parenthesis starts a tuple value, as in
+  `change (MyApp.Change, [])`.
   The optional `dsl do ... end` wrapper can include resource directives such
   as `domain` and `storage`. Use `__MODULE__`
   for the enclosing module in a declaration, for example
   `belongs_to :parent, __MODULE__`. A relative reference such as
   `belongs_to :detail, __MODULE__.Detail` resolves against the enclosing
-  declaration. A shorthand such as `title string required`
-  declares a public attribute. Field and action names can use Unicode, for
+  declaration. Field and action names can use Unicode, for
   example `attribute :café, :string` and `filter expr(café == "open")`.
   Unquoted names use Unicode NFC normalization, following Elixir.
 
@@ -199,10 +194,6 @@ defmodule Ash.SparkFile do
   `ets private?: true` or `ets([private?: true])`. An inline section can also
   have a `do … end` body.
   Ash receives the same section option declarations as it does from a block.
-
-  An entity can also put a keyword list before its block once all positional
-  arguments are present, as in `attribute(:title, :string, [public?: true]) do`.
-  Keyword lists in positional slots keep their ordinary value semantics.
 
   A relationship load for a module-backed calculation can use a named
   Ash read query, such as

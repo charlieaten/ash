@@ -41,7 +41,10 @@ defmodule Ash.SparkFile.DeclarationsTest do
       ]
     }
 
-    use Spark.Dsl.Extension, sections: [%Spark.Dsl.Section{name: :payloads, entities: [@payload]}]
+    use Spark.Dsl.Extension,
+      sections: [
+        %Spark.Dsl.Section{name: :payloads, entities: [@payload, %{@payload | name: :attribute}]}
+      ]
   end
 
   defmodule RankingOptions do
@@ -637,10 +640,11 @@ defmodule Ash.SparkFile.DeclarationsTest do
       use_options extensions: [Ash.SparkFile.DeclarationsTest.PayloadExtension]
 
       attributes do
-        attribute(:title, :string, [public?: true]) do
+        attribute :title, :string do
+          public? true
           description "Title"
         end
-        attribute :note, :string, [] do
+        attribute :note, :string do
           description "Note"
         end
       end
@@ -659,6 +663,9 @@ defmodule Ash.SparkFile.DeclarationsTest do
         end
         payload(:second, [key: :data], [label: "Options"]) do
           enabled? true
+        end
+        attribute(:extension_attribute, [scope: :extension]) do
+          label "Extension"
         end
       end
     end
@@ -685,7 +692,8 @@ defmodule Ash.SparkFile.DeclarationsTest do
 
     assert [
              %Payload{data: [key: :data], label: "Data"},
-             %Payload{data: [key: :data], label: "Options", enabled?: true}
+             %Payload{data: [key: :data], label: "Options", enabled?: true},
+             %Payload{name: :extension_attribute, data: [scope: :extension]}
            ] = Spark.Dsl.Extension.get_entities(resource, [:payloads])
   end
 
@@ -1366,9 +1374,10 @@ defmodule Ash.SparkFile.DeclarationsTest do
             end
             attributes {
                 uuid_primary_key id
-                attribute title, string, constraints: [min_length: 2, match: regex("^[A-Z]")] {
+                attribute :title, :string do
+                    constraints [min_length: 2, match: regex("^[A-Z]")]
                     allow_nil? false
-                }
+                end
                 attribute status, string, default: "draft"
             }
             actions {

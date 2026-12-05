@@ -225,36 +225,36 @@ defmodule Ash.SparkFile.CompletionTest do
 
   test "completes keys and values in explicit entity keyword lists" do
     resource = "spark 1\nresource Example.Post do\n"
-    attributes = resource <> "  attributes do\n    "
+    arguments = resource <> "  actions do\n    create :create do\n      "
     actions = resource <> "  actions do\n    "
 
-    for prefix <- ["attribute(:title, :string, [", "attribute :title, :string, ["] do
-      items = Completion.items(attributes <> prefix)
+    for prefix <- ["argument(:title, :string, [", "argument :title, :string, ["] do
+      items = Completion.items(arguments <> prefix)
       assert %{insertText: "allow_nil?: "} = Enum.find(items, &(&1.label == "allow_nil?"))
       assert "public?" in Enum.map(items, & &1.label)
     end
 
-    used = labels(attributes <> "attribute(:title, :string, [public?: true, ")
+    used = labels(arguments <> "argument(:title, :string, [public?: true, ")
     assert "allow_nil?" in used
     assert "public?" not in used
 
     assert "description" in labels(actions <> "action(:greet, [")
     assert "returns" in labels(actions <> "action(:greet, [")
     assert "string" in labels(actions <> "action(:greet, [returns: ")
-    assert ["false", "true"] == labels(attributes <> ~s|attribute(:title, :string, ["public?": |)
+    assert ["false", "true"] == labels(arguments <> ~s|argument(:title, :string, ["public?": |)
   end
 
   test "completes keyword options after an inline do body" do
-    attributes = "spark 1\nresource Example.Post do\n  attributes do\n    "
+    arguments = "spark 1\nresource Example.Post do\n  actions do\n    create :create do\n      "
 
     for prefix <- [
-          ~s|attribute(:title, :string, do: (description "Title"), |,
-          ~s|attribute(:title, :string, [do: (description "Title"), |,
-          ~s|attribute(:title, :string, ["do": (description "Title"), |,
-          ~s|attribute :title, :string, do: (description "Title"), |
+          ~s|argument(:title, :string, do: (description "Title"), |,
+          ~s|argument(:title, :string, [do: (description "Title"), |,
+          ~s|argument(:title, :string, ["do": (description "Title"), |,
+          ~s|argument :title, :string, do: (description "Title"), |
         ] do
-      assert "public?" in labels(attributes <> prefix)
-      assert ["false", "true"] == labels(attributes <> prefix <> "public?: ")
+      assert "public?" in labels(arguments <> prefix)
+      assert ["false", "true"] == labels(arguments <> prefix <> "public?: ")
     end
   end
 
@@ -1861,7 +1861,6 @@ defmodule Ash.SparkFile.CompletionTest do
 
     for suffix <- [
           "attribute :statuses, (array, ",
-          "attribute(:statuses, (:array, ",
           "attribute :statuses, (array, (array, "
         ] do
       suggestions =
@@ -2028,7 +2027,7 @@ defmodule Ash.SparkFile.CompletionTest do
     attributes = resource <> "attributes do\n    "
     assert "timestamps" in labels(attributes)
     assert "public?" in labels(attributes <> "timestamps ")
-    assert "string" in labels(attributes <> "attribute(:title, ")
+    assert "string" in labels(attributes <> "attribute :title, ")
   end
 
   test "suggests named type options and valid subtype values" do
@@ -2062,7 +2061,6 @@ defmodule Ash.SparkFile.CompletionTest do
           "spark 1\nnew_type(Example.Title, [subtype_of: :string, constraints: [",
           attributes <> "attribute :title, :string, constraints: [",
           attributes <> "attribute :title, :string do\n      constraints [",
-          attributes <> "attribute(:title, :string, [constraints: [",
           attributes <> "attribute :title, Ash.Type.String, constraints: [",
           typed <> "field :title, :string, constraints: [",
           action <> "argument :title, :string, constraints: ["
@@ -2255,7 +2253,7 @@ resource Example.Post do
     """
 
     assert "attribute" in labels(prefix <> "      ")
-    assert "string" in labels(prefix <> "      attribute(:title, ")
+    assert "string" in labels(prefix <> "      attribute :title, ")
     assert "allow_nil?" in labels(prefix <> "      attribute title, string, ")
 
     assert_raise CompileError, ~r/syntax|invalid string|unexpected token/, fn ->

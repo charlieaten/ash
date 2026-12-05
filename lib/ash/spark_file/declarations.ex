@@ -180,20 +180,45 @@ defmodule Ash.SparkFile.Declarations do
     end)
   end
 
-  defp normalize_entity(%Node{children: children} = node, entities, recursive)
-       when is_list(children) do
-    case Enum.filter(entities, &(Atom.to_string(&1.name) == node.name)) do
-      [] ->
-        node
+  defp normalize_entity(%Node{children: children} = node, entities, recursive) do
+    matching = Enum.filter(entities, &(Atom.to_string(&1.name) == node.name))
+    validate_entity_syntax!(node, matching)
 
-      matching ->
-        node = merge_entity_block_options(node, matching)
-        {nested, recursive} = nested_entities(matching, recursive)
-        %{node | children: Enum.map(children, &normalize_entity(&1, nested, recursive))}
+    if matching != [] and is_list(children) do
+      node = merge_entity_block_options(node, matching)
+      {nested, recursive} = nested_entities(matching, recursive)
+      %{node | children: Enum.map(children, &normalize_entity(&1, nested, recursive))}
+    else
+      node
     end
   end
 
-  defp normalize_entity(node, _entities, _recursive), do: node
+  defp validate_entity_syntax!(node, [%{name: :attribute, target: Ash.Resource.Attribute} | _]) do
+    options = Enum.drop(node.arguments, 2)
+
+    cond do
+      node.call_opener ->
+        Parser.error!(
+          node.file,
+          node.call_opener,
+          "write attribute declarations without parentheses"
+        )
+
+      node.block_opener == :keyword_block or match?({"{", _}, node.block_opener) ->
+        error!(node, "write attribute blocks with 'do' and 'end'")
+
+      Enum.any?(options, &(not match?({:option, _, _}, &1))) ->
+        error!(node, "write attribute options as comma-separated keywords")
+
+      node.block_opener && options != [] ->
+        Parser.error!(node.file, node.block_opener, "put attribute options inside the 'do' block")
+
+      true ->
+        :ok
+    end
+  end
+
+  defp validate_entity_syntax!(_node, _entities), do: :ok
 
   # A separate keyword list after all positional arguments belongs to the
   # same options argument as the block. A list in a positional slot can be data.

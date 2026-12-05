@@ -485,7 +485,7 @@ resource App.Next do end`;
   expect(commentLike, "group", "variable.other.property", "meta.relationship.path");
   expect(commentLike, "memberships", "variable.other.property", "meta.relationship.path");
   expect(commentLike, "has_memberships", "variable.other.property", "meta.block");
-  expect(commentLike, "expected_comment", "variable.other.property", "meta.block");
+  expect(commentLike, ":expected_comment", "variable.other.property", "meta.block");
   expect(commentLike, "expected_comment", "string.quoted.double", "meta.call");
   const atomicUpdate = "change atomic_update(points, expr(atomic_ref(:points) * 2))";
   expect(atomicUpdate, "atomic_update", "support.function", "meta.call");
@@ -514,7 +514,7 @@ resource App.Next do end`;
   expect("expr(comment.bite.\n  group_name())", "group_name", "support.function", "meta.call");
   expect("expr(comment.\r\n  bite.id)", "id", "variable.other.property", "meta.relationship.path");
   expect("expr(comment.\n)\nresource App.Next {}", "App.Next", "entity.name.type");
-  expect(commentLike, "user", "variable.other.property");
+  expect(commentLike, ":user", "variable.other.property");
   expect(commentLike, "active_members", "variable.other.property", "meta.block");
   expect(commentLike, "join_filter", "keyword.control", "meta.block");
   expect("join_filter comment.bite.group.memberships, expr(status == :active)",
@@ -546,7 +546,7 @@ resource App.Next do end`;
     ), `References inside ${source} must stay ordinary references`);
     checks++;
   }
-  expect(commentLike, "create", "entity.name.function");
+  expect(commentLike, ":create", "entity.name.function");
   expect(commentLike, ":active", "constant.other.symbol");
   expect(commentLike, "actor", "variable.language");
   expect("    ranking { threshold 10 }", "ranking", "entity.name.section");

@@ -296,15 +296,15 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            ] = Diagnostics.check([{"inline.spark", source}])
   end
 
-  test "unknown options in explicit entity keyword lists highlight each key" do
+  test "unknown options in comma-separated attribute options highlight each key" do
     source = """
     spark 1
     resource SparkDiagnostics.KeywordOptions do
       storage embedded
       attributes do
-        attribute(:title, :string, [description: "café 🍊", requred: true,
-          :"allow_nill?": false])
-        attribute(:payload, :string, [constraints: [min_length: 1]])
+        attribute :title, :string, description: "café 🍊", requred: true,
+          :"allow_nill?": false
+        attribute :payload, :string, constraints: [min_length: 1]
       end
       actions do
         read :titled do
@@ -317,8 +317,8 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert [
              %{
                line: 5,
-               column: 56,
-               end_column: 63,
+               column: 55,
+               end_column: 62,
                severity: :error,
                message: "Unknown option 'requred' on the 'attribute' declaration"
              },
@@ -379,8 +379,8 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     spark 1
     resource SparkDiagnostics.KeywordBlockSuffix do
       storage embedded
-      attributes do
-        attribute(:title, :string, [do: (description "Title"), pubic?: true])
+      actions do
+        action(:title, :string, [do: (description "Title"), pubic?: true])
       end
     end
     """
@@ -388,9 +388,9 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert [
              %{
                line: 5,
-               column: 59,
-               end_column: 65,
-               message: "Unknown option 'pubic?' on the 'attribute' declaration"
+               column: 56,
+               end_column: 62,
+               message: "Unknown option 'pubic?' on the 'action' declaration"
              }
            ] = Diagnostics.check([{"keyword_suffix.spark", source}])
   end
@@ -413,27 +413,31 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            ] = Diagnostics.check([{"section_list.spark", source}])
   end
 
-  test "an invalid entity option before a block highlights the original key" do
-    source = """
-    spark 1
-    resource SparkDiagnostics.EntityBlockOptions do
-      storage embedded
-      attributes do
-        attribute(:title, :string, [pubic?: true]) do
-          description "Title"
+  test "attribute declarations require comma-separated options or a do block" do
+    for {declaration, message} <- [
+          {~s|attribute(:title, :string, [public?: true]) do allow_nil? false end|,
+           "write attribute declarations without parentheses"},
+          {~s|attribute(:title, :string)|, "write attribute declarations without parentheses"},
+          {~s|attribute :title, :string, [public?: true]|,
+           "write attribute options as comma-separated keywords"},
+          {~s|attribute :title, :string, do: public? true|,
+           "write attribute blocks with 'do' and 'end'"},
+          {~s|attribute :title, :string, public?: true do allow_nil? false end|,
+           "put attribute options inside the 'do' block"}
+        ] do
+      source = """
+      spark 1
+      resource SparkDiagnostics.AttributeStyle do
+        storage embedded
+        attributes do
+          #{declaration}
         end
       end
-    end
-    """
+      """
 
-    assert [
-             %{
-               line: 5,
-               column: 32,
-               end_column: 38,
-               message: "Unknown option 'pubic?' on the 'attribute' declaration"
-             }
-           ] = Diagnostics.check([{"entity_block_options.spark", source}])
+      assert [%{line: 5, severity: :error, message: ^message}] =
+               Diagnostics.check([{"attribute_style.spark", source}])
+    end
   end
 
   test "unknown inline options on sections retain the key ranges" do

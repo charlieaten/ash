@@ -374,7 +374,7 @@ defmodule Ash.SparkFile.LiteralTest do
             attribute :'review-state', :atom, default: :'ready-for-review'
             attribute :metadata, :map, default: %{"review-state" => false, "review-state": true}
             attribute :keywords, :term, default: ["review-state": :ready]
-            attribute(:public_title, :string, ["public?": true, constraints: ["min_length": 1]])
+            attribute :public_title, :string, "public?": true, constraints: ["min_length": 1]
             attribute :escaped, :atom, default: :'it\'s ready'
         end
         calculations do

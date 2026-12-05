@@ -428,6 +428,8 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
         Enum.map(items, &entity(&1, form, argument_form))
       end)
 
+    form = if entity.name == :attribute and form == :mixed, do: :block, else: form
+
     {inline, block} =
       case form do
         :inline -> {option_schema, []}
@@ -436,7 +438,9 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
       end
 
     inline_options = Keyword.new(inline, fn {key, _} -> {key, :sample} end)
-    {entity.name, append_options(args, inline_options), options(block) ++ nested}
+    children = options(block) ++ nested
+    children = if entity.name == :attribute and children == [], do: nil, else: children
+    {entity.name, append_options(args, inline_options), children}
   end
 
   defp entity_option_schema(entity),
@@ -462,6 +466,15 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
     children = block ++ members
     children = if inline != [] and children == [], do: nil, else: children
     render_node({name, args, children}, form)
+  end
+
+  defp render_node({:attribute, args, children}, form) do
+    header = "attribute " <> Enum.map_join(args, ", ", &render_argument/1)
+
+    case children do
+      nil -> header
+      children -> "#{header} do\n#{render(children, form)}\nend"
+    end
   end
 
   defp render_node({name, original_args, children}, {_, call_form, blocks} = form) do

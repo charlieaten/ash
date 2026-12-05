@@ -70,12 +70,22 @@ highlighting to a local source build, see `tools/spark-grok/README.md` in the
 Ash checkout. The VS Code and Cursor extension supplies syntax highlighting, completion,
 and the `do … end` editing command.
 
+## Declaration style
+
+Spark follows the layout used in Ash resources. Sections, DSL entities, and
+block options use bare syntax. Calls used as argument values keep their
+parentheses, as in `validate present(:title)` or `change relate_actor(:user)`.
+A zero-argument helper such as `timestamps()` keeps its parentheses.
+
+For an Ash attribute, either write `attribute :title, :string, public?: true`
+or write `attribute :title, :string do` and place the options inside the block.
+
 ## Autocomplete
 
 Use **Trigger Suggest** in a Spark file to see the declarations or options
 available in the current block, including types in casts such as
 `type(points, :integer)` and `:auto` for inferred calculation types.
-Opening an entity's keyword list, as in `attribute(:title, :string, [`,
+Typing a comma after an attribute type, as in `attribute :title, :string,`,
 suggests option keys. Option values also get suggestions based on their Ash types.
 Type suggestions include aliases registered with Ash and enums, new types,
 typed structs, and embedded resources from Spark sources and open buffers. The same types are

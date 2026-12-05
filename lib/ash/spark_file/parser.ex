@@ -25,6 +25,8 @@ defmodule Ash.SparkFile.Parser do
       :line,
       :column,
       :end_column,
+      :call_opener,
+      :block_opener,
       inline_option?: false,
       inline_call?: false,
       completion_aliases: %{},
@@ -1780,8 +1782,11 @@ defmodule Ash.SparkFile.Parser do
     if !(is_binary(name) and name != "do" and Regex.match?(@word, name)),
       do: error!(file, token, "expected a declaration, got #{inspect(name)}")
 
-    {located_arguments, children, rest} =
-      declaration_arguments(rest, file, {line, column + utf16_length(name)}, name)
+    after_name = {line, column + utf16_length(name)}
+    call_opener = if match?([{"(", ^after_name} | _], rest), do: hd(rest)
+
+    {located_arguments, children, rest, block_opener} =
+      declaration_arguments(rest, file, after_name, name)
 
     {located_arguments, children} = expand_keyword_options(located_arguments, children)
 
@@ -1799,6 +1804,8 @@ defmodule Ash.SparkFile.Parser do
       line: line,
       column: column,
       end_column: column + utf16_length(name),
+      call_opener: call_opener,
+      block_opener: block_opener,
       option_locations: option_locations(located_arguments),
       trailing_keyword_locations: trailing_keyword_locations
     }
@@ -1830,7 +1837,7 @@ defmodule Ash.SparkFile.Parser do
   defp declaration_arguments([{"(", position} | rest], file, position, name) do
     case located_values(rest, ")", file, position, [], name) do
       {:keyword_block, arguments, children, rest} ->
-        {arguments, children, rest}
+        {arguments, children, rest, :keyword_block}
 
       {arguments, rest} ->
         case block_keyword(rest, file, ["do"]) do
@@ -1839,7 +1846,7 @@ defmodule Ash.SparkFile.Parser do
 
             case inline_block_suffix(rest, ")", file, position) do
               {options, rest} ->
-                {arguments ++ options, children, rest}
+                {arguments ++ options, children, rest, :keyword_block}
 
               :none ->
                 error!(
@@ -1857,7 +1864,7 @@ defmodule Ash.SparkFile.Parser do
 
   defp declaration_arguments(tokens, file, _position, name) do
     case arguments(tokens, file, [], name) do
-      {:keyword_block, arguments, children, rest} -> {arguments, children, rest}
+      {:keyword_block, arguments, children, rest} -> {arguments, children, rest, :keyword_block}
       {arguments, rest} -> declaration_body(arguments, rest, file)
     end
   end
@@ -1869,20 +1876,20 @@ defmodule Ash.SparkFile.Parser do
       {"do", {_, position}, body} ->
         {children, rest} = inline_block(body, file, position)
         {options, rest} = inline_block_suffix(rest, nil, file, position)
-        {arguments ++ options, children, rest}
+        {arguments ++ options, children, rest, :keyword_block}
 
       nil ->
         case rest do
           [{"do", _} = opener | rest] ->
             {children, rest} = declarations(rest, file, {"end", opener}, [])
-            {arguments, children, rest}
+            {arguments, children, rest, opener}
 
           [{"{", _} = opener | rest] ->
             {children, rest} = declarations(rest, file, {"}", opener}, [])
-            {arguments, children, rest}
+            {arguments, children, rest, opener}
 
           _ ->
-            {arguments, nil, tokens}
+            {arguments, nil, tokens, nil}
         end
     end
   end
