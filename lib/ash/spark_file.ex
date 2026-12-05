@@ -410,6 +410,9 @@ defmodule Ash.SparkFile do
   Quote names that contain punctuation, for example `implementation("posts:stamp")`.
   A lifecycle hook such as `change before_action(implementation("posts:format"))`
   expects a remote function capture with the arity required by that hook.
+  Query pipelines also accept named callbacks, for example
+  `Ash.Query.before_action(implementation(read_before))` and
+  `Ash.Query.after_action(&MyApp.Posts.after_read/2)`.
   The name can be bound differently in
   another host. For example, an Elixir binding for `format` can be a capture
   such as `&MyApp.Format.title/1` or an MFA such as

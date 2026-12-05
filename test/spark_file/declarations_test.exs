@@ -111,6 +111,132 @@ defmodule Ash.SparkFile.DeclarationsTest do
     end
   end
 
+  defmodule ReadHooks do
+    def before_transaction(query), do: note(query, :before_transaction, query)
+    def before_action(query), do: note(query, :before_action, query)
+    def prepended_action(query), do: note(query, :prepended_action, query)
+
+    def around_transaction(query, run) do
+      note(query, :around_start, nil)
+      result = run.(query)
+      note(query, :around_end, result)
+    end
+
+    def authorize_results(query, records) do
+      visible = Enum.filter(records, & &1.visible?)
+      note(query, :authorize_results, {:ok, visible})
+    end
+
+    def after_action(query, records) do
+      result = Enum.map(records, &%{&1 | title: String.upcase(&1.title)})
+      note(query, :after_action, {:ok, result})
+    end
+
+    def after_transaction(query, result), do: note(query, :after_transaction, result)
+
+    defp note(query, stage, result) do
+      send(query.context.test_pid, {:read_hook, stage})
+      result
+    end
+  end
+
+  test "named query hooks run through the native Ash read lifecycle" do
+    source = """
+    spark 1
+    alias Ash.SparkFile.DeclarationsTest.ReadHooks, as: Hooks
+
+    resource SparkExamples.QueryHooks.Parent do
+      domain SparkExamples.QueryHooks
+      storage ets
+      ets private?: true
+      attributes do uuid_primary_key :id end
+      actions do defaults [:read] end
+      relationships do has_many :entries, SparkExamples.QueryHooks.Entry end
+
+      calculations do
+        calculate :titles, {:array, :string},
+          {Ash.SparkFile.DeclarationsTest.LoadedTitles, relationship: :entries},
+          load: [
+            entries: SparkExamples.QueryHooks.Entry
+            |> Ash.Query.before_transaction(&Hooks.before_transaction/1)
+            |> Ash.Query.before_action(implementation(read_before))
+            |> Ash.Query.before_action(&Hooks.prepended_action/1, prepend?: true)
+            |> Ash.Query.authorize_results(&Hooks.authorize_results/2)
+            |> Ash.Query.after_action(implementation(read_after))
+            |> Ash.Query.around_transaction(&Hooks.around_transaction/2)
+            |> Ash.Query.after_transaction(&Hooks.after_transaction/2, prepend?: true)
+          ]
+      end
+    end
+
+    resource SparkExamples.QueryHooks.Entry do
+      domain SparkExamples.QueryHooks
+      storage ets
+      ets private?: true
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string
+        attribute :visible?, :boolean
+      end
+      actions do defaults [:read, create: [:title, :visible?]] end
+      relationships do belongs_to :parent, SparkExamples.QueryHooks.Parent end
+    end
+    """
+
+    modules =
+      [{"query_hooks.spark", source}]
+      |> Ash.SparkFile.compile!(
+        bindings: %{
+          "read_before" => &ReadHooks.before_action/1,
+          "read_after" => &ReadHooks.after_action/2
+        }
+      )
+      |> Code.compile_string("generated_query_hooks.ex")
+
+    on_exit(fn ->
+      for {module, _} <- modules do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    child = SparkExamples.QueryHooks.Entry
+    Ash.create!(child, %{title: "visible", visible?: true})
+    Ash.create!(child, %{title: "hidden", visible?: false})
+
+    assert [entries: query] =
+             Ash.Resource.Info.calculation(SparkExamples.QueryHooks.Parent, :titles).load
+
+    assert [%{title: "VISIBLE"}] =
+             query |> Ash.Query.put_context(:test_pid, self()) |> Ash.read!()
+
+    assert [
+             :around_start,
+             :before_transaction,
+             :prepended_action,
+             :before_action,
+             :authorize_results,
+             :after_action,
+             :after_transaction,
+             :around_end
+           ] ==
+             for(
+               {:read_hook, stage} <- elem(Process.info(self(), :messages), 1),
+               do: stage
+             )
+
+    bad_source = String.replace(source, "&Hooks.prepended_action/1", "&Hooks.after_action/2")
+
+    assert_raise CompileError, ~r/Ash.Query.before_action.*remote function of arity 1/, fn ->
+      Ash.SparkFile.compile!([{"query_hooks.spark", bad_source}],
+        bindings: %{
+          "read_before" => &ReadHooks.before_action/1,
+          "read_after" => &ReadHooks.after_action/2
+        }
+      )
+    end
+  end
+
   test "read queries can load resources whose interfaces come from nested domain fragments" do
     source = ~S"""
     spark 1

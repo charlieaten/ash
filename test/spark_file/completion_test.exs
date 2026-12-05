@@ -2125,6 +2125,29 @@ resource Example.Post do
     assert [] == Completion.items(prefix <> "change implementation(")
   end
 
+  test "query hooks complete remote bindings of the expected arity" do
+    prefix = """
+    spark 1
+    alias Ash.Query, as: Q
+    resource Example.Post do
+      calculations do
+        calculate :titles, :string, Example.Calculation, load: [comments: Example.Comment
+    """
+
+    bindings = %{
+      "first" => &String.trim/1,
+      "read:finished" => &String.trim/2,
+      "unbound_module" => String,
+      "local_function" => fn _ -> :ok end
+    }
+
+    assert [%{label: "first", insertText: "first"}] =
+             Completion.items(prefix <> " |> Q.before_action(implementation(", [], bindings)
+
+    assert [%{label: "read:finished", insertText: "read:finished"}] =
+             Completion.items(prefix <> " |> Q.after_action(implementation(\"", [], bindings)
+  end
+
   test "keeps the parent context after completed expressions and ignores comments" do
     prefix = """
     spark 1

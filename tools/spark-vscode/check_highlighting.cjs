@@ -546,8 +546,8 @@ resource App.Next do end`;
     "distinct", "distinct_sort", "limit", "offset", "page", "timeout", "lock", "unset", "load",
     "unload", "load_through", "select", "deselect", "ensure_selected", "aggregate", "calculate",
     "set_argument", "set_arguments", "delete_argument", "set_context", "put_context", "set_domain",
-    "set_tenant", "as_of",
-    "combination_of", "Combination.base", "Combination.union", "Combination.union_all",
+    "set_tenant", "as_of", "before_transaction", "around_transaction", "after_transaction",
+    "before_action", "after_action", "authorize_results", "combination_of", "Combination.base", "Combination.union", "Combination.union_all",
     "Combination.except", "Combination.intersect"]) {
     const name = `Ash.Query.${stage}`;
     expect(`load [comments: Example.Comment |> ${name}(:title)]`,

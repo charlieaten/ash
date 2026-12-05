@@ -1165,6 +1165,13 @@ defmodule Ash.SparkFile.Declarations do
         if length(arguments) not in arities,
           do: error!(node, "expected Ash.Query.#{name}(#{signature})")
 
+        if arity = Expression.query_hook_arity(function) do
+          callback = Enum.at(arguments, 1)
+
+          if not match?({:&, _, [{:/, _, [_, ^arity]}]}, callback),
+            do: error!(node, "Ash.Query.#{name} expects a remote function of arity #{arity}")
+        end
+
         {{:., [], [Ash.Query, function]}, [], arguments}
 
       :error ->

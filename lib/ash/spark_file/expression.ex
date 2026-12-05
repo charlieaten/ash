@@ -44,6 +44,14 @@ defmodule Ash.SparkFile.Expression do
   @invalid_pin "expected a static literal, Ash template call, named implementation, or supported Ash.Query builder after '^'"
 
   @ash_macros ~w(expr calc where or_where)
+  @query_hooks %{
+    before_transaction: {2..3, 1},
+    around_transaction: {2..3, 2},
+    after_transaction: {2..3, 2},
+    before_action: {2..3, 1},
+    after_action: {2..2, 2},
+    authorize_results: {2..2, 2}
+  }
   @query_calls %{
     "new" => {:new, 1..2, "resource_or_query, optional_options"},
     "build" => {:build, 2..3, "resource_or_query, optional_domain, options"},
@@ -82,6 +90,17 @@ defmodule Ash.SparkFile.Expression do
     "set_tenant" => {:set_tenant, 2..2, "resource_or_query, tenant"},
     "as_of" => {:as_of, 2..2, "resource_or_query, time"}
   }
+  @query_calls Map.merge(
+                 @query_calls,
+                 Map.new(@query_hooks, fn {function, {arities, _callback_arity}} ->
+                   signature =
+                     if 3 in arities,
+                       do: "resource_or_query, callback, optional_options",
+                       else: "resource_or_query, callback"
+
+                   {Atom.to_string(function), {function, arities, signature}}
+                 end)
+               )
   @combination_calls Map.new(~w(base union union_all except intersect)a, fn function ->
                        {"Ash.Query.Combination." <> Atom.to_string(function), function}
                      end)
@@ -92,6 +111,13 @@ defmodule Ash.SparkFile.Expression do
   def query_function?(name), do: name in @query_functions
   def query_call(name), do: Map.fetch(@query_calls, name)
   def combination_call(name), do: Map.fetch(@combination_calls, name)
+
+  def query_hook_arity(function) do
+    case Map.get(@query_hooks, function) do
+      {_arities, arity} -> arity
+      nil -> nil
+    end
+  end
 
   defp call_name("Ash.Expr." <> name)
        when name in @ash_macros or is_map_key(@template_calls, name),

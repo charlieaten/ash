@@ -70,6 +70,14 @@ defmodule Ash.SparkFile.Completion do
       {:binding, spelling} ->
         binding_items(bindings, spelling)
 
+      {:binding, spelling, arity} ->
+        bindings
+        |> Enum.filter(fn {_name, value} ->
+          is_function(value, arity) and Function.info(value, :type) == {:type, :external}
+        end)
+        |> Map.new()
+        |> binding_items(spelling)
+
       {:body, []} ->
         Enum.map(Map.keys(@scopes) ++ ~w(spark fragment), &item(&1, 9, &1 <> " "))
 

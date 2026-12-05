@@ -1083,6 +1083,18 @@ defmodule Ash.SparkFile.Parser do
        when kind in [:literal, :symbol],
        do: {:binding, :quoted}
 
+  defp binding_completion({:call, "Ash.Query." <> name, [source, callback | options]}) do
+    binding_completion(source) ||
+      with {:call, "implementation", _} <- callback,
+           {:binding, spelling} <- binding_completion(callback),
+           {:ok, {function, _, _}} <- Expression.query_call(name),
+           arity when is_integer(arity) <- Expression.query_hook_arity(function) do
+        {:binding, spelling, arity}
+      else
+        _ -> binding_completion([callback | options])
+      end
+  end
+
   defp binding_completion(values) when is_list(values),
     do: Enum.find_value(values, &binding_completion/1)
 
