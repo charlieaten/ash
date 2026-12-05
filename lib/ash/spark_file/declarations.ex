@@ -1044,6 +1044,21 @@ defmodule Ash.SparkFile.Declarations do
   defp value!({:call, "implementation", _}, node, _bindings),
     do: error!(node, "expected implementation(name) with one binding name")
 
+  defp value!({:call, "Ash.Sort.expr_sort", [expression | type]}, node, bindings)
+       when length(type) <= 1 do
+    arguments = [
+      Expression.emit(expression, node, bindings) | Enum.map(type, &call_arg!(&1, node, bindings))
+    ]
+
+    quote do
+      require Ash.Sort
+      Ash.Sort.expr_sort(unquote_splicing(arguments))
+    end
+  end
+
+  defp value!({:call, "Ash.Sort.expr_sort", _}, node, _bindings),
+    do: error!(node, "expected Ash.Sort.expr_sort(expression, optional_type)")
+
   defp value!({:call, name, args}, node, bindings) do
     {positional, options} =
       Enum.split_while(args, fn value -> !match?({:option, _, _}, value) end)

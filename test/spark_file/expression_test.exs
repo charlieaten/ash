@@ -28,8 +28,12 @@ defmodule Ash.SparkFile.ExpressionTest do
                   filter expr do
                       not is_nil(parent_score_id)
                   end
-                  prepare build(sort: [(calc(parent_score.points, type: integer), :desc)])
+                  prepare build(sort: [{Ash.Sort.expr_sort(parent_score.points, {:integer, [min: 0]}), :desc}])
               }
+              read :by_parent_inferred do
+                  filter expr(not is_nil(parent_score_id))
+                  prepare build(sort: [{Ash.Sort.expr_sort(parent_score.points), :desc}])
+              end
               read :qualified do
                   argument :minimum, :integer, allow_nil?: false
                   filter Ash.Expr.where(
@@ -244,8 +248,10 @@ defmodule Ash.SparkFile.ExpressionTest do
     save!(%{id: 12, points: 1, parent_score_id: high.id})
     save!(%{id: 13, points: 100, parent_score_id: low.id})
 
-    scores = Ash.read!(SparkExamples.Expression.Score, action: :by_parent)
-    assert Enum.map(scores, & &1.id) == [12, 13]
+    for action <- [:by_parent, :by_parent_inferred] do
+      scores = Ash.read!(SparkExamples.Expression.Score, action: action)
+      assert Enum.map(scores, & &1.id) == [12, 13]
+    end
   end
 
   test "native cast expressions and inferred calculation types run through Ash" do

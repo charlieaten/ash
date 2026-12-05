@@ -581,6 +581,10 @@ defmodule Ash.SparkFile.Parser do
 
   defp expression_completion({:call, "arg", [_]} = call), do: field_cursor(call)
 
+  defp expression_completion({:call, "Ash.Sort.expr_sort", [expression | type]}) do
+    field_cursor(expression) || Enum.find_value(type, &sort_type_cursor/1)
+  end
+
   defp expression_completion({:call, "calc", [expression | options]}) do
     field_cursor(expression) ||
       Enum.find_value(options, fn
@@ -766,8 +770,15 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
-  defp cast_type_cursor({:tuple, [{:symbol, "array"}, element]}),
-    do: cast_type_cursor(element)
+  defp sort_type_cursor({:tuple, [type | _]} = specifier) do
+    cast_type_cursor(specifier) || cast_type_cursor(type)
+  end
+
+  defp sort_type_cursor(type), do: cast_type_cursor(type)
+
+  defp cast_type_cursor({:tuple, [array, element]})
+       when array in [{:symbol, "array"}, {:reference, ["array"]}],
+       do: cast_type_cursor(element)
 
   defp cast_type_cursor(value) do
     if aggregate_placeholder?(value), do: [:cast_type]

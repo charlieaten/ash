@@ -982,7 +982,7 @@
     },
     "calc-call": {
       "name": "meta.call.ash-spark",
-      "begin": "(?<![\\w.])((?:Ash\\.Expr\\.)?calc)[ \\t]*(\\()",
+      "begin": "(?<![\\w.:])((?:Ash\\.Expr\\.)?calc|Ash\\.Sort\\.expr_sort)[ \\t]*(\\()",
       "end": "\\)",
       "beginCaptures": {
         "1": { "name": "support.function.expression.ash-spark" },

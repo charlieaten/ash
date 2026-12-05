@@ -261,6 +261,9 @@ defmodule Ash.SparkFile do
   Use `calc(expression, type: type)` for an Ash expression calculation in a
   sort, including relationship references. For example, a read action can use
   `prepare build(sort: [(calc(author.name, type: string), :asc)])`.
+  Native `Ash.Sort.expr_sort(author.name, :string)` also works. Omit its second
+  argument to infer the type, or pass a pair such as `{:string, [trim?: false]}`
+  to set type constraints.
 
   Ash's `where(left, right)` and `or_where(left, right)` helpers also accept
   expressions directly in a filter declaration. The `Ash.Expr.` prefix is

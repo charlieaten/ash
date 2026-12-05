@@ -1419,10 +1419,19 @@ defmodule Ash.SparkFile.CompletionTest do
     sort =
       root <>
         "    actions do\n        read :list do\n" <>
-        "            prepare build(sort: [Ash.Expr.calc(points, type: :"
+        "            prepare build(sort: ["
 
-    assert ":integer" in labels(sort)
-    refute "points" in labels(sort)
+    for suffix <- [
+          "Ash.Expr.calc(points, type: :",
+          "Ash.Sort.expr_sort(points, :",
+          "Ash.Sort.expr_sort(points, {:",
+          "Ash.Sort.expr_sort(points, {:array, :"
+        ] do
+      assert ":integer" in labels(sort <> suffix)
+      refute "points" in labels(sort <> suffix)
+    end
+
+    assert "points" in labels(sort <> "Ash.Sort.expr_sort(")
 
     assert "points" in labels(fields <> "type(")
     assert ":integer" not in labels(fields <> "type(")
