@@ -205,6 +205,12 @@ Names are scoped to their behavior kind. Registrations that conflict with
 Ash built-ins fail, and the editor suggests names and schema values in the
 corresponding declaration.
 
+A registered helper can also take an explicit host callback. For example, a
+change registered as `format_title` with a `formatter` argument of type
+`{:fun, 1}` can use `change format_title(:title, formatter: implementation(uppercase_title))`.
+Bind `uppercase_title` to a remote capture in `:spark_file_bindings`. Completion
+inside `implementation(...)` uses the registered argument type.
+
 An active extension can offer the same calls on its own declarations. Spark
 reads the expected Ash behavior from the extension's option schema, whether
 the value appears as an entity argument, an inline keyword, or a block option.

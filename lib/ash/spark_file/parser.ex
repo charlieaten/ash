@@ -502,18 +502,26 @@ defmodule Ash.SparkFile.Parser do
         |> Enum.with_index()
         |> Enum.find_value(fn
           {{:option, key, value}, _index} ->
-            if cursor_placeholder?(value),
-              do: {:behavior_argument, kind, name, {:option, option_key(key)}}
+            behavior_argument_cursor(value, kind, name, {:option, option_key(key)})
 
           {value, index} ->
-            if cursor_placeholder?(value),
-              do: {:behavior_argument, kind, name, {:argument, index}}
+            behavior_argument_cursor(value, kind, name, {:argument, index})
         end)
     end
   end
 
   def behavior_cursor(value, kind) do
     if cursor_placeholder?(value), do: {:behavior_names, kind}
+  end
+
+  defp behavior_argument_cursor({:call, "implementation", _} = value, kind, name, position) do
+    with {:binding, spelling} <- binding_completion(value) do
+      {:behavior_binding, kind, name, position, spelling}
+    end
+  end
+
+  defp behavior_argument_cursor(value, kind, name, position) do
+    if cursor_placeholder?(value), do: {:behavior_argument, kind, name, position}
   end
 
   defp schema_binding_completion(value, position, path) do

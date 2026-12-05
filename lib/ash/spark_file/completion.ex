@@ -98,6 +98,9 @@ defmodule Ash.SparkFile.Completion do
       {:behavior_argument, kind, name, position} ->
         registered_behavior_argument_items(registry, kind, name, position)
 
+      {:behavior_binding, kind, name, position, spelling} ->
+        registered_behavior_binding_items(registry, kind, name, position, bindings, spelling)
+
       {{:constant, names}, []} ->
         names |> Enum.sort() |> Enum.map(&item("@" <> &1, 21, &1))
 
@@ -149,6 +152,9 @@ defmodule Ash.SparkFile.Completion do
 
           {:behavior_argument, kind, name, position} ->
             registered_behavior_argument_items(registry, kind, name, position)
+
+          {:behavior_binding, kind, name, position, spelling} ->
+            registered_behavior_binding_items(registry, kind, name, position, bindings, spelling)
 
           :cast_type ->
             type_items(:symbol)
@@ -689,29 +695,42 @@ defmodule Ash.SparkFile.Completion do
   end
 
   defp registered_behavior_argument_items(registry, kind, name, position) do
-    case Behaviors.resolve(registry, kind, name) do
-      nil -> []
-      %{arguments: arguments} -> behavior_argument_items(arguments, position)
-    end
-  end
+    case behavior_argument_definition(registry, kind, name, position) do
+      {key, definition} ->
+        values = value_items([definition[:type]])
 
-  defp behavior_argument_items(arguments, {:argument, index}) do
-    case Enum.at(arguments, index) do
-      {name, definition} ->
-        [
-          item(Atom.to_string(name), 10, "#{name}: ", definition[:doc])
-          | value_items([definition[:type]])
-        ]
+        case position do
+          {:argument, _index} ->
+            [item(Atom.to_string(key), 10, "#{key}: ", definition[:doc]) | values]
+
+          {:option, _name} ->
+            values
+        end
 
       nil ->
         []
     end
   end
 
-  defp behavior_argument_items(arguments, {:option, name}) do
-    case Enum.find(arguments, fn {key, _} -> Atom.to_string(key) == name end) do
-      {_key, definition} -> value_items([definition[:type]])
-      nil -> []
+  defp registered_behavior_binding_items(registry, kind, name, position, bindings, spelling) do
+    case behavior_argument_definition(registry, kind, name, position) do
+      {_key, definition} ->
+        schema_binding_items(bindings, [definition[:type]], spelling, :value)
+
+      nil ->
+        []
+    end
+  end
+
+  defp behavior_argument_definition(registry, kind, name, position) do
+    if registration = Behaviors.resolve(registry, kind, name) do
+      case position do
+        {:argument, index} ->
+          Enum.at(registration.arguments, index)
+
+        {:option, name} ->
+          Enum.find(registration.arguments, fn {key, _} -> Atom.to_string(key) == name end)
+      end
     end
   end
 

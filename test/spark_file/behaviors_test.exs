@@ -47,6 +47,19 @@ defmodule Ash.SparkFile.BehaviorsTest do
     end
   end
 
+  defmodule FormatTitle do
+    use Ash.Resource.Change
+
+    @impl true
+    def change(changeset, opts, _context) do
+      Ash.Changeset.update_change(
+        changeset,
+        Keyword.fetch!(opts, :field),
+        Keyword.fetch!(opts, :formatter)
+      )
+    end
+  end
+
   defmodule WithTitle do
     use Ash.Resource.Preparation
 
@@ -270,6 +283,85 @@ defmodule Ash.SparkFile.BehaviorsTest do
   def actor_is_editor(actor, _context), do: match?(%{role: :editor}, actor)
 
   @bindings %{"actor_is_editor" => &__MODULE__.actor_is_editor/2}
+
+  test "registered changes can take named host callbacks as typed options" do
+    source = """
+    spark 1
+    resource SparkExamples.CallbackBehavior.Post do
+      storage embedded
+
+      attributes do
+        attribute :title, :string, public?: true
+      end
+
+      actions do
+        create :publish do
+          accept [:title]
+          change format_title(:title, formatter: implementation(uppercase_title))
+        end
+      end
+    end
+    """
+
+    behaviors = [
+      change: [
+        format_title: [
+          implementation: FormatTitle,
+          arguments: [
+            field: [type: :atom, required: true],
+            formatter: [type: {:fun, 1}, required: true]
+          ]
+        ]
+      ]
+    ]
+
+    bindings = Map.put(@bindings, "uppercase_title", &String.upcase/1)
+    resource = SparkExamples.CallbackBehavior.Post
+
+    generated =
+      SparkFile.compile!([{"callback_behavior.spark", source}],
+        behaviors: behaviors,
+        bindings: bindings
+      )
+
+    Code.compile_string(generated)
+
+    on_exit(fn ->
+      :code.purge(resource)
+      :code.delete(resource)
+    end)
+
+    assert %{title: "ASH"} = Ash.create!(resource, %{title: "Ash"}, action: :publish)
+
+    invalid =
+      String.replace(source, "implementation(uppercase_title)", "implementation(actor_is_editor)")
+
+    assert [%{line: 12, column: 13, message: message}] =
+             Diagnostics.check([{"callback_behavior.spark", invalid}],
+               behaviors: behaviors,
+               bindings: bindings
+             )
+
+    assert message =~ "invalid change 'format_title'"
+    assert message =~ "formatter"
+
+    [prefix, _rest] = String.split(source, "formatter: implementation", parts: 2)
+
+    for argument <- ["implementation(", "formatter: implementation("] do
+      items =
+        Completion.items(
+          prefix <> argument,
+          [],
+          bindings,
+          fn -> [] end,
+          nil,
+          fn -> %{} end,
+          behaviors
+        )
+
+      assert Enum.map(items, & &1.label) == ["uppercase_title"]
+    end
+  end
 
   test "registered calls run in the native Ash pipeline" do
     modules =

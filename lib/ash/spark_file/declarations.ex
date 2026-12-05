@@ -1737,7 +1737,16 @@ defmodule Ash.SparkFile.Declarations do
 
         case Behaviors.bind(registration, positional, named) do
           {:ok, reference} ->
-            Macro.escape(reference)
+            try do
+              Macro.escape(reference)
+            rescue
+              ArgumentError ->
+                behavior_error!(
+                  node,
+                  path,
+                  "cannot emit options for #{Behaviors.label(kind)} '#{name}'. Use a remote function capture for callback options"
+                )
+            end
 
           {:error, message} ->
             behavior_error!(node, path, "invalid #{Behaviors.label(kind)} '#{name}': #{message}")
@@ -1775,6 +1784,13 @@ defmodule Ash.SparkFile.Declarations do
       nil ->
         value!(value, node, bindings)
     end
+  end
+
+  defp static_behavior_argument!({:call, "implementation", [argument]}, node, path, bindings) do
+    {_name, implementation} =
+      Expression.resolve_binding!(argument, behavior_call_node(node, path), bindings)
+
+    implementation
   end
 
   defp static_behavior_argument!(value, node, path, bindings) do
