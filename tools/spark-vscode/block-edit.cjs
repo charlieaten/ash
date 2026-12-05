@@ -1,4 +1,4 @@
-const literalStart = /(?<![\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}?!])f"|"""|"|~[irwWsScCDTNU](?:"""|'{3}|[\/"'|(\[{<])/u;
+const literalStart = /(?<![\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}?!])f"|"""|'{3}|"|'|~[irwWsScCDTNU](?:"""|'{3}|[\/"'|(\[{<])/u;
 const character = /(?<![\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}])\?(?:\\[^\r]|[^\\\r]|\\(?![\s\S]))/u;
 const comment = /#[^\r\n]*/;
 const blockKeyword = /(?<![\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}.:])(do|end)(?![\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}.?!:])/;
@@ -90,6 +90,12 @@ function skipLiteral(text, opener, offset) {
   }
 
   if (opener === '"') return skipQuoted(text, offset, '"', false);
+  if (opener === "'") return skipQuoted(text, offset, "'", true);
+  if (opener === "'''") {
+    const closing = /^[ \t]*'{3}/gm;
+    closing.lastIndex = offset;
+    return closing.exec(text) ? closing.lastIndex : text.length;
+  }
   if (!opener.startsWith("~") || opener.length < 3) return offset;
 
   const delimiter = opener.slice(2);

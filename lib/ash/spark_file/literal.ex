@@ -59,8 +59,10 @@ defmodule Ash.SparkFile.Literal do
 
   defguard is_static_sigil(kind) when is_map_key(@sigil_names, kind)
 
-  def static_sigil!(<<"~", kind, open, body::binary>> = token, file, position) do
-    location = {token, position}
+  def charlist!(token, file, position), do: static_sigil!("~c" <> token, file, position, token)
+
+  def static_sigil!(<<"~", kind, open, body::binary>> = token, file, position, spelling \\ nil) do
+    location = {spelling || token, position}
     name = Map.fetch!(@sigil_names, kind)
 
     if body in ["", ~s|""|, ~s|''|] do
@@ -119,7 +121,7 @@ defmodule Ash.SparkFile.Literal do
     error in ArgumentError ->
       invalid_literal!(
         file,
-        {token, position},
+        {spelling || token, position},
         Map.fetch!(@sigil_names, kind),
         Exception.message(error)
       )

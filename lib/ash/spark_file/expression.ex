@@ -574,6 +574,9 @@ defmodule Ash.SparkFile.Expression do
 
   defp infix(operator, left, right), do: {:operator, operator, left, right}
 
+  defp term([{"'" <> _ = token, position} | rest], file, _),
+    do: {Literal.charlist!(token, file, position), rest}
+
   defp term([{"?" <> _ = token, position} | rest], file, _),
     do: {{:literal, Literal.character!(token, file, position)}, rest}
 

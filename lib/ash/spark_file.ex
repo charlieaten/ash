@@ -94,7 +94,8 @@ defmodule Ash.SparkFile do
   `~w[title body]` gives strings. Word lists can span lines and use Elixir's
   sigil delimiters. The optional `s`, `a`, and `c` modifiers produce strings,
   symbols, and lists of character code points. Use `~s` and `~S` for static
-  strings and `~c` and `~C` for static charlists. Uppercase sigils preserve
+  strings and `~c` and `~C` for static charlists. Native single-quoted
+  charlists such as `'abc'` and single-quoted heredocs also work. Uppercase sigils preserve
   backslashes and interpolation markers as text. A heredoc such as `~s\"\"\"`
   follows Elixir's indentation rules. Bare triple double quotes preserve the
   characters between the delimiters, including indentation, line breaks,

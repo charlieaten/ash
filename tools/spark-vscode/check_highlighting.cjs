@@ -251,6 +251,9 @@ resource App.Next do end`;
   expect("belongs_to :note, __MODULE__.Note", "Note", "support.type", "meta.module.path");
   expect("belongs_to :note, __MODULE__.\n    Note", "Note", "support.type", "meta.module.path");
   expect("filter Ash.Expr.expr(points > 10)", "Ash.Expr.expr", "support.function", "meta.call");
+  expect("attribute :letters, :term, default: 'café # end'", "café # end", "string.quoted.single");
+  expect("expr(length('É#}'))", "É#}", "string.quoted.single", "meta.expression");
+  expect("default '''\n  words do end\n  '''", "  words do end", "string.quoted.single.heredoc");
   const groupedBlock = "attributes(do: (uuid_primary_key :id; attribute :title, :string))";
   expect(groupedBlock, ":id", "variable.other.property", "meta.block.inline");
   expect(groupedBlock, ":title", "variable.other.property", "meta.block.inline");
@@ -270,6 +273,10 @@ resource App.Next do end`;
   expect("expr(rank in ^(1..9//2))", "2", "constant.numeric", "meta.expression");
   expect("expr(^__MODULE__.Note)", "Note", "support.type", "meta.module.path");
   expect('expr(%__MODULE__.Note{title: "Draft"})', "__MODULE__.Note", "support.type", "meta.struct");
+
+  const insideCharlist = "description 'line\n    do";
+  assert.equal(blockEnd(insideCharlist, insideCharlist.length, "    ", "\n"), undefined);
+  checks++;
 
   const sigilDelimiters = [
     ["/", "/"], ['"', '"'], ["'", "'"], ["|", "|"], ["(", ")"],

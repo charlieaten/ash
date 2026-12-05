@@ -53,6 +53,10 @@ defmodule Ash.SparkFile.Parser do
     (?<triple_quote> """ [\s\S]*? """)
     (?<quoted_chars> (?: \\[^\r\n] | [^"\\\r\n] )*+ )
     (?<double_quote> "(?!"")(?&quoted_chars)")
+    (?<charlist>
+      '{3} [ \t]* (?:\r\n|\n) [\s\S]*? (?m:^[ \t]*'{3})
+      | ' (?! '{2}) (?: \\[\s\S] | [^'\\] )*+ '
+    )
     (?<static_sigil>
       ~[irwWsScCDTNU](?: "{3} [ \t]* (?:\r\n|\n) [\s\S]*? (?m:^[ \t]*"{3})
           | '{3} [ \t]* (?:\r\n|\n) [\s\S]*? (?m:^[ \t]*'{3})
@@ -69,9 +73,9 @@ defmodule Ash.SparkFile.Parser do
     (?<template> f"(?:\\[^\r\n]|(?&interpolation)|[^"\\#\r\n]|\#(?!\{))*")
     (?<interpolation> \# (?&braces))
     (?<braces>
-      \{ (?: (?&triple_quote) | (?&template) | (?&double_quote) | (?&static_sigil)
+      \{ (?: (?&triple_quote) | (?&template) | (?&double_quote) | (?&charlist) | (?&static_sigil)
            | (?&character) | (?&braces)
-           | \#[^\r\n]*+ | (?! f") [^{}"#] )* \}
+           | \#[^\r\n]*+ | (?! f") [^{}"#'] )* \}
     )
   )
   '''
@@ -87,6 +91,8 @@ defmodule Ash.SparkFile.Parser do
     | (?<!#{@continue}|[?!"]):(?:"(?!"")(?:[^"\\\r\n]|\\[^\r\n])*"|#{@initial}(?:#{@continue}|\.)*[?!]?|\*)
     | "(?:[^"\\\r\n]|\\[^\r\n])*"
     | (?&static_sigil)
+    | (?&charlist)
+    | '{3} | '
     | ~i" (?&quoted_chars) \\? (?=\r|\n|\z)
     | (?&character)
     | ~[DTNU]\[[^\]\r\n]*
@@ -1027,6 +1033,9 @@ defmodule Ash.SparkFile.Parser do
   defp tokenize([<<"~", kind, _::binary>> = text], position) when Literal.is_static_sigil(kind),
     do: {[{text, position}], advance(text, position)}
 
+  defp tokenize(["'" <> _ = text], position),
+    do: {[{text, position}], advance(text, position)}
+
   defp tokenize(["?" <> _ = text], position),
     do: {[{text, position}], advance(text, position)}
 
@@ -1483,6 +1492,9 @@ defmodule Ash.SparkFile.Parser do
     {value, rest} = option_value(rest, file, token, key)
     {{:option, key, value}, rest}
   end
+
+  defp plain_value([{"'" <> _ = token, position} | rest], file),
+    do: {Literal.charlist!(token, file, position), rest}
 
   defp plain_value([{"?" <> _ = token, position} | rest], file),
     do: {{:literal, Literal.character!(token, file, position)}, rest}

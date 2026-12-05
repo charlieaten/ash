@@ -283,6 +283,66 @@ defmodule Ash.SparkFile.LiteralTest do
     assert error.line == 5
   end
 
+  test "native single-quoted charlists work as defaults and expression values" do
+    source = ~S"""
+    spark 1
+    resource SparkExamples.Literals.QuotedCharlists do
+        storage embedded
+        attributes do
+            attribute :letters, :term, default: 'café\n'
+            attribute :heredoc, :term, default: '''
+                words do end
+                '''
+        end
+        calculations do
+            calculate :escaped, :term, expr('it\'s # end')
+            calculate :size, :integer, expr(length('É#}'))
+            calculate :template, :string, expr(f"size: #{length('É#}')}")
+        end
+    end
+    """
+
+    modules =
+      [{"quoted_charlists.spark", source}]
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string("generated_quoted_charlists.ex")
+
+    on_exit(fn ->
+      Enum.each(modules, fn {module, _} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    resource = SparkExamples.Literals.QuotedCharlists
+    assert Ash.Resource.Info.attribute(resource, :letters).default == ~c"café\n"
+    assert Ash.Resource.Info.attribute(resource, :heredoc).default == ~c"words do end\n"
+    assert Ash.calculate!(resource, :escaped) == ~c"it's # end"
+    assert Ash.calculate!(resource, :size) == 3
+    assert Ash.calculate!(resource, :template) == "size: 3"
+  end
+
+  test "single-quoted charlists diagnose interpolation at its source" do
+    source = ~S"""
+    spark 1
+    resource Example.QuotedCharlists do
+        storage embedded
+        attributes do
+            attribute :letters, :term, default: 'hey #{name}'
+        end
+    end
+    """
+
+    assert [
+             %{
+               line: 5,
+               column: 44,
+               end_column: 57,
+               message: "charlist literals require static text"
+             }
+           ] = Ash.SparkFile.Diagnostics.check([{"quoted_charlists.spark", source}])
+  end
+
   test "integer range defaults and pinned filters preserve native Ash behavior" do
     source = """
     spark 1
