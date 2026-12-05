@@ -312,7 +312,7 @@ defmodule Ash.SparkFile.Parser do
       case completion_at(node, :cursor, parents) do
         {{:expression, segments}, _path} = completion ->
           case List.last(segments) do
-            {:filter_keys, _} -> completion
+            {kind, _} when kind in [:filter_keys, :filter_input_keys] -> completion
             {:query_read_inputs, _, _} -> completion
             _ -> nil
           end
@@ -742,6 +742,7 @@ defmodule Ash.SparkFile.Parser do
               "Ash.Query.combination_of",
               "Ash.Query.distinct",
               "Ash.Query.filter",
+              "Ash.Query.filter_input",
               "Ash.Query.load_calculation_as",
               "Ash.Query.load_through",
               "Ash.Query.page",
@@ -800,6 +801,14 @@ defmodule Ash.SparkFile.Parser do
     do: build_query_option_cursor({:option, "filter", filter}) || field_cursor(filter)
 
   defp query_modifier_cursor("Ash.Query.filter", _), do: nil
+
+  defp query_modifier_cursor("Ash.Query.filter_input", [{:option, _, _} | _] = filters),
+    do: filter_input_cursor(filters)
+
+  defp query_modifier_cursor("Ash.Query.filter_input", [filter | _]),
+    do: filter_input_cursor(filter)
+
+  defp query_modifier_cursor("Ash.Query.filter_input", []), do: nil
 
   defp query_modifier_cursor("Ash.Query.load_calculation_as", [calculation | arguments]) do
     cond do
@@ -927,6 +936,9 @@ defmodule Ash.SparkFile.Parser do
           selectors -> [{:filter_keys, selectors}]
         end
 
+      "filter_input" ->
+        filter_input_cursor(value)
+
       key when key in ["sort", "default_sort", "distinct", "distinct_sort"] ->
         sort_completion_segments(value) || expression_completion(value)
 
@@ -936,6 +948,11 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp build_query_option_cursor(_option), do: nil
+
+  defp filter_input_cursor(value) do
+    selectors = if cursor_placeholder?(value), do: [], else: filter_key_cursor(value, [])
+    if is_list(selectors), do: [{:filter_input_keys, selectors}]
+  end
 
   defp sort_completion_segments(value) do
     if cursor = sort_cursor(value), do: [cursor]
@@ -1085,6 +1102,8 @@ defmodule Ash.SparkFile.Parser do
       selectors -> [{:filter_keys, selectors}]
     end
   end
+
+  defp aggregate_option_cursor({:option, "filter_input", value}), do: filter_input_cursor(value)
 
   defp aggregate_option_cursor({:option, "query", {:list, options}}) do
     if Enum.any?(options, &cursor_placeholder?/1),

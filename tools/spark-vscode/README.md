@@ -218,7 +218,9 @@ on the aggregate's path. Inside relationship and aggregate filters,
 `parent(...)` switches suggestions to the parent resource. Join filters follow the parent chain at each join.
 Keyword and map filters also suggest field names, including in nested
 relationships and inline aggregate `query:` options. Inside a field's predicate list, for example
-`[status: [...]]`, completion offers predicates such as `eq` and `in`.
+`[status: [...]]`, completion offers predicates such as `eq` and `in`. `Ash.Query.filter_input` and the
+`filter_input:` build option suggest public fields and relationships. An
+attribute with `filterable? :simple_equality` suggests equality predicates.
 Sorts suggest sortable fields from the current or related resource and
 directions such as `:asc` and `:desc_nils_last`.
 Inside an action or calculation, `arg(...)` and `arg.` suggest its declared

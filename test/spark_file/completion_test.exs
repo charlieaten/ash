@@ -33,7 +33,7 @@ defmodule Ash.SparkFile.CompletionTest do
     use Spark.Dsl.Fragment, of: Ash.Resource
 
     attributes do
-      attribute :fragment_title, :string
+      attribute :fragment_title, :string, public?: true
       attribute :fragment_hidden, :string, writable?: false, sortable?: false
     end
 
@@ -754,6 +754,73 @@ defmodule Ash.SparkFile.CompletionTest do
     assert [] == labels.(read <> "filter [status: [in: [")
     assert [] == labels.(read <> "filter [missing: [")
     refute "eq" in labels.(read <> "prepare build(sort: [")
+  end
+
+  test "input filter completion respects public fields, relationship visibility, and filterability" do
+    source = """
+    spark 1
+    alias Ash.Query, as: Query
+    resource Example.FilterSource do
+      attributes do attribute :own_field, :string end
+      calculations do
+    """
+
+    inventory = fn ->
+      [
+        """
+        spark 1
+        resource Example.FilterPost do
+          use_options fragments: [#{inspect(CompiledFields)}]
+          attributes do
+            attribute :title, :string, public?: true
+            attribute :internal, :string
+            attribute :disabled, :string, public?: true, filterable?: false
+            attribute :key, :string, public?: true, filterable?: :simple_equality
+            timestamps(public?: true)
+          end
+          relationships do
+            belongs_to :author, Example.FilterAuthor, public?: true
+            belongs_to :editor, Example.FilterAuthor, attribute_public?: true
+          end
+        end
+
+        resource Example.FilterAuthor do
+          attributes do
+            attribute :name, :string, public?: true
+            attribute :private_email, :string
+          end
+        end
+        """
+      ]
+    end
+
+    items = fn query ->
+      prefix = source <> "calculate :value, :term, Example.Calculation, load: [posts: " <> query
+      Completion.items(prefix, [], %{}, inventory) |> Enum.map(& &1.label)
+    end
+
+    for query <- [
+          "Example.FilterPost |> Ash.Query.filter_input(",
+          "Query.filter_input(Example.FilterPost, [",
+          "Query.build(Example.FilterPost, filter_input: [",
+          "Example.FilterPost |> Query.filter_input([or: [[title: \"one\"], ["
+        ] do
+      assert items.(query) ==
+               ~w(and or not is_nil author author_id editor_id fragment_title inserted_at key title updated_at)
+    end
+
+    assert items.(~s|Query.filter_input(Example.FilterPost, %{"author" => %{ |) ==
+             ~w(and or not is_nil name)
+
+    assert [] == items.("Query.filter_input(Example.FilterPost, [editor: [")
+    assert [] == items.("Query.filter_input(Example.FilterPost, [disabled: [")
+    assert [] == items.("Query.filter_input(Example.FilterPost, [fragment_hidden: [")
+    assert "eq" in items.("Query.filter_input(Example.FilterPost, [fragment_title: [")
+    assert items.("Query.filter_input(Example.FilterPost, key: [") == ["eq", "equals"]
+    assert "not" in items.("Query.filter_input(Example.FilterPost, title: [")
+    assert "eq" in items.("Query.filter_input(Example.FilterPost, title: [not: [")
+    assert "internal" in items.("Query.filter(Example.FilterPost, [")
+    refute "disabled" in items.("Query.filter(Example.FilterPost, [")
   end
 
   test "sorts suggest sortable fields and directions in the correct resource" do

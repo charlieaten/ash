@@ -53,11 +53,14 @@ defmodule Ash.SparkFile.Completion.Compiled do
         %Ash.Resource.Relationships.BelongsTo{
           define_attribute?: true,
           source_attribute: source,
-          attribute_writable?: writable?
+          attribute_writable?: writable?,
+          attribute_public?: public?,
+          public?: relationship_public?
         },
         fields
         when is_atom(source) and not is_nil(source) ->
-          Map.put_new(fields, Atom.to_string(source), attribute(writable?, true))
+          public? = if is_nil(public?), do: relationship_public?, else: public?
+          Map.put_new(fields, Atom.to_string(source), attribute(writable?, true, public?, true))
 
         _, fields ->
           fields
@@ -68,7 +71,13 @@ defmodule Ash.SparkFile.Completion.Compiled do
   defp configured_fields(config, mode) do
     attributes =
       for attribute <- Ash.Resource.Info.attributes(config), into: %{} do
-        {Atom.to_string(attribute.name), attribute(attribute.writable?, attribute.sortable?)}
+        {Atom.to_string(attribute.name),
+         attribute(
+           attribute.writable?,
+           attribute.sortable?,
+           attribute.public?,
+           attribute.filterable?
+         )}
       end
 
     if mode in [:expression, :filter, :sort] do
@@ -81,15 +90,27 @@ defmodule Ash.SparkFile.Completion.Compiled do
 
       for {section, items} <- fields, field <- items, into: attributes do
         {Atom.to_string(field.name),
-         %{section: section, sortable?: field.sortable?, destination: destination(field)}}
+         %{
+           section: section,
+           sortable?: field.sortable?,
+           destination: destination(field),
+           public?: field.public?,
+           filterable?: Map.get(field, :filterable?, true)
+         }}
       end
     else
       attributes
     end
   end
 
-  defp attribute(writable?, sortable?),
-    do: %{section: "attributes", writable?: writable?, sortable?: sortable?}
+  defp attribute(writable?, sortable?, public?, filterable?),
+    do: %{
+      section: "attributes",
+      writable?: writable?,
+      sortable?: sortable?,
+      public?: public?,
+      filterable?: filterable?
+    }
 
   def read_actions(name) do
     case resource(name) do

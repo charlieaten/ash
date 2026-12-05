@@ -23,6 +23,18 @@ defmodule Ash.SparkFile.Completion.Fields do
       {{:filter_keys, selectors}, scope} ->
         filter_items(root, path, selectors, sources, registered_extensions, bindings, scope)
 
+      {{:filter_input_keys, selectors}, scope} ->
+        filter_items(
+          root,
+          path,
+          selectors,
+          sources,
+          registered_extensions,
+          bindings,
+          scope,
+          :public
+        )
+
       {{:sort_fields, relationships}, scope} ->
         sort_items(root, path, scope ++ relationships, sources, registered_extensions, bindings)
 
@@ -542,32 +554,37 @@ defmodule Ash.SparkFile.Completion.Fields do
         sources,
         registered_extensions,
         bindings,
-        segments \\ []
+        segments \\ [],
+        visibility \\ :all
       ) do
     with {:ok, module} <- resource_name(root),
          {:ok, scope} <- expression_scope(path, segments) do
       {modules, schemas} = field_inventory(root, module, sources, registered_extensions, bindings)
-      filter_scope([module], scope, selectors, modules, schemas)
+      filter_scope([module], scope, selectors, modules, schemas, visibility)
     else
       _ -> []
     end
   end
 
-  defp filter_scope(stack, scope, [selector | rest], modules, schemas) do
-    case Map.get(fields_at(stack, scope, modules, schemas, :filter), selector) do
-      %{section: "relationships", destination: destination} when is_binary(destination) ->
-        filter_scope(stack, scope ++ [{:enter, {:path, [selector]}}], rest, modules, schemas)
+  defp filter_scope(stack, scope, [selector | rest], modules, schemas, visibility) do
+    fields = filter_fields(stack, scope, modules, schemas, visibility)
 
-      %{section: section} when section != "relationships" and rest == [] ->
-        predicate_items()
+    case Map.get(fields, selector) do
+      %{section: "relationships", destination: destination} when is_binary(destination) ->
+        new_scope = scope ++ [{:enter, {:path, [selector]}}]
+        filter_scope(stack, new_scope, rest, modules, schemas, visibility)
+
+      %{section: section, filterable?: filterable?}
+      when section != "relationships" and rest == [] ->
+        predicate_items(visibility, filterable?)
 
       _ ->
         []
     end
   end
 
-  defp filter_scope(stack, scope, [], modules, schemas) do
-    fields = fields_at(stack, scope, modules, schemas, :filter)
+  defp filter_scope(stack, scope, [], modules, schemas, visibility) do
+    fields = filter_fields(stack, scope, modules, schemas, visibility)
 
     if map_size(fields) == 0 do
       []
@@ -578,16 +595,31 @@ defmodule Ash.SparkFile.Completion.Fields do
     end
   end
 
-  defp predicate_items do
+  defp filter_fields(stack, scope, modules, schemas, visibility) do
+    stack
+    |> fields_at(scope, modules, schemas, :filter)
+    |> Map.filter(fn {_name, field} ->
+      field.filterable? not in [false, "false"] and (visibility == :all or field.public?)
+    end)
+  end
+
+  defp predicate_items(_visibility, filterable?)
+       when filterable? in [:simple_equality, {:symbol, "simple_equality"}],
+       do: Enum.map(["eq", "equals"], &filter_item(&1, 14))
+
+  defp predicate_items(visibility, _filterable?) do
+    operators =
+      for module <- Ash.Filter.builtin_predicate_operators(), do: Atom.to_string(module.name())
+
     predicates =
-      for module <- Ash.Filter.builtins(),
+      for module <- Ash.Filter.builtin_functions(),
           module.predicate?(),
+          visibility == :all or not module.private?(),
           do: Atom.to_string(module.name())
 
-    aliases = ~w(equals not_equals gt gte lt lte)
-    predicates = predicates ++ Enum.filter(aliases, &Ash.Filter.get_operator/1)
+    aliases = Enum.filter(~w(equals not_equals gt gte lt lte), &Ash.Filter.get_operator/1)
 
-    predicates
+    (operators ++ predicates ++ aliases ++ ["not"])
     |> Enum.uniq()
     |> Enum.sort()
     |> Enum.map(&filter_item(&1, 14))
@@ -793,8 +825,17 @@ defmodule Ash.SparkFile.Completion.Fields do
         node = ResourceSyntax.normalize(node, names)
 
         Enum.reduce(node.children, fields, fn
-          %Node{name: "timestamps"}, fields when section == "attributes" ->
-            info = attribute(false, true)
+          %Node{name: "timestamps"} = node, fields when section == "attributes" ->
+            timestamp = Map.get(schema, "create_timestamp", [])
+
+            info =
+              attribute(
+                false,
+                sortable?(node, timestamp),
+                public?(node, timestamp),
+                filterable?(node, timestamp)
+              )
+
             Map.merge(fields, %{"inserted_at" => info, "updated_at" => info})
 
           %Node{name: entity, arguments: [name | args]} = field, fields ->
@@ -816,7 +857,17 @@ defmodule Ash.SparkFile.Completion.Fields do
 
   defp put_field(fields, node, name, "attributes", _args, _module, options, _mode) do
     writable? = option(node, "writable?", options[:writable?][:default]) not in ["false", false]
-    Map.put(fields, name, attribute(writable?, sortable?(node, options)))
+
+    Map.put(
+      fields,
+      name,
+      attribute(
+        writable?,
+        sortable?(node, options),
+        public?(node, options),
+        filterable?(node, options)
+      )
+    )
   end
 
   defp put_field(
@@ -839,7 +890,16 @@ defmodule Ash.SparkFile.Completion.Fields do
       source = field_name(option(node, "source_attribute", nil)) || name <> "_id"
       writable = option(node, "writable?", options[:writable?][:default])
       writable = option(node, "attribute_writable?", writable)
-      Map.put_new(fields, source, attribute(writable not in ["false", false], true))
+      public = option(node, "attribute_public?", nil)
+
+      public? =
+        if public in [nil, "nil"], do: public?(node, options), else: public in ["true", true]
+
+      Map.put_new(
+        fields,
+        source,
+        attribute(writable not in ["false", false], true, public?, true)
+      )
     else
       fields
     end
@@ -851,16 +911,30 @@ defmodule Ash.SparkFile.Completion.Fields do
 
   defp put_field(fields, _node, _name, _section, _args, _module, _options, _mode), do: fields
 
-  defp attribute(writable?, sortable?),
-    do: %{section: "attributes", writable?: writable?, sortable?: sortable?}
+  defp attribute(writable?, sortable?, public?, filterable?),
+    do: %{
+      section: "attributes",
+      writable?: writable?,
+      sortable?: sortable?,
+      public?: public?,
+      filterable?: filterable?
+    }
 
   defp field_info(node, section, args, module, options) do
     %{
       section: section,
       destination: destination(section, args, module),
-      sortable?: sortable?(node, options)
+      sortable?: sortable?(node, options),
+      public?: public?(node, options),
+      filterable?: filterable?(node, options)
     }
   end
+
+  defp public?(node, options),
+    do: option(node, "public?", options[:public?][:default]) in ["true", true]
+
+  defp filterable?(node, options),
+    do: option(node, "filterable?", options[:filterable?][:default])
 
   defp sortable?(node, options),
     do: option(node, "sortable?", options[:sortable?][:default]) not in ["false", false]
