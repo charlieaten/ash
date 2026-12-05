@@ -16,6 +16,15 @@ defmodule Ash.SparkFile.DeclarationsTest do
   defmodule LoadedTitles do
     use Ash.Resource.Calculation
 
+    @impl true
+    def load(_query, opts, _context) do
+      case Keyword.fetch(opts, :query) do
+        {:ok, query} -> [{Keyword.get(opts, :relationship, :comments), query.()}]
+        :error -> []
+      end
+    end
+
+    @impl true
     def calculate(records, opts, _context) do
       relationship = Keyword.get(opts, :relationship, :comments)
 
@@ -217,7 +226,135 @@ defmodule Ash.SparkFile.DeclarationsTest do
              )
   end
 
-  test "read queries can load resources whose interfaces come from nested domain fragments" do
+  defmodule ReadQueryFixtures do
+    import Ash.Expr
+    require Ash.Query
+
+    def visible_titles do
+      SparkExamples.ReadQuery.Comment
+      |> Ash.Query.new(domain: SparkExamples.ReadQuery.Alternate)
+      |> Ash.Query.filter(title != "Hidden comment")
+      |> Ash.Query.for_read(:visible, %{listed: true}, authorize?: false, load: [:title])
+      |> Ash.Query.filter(listed?: true)
+      |> Ash.Query.aggregate(:visible_details, :count, :details,
+        query: [filter: expr(title != "Hidden detail")]
+      )
+      |> Ash.Query.build(aggregate: {:all_details, :count, :details})
+      |> Ash.Query.aggregate(:global_details, :count, SparkExamples.ReadQuery.Detail,
+        query:
+          Ash.Query.build(SparkExamples.ReadQuery.Detail, filter: expr(title == "Extra context"))
+      )
+      |> Ash.Query.sort(title: :asc)
+    end
+
+    def paged_titles do
+      SparkExamples.ReadQuery.Comment
+      |> Ash.Query.set_arguments(%{discarded: true, excluded: "Omit"})
+      |> Ash.Query.delete_argument([:discarded])
+      |> Ash.Query.set_argument(:listed, true)
+      |> Ash.Query.set_domain(SparkExamples.ReadQuery.Alternate)
+      |> Ash.Query.for_read(:paged)
+      |> Ash.Query.set_domain(SparkExamples.ReadQuery.Alternate)
+      |> Ash.Query.put_context(:spark_page, true)
+      |> Ash.Query.load([:details])
+      |> Ash.Query.unload([:details])
+      |> Ash.Query.sort(:title)
+      |> Ash.Query.page(limit: 1, offset: 0, count: true)
+    end
+
+    def timed_titles do
+      Ash.Query.timeout(SparkExamples.ReadQuery.Comment, :timer.seconds(5))
+    end
+
+    def locked_titles do
+      Ash.Query.build(SparkExamples.ReadQuery.Comment, lock: :for_update)
+    end
+
+    def combined_titles do
+      SparkExamples.ReadQuery.Comment
+      |> Ash.Query.combination_of([
+        Ash.Query.Combination.base(
+          filter: expr(listed?),
+          calculations: %{part: calc(1, type: :integer)}
+        ),
+        Elixir.Ash.Query.Combination.union_all(
+          filter: expr(title == "Hidden"),
+          calculations: %{part: calc(2, type: :integer)}
+        ),
+        Ash.Query.Combination.except(
+          filter: expr(title == "Hidden comment"),
+          calculations: %{part: calc(1, type: :integer)}
+        ),
+        Ash.Query.Combination.union(
+          filter: expr(title == "Shown"),
+          calculations: %{part: calc(1, type: :integer)}
+        ),
+        Ash.Query.Combination.intersect(
+          filter: expr(title != "Hidden comment"),
+          calculations: %{part: calc(if(listed?, do: 1, else: 2), type: :integer)}
+        )
+      ])
+      |> Ash.Query.filter(^combinations(:part) in [1, 2])
+      |> Ash.Query.sort(title: :asc)
+      |> Ash.Query.ensure_selected([:title])
+    end
+
+    def detail_titles do
+      Ash.Query.build(
+        SparkExamples.ReadQuery.Detail
+        |> Ash.Query.filter(title != "Hidden detail")
+        |> Ash.Query.filter_input(%{"title" => %{"not_eq" => "Filtered detail"}})
+        |> Ash.Query.sort_input("title")
+        |> Ash.Query.calculate(:inline_title, :string, expr(title <> "?"))
+        |> Ash.Query.load_calculation_as(:headline, :display_title, args: %{suffix: "!"})
+        |> Ash.Query.load_calculation_as(:headline, :short_title)
+        |> Ash.Query.load_calculation_as(:headline, :long_title, %{suffix: "!!!"}, [])
+        |> Ash.Query.load(derived_annotation: {%{as: :tuple_annotation}, [:display_label]})
+        |> Ash.Query.load_calculation_as(
+          :derived_annotation,
+          :aliased_annotation,
+          args: %{},
+          load_through: [:display_label]
+        )
+        |> Ash.Query.load_calculation_as(
+          :derived_annotation,
+          :positional_annotation,
+          %{},
+          load_through: [:display_label]
+        )
+        |> Ash.Query.set_context(%{spark_fixture: true})
+        |> Ash.Query.offset(1)
+        |> Ash.Query.limit(1)
+        |> Ash.Query.load([:title])
+        |> Ash.Query.build(deselect: [:title])
+        |> Ash.Query.ensure_selected([:title, :annotation])
+        |> Ash.Query.load_through(:attribute, :annotation, [:display_label]),
+        SparkExamples.ReadQuery.Details,
+        []
+      )
+    end
+
+    def unique_detail_titles do
+      SparkExamples.ReadQuery.Detail
+      |> Ash.Query.limit(1)
+      |> Ash.Query.offset(20)
+      |> Ash.Query.unset([:limit, :offset])
+      |> Ash.Query.distinct(:title)
+    end
+
+    def shown_related do
+      SparkExamples.Aliases.Related
+      |> Ash.Query.filter(title == "Shown")
+      |> Ash.Query.ensure_selected([:title])
+    end
+  end
+
+  defp calculation_load(resource, name) do
+    %{calculation: {implementation, opts}} = Ash.Resource.Info.calculation(resource, name)
+    implementation.load(Ash.Query.new(resource), opts, %{})
+  end
+
+  test "named query loaders work with resources whose interfaces come from nested domain fragments" do
     source = ~S"""
     spark 1
     resource SparkExamples.ReadQuery.Post do
@@ -239,71 +376,16 @@ defmodule Ash.SparkFile.DeclarationsTest do
 
     fragment SparkExamples.ReadQuery.Calculations for resource do
       calculations do
-        calculate :visible_titles, {:array, :string}, Ash.SparkFile.DeclarationsTest.LoadedTitles,
-          load: [
-            comments:
-              SparkExamples.ReadQuery.Comment
-              |> Ash.Query.new(domain: SparkExamples.ReadQuery.Alternate)
-              |> Ash.Query.filter do
-                title != "Hidden comment"
-              end
-              |> Ash.Query.for_read(:visible, %{listed: true}, authorize?: false, load: [:title])
-              |> Ash.Query.filter(listed?: true)
-              |> Ash.Query.aggregate(:visible_details, :count, :details,
-                query: [filter: expr(title != "Hidden detail")])
-              |> Ash.Query.build(aggregate: {:all_details, :count, :details})
-              |> Ash.Query.aggregate(:global_details, :count, SparkExamples.ReadQuery.Detail,
-                query: Ash.Query.build(SparkExamples.ReadQuery.Detail, filter: expr(title == "Extra context")))
-              |> Ash.Query.sort(title: :asc)
-          ]
-        calculate :paged_titles, {:array, :string}, Ash.SparkFile.DeclarationsTest.LoadedTitles,
-          load: [
-            comments: SparkExamples.ReadQuery.Comment
-              |> Ash.Query.set_arguments(%{discarded: true, excluded: "Omit"})
-              |> Ash.Query.delete_argument([:discarded])
-              |> Ash.Query.set_argument(:listed, true)
-              |> Ash.Query.set_domain(SparkExamples.ReadQuery.Alternate)
-              |> Ash.Query.for_read(:paged)
-              |> Ash.Query.set_domain(SparkExamples.ReadQuery.Alternate)
-              |> Ash.Query.put_context(:spark_page, true)
-              |> Ash.Query.load([:details])
-              |> Ash.Query.unload([:details])
-              |> Ash.Query.sort(:title)
-              |> Ash.Query.page(limit: 1, offset: 0, count: true)
-          ]
-        calculate :timed_titles, {:array, :string}, Ash.SparkFile.DeclarationsTest.LoadedTitles,
-          load: [comments: Ash.Query.timeout(SparkExamples.ReadQuery.Comment, :timer.seconds(5))]
-        calculate :locked_titles, {:array, :string}, Ash.SparkFile.DeclarationsTest.LoadedTitles,
-          load: [comments: Ash.Query.build(SparkExamples.ReadQuery.Comment, lock: :for_update)]
-        calculate :combined_titles, {:array, :string}, Ash.SparkFile.DeclarationsTest.LoadedTitles,
-          load: [
-            comments: SparkExamples.ReadQuery.Comment
-              |> Ash.Query.combination_of([
-                Ash.Query.Combination.base(
-                  filter: expr(listed?),
-                  calculations: %{part: calc(1, type: :integer)}
-                ),
-                Elixir.Ash.Query.Combination.union_all(
-                  filter: expr(title == "Hidden"),
-                  calculations: %{part: calc(2, type: :integer)}
-                ),
-                Ash.Query.Combination.except([
-                  filter: expr(title == "Hidden comment"),
-                  calculations: %{part: calc(1, type: :integer)}
-                ]),
-                Ash.Query.Combination.union(
-                  filter: expr(title == "Shown"),
-                  calculations: %{part: calc(1, type: :integer)}
-                ),
-                Ash.Query.Combination.intersect(
-                  filter: expr(title != "Hidden comment"),
-                  calculations: %{part: calc(if(listed?, 1, 2), type: :integer)}
-                )
-              ])
-              |> Ash.Query.filter(^combinations(:part) in [1, 2])
-              |> Ash.Query.sort(title: :asc)
-              |> Ash.Query.ensure_selected([:title])
-          ]
+        calculate :visible_titles, {:array, :string},
+          {implementation(loaded_titles), relationship: :comments, query: implementation(visible_titles)}
+        calculate :paged_titles, {:array, :string},
+          {implementation(loaded_titles), relationship: :comments, query: implementation(paged_titles)}
+        calculate :timed_titles, {:array, :string},
+          {implementation(loaded_titles), relationship: :comments, query: implementation(timed_titles)}
+        calculate :locked_titles, {:array, :string},
+          {implementation(loaded_titles), relationship: :comments, query: implementation(locked_titles)}
+        calculate :combined_titles, {:array, :string},
+          {implementation(loaded_titles), relationship: :comments, query: implementation(combined_titles)}
       end
     end
 
@@ -334,51 +416,9 @@ defmodule Ash.SparkFile.DeclarationsTest do
       end
       calculations do
         calculate :detail_titles, {:array, :string},
-          {Ash.SparkFile.DeclarationsTest.LoadedTitles, relationship: :details},
-          load: [
-            details: Ash.Query.build(
-              Ash.Query.filter(SparkExamples.ReadQuery.Detail) do
-                title != "Hidden detail"
-              end
-              |> Ash.Query.filter_input(%{"title" => %{"not_eq" => "Filtered detail"}})
-              |> Ash.Query.sort_input("title")
-              |> Ash.Query.calculate(:inline_title, :string, expr(title <> "?"))
-              |> Ash.Query.load_calculation_as(:headline, :display_title, args: %{suffix: "!"})
-              |> Ash.Query.load_calculation_as(:headline, :short_title)
-              |> Ash.Query.load_calculation_as(:headline, :long_title, %{suffix: "!!!"}, [])
-              |> Ash.Query.load(derived_annotation: {%{as: :tuple_annotation}, [:display_label]})
-              |> Ash.Query.load_calculation_as(
-                :derived_annotation,
-                :aliased_annotation,
-                args: %{},
-                load_through: [:display_label]
-              )
-              |> Ash.Query.load_calculation_as(
-                :derived_annotation,
-                :positional_annotation,
-                %{},
-                [load_through: [:display_label]]
-              )
-              |> Ash.Query.set_context(%{spark_fixture: true})
-              |> Ash.Query.offset(1)
-              |> Ash.Query.limit(1)
-              |> Ash.Query.load([:title])
-              |> Ash.Query.build(deselect: [:title])
-              |> Ash.Query.ensure_selected([:title, :annotation])
-              |> Ash.Query.load_through(:attribute, :annotation, [:display_label]),
-              SparkExamples.ReadQuery.Details,
-              []
-            )
-          ]
+          {implementation(loaded_titles), relationship: :details, query: implementation(detail_titles)}
         calculate :unique_detail_titles, {:array, :string},
-          {Ash.SparkFile.DeclarationsTest.LoadedTitles, relationship: :details},
-          load: [
-            details: SparkExamples.ReadQuery.Detail
-              |> Ash.Query.limit(1)
-              |> Ash.Query.offset(20)
-              |> Ash.Query.unset([:limit, :offset])
-              |> Ash.Query.distinct(:title)
-          ]
+          {implementation(loaded_titles), relationship: :details, query: implementation(unique_detail_titles)}
       end
       use_options fragments: [SparkExamples.ReadQuery.CommentRelationships]
       relationships do
@@ -462,17 +502,18 @@ defmodule Ash.SparkFile.DeclarationsTest do
     """
 
     generated =
-      Ash.SparkFile.compile!([{"read_query.spark", source}, {"read_query_types.spark", types}])
-
-    {domain_position, _} = :binary.match(generated, "defmodule SparkExamples.ReadQuery.Alternate")
-
-    {fragment_position, _} =
-      :binary.match(generated, "defmodule SparkExamples.ReadQuery.Calculations")
-
-    {registered_domain_position, _} =
-      :binary.match(generated, "defmodule SparkExamples.ReadQuery do")
-
-    assert max(domain_position, registered_domain_position) < fragment_position
+      Ash.SparkFile.compile!([{"read_query.spark", source}, {"read_query_types.spark", types}],
+        bindings: %{
+          "loaded_titles" => LoadedTitles,
+          "visible_titles" => &ReadQueryFixtures.visible_titles/0,
+          "paged_titles" => &ReadQueryFixtures.paged_titles/0,
+          "timed_titles" => &ReadQueryFixtures.timed_titles/0,
+          "locked_titles" => &ReadQueryFixtures.locked_titles/0,
+          "combined_titles" => &ReadQueryFixtures.combined_titles/0,
+          "detail_titles" => &ReadQueryFixtures.detail_titles/0,
+          "unique_detail_titles" => &ReadQueryFixtures.unique_detail_titles/0
+        }
+      )
 
     modules = Code.compile_string(generated, "generated_read_query.ex")
 
@@ -501,7 +542,7 @@ defmodule Ash.SparkFile.DeclarationsTest do
                  aggregates: %{visible_details: %{kind: :count}, all_details: %{kind: :count}}
                } = comments_query
            ] =
-             Ash.Resource.Info.calculation(posts, :visible_titles).load
+             calculation_load(posts, :visible_titles)
 
     post = Ash.create!(posts, %{name: "Sample"})
     shown = Ash.create!(comments, %{title: "Shown", listed?: true, post_id: post.id})
@@ -519,7 +560,7 @@ defmodule Ash.SparkFile.DeclarationsTest do
     Ash.create!(details, %{title: "Filtered detail", comment_id: shown.id})
 
     assert [details: %Ash.Query{context: %{spark_fixture: true}} = details_query] =
-             Ash.Resource.Info.calculation(comments, :detail_titles).load
+             calculation_load(comments, :detail_titles)
 
     assert [
              %{
@@ -550,13 +591,13 @@ defmodule Ash.SparkFile.DeclarationsTest do
                  context: %{spark_page: true},
                  load: []
                } = paged
-           ] = Ash.Resource.Info.calculation(posts, :paged_titles).load
+           ] = calculation_load(posts, :paged_titles)
 
     assert paged.domain == SparkExamples.ReadQuery.Alternate
     assert paged.arguments == %{listed: true, excluded: "Omit"}
 
     assert [comments: %Ash.Query{errors: [%Ash.Error.Invalid.TimeoutNotSupported{}]}] =
-             Ash.Resource.Info.calculation(posts, :timed_titles).load
+             calculation_load(posts, :timed_titles)
 
     assert %Ash.Page.Offset{results: [%{title: "Hidden comment"}], count: 2, more?: true} =
              Ash.read!(paged)
@@ -565,9 +606,9 @@ defmodule Ash.SparkFile.DeclarationsTest do
              comments: %Ash.Query{
                errors: [%Ash.Error.Query.LockNotSupported{lock_type: :for_update}]
              }
-           ] = Ash.Resource.Info.calculation(posts, :locked_titles).load
+           ] = calculation_load(posts, :locked_titles)
 
-    assert [comments: combined] = Ash.Resource.Info.calculation(posts, :combined_titles).load
+    assert [comments: combined] = calculation_load(posts, :combined_titles)
 
     assert Enum.map(combined.combination_of, & &1.type) ==
              [:base, :union_all, :except, :union, :intersect]
@@ -588,7 +629,7 @@ defmodule Ash.SparkFile.DeclarationsTest do
     Ash.create!(details, %{title: "Drop first", comment_id: shown.id})
 
     assert [details: %Ash.Query{distinct: [title: :asc], limit: nil, offset: 0} = distinct_query] =
-             Ash.Resource.Info.calculation(comments, :unique_detail_titles).load
+             calculation_load(comments, :unique_detail_titles)
 
     assert Enum.map(Ash.read!(distinct_query), & &1.title) |> Enum.count(&(&1 == "Drop first")) ==
              1
@@ -597,48 +638,45 @@ defmodule Ash.SparkFile.DeclarationsTest do
     assert length(domain.list_comments!()) == 3
   end
 
-  test "an unsupported query pipeline stage reports its Spark source" do
+  test "direct and piped query construction point authors to a named implementation" do
+    for value <- [
+          "Ash.Query.new(Example.Comment)",
+          "Query.build(Example.Comment, limit: 1)",
+          "Example.Comment |> Ash.Query.for_read(:read)",
+          "Example.Comment |> Enum.to_list()"
+        ] do
+      source = """
+      spark 1
+      alias Ash.Query
+      resource Example.HostQuery do
+        storage embedded
+        calculations do
+          calculate :visible, :boolean, {Ash.Resource.Calculation.Literal, value: true},
+            load: [comments: #{value}]
+        end
+      end
+      """
+
+      assert [%{file: "host_query.spark", severity: :error, message: message}] =
+               Ash.SparkFile.Diagnostics.check([{"host_query.spark", source}])
+
+      assert message =~ "build queries in a named host implementation"
+    end
+
     source = """
     spark 1
-    resource Example.UnsupportedStage do
+    resource Example.PinnedQuery do
       storage embedded
       calculations do
-        calculate :visible, :boolean, {Ash.Resource.Calculation.Literal, value: true},
-          load: [comments: Example.Comment |> Enum.to_list()]
+        calculate :count, :integer, expr(count(:comments, query: ^Ash.Query.new(Example.Comment)))
       end
     end
     """
 
-    assert [
-             %{
-               file: "unsupported_stage.spark",
-               line: 6,
-               column: 39,
-               end_column: 41,
-               severity: :error,
-               message: message
-             }
-           ] = Ash.SparkFile.Diagnostics.check([{"unsupported_stage.spark", source}])
+    assert [%{line: 5, message: message}] =
+             Ash.SparkFile.Diagnostics.check([{"pinned_query.spark", source}])
 
-    assert message =~ "expected a supported Ash.Query call"
-  end
-
-  test "a compile-time read query reports a resource dependency cycle" do
-    source = """
-    spark 1
-    resource SparkExamples.ReadQuery.Recursive do
-      storage embedded
-      actions do defaults [:read] end
-      calculations do
-        calculate :titles, {:array, :string}, Ash.SparkFile.DeclarationsTest.LoadedTitles,
-          load: [comments: Ash.Query.for_read(__MODULE__, :read)]
-      end
-    end
-    """
-
-    assert_raise CompileError,
-                 ~r/cannot order resources with compile-time read queries: SparkExamples.ReadQuery.Recursive/,
-                 fn -> Ash.SparkFile.compile!([{"cyclic_read_query.spark", source}]) end
+    assert message =~ "build queries in a named host implementation"
   end
 
   test "entity blocks merge trailing keyword options and preserve positional keyword data" do
@@ -2016,7 +2054,6 @@ defmodule Ash.SparkFile.DeclarationsTest do
     source = """
     spark 1
     alias SparkExamples.Aliases, as: Demo
-    alias Elixir.Ash.Query
 
     resource Demo.Record do
       domain Demo
@@ -2064,14 +2101,8 @@ defmodule Ash.SparkFile.DeclarationsTest do
           Number.new("1.25")
         ])
         calculate :related_names, {:array, :string},
-          {Elixir.Ash.SparkFile.DeclarationsTest.LoadedTitles, relationship: :related},
-          load: [
-            related: Elixir.Ash.Query.new(Related)
-            |> Query.filter do
-              title == "Shown"
-            end
-            |> Elixir.Ash.Query.ensure_selected([:title])
-          ]
+          {Elixir.Ash.SparkFile.DeclarationsTest.LoadedTitles, relationship: :related,
+           query: implementation(shown_related)}
       end
 
       alias Ash, as: Demo
@@ -2104,7 +2135,12 @@ defmodule Ash.SparkFile.DeclarationsTest do
 
     modules =
       [{"aliases.spark", source}]
-      |> Ash.SparkFile.compile!(bindings: %{"generate_uuid" => &Ash.UUID.generate/0})
+      |> Ash.SparkFile.compile!(
+        bindings: %{
+          "generate_uuid" => &Ash.UUID.generate/0,
+          "shown_related" => &ReadQueryFixtures.shown_related/0
+        }
+      )
       |> Code.compile_string("generated_aliases.ex")
 
     on_exit(fn ->

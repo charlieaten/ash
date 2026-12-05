@@ -272,15 +272,14 @@ on the aggregate's path. Inside relationship and aggregate filters,
 `parent(...)` switches suggestions to the parent resource. Join filters follow the parent chain at each join.
 Keyword and map filters also suggest field names, including in nested
 relationships and inline aggregate `query:` options. Inside a field's predicate list, for example
-`[status: [...]]`, completion offers predicates such as `eq` and `in`. `Ash.Query.filter_input` and the
-`filter_input:` build option suggest public fields and relationships. An
+`[status: [...]]`, completion offers predicates such as `eq` and `in`. A
+`filter_input:` option suggests public fields and relationships. An
 attribute with `filterable? :simple_equality` suggests equality predicates.
 Sorts suggest sortable fields from the current or related resource and
-directions such as `:asc` and `:desc_nils_last`. Query selection calls suggest
-attributes of the queried resource. Load and unload suggestions follow nested
-relationship lists to their destination and omit entries already in the list.
-Calculation loads suggest the selected calculation's argument names in keyword
-lists and maps, including `args:` for `load_calculation_as`. Expression calls
+directions such as `:asc` and `:desc_nils_last`. Inline aggregate query
+options suggest fields for selections and follow nested relationship loads.
+Calculation loads suggest the selected calculation's declared arguments.
+Expression calls
 also suggest declared argument keys, including related calculations and a
 quoted calculation name passed to `call(...)`.
 Inside an action or calculation, `arg(...)` and `arg.` suggest its declared

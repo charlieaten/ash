@@ -158,9 +158,6 @@
           "include": "#expression-helper-call"
         },
         {
-          "include": "#query-filter-block"
-        },
-        {
           "include": "#qualified-dsl-call"
         },
         {
@@ -236,9 +233,6 @@
         },
         {
           "include": "#bare-nested-call"
-        },
-        {
-          "include": "#query-filter-block"
         },
         {
           "include": "#qualified-dsl-call"
@@ -1154,13 +1148,9 @@
         }
       ]
     },
-    "query-filter-block": {
-      "match": "(?<![.\\w:])(?:[A-Z][A-Za-z_0-9]*\\.)+filter(?=[ \\t]+do\\b)",
-      "name": "support.function.ash-spark"
-    },
     "qualified-dsl-call": {
       "name": "meta.call.ash-spark",
-      "begin": "(?<![.\\w:])((?:Elixir\\.)?Ash\\.(?:Query\\.(?:new|build|for_read|before_transaction|around_transaction|after_transaction|before_action|after_action|authorize_results|filter|filter_input|sort|sort_input|default_sort|distinct|distinct_sort|limit|offset|page|timeout|lock|unset|load|unload|load_calculation_as|load_through|select|deselect|ensure_selected|aggregate|calculate|set_argument|set_arguments|delete_argument|set_context|put_context|set_domain|set_tenant|as_of|combination_of|Combination\\.(?:base|union|union_all|except|intersect))|(?:Resource\\.(?:(?:Calculation|Change|Preparation|Validation)\\.Builtins|Actions\\.Implementation\\.Builtins)|Policy\\.Check\\.Builtins)\\.[a-z_][a-zA-Z_0-9]*[?!]?))[ \\t]*(\\()",
+      "begin": "(?<![.\\w:])((?:Elixir\\.)?Ash\\.(?:(?:Resource\\.(?:(?:Calculation|Change|Preparation|Validation)\\.Builtins|Actions\\.Implementation\\.Builtins)|Policy\\.Check\\.Builtins)\\.[a-z_][a-zA-Z_0-9]*[?!]?))[ \\t]*(\\()",
       "end": "\\)",
       "beginCaptures": {
         "1": { "name": "support.function.ash-spark" },

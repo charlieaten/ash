@@ -150,20 +150,6 @@ defmodule Ash.SparkFile.Aliases do
     Expression.resolve_call(replace_prefix(name, aliases), expand(arguments, aliases, mode))
   end
 
-  defp expand({:operator, :|>, source, {:call, name, arguments}}, aliases, mode) do
-    source = expand(source, aliases, mode)
-    {:call, name, arguments} = expand({:call, name, arguments}, aliases, mode)
-
-    if Expression.query_stage?(name),
-      do: {:call, name, [source | arguments]},
-      else: {:operator, :|>, source, {:call, name, arguments}}
-  end
-
-  defp expand({:aliased_query_stage, name, arguments, _file, _position} = stage, aliases, mode) do
-    {:call, qualified, _} = call = expand({:call, name, arguments}, aliases, mode)
-    if Expression.query_stage?(qualified), do: call, else: stage
-  end
-
   defp expand(values, aliases, mode) when is_list(values),
     do: Enum.map(values, &expand(&1, aliases, mode))
 

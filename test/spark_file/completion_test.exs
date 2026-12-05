@@ -762,7 +762,6 @@ defmodule Ash.SparkFile.CompletionTest do
   test "input filter completion respects public fields, relationship visibility, and filterability" do
     source = """
     spark 1
-    alias Ash.Query, as: Query
     resource Example.FilterSource do
       attributes do attribute :own_field, :string end
       calculations do
@@ -798,32 +797,29 @@ defmodule Ash.SparkFile.CompletionTest do
     end
 
     items = fn query ->
-      prefix = source <> "calculate :value, :term, Example.Calculation, load: [posts: " <> query
+      prefix =
+        source <> "calculate :value, :term, expr(count(Example.FilterPost, query: [" <> query
+
       Completion.items(prefix, [], %{}, inventory) |> Enum.map(& &1.label)
     end
 
-    for query <- [
-          "Example.FilterPost |> Ash.Query.filter_input(",
-          "Query.filter_input(Example.FilterPost, [",
-          "Query.build(Example.FilterPost, filter_input: [",
-          "Example.FilterPost |> Query.filter_input([or: [[title: \"one\"], ["
-        ] do
+    for query <- ["filter_input: [", "filter_input: [or: [[title: \"one\"], ["] do
       assert items.(query) ==
                ~w(and or not is_nil author author_id editor_id fragment_title inserted_at key title updated_at)
     end
 
-    assert items.(~s|Query.filter_input(Example.FilterPost, %{"author" => %{ |) ==
+    assert items.(~s|filter_input: %{"author" => %{ |) ==
              ~w(and or not is_nil name)
 
-    assert [] == items.("Query.filter_input(Example.FilterPost, [editor: [")
-    assert [] == items.("Query.filter_input(Example.FilterPost, [disabled: [")
-    assert [] == items.("Query.filter_input(Example.FilterPost, [fragment_hidden: [")
-    assert "eq" in items.("Query.filter_input(Example.FilterPost, [fragment_title: [")
-    assert items.("Query.filter_input(Example.FilterPost, key: [") == ["eq", "equals"]
-    assert "not" in items.("Query.filter_input(Example.FilterPost, title: [")
-    assert "eq" in items.("Query.filter_input(Example.FilterPost, title: [not: [")
-    assert "internal" in items.("Query.filter(Example.FilterPost, [")
-    refute "disabled" in items.("Query.filter(Example.FilterPost, [")
+    assert [] == items.("filter_input: [editor: [")
+    assert [] == items.("filter_input: [disabled: [")
+    assert [] == items.("filter_input: [fragment_hidden: [")
+    assert "eq" in items.("filter_input: [fragment_title: [")
+    assert items.("filter_input: [key: [") == ["eq", "equals"]
+    assert "not" in items.("filter_input: [title: [")
+    assert "eq" in items.("filter_input: [title: [not: [")
+    assert "internal" in items.("filter: [")
+    refute "disabled" in items.("filter: [")
   end
 
   test "calculation calls in expressions complete unfilled arguments in their resource scope" do
@@ -1657,11 +1653,6 @@ defmodule Ash.SparkFile.CompletionTest do
     refute "limit" in Enum.map(query_options, & &1.label)
     refute "field" in Enum.map(query_options, & &1.label)
 
-    assert "body" in labels.("count(comments, query: ^Ash.Query.filter(Example.Comment, ")
-
-    assert labels.("count(comments, query: ^(Example.Comment |> Ash.Query.filter(author.") ==
-             ["name"]
-
     assert labels.("count(comments, uniq?: ") == ["false", "true"]
     assert labels.("count(comments, multitenancy: ") == [":bypass"]
   end
@@ -1824,331 +1815,16 @@ defmodule Ash.SparkFile.CompletionTest do
     end
   end
 
-  test "completes query-builder options, filters, and sorts using the queried resource" do
-    prefix = """
+  test "completion skips programmatic query arguments" do
+    source = """
     spark 1
-    alias Example.Comment, as: Message
-    alias Ash.{Expr, Query}
     resource Example.Post do
       attributes do attribute :title, :string end
       calculations do
+        calculate :summary, :string, Example.Calculation, load: [comments: Ash.Query.build(Example.Post,
     """
 
-    sources = fn ->
-      [
-        """
-        spark 1
-        resource Example.Comment do
-          attributes do
-            attribute :body, :string
-            attribute :published?, :boolean
-          end
-          calculations do
-            calculate :headline, :string, expr(body <> ^arg(:suffix)) do
-              argument :suffix, :string, default: "!"
-              argument :locale, :string, default: "en"
-            end
-          end
-          relationships do belongs_to :author, Example.Author end
-        end
-
-        resource Example.Author do
-          attributes do attribute :name, :string end
-        end
-        resource Example.Thread do
-          relationships do belongs_to :comment, Example.Comment end
-        end
-
-        domain Example.Blog do
-          resources do allow_unregistered? true end
-        end
-        """
-      ]
-    end
-
-    load =
-      String.trim_trailing(prefix) <>
-        "\n    calculate :sample, :string, Example.Calculation, load: [comments: "
-
-    labels = fn suffix ->
-      Completion.items(load <> suffix, [], %{}, sources) |> Enum.map(& &1.label)
-    end
-
-    for form <- [
-          "Ash.Query.build(Example.Comment, ",
-          "Ash.Query.build(Example.Comment, Example.Blog, [",
-          "Ash.Query.build(Ash.Query.for_read(Ash.Query.new(Example.Comment), :read), ",
-          "Example.Comment |> Ash.Query.new() |> Ash.Query.build(",
-          "Ash.Query.build(Example.Comment |> Ash.Query.new(), "
-        ] do
-      assert "filter" in labels.(form)
-      assert "lock" in labels.(form)
-      assert "deselect" in labels.(form)
-      assert "sort" in labels.(form <> "filter: [published?: true], ")
-      refute "filter" in labels.(form <> "filter: [published?: true], ")
-
-      for suffix <- ["filter: expr(", "filter: [", "sort: [", "default_sort: ["] do
-        suggestions = labels.(form <> suffix)
-        assert "body" in suggestions, inspect({form, suffix, suggestions})
-        refute "title" in suggestions
-      end
-
-      assert ":asc" in labels.(form <> "sort: [body: ")
-    end
-
-    query = "Example.Comment |> Ash.Query.new() |> Ash.Query.limit(10)"
-
-    for stage <- [
-          "filter(",
-          "filter([",
-          "sort([",
-          "default_sort([",
-          "distinct([",
-          "distinct_sort([",
-          "calculate(:display_body, :string, expr("
-        ] do
-      suggestions = labels.(query <> " |> Ash.Query." <> stage)
-      assert "body" in suggestions, inspect({stage, suggestions})
-      refute "title" in suggestions
-    end
-
-    assert labels.(query <> " |> Ash.Query.filter(author.") == ["name"]
-    assert labels.(query <> " |> Ash.Query.filter do\n  author.") == ["name"]
-    assert labels.("Ash.Query.filter(Example.Comment) do\n  author.") == ["name"]
-    assert labels.("Message |> Query.filter do\n  author.") == ["name"]
-
-    assert labels.(query <> " |> Ash.Query.filter() do\n  author.") == ["name"]
-
-    assert labels.(query <> " |> Ash.Query.unset(:limit) |> Ash.Query.filter(author.") ==
-             ["name"]
-
-    assert labels.(query <> " |> Ash.Query.calculate(:author_name, :string, expr(author.") == [
-             "name"
-           ]
-
-    aggregate = query <> " |> Ash.Query.aggregate(:sample_count, :count, "
-    assert ":author" in labels.(aggregate <> ":")
-    assert "Example.Author" in labels.(aggregate)
-    names = labels.(aggregate <> ":author, query: [filter: expr(")
-    assert "name" in names
-    assert labels.(aggregate <> ":author, query: [select: [:") == [":name"]
-    refute "body" in names
-
-    assert "name" in labels.(aggregate <> ":author, expr: expr(")
-    assert ":integer" in labels.(aggregate <> ":author, expr_type: {:")
-    assert labels.(aggregate <> ":author, join_filters: %{[:author] => expr(") == ["name"]
-    assert "body" in labels.(aggregate <> ":author, join_filters: %{[:author] => expr(parent(")
-
-    explicit = labels.(aggregate <> ":author, query: Ash.Query.filter(Example.Author, ")
-    assert "name" in explicit
-    refute "body" in explicit
-
-    assert ":author" in labels.(query <> " |> Ash.Query.build(aggregate: {:sample, :count, :")
-
-    branches = query <> " |> Ash.Query.combination_of(["
-    base = branches <> "Ash.Query.Combination.base("
-    union = branches <> "Ash.Query.Combination.base([]), Ash.Query.Combination.union(["
-
-    for branch <- [base, union] do
-      assert "calculations" in labels.(branch)
-      refute "aggregate" in labels.(branch)
-      assert "body" in labels.(branch <> "filter: expr(")
-      assert "body" in labels.(branch <> "sort: [")
-      assert labels.(branch <> "filter: expr(author.") == ["name"]
-      refute "title" in labels.(branch <> "calculations: %{other: calc(")
-      assert "body" in labels.(branch <> "calculations: %{other: calc(")
-    end
-
-    for call <- ["select", "deselect", "ensure_selected"] do
-      assert labels.(query <> " |> Query.#{call}([:body, :") == [":author_id", ":published?"]
-
-      assert labels.("Ash.Query.build(Message, #{call}: [:published?, ") == [
-               ":author_id",
-               ":body"
-             ]
-    end
-
-    assert labels.(query <> " |> Query.load([:body, :") ==
-             [":author", ":author_id", ":headline", ":published?"]
-
-    assert labels.("Query.load(Message, [author: [:") == [":name"]
-    assert labels.("Query.load(Message, author: [") == [":name"]
-    assert labels.("Query.load(Message, [headline: [") == ["as", "locale", "suffix"]
-    assert labels.(~s|Query.load(Message, [headline: %{suffix: "!", |) == ["as", "locale"]
-    assert labels.("Ash.Query.build(Message, load: [headline: [") == ["as", "locale", "suffix"]
-    assert labels.("Query.load(Message, [headline: {%{") == ["as", "locale", "suffix"]
-    assert labels.("Query.load(#{inspect(CompiledCalculation)}, label: [") == ["as", "locale"]
-    assert labels.("Ash.Query.build(Message, strict_load: [author: [") == [":name"]
-
-    assert labels.(query <> " |> Query.unload([:") == [":author", ":headline"]
-    assert labels.("Query.unload(Example.Thread, [comment: [") == [":author", ":headline"]
-    assert labels.("Query.unload(Example.Thread, comment: [") == [":author", ":headline"]
-    assert [] == labels.("Query.unload(Message, ")
-
-    assert "body" in labels.("Message |> Query.filter(")
-    assert "filter" in labels.("Message |> Query.build(")
-    assert labels.("Message |> Query.filter(author.") == ["name"]
-    assert "body" in labels.("Query.build(Message, filter: Expr.expr(")
-
-    assert "Example.Blog" in labels.(query <> " |> Ash.Query.set_domain(")
-    refute "Example.Author" in labels.(query <> " |> Ash.Query.set_domain(")
-    assert labels.(query <> " |> Ash.Query.load_through(") == [":attribute", ":calculation"]
-
-    named_calculation = query <> " |> Ash.Query.load_calculation_as("
-    assert labels.(named_calculation) == [":headline"]
-    assert labels.("Ash.Query.load_calculation_as(Message, ") == [":headline"]
-    assert labels.(named_calculation <> ":headline, :title, ") == ["args", "load_through"]
-    assert labels.(named_calculation <> ":headline, :title, args: %{}, ") == ["load_through"]
-    assert labels.(named_calculation <> ":headline, :title, %{}, [") == ["load_through"]
-
-    assert labels.(named_calculation <> ":headline, :title, %{") == ["locale", "suffix"]
-
-    assert labels.(named_calculation <> ~s|:headline, :title, args: %{"locale" => "en", |) == [
-             "suffix"
-           ]
-
-    assert labels.(named_calculation <> ":headline, :title, [args: %{") == ["locale", "suffix"]
-
-    page = query <> " |> Ash.Query.page("
-    assert labels.(page) == ["after", "before", "count", "filter", "limit", "offset"]
-    assert labels.(page <> "limit: 1, offset: 0, ") == ["count", "filter"]
-    assert labels.(page <> ~s|[after: "cursor", |) == ["count", "filter", "limit"]
-    assert labels.(page <> "filter: expr(author.") == ["name"]
-    assert "name" in labels.(page <> "filter: [author: [")
-
-    assert ":asc" in labels.(query <> " |> Ash.Query.sort(body: ")
-
-    assert "body" in labels.(~s|Ash.Query.build(Example.Comment, ["filter": expr(|)
-    assert labels.("Ash.Query.build(Example.Comment, filter: expr(author.") == ["name"]
-    assert labels.("Ash.Query.build(Example.Comment, sort: [author.") == ["name"]
-    assert labels.("Ash.Query.build(Example.Unknown, filter: expr(") == []
-  end
-
-  test "self and rooted query targets use the declaring resource for completion" do
-    prefix = """
-    spark 1
-    resource Elixir.Example.Post do
-      attributes do attribute :title, :string end
-      relationships do belongs_to :author, Elixir.Example.Author end
-      actions do
-        read :by_title do
-          argument :title_search, :string
-        end
-      end
-      calculations do
-        calculate :sample, :string, Example.Calculation, load: [comments:
-    """
-
-    sources = fn ->
-      [
-        """
-        spark 1
-        resource Example.Author do
-          attributes do attribute :name, :string end
-        end
-        resource Example.Comment do
-          attributes do attribute :body, :string end
-          relationships do belongs_to :author, Example.Author end
-        end
-        """
-      ]
-    end
-
-    labels = fn suffix ->
-      Completion.items(String.trim_trailing(prefix) <> " " <> suffix, [], %{}, sources)
-      |> Enum.map(& &1.label)
-    end
-
-    for source <- ["__MODULE__", "Example.Post", "Elixir.Example.Post"] do
-      assert "title" in labels.("Ash.Query.build(#{source}, filter: expr(")
-      assert "title" in labels.("#{source} |> Ash.Query.new() |> Ash.Query.sort([")
-      assert labels.("#{source} |> Ash.Query.filter(author.") == ["name"]
-      assert labels.("Ash.Query.for_read(#{source}, :") == [":by_title"]
-      assert labels.("Ash.Query.for_read(#{source}, :by_title, [") == ["title_search"]
-    end
-
-    nested =
-      "Example.Comment |> Ash.Query.aggregate(:total, :count, :author, " <>
-        "query: __MODULE__ |> Ash.Query.filter("
-
-    assert "title" in labels.(nested)
-    refute "body" in labels.(nested)
-    assert labels.("Ash.Query.filter(Elixir.Example.Author, ") == ["name"]
-  end
-
-  test "completes named read actions and their declared query inputs" do
-    prefix = """
-    spark 1
-    resource Example.Post do
-      calculations do
-        calculate :sample, :string, Example.Calculation, load: [comments:
-    """
-
-    sources = fn ->
-      [
-        """
-        spark 1
-        resource Example.Comment do
-          use_options fragments: [Example.CommentReads, #{inspect(CompiledFields)}]
-          actions do
-            defaults [:read]
-            read :visible do
-              argument :listed, :boolean, "allow_nil?": false
-              argument :"display-label", :string
-              argument :internal, :boolean, public?: false
-            end
-            create :publish
-          end
-        end
-
-        fragment Example.CommentReads for resource do
-          actions do
-            read :latest do
-              argument :since, :date, allow_nil?: false
-            end
-          end
-        end
-        """
-      ]
-    end
-
-    items = fn suffix ->
-      Completion.items(String.trim_trailing(prefix) <> " " <> suffix, [], %{}, sources)
-    end
-
-    labels = fn suffix -> Enum.map(items.(suffix), & &1.label) end
-
-    for suffix <- [
-          "Ash.Query.for_read(Example.Comment, ",
-          "Ash.Query.for_read(Ash.Query.new(Example.Comment), :",
-          "Ash.Query.build(Ash.Query.for_read(Example.Comment, ",
-          "Example.Comment\n      |> Ash.Query.new()\n      |> Ash.Query.for_read("
-        ] do
-      assert labels.(suffix) == [
-               ":fragment_list",
-               ":latest",
-               ":read",
-               ":visible",
-               ":with_required_argument"
-             ]
-    end
-
-    assert labels.("Ash.Query.for_read(Ash.Test.Flow.User, ") == [":by_name", ":for_org", ":read"]
-
-    action = "Ash.Query.for_read(Example.Comment, :visible, "
-    assert labels.(action <> "%{") == ["display-label", "listed"]
-    assert labels.(action <> "[") == ["display-label", "listed"]
-    assert labels.(action <> "[listed: true, ") == ["display-label"]
-    assert labels.(action <> ~s|%{"listed" => true, |) == ["display-label"]
-
-    assert %{insertText: ~s|"display-label": |} =
-             Enum.find(items.(action <> "%{"), &(&1.label == "display-label"))
-
-    assert labels.("Ash.Query.for_read(Ash.Test.Flow.User, :by_name, %{") == ["name"]
-    assert labels.("Ash.Query.for_read(Example.Comment, :latest, %{") == ["since"]
-    assert labels.("Ash.Query.for_read(Example.Comment, :with_required_argument, [") == ["term"]
-    assert labels.("Ash.Query.for_read(Example.Comment, :read, %{") == []
-    assert labels.("Ash.Query.for_read(Example.Comment, :publish, %{") == []
+    assert [] == Completion.items(source)
   end
 
   test "suggests Ash types in cast expressions and auto for inferred calculations" do
@@ -2742,29 +2418,6 @@ resource Example.Post do
 
     assert Enum.map(Completion.items(prefix <> "^implementation(", [], bindings), & &1.label) ==
              ["clock", "current:date", "local", "module", "raw_sql", "trim"]
-  end
-
-  test "query hooks complete remote bindings of the expected arity" do
-    prefix = """
-    spark 1
-    alias Ash.Query, as: Q
-    resource Example.Post do
-      calculations do
-        calculate :titles, :string, Example.Calculation, load: [comments: Example.Comment
-    """
-
-    bindings = %{
-      "first" => &String.trim/1,
-      "read:finished" => &String.trim/2,
-      "unbound_module" => String,
-      "local_function" => fn _ -> :ok end
-    }
-
-    assert [%{label: "first", insertText: "first"}] =
-             Completion.items(prefix <> " |> Q.before_action(implementation(", [], bindings)
-
-    assert [%{label: "read:finished", insertText: "read:finished"}] =
-             Completion.items(prefix <> " |> Q.after_action(implementation(\"", [], bindings)
   end
 
   test "keeps the parent context after completed expressions and ignores comments" do

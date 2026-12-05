@@ -56,24 +56,12 @@ defmodule Ash.SparkFile.Completion.Fields do
       {{:join_target, name, spelling}, _scope} ->
         [relationship_target(name, spelling)]
 
-      {kind, scope} when kind in [:aggregate_read_action, :query_read_actions] ->
+      {:aggregate_read_action, scope} ->
         for %{name: name, requires_inputs?: required?} <-
               scoped_read_actions(root, path, scope, sources, registered_extensions, bindings),
-            kind == :query_read_actions or not required?,
+            not required?,
             uniq: true,
             do: symbol_item(name)
-
-      {{:query_read_inputs, action, used}, scope} ->
-        actions = scoped_read_actions(root, path, scope, sources, registered_extensions, bindings)
-
-        inputs =
-          for %{name: ^action, inputs: inputs} <- actions,
-              name <- inputs,
-              name not in used,
-              uniq: true,
-              do: name
-
-        inputs |> Enum.sort() |> Enum.map(&filter_item(&1, 10))
 
       {:aggregate_field, scope} ->
         scoped_fields(root, path, scope, sources, registered_extensions, bindings, :aggregate)
@@ -91,19 +79,6 @@ defmodule Ash.SparkFile.Completion.Fields do
           bindings,
           purpose,
           selected
-        )
-
-      {{:query_calculation_inputs, name, selected}, scope} ->
-        scoped_load_entry(
-          root,
-          path,
-          scope,
-          sources,
-          registered_extensions,
-          bindings,
-          name,
-          selected,
-          :alias
         )
 
       {{:query_load_entry, name, selected, form}, scope} ->
@@ -135,29 +110,11 @@ defmodule Ash.SparkFile.Completion.Fields do
       {:query_calculations, scope} ->
         scoped_fields(root, path, scope, sources, registered_extensions, bindings, :calculation)
 
-      {{:query_calculation_load_options, selected}, _scope} ->
-        option_items([:args, :load_through], selected)
-
-      {{:query_calculation_through_options, selected}, _scope} ->
-        option_items([:load_through], selected)
-
       {{:aggregate_options, name, selected}, _scope} ->
         aggregate_options(name, selected)
 
       {{:query_build_options, selected}, _scope} ->
         option_items(Keyword.keys(Ash.Query.build_opts()), selected)
-
-      {{:query_page_options, selected}, _scope} ->
-        page_options(selected)
-
-      {:load_through_kind, _scope} ->
-        Enum.map(["attribute", "calculation"], &symbol_item/1)
-
-      {{:query_combination_options, selected}, _scope} ->
-        options =
-          %Ash.Query.Combination{} |> Map.from_struct() |> Map.keys() |> List.delete(:type)
-
-        option_items(options, selected)
 
       {{:aggregate_values, values}, _scope} ->
         Enum.map(values, &%{label: &1, kind: 12, insertText: &1})
@@ -231,7 +188,6 @@ defmodule Ash.SparkFile.Completion.Fields do
           :reference_field -> {:expression, ["attributes", "calculations", "aggregates"]}
           :selection -> {:filter, ["attributes"]}
           :load -> {:filter, @field_sections}
-          :unload -> {:filter, ["relationships", "calculations", "aggregates"]}
           :atomic_reference_field -> {:expression, ["attributes"]}
         end
 
@@ -252,9 +208,7 @@ defmodule Ash.SparkFile.Completion.Fields do
 
       case Map.get(fields, name) do
         %{section: "calculations", arguments: arguments} ->
-          names = if form == :alias, do: arguments, else: ["as" | arguments]
-
-          calculation_input_items(names, selected)
+          calculation_input_items(["as" | arguments], selected)
 
         %{section: "relationships", destination: destination}
         when is_binary(destination) and form == :list ->
@@ -416,20 +370,6 @@ defmodule Ash.SparkFile.Completion.Fields do
       [:filter | Ash.Query.Aggregate.opt_keys()] -- internal,
       selected ++ omitted
     )
-  end
-
-  defp page_options(selected) do
-    options = Keyword.merge(Ash.Page.Offset.page_opts(), Ash.Page.Keyset.page_opts())
-
-    incompatible =
-      cond do
-        "offset" in selected -> ["before", "after"]
-        "before" in selected -> ["offset", "after"]
-        "after" in selected -> ["offset", "before"]
-        true -> []
-      end
-
-    option_items(Keyword.keys(options), selected ++ incompatible)
   end
 
   defp option_items(options, selected) do

@@ -560,36 +560,17 @@ resource App.Next do end`;
     "Elixir.Decimal.from_float", "support.function.type");
   expect('expr(balance + ^Elixir.Decimal.new("0.0816"))',
     "Elixir.Decimal.new", "support.function.type");
-  expect('load [author: Elixir.Ash.Query.filter(Author, active?)]',
-    "Elixir.Ash.Query.filter", "support.function");
   expect('attribute label, :ci_string, default: Ash.CiString.new("Draft", :upper)',
     "Ash.CiString.new", "support.function.type");
   expect('argument window, :range, default: Ash.Range.empty()',
     "Ash.Range.empty", "support.function.type");
   expect("attribute delay, duration, default: Duration.new!([minute: 5])",
     "Duration.new!", "support.function.type");
-  expect("load [comments: Ash.Query.build(Example.Comment, sort: [title: :asc])]",
-    "Ash.Query.build", "support.function", "meta.call");
-  expect("load [comments: Ash.Query.for_read(Ash.Query.new(Example.Comment), :read)]",
-    "Ash.Query.new", "support.function", "meta.call");
-  expect("load [comments: Ash.Query.for_read(Ash.Query.new(Example.Comment), :read)]",
-    "Ash.Query.for_read", "support.function", "meta.call");
-  expect("load [comments: Comment |> Ash.Query.filter do\n  published?\nend]",
-    "Ash.Query.filter", "support.function");
-  for (const stage of ["filter", "filter_input", "sort", "sort_input", "default_sort",
-    "distinct", "distinct_sort", "limit", "offset", "page", "timeout", "lock", "unset", "load",
-    "unload", "load_calculation_as", "load_through", "select", "deselect", "ensure_selected", "aggregate", "calculate",
-    "set_argument", "set_arguments", "delete_argument", "set_context", "put_context", "set_domain",
-    "set_tenant", "as_of", "before_transaction", "around_transaction", "after_transaction",
-    "before_action", "after_action", "authorize_results", "combination_of", "Combination.base", "Combination.union", "Combination.union_all",
-    "Combination.except", "Combination.intersect"]) {
-    const name = `Ash.Query.${stage}`;
-    expect(`load [comments: Example.Comment |> ${name}(:title)]`,
-      name, "support.function", "meta.call");
-  }
-  expect("change Ash.Resource.Change.Builtins.before_transaction(&Example.Hook.run/2)",
+  expect("prepare implementation(visible_comments)",
+    "visible_comments", "variable.other.binding", "meta.call.binding");
+  expect("change Ash.Resource.Change.Builtins.before_transaction(implementation(run_hook))",
     "Ash.Resource.Change.Builtins.before_transaction", "support.function", "meta.call");
-  expect("prepare Elixir.Ash.Resource.Preparation.Builtins.after_action(&Example.Hook.run/3)",
+  expect("prepare Elixir.Ash.Resource.Preparation.Builtins.after_action(implementation(run_hook))",
     "Elixir.Ash.Resource.Preparation.Builtins.after_action", "support.function", "meta.call");
   expect("validate Ash.Resource.Validation.Builtins.present(:title)",
     "Ash.Resource.Validation.Builtins.present", "support.function", "meta.call");

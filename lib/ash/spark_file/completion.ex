@@ -144,7 +144,6 @@ defmodule Ash.SparkFile.Completion do
         module_items =
           case List.last(segments) do
             :cast_type -> type_items(:symbol)
-            :query_domain -> [{:modules, :domain}]
             _ -> nil
           end
 

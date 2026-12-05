@@ -1678,34 +1678,8 @@ defmodule Ash.SparkFile.Declarations do
   defp value!({:call, "Ash.Sort.expr_sort", _}, node, _bindings),
     do: error!(node, "expected Ash.Sort.expr_sort(expression, optional_type)")
 
-  defp value!({:call, "Ash.Query.filter", [source | filters]}, node, bindings) do
-    query = call_arg!(source, node, bindings)
-
-    case filters do
-      [filter] when elem(filter, 0) in [:map, :list] ->
-        query_filter_value(query, filter, node, bindings)
-
-      [{:call, "expr", _} = filter] ->
-        query_filter_value(query, filter, node, bindings)
-
-      [expression] when not is_tuple(expression) or elem(expression, 0) != :option ->
-        filter = Expression.emit(expression, node, bindings)
-
-        {:__block__, [],
-         [
-           {:require, [], [Ash.Query]},
-           declaration_call!("Ash.Query.filter", [query, filter], node)
-         ]}
-
-      _ ->
-        if filters != [] and Enum.all?(filters, &match?({:option, _, _}, &1)),
-          do: query_filter_value(query, filters, node, bindings),
-          else: error!(node, "expected Ash.Query.filter(resource_or_query, filter)")
-    end
-  end
-
-  defp value!({:aliased_query_stage, _, _, file, position}, _node, _bindings),
-    do: Parser.error!(file, position, "expected a supported Ash.Query call after '|>'")
+  defp value!({:call, "Ash.Query." <> _, _}, node, _bindings),
+    do: error!(node, Expression.query_call_message())
 
   defp value!({:call, name, args}, node, bindings) do
     {positional, options} =
@@ -1751,43 +1725,6 @@ defmodule Ash.SparkFile.Declarations do
 
   defp value!("__MODULE__", _node, _bindings), do: {:__MODULE__, [], nil}
   defp value!(name, node, _bindings), do: identifier!(node, name)
-
-  defp query_filter_value(query, value, node, bindings) do
-    declaration_call!(
-      "Ash.Query.build",
-      [query, [filter: call_arg!(value, node, bindings)]],
-      node
-    )
-  end
-
-  defp declaration_call!("Ash.Query.Combination." <> _ = name, arguments, node) do
-    case {Expression.combination_call(name), arguments} do
-      {{:ok, function}, [options]} ->
-        {{:., [], [Ash.Query.Combination, function]}, [], [options]}
-
-      {{:ok, _function}, _} ->
-        error!(node, "expected #{name}(options)")
-
-      {:error, _} ->
-        call(identifier!(node, name), arguments)
-    end
-  end
-
-  defp declaration_call!("Ash.Query." <> name = qualified, arguments, node) do
-    case Expression.query_call(name) do
-      {:ok, {function, arities, signature}} ->
-        if length(arguments) not in arities,
-          do: error!(node, "expected Ash.Query.#{name}(#{signature})")
-
-        if arity = Expression.query_hook_arity(function),
-          do: validate_hook_arity!("Ash.Query.#{name}", Enum.at(arguments, 1), arity, node)
-
-        {{:., [], [Ash.Query, function]}, [], arguments}
-
-      :error ->
-        call(identifier!(node, qualified), arguments)
-    end
-  end
 
   defp declaration_call!(name, arguments, node) do
     if callback = action_callback(node.name, name) do

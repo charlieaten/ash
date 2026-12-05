@@ -41,87 +41,9 @@ defmodule Ash.SparkFile.Expression do
     "tenant" => {:tenant, [0]}
   }
 
-  @invalid_pin "expected a static literal, Ash template call, named implementation, or supported Ash.Query builder after '^'"
+  @invalid_pin "expected a static literal, Ash template call, or named implementation after '^'"
 
   @ash_macros ~w(expr calc where or_where)
-  @query_hooks %{
-    before_transaction: {2..3, 1},
-    around_transaction: {2..3, 2},
-    after_transaction: {2..3, 2},
-    before_action: {2..3, 1},
-    after_action: {2..2, 2},
-    authorize_results: {2..2, 2}
-  }
-  @query_calls %{
-    "new" => {:new, 1..2, "resource_or_query, optional_options"},
-    "build" => {:build, 2..3, "resource_or_query, optional_domain, options"},
-    "for_read" =>
-      {:for_read, 2..4, "resource_or_query, action, optional_inputs, optional_options"},
-    "filter" => {:filter, 2..2, "resource_or_query, filter"},
-    "combination_of" => {:combination_of, 2..2, "resource_or_query, combinations"},
-    "filter_input" => {:filter_input, 2..3, "resource_or_query, filter, optional_options"},
-    "sort" => {:sort, 2..3, "resource_or_query, sort, optional_options"},
-    "sort_input" => {:sort_input, 2..3, "resource_or_query, sort, optional_options"},
-    "distinct" => {:distinct, 2..2, "resource_or_query, fields"},
-    "default_sort" => {:default_sort, 2..3, "resource_or_query, sort, optional_options"},
-    "distinct_sort" => {:distinct_sort, 2..3, "resource_or_query, sort, optional_options"},
-    "limit" => {:limit, 2..2, "resource_or_query, limit"},
-    "offset" => {:offset, 2..2, "resource_or_query, offset"},
-    "page" => {:page, 2..2, "resource_or_query, page_options"},
-    "timeout" => {:timeout, 2..2, "resource_or_query, timeout"},
-    "lock" => {:lock, 2..2, "resource_or_query, lock_type"},
-    "unset" => {:unset, 2..2, "resource_or_query, key_or_keys"},
-    "load" => {:load, 2..3, "resource_or_query, loads, optional_options"},
-    "load_calculation_as" =>
-      {:load_calculation_as, 3..5,
-       "resource_or_query, calculation, name, optional_arguments, optional_options"},
-    "unload" => {:unload, 2..2, "resource_or_query, loads"},
-    "load_through" => {:load_through, 4..4, "query, kind, field, loads"},
-    "select" => {:select, 2..3, "resource_or_query, fields, optional_options"},
-    "deselect" => {:deselect, 2..2, "resource_or_query, fields"},
-    "ensure_selected" => {:ensure_selected, 2..2, "resource_or_query, fields"},
-    "aggregate" => {:aggregate, 4..5, "resource_or_query, name, kind, target, optional_options"},
-    "calculate" =>
-      {:calculate, 4..8,
-       "resource_or_query, name, type, calculation, optional_arguments, optional_constraints, optional_context, optional_options"},
-    "set_argument" => {:set_argument, 3..3, "resource_or_query, argument, value"},
-    "set_arguments" => {:set_arguments, 2..2, "resource_or_query, arguments"},
-    "delete_argument" => {:delete_argument, 2..2, "resource_or_query, argument_or_arguments"},
-    "set_context" => {:set_context, 2..2, "resource_or_query, context"},
-    "put_context" => {:put_context, 3..3, "resource_or_query, key, value"},
-    "set_domain" => {:set_domain, 2..2, "resource_or_query, domain"},
-    "set_tenant" => {:set_tenant, 2..2, "resource_or_query, tenant"},
-    "as_of" => {:as_of, 2..2, "resource_or_query, time"}
-  }
-  @query_calls Map.merge(
-                 @query_calls,
-                 Map.new(@query_hooks, fn {function, {arities, _callback_arity}} ->
-                   signature =
-                     if 3 in arities,
-                       do: "resource_or_query, callback, optional_options",
-                       else: "resource_or_query, callback"
-
-                   {Atom.to_string(function), {function, arities, signature}}
-                 end)
-               )
-  @combination_calls Map.new(~w(base union union_all except intersect)a, fn function ->
-                       {"Ash.Query.Combination." <> Atom.to_string(function), function}
-                     end)
-  @query_stages Enum.map(Map.keys(@query_calls), &("Ash.Query." <> &1))
-  @query_functions Enum.map(Map.values(@query_calls), &elem(&1, 0))
-
-  def query_stage?(name), do: name in @query_stages
-  def query_function?(name), do: name in @query_functions
-  def query_call(name), do: Map.fetch(@query_calls, name)
-  def combination_call(name), do: Map.fetch(@combination_calls, name)
-
-  def query_hook_arity(function) do
-    case Map.get(@query_hooks, function) do
-      {_arities, arity} -> arity
-      nil -> nil
-    end
-  end
-
   defp call_name("Ash.Expr." <> name)
        when name in @ash_macros or is_map_key(@template_calls, name),
        do: name
@@ -144,26 +66,8 @@ defmodule Ash.SparkFile.Expression do
   def parse_call!(name, tokens, file, line) do
     {arguments, rest} = arguments(tokens, ")", file, line)
 
-    query_filter_block(name, arguments, rest, file) ||
-      {normalize_call(name, arguments), rest}
+    {normalize_call(name, arguments), rest}
   end
-
-  # A query filter block takes one expression, like a parenthesized filter.
-  def query_filter_block(<<initial, _::binary>> = name, arguments, tokens, file)
-      when initial in ?A..?Z do
-    if String.ends_with?(name, ".filter") do
-      case skip_lines(tokens) do
-        [{"do", position} | body] ->
-          {{:call, _, [filter]}, rest} = parse_block!(body, file, position)
-          {{:call, name, arguments ++ [filter]}, rest}
-
-        _ ->
-          nil
-      end
-    end
-  end
-
-  def query_filter_block(_name, _arguments, _tokens, _file), do: nil
 
   @bare_argument_boundaries ~w| ( ) ] } : ; , do end else -> => .. // not |
 
@@ -293,10 +197,6 @@ defmodule Ash.SparkFile.Expression do
 
   defp emit({:pin, value}, {node, bindings}) do
     call(:^, [Declarations.emit_static_value(value, node, bindings)])
-  end
-
-  defp emit({:query_pin, query}, {node, bindings}) do
-    call(:^, [Declarations.emit_static_value(query, node, bindings)])
   end
 
   defp emit({:grouped_not, operand}, context), do: emit({:unary, :not, operand}, context)
@@ -435,6 +335,9 @@ defmodule Ash.SparkFile.Expression do
 
     call(:fragment, [escape_binding!(implementation, name, node) | arguments])
   end
+
+  defp emit({:call, "Ash.Query." <> _, _}, {node, _bindings}),
+    do: error!(node, query_call_message())
 
   defp emit({:call, name, args}, context), do: emit_ash_call(name, args, context)
 
@@ -842,9 +745,6 @@ defmodule Ash.SparkFile.Expression do
   defp infix(:in, {:unary, :not, operand}, right),
     do: {:unary, :not, {:operator, :in, operand, right}}
 
-  defp infix(:|>, left, {:call, name, arguments}) when name in @query_stages,
-    do: {:call, name, [left | arguments]}
-
   defp infix(operator, left, right), do: {:operator, operator, left, right}
 
   defp term([{"'" <> _ = token, position} | rest], file, _),
@@ -1072,14 +972,15 @@ defmodule Ash.SparkFile.Expression do
         parse_block!(body, file, position, name)
 
       _ ->
-        query_filter_block(name, [], rest, file) ||
-          parse_bare_call(tokens, file) ||
-          {reference_value(name), rest}
+        parse_bare_call(tokens, file) || {reference_value(name), rest}
     end
   end
 
-  def resolve_pin({:call, name, _} = query, _file, _position) when name in @query_stages,
-    do: {:query_pin, query}
+  def query_call_message,
+    do: "build queries in a named host implementation and reference it with implementation(name)"
+
+  def resolve_pin({:call, "Ash.Query." <> _, _}, file, position),
+    do: Parser.error!(file, {"^", position}, query_call_message())
 
   def resolve_pin(value, file, position), do: normalize_pin(value, file, position)
 

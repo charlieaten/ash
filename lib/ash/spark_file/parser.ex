@@ -322,8 +322,6 @@ defmodule Ash.SparkFile.Parser do
         {{:expression, segments}, _path} = completion ->
           case List.last(segments) do
             {kind, _} when kind in [:filter_keys, :filter_input_keys] -> completion
-            {:query_read_inputs, _, _} -> completion
-            {:query_calculation_inputs, _, _} -> completion
             {:query_load_entry, _, _, _} -> completion
             _ -> nil
           end
@@ -767,53 +765,9 @@ defmodule Ash.SparkFile.Parser do
     end)
   end
 
-  defp expression_completion({:call, "Ash.Query.build", [source | arguments]}) do
-    expression_completion(source) ||
-      with {:module, _} = target <- query_target(source),
-           cursor when is_list(cursor) <- query_options_cursor(arguments, :query_build_options) do
-        [{:enter, target} | cursor]
-      else
-        _ -> nil
-      end
-  end
-
-  defp expression_completion({:call, "Ash.Query.for_read", [source | arguments]}) do
-    expression_completion(source) ||
-      case {query_target(source), named_read_cursor(arguments)} do
-        {{:module, _} = target, cursor} when not is_nil(cursor) -> [{:enter, target}, cursor]
-        _ -> expression_completion(arguments)
-      end
-  end
-
   @query_selections ~w(select deselect ensure_selected)
-  @query_loads %{"load" => :load, "unload" => :unload}
-  @query_field_calls Enum.map(@query_selections ++ Map.keys(@query_loads), &("Ash.Query." <> &1))
 
-  defp expression_completion({:call, name, [source | arguments]})
-       when name in @query_field_calls or
-              name in [
-                "Ash.Query.aggregate",
-                "Ash.Query.calculate",
-                "Ash.Query.combination_of",
-                "Ash.Query.distinct",
-                "Ash.Query.filter",
-                "Ash.Query.filter_input",
-                "Ash.Query.load_calculation_as",
-                "Ash.Query.load_through",
-                "Ash.Query.page",
-                "Ash.Query.set_domain",
-                "Ash.Query.sort",
-                "Ash.Query.default_sort",
-                "Ash.Query.distinct_sort"
-              ] do
-    expression_completion(source) ||
-      with {:module, _} = target <- query_target(source),
-           cursor when is_list(cursor) <- query_modifier_cursor(name, arguments) do
-        [{:enter, target} | cursor]
-      else
-        _ -> nil
-      end
-  end
+  defp expression_completion({:call, "Ash.Query." <> _, _}), do: nil
 
   defp expression_completion({:call, "arg", [_]} = call), do: field_cursor(call)
 
@@ -840,223 +794,6 @@ defmodule Ash.SparkFile.Parser do
     do: value |> Tuple.to_list() |> expression_completion()
 
   defp expression_completion(_), do: nil
-
-  defp query_target({:call, name, [source | _]}) do
-    if Expression.query_stage?(name), do: query_target(source)
-  end
-
-  defp query_target("__MODULE__"), do: {:module, :self}
-  defp query_target({:reference, ["__MODULE__"]}), do: {:module, :self}
-  defp query_target(source), do: expression_target(source)
-
-  defp query_modifier_cursor("Ash.Query." <> name, [fields | _]) when name in @query_selections,
-    do: query_fields_cursor(fields, :selection)
-
-  defp query_modifier_cursor("Ash.Query." <> name, [{:option, _, _} | _] = loads)
-       when is_map_key(@query_loads, name),
-       do: query_load_cursor(loads, @query_loads[name])
-
-  defp query_modifier_cursor("Ash.Query." <> name, [{:list, _} = loads | _])
-       when is_map_key(@query_loads, name),
-       do: query_load_cursor(loads, @query_loads[name])
-
-  defp query_modifier_cursor("Ash.Query.load", [loads | _]), do: query_load_cursor(loads, :load)
-  defp query_modifier_cursor("Ash.Query.unload", _), do: nil
-
-  defp query_modifier_cursor(name, []) when name in @query_field_calls, do: nil
-
-  defp query_modifier_cursor("Ash.Query.filter", [{:option, _, _} | _] = filters),
-    do: build_query_option_cursor({:option, "filter", filters})
-
-  defp query_modifier_cursor("Ash.Query.filter", [filter]),
-    do: build_query_option_cursor({:option, "filter", filter}) || field_cursor(filter)
-
-  defp query_modifier_cursor("Ash.Query.filter", _), do: nil
-
-  defp query_modifier_cursor("Ash.Query.filter_input", [{:option, _, _} | _] = filters),
-    do: filter_input_cursor(filters)
-
-  defp query_modifier_cursor("Ash.Query.filter_input", [filter | _]),
-    do: filter_input_cursor(filter)
-
-  defp query_modifier_cursor("Ash.Query.filter_input", []), do: nil
-
-  defp query_modifier_cursor("Ash.Query.load_calculation_as", [calculation | arguments]) do
-    inputs = calculation_load_cursor(calculation, Enum.drop(arguments, 1))
-
-    cond do
-      cursor_placeholder?(calculation) ->
-        [:query_calculations]
-
-      inputs ->
-        inputs
-
-      match?([_alias, {:map, _} | _], arguments) ->
-        query_options_cursor(Enum.drop(arguments, 2), :query_calculation_through_options)
-
-      true ->
-        query_options_cursor(Enum.drop(arguments, 1), :query_calculation_load_options)
-    end
-  end
-
-  defp query_modifier_cursor("Ash.Query.load_calculation_as", []), do: nil
-
-  defp query_modifier_cursor("Ash.Query.load_through", [kind | _]) do
-    if cursor_placeholder?(kind), do: [:load_through_kind]
-  end
-
-  defp query_modifier_cursor("Ash.Query.load_through", []), do: nil
-
-  defp query_modifier_cursor("Ash.Query.page", arguments),
-    do: query_options_cursor(arguments, :query_page_options)
-
-  defp query_modifier_cursor("Ash.Query.set_domain", [domain]) do
-    if cursor_placeholder?(domain), do: [:query_domain]
-  end
-
-  defp query_modifier_cursor("Ash.Query.set_domain", _), do: nil
-
-  defp query_modifier_cursor("Ash.Query.aggregate", [name, kind, target, {:list, options}]),
-    do: query_modifier_cursor("Ash.Query.aggregate", [name, kind, target | options])
-
-  defp query_modifier_cursor("Ash.Query.aggregate", [_name, _kind, target | options]) do
-    aggregate_target_cursor(target) || aggregate_value_cursor(target, options)
-  end
-
-  defp query_modifier_cursor("Ash.Query.aggregate", _), do: nil
-
-  defp query_modifier_cursor("Ash.Query.combination_of", [combinations]),
-    do: combination_cursor(combinations)
-
-  defp query_modifier_cursor("Ash.Query.combination_of", _), do: nil
-
-  defp query_modifier_cursor("Ash.Query.calculate", [_name, type | arguments]) do
-    cast_type_cursor(type) || expression_completion(arguments)
-  end
-
-  defp query_modifier_cursor("Ash.Query.calculate", _), do: nil
-
-  defp query_modifier_cursor(_sort, [{:option, _, _} | _] = arguments),
-    do: sort_completion_segments(arguments)
-
-  defp query_modifier_cursor(_sort, [sort | _]),
-    do: sort_completion_segments(sort) || expression_completion(sort)
-
-  defp query_modifier_cursor(_sort, []), do: nil
-
-  defp combination_cursor({:list, combinations}),
-    do: Enum.find_value(combinations, &combination_cursor/1)
-
-  defp combination_cursor({:call, name, arguments}) do
-    if match?({:ok, _}, Expression.combination_call(name)),
-      do: query_options_cursor(arguments, :query_combination_options)
-  end
-
-  defp combination_cursor(_), do: nil
-
-  defp named_read_cursor([action | arguments]) do
-    if cursor_placeholder?(action) do
-      :query_read_actions
-    else
-      case action do
-        {:reference, [name]} -> query_read_input_cursor(name, arguments)
-        {:symbol, name} -> query_read_input_cursor(name, arguments)
-        _ -> nil
-      end
-    end
-  end
-
-  defp named_read_cursor(_arguments), do: nil
-
-  defp query_read_input_cursor(action, [{kind, entries} | _]) when kind in [:list, :map] do
-    if Enum.any?(entries, &filter_key_placeholder?/1) do
-      used =
-        for {kind, key, _} <- entries, kind in [:option, :entry] do
-          case key do
-            {:literal, name} -> name
-            key -> option_key(key)
-          end
-        end
-
-      {:query_read_inputs, action, used}
-    end
-  end
-
-  defp query_read_input_cursor(_action, _arguments), do: nil
-
-  defp calculation_load_cursor({:symbol, name}, arguments) do
-    case arguments do
-      [{:map, entries} | _] ->
-        calculation_inputs_cursor(name, entries)
-
-      [{:list, options}] ->
-        calculation_load_cursor({:symbol, name}, options)
-
-      _ ->
-        Enum.find_value(arguments, fn
-          {:option, key, {:map, entries}} ->
-            if option_key(key) == "args", do: calculation_inputs_cursor(name, entries)
-
-          _ ->
-            nil
-        end)
-    end
-  end
-
-  defp calculation_load_cursor(_, _), do: nil
-
-  defp calculation_inputs_cursor(name, entries) do
-    if Enum.any?(entries, &filter_key_placeholder?/1) do
-      [{:query_calculation_inputs, name, selected_query_keys(entries)}]
-    end
-  end
-
-  defp query_options_cursor(arguments, marker) do
-    options =
-      case List.last(arguments) do
-        {:list, options} -> options
-        _ -> arguments
-      end
-
-    if Enum.any?(options, &cursor_placeholder?/1) do
-      [{marker, named_option_keys(options)}]
-    else
-      Enum.find_value(options, &build_query_option_cursor/1)
-    end
-  end
-
-  defp build_query_option_cursor({:option, key, value}) do
-    case option_key(key) do
-      "aggregate" ->
-        case value do
-          {:tuple, arguments} -> query_modifier_cursor("Ash.Query.aggregate", arguments)
-          _ -> nil
-        end
-
-      "filter" ->
-        case filter_key_cursor(value, []) do
-          nil -> expression_completion(value)
-          selectors -> [{:filter_keys, selectors}]
-        end
-
-      "filter_input" ->
-        filter_input_cursor(value)
-
-      key when key in @query_selections ->
-        query_fields_cursor(value, :selection)
-
-      key when key in ["load", "strict_load"] ->
-        query_load_cursor(value, :load)
-
-      key when key in ["sort", "default_sort", "distinct", "distinct_sort"] ->
-        sort_completion_segments(value) || expression_completion(value)
-
-      _ ->
-        expression_completion(value)
-    end
-  end
-
-  defp build_query_option_cursor(_option), do: nil
 
   defp query_fields_cursor({:list, fields}, purpose), do: query_fields_cursor(fields, purpose)
 
@@ -1326,9 +1063,11 @@ defmodule Ash.SparkFile.Parser do
     if cursor_placeholder?(value), do: [{:aggregate_values, [":bypass"]}]
   end
 
-  defp aggregate_option_cursor({:option, key, _} = option) do
-    if option_key(key) in (@query_selections ++ ["load", "strict_load"]) do
-      build_query_option_cursor(option)
+  defp aggregate_option_cursor({:option, key, value}) do
+    case option_key(key) do
+      key when key in @query_selections -> query_fields_cursor(value, :selection)
+      key when key in ["load", "strict_load"] -> query_load_cursor(value, :load)
+      _ -> nil
     end
   end
 
@@ -1489,18 +1228,6 @@ defmodule Ash.SparkFile.Parser do
       nil ->
         binding_completion(arguments)
     end
-  end
-
-  def binding_completion({:call, "Ash.Query." <> name, [source, callback | options]}) do
-    binding_completion(source) ||
-      with {:call, "implementation", _} <- callback,
-           {:binding, spelling} <- binding_completion(callback),
-           {:ok, {function, _, _}} <- Expression.query_call(name),
-           arity when is_integer(arity) <- Expression.query_hook_arity(function) do
-        {:binding, spelling, arity}
-      else
-        _ -> binding_completion([callback | options])
-      end
   end
 
   def binding_completion(values) when is_list(values),
@@ -2574,49 +2301,22 @@ defmodule Ash.SparkFile.Parser do
 
   defp finish_value(left, rest, file) do
     {left, rest} = integer_range(left, rest, file)
-    {left, rest} = query_pipeline(left, rest, file)
 
-    case rest do
-      [{"=>", position} | rest] ->
-        {right, rest} = continued_value(rest, file, position)
-        {{:map_entry, left, right}, rest}
+    case skip_lines(rest) do
+      [{"|>", _} = operator | _] ->
+        error!(file, operator, Expression.query_call_message())
 
       _ ->
-        {left, rest}
-    end
-  end
+        case rest do
+          [{"=>", position} | rest] ->
+            {right, rest} = continued_value(rest, file, position)
+            {{:map_entry, left, right}, rest}
 
-  defp query_pipeline(left, tokens, file) do
-    case skip_lines(tokens) do
-      [{"|>", _} = pipe | rest] ->
-        with [{name, position} | stage] <- skip_lines(rest),
-             true <- Expression.query_stage?(name) || aliased_query_stage?(name),
-             {{:call, ^name, arguments}, tail} <- query_pipeline_call(name, position, stage, file) do
-          query =
-            if Expression.query_stage?(name),
-              do: {:call, name, [left | arguments]},
-              else: {:aliased_query_stage, name, [left | arguments], file, pipe}
-
-          query_pipeline(query, tail, file)
-        else
           _ ->
-            error!(
-              file,
-              pipe,
-              "expected a supported Ash.Query call after '|>'"
-            )
+            {left, rest}
         end
-
-      _ ->
-        {left, tokens}
     end
   end
-
-  defp query_pipeline_call(name, position, [{"(", _} | arguments], file),
-    do: Expression.parse_call!(name, arguments, file, position)
-
-  defp query_pipeline_call(name, _position, tokens, file),
-    do: Expression.query_filter_block(name, [], tokens, file)
 
   defp integer_range(first, [{"..", _} = operator | rest], file) do
     first = range_integer!(first, file, operator)
@@ -2654,11 +2354,6 @@ defmodule Ash.SparkFile.Parser do
       _ -> error!(file, position, "expected an integer in the range literal")
     end
   end
-
-  defp aliased_query_stage?(<<first, _::binary>> = name) when first in ?A..?Z,
-    do: String.contains?(name, ".")
-
-  defp aliased_query_stage?(_), do: false
 
   defp continued_value(tokens, file, position) do
     case skip_lines(tokens) do
