@@ -1538,6 +1538,57 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     refute "policies" in labels
   end
 
+  test "schema setters report incorrect arity in core and extension blocks" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.SetterArity do
+      storage embedded
+      resource do
+        description
+      end
+      attributes do
+        attribute :title, :string do
+          public? true, false
+        end
+      end
+      catalog do
+        queries do
+          limit 2, 3
+        end
+      end
+    end
+    """
+
+    core_errors = [
+      {5, 4, 15, "Option 'description' in the 'resource' section expects one value, got 0"},
+      {9, 6, 13, "Option 'public?' in the 'attribute' block expects one value, got 2"}
+    ]
+
+    check = fn options ->
+      [{"setter_arity.spark", source}]
+      |> Diagnostics.check(options)
+      |> Enum.map(&{&1.line, &1.column, &1.end_column, &1.message})
+    end
+
+    assert check.([]) ==
+             core_errors ++ [{12, 2, 9, "unknown resource section 'catalog'"}]
+
+    assert check.(extensions: [resource: [CatalogExtension]]) ==
+             core_errors ++
+               [{14, 6, 11, "Option 'limit' in the 'queries' section expects one value, got 2"}]
+
+    edited =
+      source
+      |> String.replace("description\n", ~s|description "A catalog"\n|)
+      |> String.replace("public? true, false", "public? true")
+      |> String.replace("limit 2, 3", "limit 2")
+
+    assert [] =
+             Diagnostics.check([{"setter_arity.spark", edited}],
+               extensions: [resource: [CatalogExtension]]
+             )
+  end
+
   test "top-level library entities validate their own options and nested declarations" do
     source = """
     spark 1

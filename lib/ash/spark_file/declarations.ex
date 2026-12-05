@@ -549,11 +549,10 @@ defmodule Ash.SparkFile.Declarations do
           node ->
             case Enum.filter(entities, &(Atom.to_string(&1.name) == node.name)) do
               [] ->
-                if MapSet.member?(imports, node.name) ||
-                     Enum.any?(candidates, &section_member?(&1, node.name)) do
-                  []
-                else
-                  [unknown_declaration(node, List.last(path), "section")]
+                case section_entry_kind(candidates, imports, node.name) do
+                  :declaration -> []
+                  :option -> setter_diagnostics(node, List.last(path), "section")
+                  nil -> [unknown_declaration(node, List.last(path), "section")]
                 end
 
               matching ->
@@ -563,6 +562,22 @@ defmodule Ash.SparkFile.Declarations do
       end)
 
     Enum.uniq(top_level ++ nested)
+  end
+
+  defp section_entry_kind(sections, imports, name) do
+    cond do
+      MapSet.member?(imports, name) ||
+          Enum.any?(sections, fn section ->
+            Enum.any?(section.sections, &(Atom.to_string(&1.name) == name))
+          end) ->
+        :declaration
+
+      Enum.any?(sections, &schema_member?(&1.schema, name)) ->
+        :option
+
+      true ->
+        nil
+    end
   end
 
   defp top_level_diagnostics(nodes, sections, extensions, global_imports, catalogs) do
@@ -662,11 +677,15 @@ defmodule Ash.SparkFile.Declarations do
     Enum.flat_map(children, fn child ->
       case Enum.filter(nested, &(Atom.to_string(&1.name) == child.name)) do
         [] ->
-          if MapSet.member?(imports, child.name) ||
-               Enum.any?(entities, &schema_member?(&1.schema, child.name)) do
-            []
-          else
-            [unknown_declaration(child, node.name, "block")]
+          cond do
+            MapSet.member?(imports, child.name) ->
+              []
+
+            Enum.any?(entities, &schema_member?(&1.schema, child.name)) ->
+              setter_diagnostics(child, node.name, "block")
+
+            true ->
+              [unknown_declaration(child, node.name, "block")]
           end
 
         matching ->
@@ -680,6 +699,29 @@ defmodule Ash.SparkFile.Declarations do
   defp nested_entities(entities, recursive) do
     recursive = Enum.filter(entities, & &1.recursive_as) ++ recursive
     {Enum.flat_map(entities, &Enum.concat(Keyword.values(&1.entities))) ++ recursive, recursive}
+  end
+
+  defp setter_diagnostics(node, name, kind) do
+    {positional, options} =
+      Enum.split_while(node.arguments, &(not match?({:option, _, _}, &1)))
+
+    count = length(positional) + if(options == [] && is_nil(node.children), do: 0, else: 1)
+
+    if count == 1 do
+      []
+    else
+      [
+        %{
+          file: node.file,
+          line: node.line,
+          column: node.column,
+          end_column: node.end_column,
+          severity: :error,
+          message:
+            "Option '#{node.name}' in the '#{name}' #{kind} expects one value, got #{count}"
+        }
+      ]
+    end
   end
 
   defp unknown_declaration(node, name, kind) do
