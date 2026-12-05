@@ -1791,6 +1791,10 @@ defmodule Ash.SparkFile.CompletionTest do
         resource Example.Author do
           attributes do attribute :name, :string end
         end
+        resource Example.Thread do
+          relationships do belongs_to :comment, Example.Comment end
+        end
+
         domain Example.Blog do
           resources do allow_unregistered? true end
         end
@@ -1863,6 +1867,7 @@ defmodule Ash.SparkFile.CompletionTest do
     assert "Example.Author" in labels.(aggregate)
     names = labels.(aggregate <> ":author, query: [filter: expr(")
     assert "name" in names
+    assert labels.(aggregate <> ":author, query: [select: [:") == [":name"]
     refute "body" in names
 
     assert "name" in labels.(aggregate <> ":author, expr: expr(")
@@ -1889,6 +1894,28 @@ defmodule Ash.SparkFile.CompletionTest do
       refute "title" in labels.(branch <> "calculations: %{other: calc(")
       assert "body" in labels.(branch <> "calculations: %{other: calc(")
     end
+
+    for call <- ["select", "deselect", "ensure_selected"] do
+      assert labels.(query <> " |> Query.#{call}([:body, :") == [":author_id", ":published?"]
+
+      assert labels.("Ash.Query.build(Message, #{call}: [:published?, ") == [
+               ":author_id",
+               ":body"
+             ]
+    end
+
+    assert labels.(query <> " |> Query.load([:body, :") ==
+             [":author", ":author_id", ":headline", ":published?"]
+
+    assert labels.("Query.load(Message, [author: [:") == [":name"]
+    assert labels.("Query.load(Message, author: [") == [":name"]
+    assert [] == labels.("Query.load(Message, [headline: [")
+    assert labels.("Ash.Query.build(Message, strict_load: [author: [") == [":name"]
+
+    assert labels.(query <> " |> Query.unload([:") == [":author", ":headline"]
+    assert labels.("Query.unload(Example.Thread, [comment: [") == [":author", ":headline"]
+    assert labels.("Query.unload(Example.Thread, comment: [") == [":author", ":headline"]
+    assert [] == labels.("Query.unload(Message, ")
 
     assert "body" in labels.("Message |> Query.filter(")
     assert "filter" in labels.("Message |> Query.build(")

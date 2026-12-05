@@ -735,22 +735,27 @@ defmodule Ash.SparkFile.Parser do
       end
   end
 
+  @query_selections ~w(select deselect ensure_selected)
+  @query_loads %{"load" => :load, "unload" => :unload}
+  @query_field_calls Enum.map(@query_selections ++ Map.keys(@query_loads), &("Ash.Query." <> &1))
+
   defp expression_completion({:call, name, [source | arguments]})
-       when name in [
-              "Ash.Query.aggregate",
-              "Ash.Query.calculate",
-              "Ash.Query.combination_of",
-              "Ash.Query.distinct",
-              "Ash.Query.filter",
-              "Ash.Query.filter_input",
-              "Ash.Query.load_calculation_as",
-              "Ash.Query.load_through",
-              "Ash.Query.page",
-              "Ash.Query.set_domain",
-              "Ash.Query.sort",
-              "Ash.Query.default_sort",
-              "Ash.Query.distinct_sort"
-            ] do
+       when name in @query_field_calls or
+              name in [
+                "Ash.Query.aggregate",
+                "Ash.Query.calculate",
+                "Ash.Query.combination_of",
+                "Ash.Query.distinct",
+                "Ash.Query.filter",
+                "Ash.Query.filter_input",
+                "Ash.Query.load_calculation_as",
+                "Ash.Query.load_through",
+                "Ash.Query.page",
+                "Ash.Query.set_domain",
+                "Ash.Query.sort",
+                "Ash.Query.default_sort",
+                "Ash.Query.distinct_sort"
+              ] do
     expression_completion(source) ||
       with {:module, _} = target <- query_target(source),
            cursor when is_list(cursor) <- query_modifier_cursor(name, arguments) do
@@ -793,6 +798,22 @@ defmodule Ash.SparkFile.Parser do
   defp query_target("__MODULE__"), do: {:module, :self}
   defp query_target({:reference, ["__MODULE__"]}), do: {:module, :self}
   defp query_target(source), do: expression_target(source)
+
+  defp query_modifier_cursor("Ash.Query." <> name, [fields | _]) when name in @query_selections,
+    do: query_fields_cursor(fields, :selection)
+
+  defp query_modifier_cursor("Ash.Query." <> name, [{:option, _, _} | _] = loads)
+       when is_map_key(@query_loads, name),
+       do: query_load_cursor(loads, @query_loads[name])
+
+  defp query_modifier_cursor("Ash.Query." <> name, [{:list, _} = loads | _])
+       when is_map_key(@query_loads, name),
+       do: query_load_cursor(loads, @query_loads[name])
+
+  defp query_modifier_cursor("Ash.Query.load", [loads | _]), do: query_load_cursor(loads, :load)
+  defp query_modifier_cursor("Ash.Query.unload", _), do: nil
+
+  defp query_modifier_cursor(name, []) when name in @query_field_calls, do: nil
 
   defp query_modifier_cursor("Ash.Query.filter", [{:option, _, _} | _] = filters),
     do: build_query_option_cursor({:option, "filter", filters})
@@ -939,6 +960,12 @@ defmodule Ash.SparkFile.Parser do
       "filter_input" ->
         filter_input_cursor(value)
 
+      key when key in @query_selections ->
+        query_fields_cursor(value, :selection)
+
+      key when key in ["load", "strict_load"] ->
+        query_load_cursor(value, :load)
+
       key when key in ["sort", "default_sort", "distinct", "distinct_sort"] ->
         sort_completion_segments(value) || expression_completion(value)
 
@@ -948,6 +975,41 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp build_query_option_cursor(_option), do: nil
+
+  defp query_fields_cursor({:list, fields}, purpose), do: query_fields_cursor(fields, purpose)
+
+  defp query_fields_cursor(fields, purpose) when is_list(fields) do
+    if Enum.any?(fields, &cursor_placeholder?/1) do
+      selected =
+        Enum.flat_map(fields, fn
+          {:symbol, name} -> [name]
+          {:option, key, _} -> [option_key(key)]
+          _ -> []
+        end)
+
+      [{:query_fields, purpose, selected}]
+    end
+  end
+
+  defp query_fields_cursor(field, purpose) do
+    if cursor_placeholder?(field), do: [{:query_fields, purpose, []}]
+  end
+
+  defp query_load_cursor({:list, loads}, purpose), do: query_load_cursor(loads, purpose)
+
+  defp query_load_cursor(loads, purpose) when is_list(loads) do
+    query_fields_cursor(loads, purpose) || Enum.find_value(loads, &query_load_cursor(&1, purpose))
+  end
+
+  defp query_load_cursor({:option, key, value}, purpose) do
+    case query_load_cursor(value, purpose) do
+      cursor when is_list(cursor) -> [{:enter, {:path, [option_key(key)]}} | cursor]
+      nil -> nil
+    end
+  end
+
+  defp query_load_cursor(value, purpose),
+    do: query_fields_cursor(value, purpose) || expression_completion(value)
 
   defp filter_input_cursor(value) do
     selectors = if cursor_placeholder?(value), do: [], else: filter_key_cursor(value, [])
@@ -1139,6 +1201,12 @@ defmodule Ash.SparkFile.Parser do
 
   defp aggregate_option_cursor({:option, "multitenancy", value}) do
     if cursor_placeholder?(value), do: [{:aggregate_values, [":bypass"]}]
+  end
+
+  defp aggregate_option_cursor({:option, key, _} = option) do
+    if option_key(key) in (@query_selections ++ ["load", "strict_load"]) do
+      build_query_option_cursor(option)
+    end
   end
 
   defp aggregate_option_cursor(_), do: nil

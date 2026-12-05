@@ -222,7 +222,9 @@ relationships and inline aggregate `query:` options. Inside a field's predicate 
 `filter_input:` build option suggest public fields and relationships. An
 attribute with `filterable? :simple_equality` suggests equality predicates.
 Sorts suggest sortable fields from the current or related resource and
-directions such as `:asc` and `:desc_nils_last`.
+directions such as `:asc` and `:desc_nils_last`. Query selection calls suggest
+attributes of the queried resource. Load and unload suggestions follow nested
+relationship lists to their destination and omit entries already in the list.
 Inside an action or calculation, `arg(...)` and `arg.` suggest its declared
 arguments, including declarations below the cursor. `ref(...)` suggests fields
 from the current resource, or from the destination when you supply a

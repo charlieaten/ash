@@ -81,6 +81,18 @@ defmodule Ash.SparkFile.Completion.Fields do
       {kind, scope} when kind in [:reference_field, :atomic_reference_field] ->
         scoped_fields(root, path, scope, sources, registered_extensions, bindings, kind)
 
+      {{:query_fields, purpose, selected}, scope} ->
+        scoped_fields(
+          root,
+          path,
+          scope,
+          sources,
+          registered_extensions,
+          bindings,
+          purpose,
+          selected
+        )
+
       {:query_calculations, scope} ->
         scoped_fields(root, path, scope, sources, registered_extensions, bindings, :calculation)
 
@@ -168,7 +180,7 @@ defmodule Ash.SparkFile.Completion.Fields do
 
   defp relationship_target(name, _spelling), do: symbol_item(name)
 
-  defp scoped_fields(root, path, scope, sources, extensions, bindings, purpose) do
+  defp scoped_fields(root, path, scope, sources, extensions, bindings, purpose, selected \\ []) do
     with {:ok, module} <- resource_name(root),
          {:ok, scope} <- expression_scope(path, scope) do
       {modules, schemas} = field_inventory(root, module, sources, extensions, bindings)
@@ -178,12 +190,15 @@ defmodule Ash.SparkFile.Completion.Fields do
           :aggregate -> {:filter, ["attributes", "calculations", "aggregates"]}
           :calculation -> {:expression, ["calculations"]}
           :reference_field -> {:expression, ["attributes", "calculations", "aggregates"]}
+          :selection -> {:filter, ["attributes"]}
+          :load -> {:filter, @field_sections}
+          :unload -> {:filter, ["relationships", "calculations", "aggregates"]}
           :atomic_reference_field -> {:expression, ["attributes"]}
         end
 
       for {name, %{section: section}} <-
             Enum.sort(fields_at([module], scope, modules, schemas, mode)),
-          section in sections,
+          section in sections and name not in selected,
           do: symbol_item(name)
     else
       _ -> []
