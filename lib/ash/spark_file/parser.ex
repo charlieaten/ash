@@ -152,30 +152,36 @@ defmodule Ash.SparkFile.Parser do
   @completion_marker "__ash_spark_completion__"
   @sort_options ~w(sort stable_sort default_sort)
 
-  def completion_context(prefix) do
-    completion_path(prefix <> @completion_marker, :cursor) ||
-      completion_path(prefix <> @completion_marker <> ": nil", :options) ||
+  def completion_context(prefix, select_behavior) do
+    completion_path(prefix <> @completion_marker, :cursor, select_behavior) ||
+      completion_path(prefix <> @completion_marker <> ": nil", :options, select_behavior) ||
       (String.ends_with?(prefix, ~s|"|) &&
-         completion_path(prefix <> @completion_marker <> ~s|"|, :cursor))
+         completion_path(prefix <> @completion_marker <> ~s|"|, :cursor, select_behavior))
   end
 
-  def schema_behavior_context(prefix),
-    do: completion_path(prefix <> @completion_marker, :behavior)
-
-  defp completion_path(source, mode) do
+  defp completion_path(source, mode, select_behavior) do
     tokens = tokens(source)
 
-    case completion_from(tokens, mode) do
-      {:ok, {_, [root | path]} = context} ->
-        if buried_root?(path, root, root.column),
-          do: recover_completion(tokens, mode) || context,
-          else: context
+    context =
+      case completion_from(tokens, mode) do
+        {:ok, {_, [root | path]} = context} ->
+          if buried_root?(path, root, root.column),
+            do: recover_completion(tokens, mode) || context,
+            else: context
 
-      {:ok, context} ->
+        {:ok, context} ->
+          context
+
+        :invalid ->
+          recover_completion(tokens, mode)
+      end
+
+    case context do
+      {{:schema_behavior, position, value, fallback}, path} ->
+        select_behavior.(path, position, value, fallback) || fallback
+
+      context ->
         context
-
-      :invalid ->
-        recover_completion(tokens, mode)
     end
   end
 
@@ -188,11 +194,20 @@ defmodule Ash.SparkFile.Parser do
 
       case Constants.cursor(nodes) do
         {:constant, _} = context -> {:ok, {context, []}}
-        nil -> {:ok, find_completion(nodes, mode, [])}
+        nil -> {:ok, completion_candidates(nodes, mode)}
       end
     end
   rescue
     Error -> :invalid
+  end
+
+  defp completion_candidates(nodes, mode) do
+    fallback = find_completion(nodes, mode, [])
+
+    case find_completion(nodes, :behavior, []) do
+      {{position, value}, path} -> {{:schema_behavior, position, value, fallback}, path}
+      nil -> fallback
+    end
   end
 
   # Synthetic closers can also make a later file-level declaration look nested
@@ -332,7 +347,6 @@ defmodule Ash.SparkFile.Parser do
 
     signal_completion(@completion_marker, {:argument, 0}, path) ||
       pipeline_completion(@completion_marker, {:argument, 0}, path) ||
-      behavior_completion(@completion_marker, {:argument, 0}, path) ||
       declared_aggregate_completion(@completion_marker, {:argument, 0}, path) ||
       {{:block_value, node.name}, Enum.reverse([%{node | arguments: []} | parents])}
   end
@@ -343,7 +357,7 @@ defmodule Ash.SparkFile.Parser do
          parents
        ) do
     path = Enum.reverse([%{node | arguments: [name, type]} | parents])
-    {{:behavior_or_options, :calculation}, path}
+    {:options, path}
   end
 
   defp completion_at(node, :cursor, parents), do: find_value_completion(node, parents)
@@ -354,12 +368,6 @@ defmodule Ash.SparkFile.Parser do
     else
       # Expression maps need a key/value pair even while the user is typing a key.
       case completion_at(node, :cursor, parents) do
-        {:behavior_names, _kind} = completion ->
-          completion
-
-        {:behavior_argument, _kind, _name, _position} = completion ->
-          completion
-
         {{:expression, segments}, _path} = completion ->
           case List.last(segments) do
             {kind, _} when kind in [:filter_keys, :filter_input_keys] -> completion
@@ -374,8 +382,9 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp schema_behavior_at(value, position, node, parents) do
-    if behavior_cursor(value, nil) || behavior_cursor(value, :validation) do
-      {{:schema_behavior, position, value}, Enum.reverse([node | parents])}
+    if behavior_cursor(value, nil) || behavior_cursor(value, :validation) ||
+         binding_completion(value) do
+      {{position, value}, Enum.reverse([node | parents])}
     end
   end
 
@@ -428,8 +437,7 @@ defmodule Ash.SparkFile.Parser do
 
   defp option_completion(key, @completion_marker, path),
     do:
-      behavior_completion(@completion_marker, {:option, key}, path) ||
-        declared_aggregate_completion(@completion_marker, {:option, key}, path) ||
+      declared_aggregate_completion(@completion_marker, {:option, key}, path) ||
         {{:value, key}, path}
 
   defp option_completion(key, value, path), do: argument_completion(value, {:option, key}, path)
@@ -438,9 +446,6 @@ defmodule Ash.SparkFile.Parser do
     cond do
       schema_binding = schema_binding_completion(value, position, path) ->
         schema_binding
-
-      behavior = behavior_completion(value, position, path) ->
-        behavior
 
       signal = signal_completion(value, position, path) ->
         signal
@@ -475,15 +480,6 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
-  defp behavior_completion(value, position, path) do
-    [node | ancestors] = Enum.reverse(path)
-    parent = List.first(ancestors)
-
-    if kind = Behaviors.position(node.name, position, parent && parent.name) do
-      behavior_cursor(value, kind)
-    end
-  end
-
   def behavior_cursor({:list, list}, kind), do: behavior_cursor(list, kind)
 
   def behavior_cursor(list, kind) when is_list(list),
@@ -498,7 +494,7 @@ defmodule Ash.SparkFile.Parser do
 
       kind &&
           (Behaviors.builtin?(kind, name) || Behaviors.qualified_builtin_namespace?(kind, name)) ->
-        nil
+        builtin_callback_binding(name, arguments, kind)
 
       true ->
         arguments
@@ -801,30 +797,20 @@ defmodule Ash.SparkFile.Parser do
   defp array_cursor?(_), do: false
 
   defp expression_or_binding(value, path) do
-    builtin_callback_binding(value, List.last(path).name) || binding_completion(value) ||
+    binding_completion(value) ||
       case expression_completion(value) do
         nil -> nil
         segments -> {{:expression, segments}, path}
       end
   end
 
-  defp builtin_callback_binding({:list, values}, declaration),
-    do: builtin_callback_binding(values, declaration)
-
-  defp builtin_callback_binding(values, declaration) when is_list(values),
-    do: Enum.find_value(values, &builtin_callback_binding(&1, declaration))
-
-  defp builtin_callback_binding({:call, name, arguments}, declaration) do
-    with {index, arity} <- Declarations.builtin_callback(declaration, name),
+  defp builtin_callback_binding(name, arguments, kind) do
+    with {index, arity} <- Declarations.builtin_callback(kind, name),
          {:call, "implementation", _} = callback <- Enum.at(arguments, index),
          {:binding, spelling} <- binding_completion(callback) do
       {:binding, spelling, arity}
-    else
-      _ -> nil
     end
   end
-
-  defp builtin_callback_binding(_value, _declaration), do: nil
 
   defp expression_completion({:call, "build", options}) do
     Enum.find_value(options, fn

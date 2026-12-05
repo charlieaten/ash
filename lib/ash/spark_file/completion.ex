@@ -46,28 +46,22 @@ defmodule Ash.SparkFile.Completion do
     prefix =
       if relative?, do: String.replace_suffix(prefix, @relative_module_prefix, ""), else: prefix
 
+    registry = behavior_registry(behavior_registrations)
+
     context =
-      case Parser.completion_context(prefix) do
-        {{:behavior_or_options, _kind}, _path} = context ->
-          context
-
-        {:behavior_names, _kind} = context ->
-          context
-
-        {:behavior_argument, _kind, _name, _position} = context ->
-          context
-
-        context ->
-          schema_behavior_context(
-            prefix,
-            extensions,
-            bindings,
-            sources,
-            document,
-            behavior_registrations
-          ) ||
-            context
-      end
+      Parser.completion_context(prefix, fn path, position, value, fallback ->
+        schema_behavior_context(
+          path,
+          position,
+          value,
+          fallback,
+          extensions,
+          bindings,
+          sources,
+          document,
+          registry
+        )
+      end)
 
     {context, keyword_container} =
       case context do
@@ -99,10 +93,10 @@ defmodule Ash.SparkFile.Completion do
 
     case context do
       {:behavior_names, kind} ->
-        behavior_name_items(behavior_registrations, kind)
+        behavior_name_items(registry, kind)
 
       {:behavior_argument, kind, name, position} ->
-        registered_behavior_argument_items(behavior_registrations, kind, name, position)
+        registered_behavior_argument_items(registry, kind, name, position)
 
       {{:constant, names}, []} ->
         names |> Enum.sort() |> Enum.map(&item("@" <> &1, 21, &1))
@@ -145,10 +139,10 @@ defmodule Ash.SparkFile.Completion do
       {{:expression, segments}, [root | path]} ->
         case List.last(segments) do
           {:behavior_names, kind} ->
-            behavior_name_items(behavior_registrations, kind)
+            behavior_name_items(registry, kind)
 
           {:behavior_argument, kind, name, position} ->
-            registered_behavior_argument_items(behavior_registrations, kind, name, position)
+            registered_behavior_argument_items(registry, kind, name, position)
 
           :cast_type ->
             type_items(:symbol)
@@ -247,7 +241,7 @@ defmodule Ash.SparkFile.Completion do
         {mode, behavior_items} =
           case mode do
             {:behavior_or_options, kind} ->
-              {:options, behavior_name_items(behavior_registrations, kind)}
+              {:options, behavior_name_items(registry, kind)}
 
             mode ->
               {mode, []}
@@ -334,40 +328,54 @@ defmodule Ash.SparkFile.Completion do
 
   defp relative_modules(_items, _context, true), do: []
 
-  defp schema_behavior_context(_prefix, _extensions, _bindings, _sources, _document, []),
-    do: nil
-
-  defp schema_behavior_context(prefix, extensions, bindings, sources, document, registrations) do
-    with {{:schema_behavior, position, value}, [root | path]} <-
-           Parser.schema_behavior_context(prefix),
-         scope when not is_nil(scope) <- scope(root) do
+  defp schema_behavior_context(
+         [root | path],
+         position,
+         value,
+         fallback,
+         extensions,
+         bindings,
+         sources,
+         document,
+         registry
+       ) do
+    if scope = scope(root) do
       path = dsl_path(path)
 
       container =
         declaration_container(scope, root, path, extensions, bindings, sources, document)
 
-      matching = containers(container, path)
+      kind = container |> behavior_kind(path, position) |> Behaviors.active_kind(registry)
 
-      kind =
-        case matching do
-          [] ->
-            case {position, List.pop_at(path, -1)} do
-              {{:argument, 0}, {setter, owner_path}} when not is_nil(setter) ->
-                schemas = Enum.map(containers(container, owner_path), & &1.schema)
-                Map.get(Behaviors.setter_schema_positions(schemas, setter.name), position)
+      if kind do
+        case {Parser.behavior_cursor(value, kind), position, fallback} do
+          {{:behavior_names, :calculation}, {:argument, 2}, {:options, path}} ->
+            {{:behavior_or_options, :calculation}, path}
 
-              _ ->
-                nil
-            end
+          {context, _, _} ->
+            context
+        end
+      end
+    end
+  end
 
-          matching ->
-            entities = for %{entity: entity} <- matching, do: entity
-            Map.get(Behaviors.entity_schema_positions(entities), position)
+  defp schema_behavior_context([], _, _, _, _, _, _, _, _), do: nil
+
+  defp behavior_kind(container, path, position) do
+    case containers(container, path) do
+      [] ->
+        case {position, List.pop_at(path, -1)} do
+          {{:argument, 0}, {setter, owner_path}} when not is_nil(setter) ->
+            schemas = Enum.map(containers(container, owner_path), & &1.schema)
+            Map.get(Behaviors.setter_schema_positions(schemas, setter.name), position)
+
+          _ ->
+            nil
         end
 
-      if kind = Behaviors.active_kind(kind, behavior_registry(registrations)) do
-        Parser.behavior_cursor(value, kind)
-      end
+      matching ->
+        entities = for %{entity: entity} <- matching, do: entity
+        Map.get(Behaviors.entity_schema_positions(entities), position)
     end
   end
 
@@ -643,9 +651,7 @@ defmodule Ash.SparkFile.Completion do
     end
   end
 
-  defp behavior_name_items(registrations, kind) do
-    registry = behavior_registry(registrations)
-
+  defp behavior_name_items(registry, kind) do
     for name <- Behaviors.names(registry, kind) do
       case Behaviors.resolve(registry, kind, name) do
         nil ->
@@ -665,8 +671,8 @@ defmodule Ash.SparkFile.Completion do
     end
   end
 
-  defp registered_behavior_argument_items(registrations, kind, name, position) do
-    case Behaviors.resolve(behavior_registry(registrations), kind, name) do
+  defp registered_behavior_argument_items(registry, kind, name, position) do
+    case Behaviors.resolve(registry, kind, name) do
       nil -> []
       %{arguments: arguments} -> behavior_argument_items(arguments, position)
     end

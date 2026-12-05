@@ -50,11 +50,7 @@ defmodule Ash.SparkFile.Declarations do
   }
 
   @doc false
-  def builtin_callback(declaration, name) do
-    kind =
-      Behaviors.position(declaration, {:argument, 0}) ||
-        Behaviors.position(declaration, {:argument, 1})
-
+  def builtin_callback(kind, name) do
     case Map.get(@builtin_callbacks, kind) do
       {module, callbacks} ->
         name =
@@ -1721,7 +1717,17 @@ defmodule Ash.SparkFile.Declarations do
     builtin_module_call!(module, function, name, arguments, node)
   end
 
-  defp behavior_builtin!(_kind, value, node, bindings), do: value!(value, node, bindings)
+  defp behavior_builtin!(kind, {:call, name, args} = value, node, bindings) do
+    case builtin_callback(kind, name) do
+      {index, arity} ->
+        arguments = declaration_arguments!(name, args, node, bindings)
+        validate_hook_arity!("#{node.name} #{name}", Enum.at(arguments, index), arity, node)
+        declaration_call!(name, arguments, node)
+
+      nil ->
+        value!(value, node, bindings)
+    end
+  end
 
   defp static_behavior_argument!(value, node, path, bindings) do
     quoted = value!(value, node, bindings)
@@ -1874,11 +1880,6 @@ defmodule Ash.SparkFile.Declarations do
   end
 
   defp declaration_call!(name, arguments, node) do
-    if callback = builtin_callback(node.name, name) do
-      {index, arity} = callback
-      validate_hook_arity!("#{node.name} #{name}", Enum.at(arguments, index), arity, node)
-    end
-
     builtin_call(name, arguments, node) || call(identifier!(node, name), arguments)
   end
 

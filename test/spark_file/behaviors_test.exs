@@ -124,9 +124,21 @@ defmodule Ash.SparkFile.BehaviorsTest do
   end
 
   defmodule TextExtensions do
+    defmodule FormatRule do
+      defstruct [:formatter, __spark_metadata__: nil]
+    end
+
+    @rule %Spark.Dsl.Entity{
+      name: :validate,
+      args: [:formatter],
+      target: FormatRule,
+      schema: [formatter: [type: {:spark_behaviour, TextFormatter, TextBuiltins}]]
+    }
+
     @section %Spark.Dsl.Section{
       name: :text_formats,
       imports: [TextBuiltins],
+      entities: [@rule],
       schema: [
         title: [type: {:spark_behaviour, TextFormatter}],
         subtitle: [type: {:spark_behaviour, TextFormatter, TextBuiltins}]
@@ -619,6 +631,55 @@ defmodule Ash.SparkFile.BehaviorsTest do
       assert Enum.map(items.(""), & &1.label) == expected
       assert ~s|"Draft: "| in Enum.map(items.("with_prefix("), & &1.label)
     end
+  end
+
+  test "a shadowing extension declaration uses only the completions from its own schema" do
+    prefix = """
+    spark 1
+    resource SparkExamples.ExtensionScopes.Post do
+      storage embedded
+      use_options do extensions [#{inspect(TextExtensions)}] end
+
+      text_formats do
+        validate
+    """
+
+    prefix = String.trim_trailing(prefix) <> " "
+    registrations = [{TextFormatter, [with_prefix: [implementation: PrefixFormatter]]}]
+
+    options = fn registrations ->
+      Completion.items(prefix, [], %{}, fn -> [] end, nil, fn -> %{} end, registrations)
+      |> Enum.map(& &1.label)
+    end
+
+    assert options.(registrations) == ["plain", "with_prefix"]
+    assert options.([]) == ["plain"]
+  end
+
+  test "built-in callback completions follow extension change slots without a registry" do
+    source = """
+    spark 1
+    resource SparkExamples.ExtensionCallbacks.Post do
+      storage embedded
+      use_options do extensions [#{inspect(ReviewRules)}] end
+
+      review_rules do
+        rule present(:title) do
+          on_pass update_change(:title, implementation(wrong))
+        end
+      end
+    end
+    """
+
+    [prefix, _] = String.split(source, "wrong", parts: 2)
+    bindings = %{"normalize" => &String.trim/1, "wrong" => &String.trim/2}
+
+    assert [%{label: "normalize"}] = Completion.items(prefix, [], bindings)
+
+    assert [%{line: 8, column: 14, message: message}] =
+             Diagnostics.check([{"extension_callbacks.spark", source}], bindings: bindings)
+
+    assert message =~ "update_change expects a remote function of arity 1"
   end
 
   test "registrations reject names already used by Ash built-ins" do

@@ -25,57 +25,6 @@ defmodule Ash.SparkFile.Behaviors do
 
   @schema_kinds Map.new(@kinds, fn {kind, {module, _builtins}} -> {module, kind} end)
 
-  @manual_kinds %{
-    "read" => :manual_read,
-    "create" => :manual_create,
-    "update" => :manual_update,
-    "destroy" => :manual_destroy,
-    "has_one" => :manual_relationship,
-    "has_many" => :manual_relationship
-  }
-
-  def position(declaration, position, parent \\ nil)
-
-  def position(declaration, {:argument, 0}, _parent)
-      when declaration in ~w(authorize_if authorize_unless forbid_if forbid_unless policy bypass policy_group),
-      do: :policy_check
-
-  def position(declaration, {:argument, 1}, _parent)
-      when declaration in ~w(field_policy field_policy_bypass),
-      do: :policy_check
-
-  def position("validate", {:argument, 0}, _parent), do: :validation
-  def position("change", {:argument, 0}, _parent), do: :change
-  def position("prepare", {:argument, 0}, _parent), do: :preparation
-
-  def position("calculate", {:argument, 2}, _parent), do: :calculation
-  def position("calculate", {:option, "calculation"}, _parent), do: :calculation
-
-  def position("calculation", {:argument, 0}, parent)
-      when parent in ["calculate", :unknown_parent],
-      do: :calculation
-
-  def position("run", {:argument, 0}, parent) when parent in ["action", :unknown_parent],
-    do: :action_implementation
-
-  def position(declaration, {:option, "where"}, _parent)
-      when declaration in ~w(change validate prepare emit pipe_through),
-      do: :validation
-
-  def position("custom", {:option, "implementation"}, _parent), do: :custom_aggregate
-
-  def position("implementation", {:argument, 0}, parent)
-      when parent in ["custom", :unknown_parent],
-      do: :custom_aggregate
-
-  def position(declaration, {:option, "manual"}, _parent),
-    do: Map.get(@manual_kinds, declaration)
-
-  def position("manual", {:argument, 0}, parent), do: position(parent, {:option, "manual"})
-  def position("where", {:argument, 0}, :unknown_parent), do: :validation
-  def position("where", {:argument, 0}, parent), do: position(parent, {:option, "where"})
-  def position(_declaration, _position, _parent), do: nil
-
   def entity_schema_positions(entities) do
     positions =
       for entity <- entities,
@@ -192,8 +141,8 @@ defmodule Ash.SparkFile.Behaviors do
   def builtins_module({:extension, _module, builtins}), do: builtins
   def builtins_module(kind), do: @kinds[kind] |> elem(1)
 
-  def active_kind({:extension, module, _builtins} = kind, registry) do
-    if Map.has_key?(registry, module), do: kind
+  def active_kind({:extension, module, builtins} = kind, registry) do
+    if builtins || Map.has_key?(registry, module), do: kind
   end
 
   def active_kind(kind, _registry), do: kind
