@@ -66,7 +66,7 @@ defmodule Ash.SparkFile.Parser do
       | (?&single_quote)
     )
     (?<static_sigil>
-      ~[irwWsScCDTNU](?: "{3} [ \t]* (?:\r\n|\n) [\s\S]*? (?m:^[ \t]*"{3})
+      ~[irRwWsScCDTNU](?: "{3} [ \t]* (?:\r\n|\n) [\s\S]*? (?m:^[ \t]*"{3})
           | '{3} [ \t]* (?:\r\n|\n) [\s\S]*? (?m:^[ \t]*'{3})
           | / (?: \\[\s\S] | [^/\\] )*+ /
           | " (?! "{2}) (?: \\[\s\S] | [^"\\] )*+ "
@@ -105,7 +105,7 @@ defmodule Ash.SparkFile.Parser do
     | ~i" (?&quoted_chars) \\? (?=\r|\n|\z)
     | (?&character)
     | ~[DTNU]\[[^\]\r\n]*
-    | ~[irwWsScCDTNU](?:"{3}|'{3}|[\/"'|(\[{<])
+    | ~[irRwWsScCDTNU](?:"{3}|'{3}|[\/"'|(\[{<])
     | \#[^\r\n]*
     | [ \t]+
     | #{@initial}(?:#{@continue}|\.(?!\.))*(?:[?!](?!=))?

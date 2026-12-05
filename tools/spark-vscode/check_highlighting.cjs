@@ -360,7 +360,7 @@ resource App.Next do end`;
     ["/", "/"], ['"', '"'], ["'", "'"], ["|", "|"], ["(", ")"],
     ["[", "]"], ["{", "}"], ["<", ">"], ['"""', '"""'], ["\x27\x27\x27", "\x27\x27\x27"],
   ];
-  for (const sigil of ["~i", "~r", "~s", "~S", "~c", "~C", "~w", "~W", "~D", "~T", "~N", "~U"]) {
+  for (const sigil of ["~i", "~r", "~R", "~s", "~S", "~c", "~C", "~w", "~W", "~D", "~T", "~N", "~U"]) {
     for (const [open, close] of sigilDelimiters) {
       const inside = `description ${sigil}${open}\n    do`;
       const closed = inside + `\n    end\n    ${close}`;
@@ -752,6 +752,10 @@ resource App.Next do end`;
   expect(literals, "^#}", "string.regexp", "meta.expression");
   expect(literals, String.raw`\p`, "constant.character.escape", "string.regexp");
   expect("validate match(:path, ~r/root/i) # note", "/i", "string.regexp", "meta.call");
+  expect("validate match(:path, ~R/^#{tag}$/i) # note", "^#{tag}$", "string.regexp", "meta.call");
+  expect("validate match(:path, ~R/^#{tag}$/i) # note", "# note", "comment.line.number-sign");
+  expect('validate match(:path, Regex.compile!("draft", [:caseless]))',
+    "Regex.compile!", "support.function.type", "meta.call");
   expect("validate match(:path, ~r/root/i) # note", "# note", "comment.line.number-sign");
   const alternateRegexes = [
     '~r"^/path/#tag$"i', "~r'^/path/#tag$'i", "~r|^/path/#tag$|i",

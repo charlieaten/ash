@@ -23,7 +23,15 @@ defmodule Ash.SparkFile.Literal do
   @constructors Map.keys(@formats) ++
                   Map.keys(@timer_constructors) ++
                   @duration_constructors ++
-                  ["decimal", "Decimal.new", "ci_string", "regex", "bytes", "range"]
+                  [
+                    "decimal",
+                    "Decimal.new",
+                    "ci_string",
+                    "regex",
+                    "Regex.compile!",
+                    "bytes",
+                    "range"
+                  ]
 
   @temporal_sigils %{?D => "date", ?T => "time", ?N => "naive_datetime", ?U => "utc_datetime"}
 
@@ -56,6 +64,7 @@ defmodule Ash.SparkFile.Literal do
   @sigil_names Map.merge(@temporal_sigils, %{
                  ?i => "case-insensitive string",
                  ?r => "regex",
+                 ?R => "regex",
                  ?w => "word list",
                  ?W => "word list",
                  ?s => "string",
@@ -157,7 +166,7 @@ defmodule Ash.SparkFile.Literal do
     end
 
     # Read Elixir's delimiter escapes and heredoc indentation without evaluating any code.
-    case Code.string_to_quoted(token) do
+    case Code.string_to_quoted(token, emit_warnings: kind != ?R) do
       {:ok, {_sigil, metadata, [{:<<>>, _, [text]}, modifiers]}} when is_binary(text) ->
         static_sigil_value!(kind, metadata[:delimiter], text, modifiers, file, location)
 
@@ -198,8 +207,12 @@ defmodule Ash.SparkFile.Literal do
   defp static_sigil_value!(?i, _delimiter, text, modifiers, _file, _location),
     do: {:literal, Ash.CiString.sigil_i(text, modifiers)}
 
-  defp static_sigil_value!(?r, delimiter, pattern, flags, file, location) do
-    source = Macro.unescape_string(pattern, &(&1 == :newline))
+  defp static_sigil_value!(kind, delimiter, pattern, flags, file, location)
+       when kind in [?r, ?R] do
+    {source, delimiter} =
+      if kind == ?R,
+        do: {pattern, :raw},
+        else: {Macro.unescape_string(pattern, &(&1 == :newline)), delimiter}
 
     case Regex.compile(source, List.to_string(flags)) do
       {:ok, _regex} -> {:regex_sigil, delimiter, pattern, flags}
@@ -279,6 +292,9 @@ defmodule Ash.SparkFile.Literal do
 
   def emit_integer_range!([{:literal, first}, {:literal, last}, {:literal, step}], _node),
     do: Macro.escape(Range.new(first, last, step))
+
+  def emit_regex_sigil({:regex_sigil, :raw, pattern, flags}),
+    do: regex_ast(pattern, List.to_string(flags))
 
   def emit_regex_sigil({:regex_sigil, delimiter, pattern, flags}) do
     {:sigil_r, [delimiter: delimiter], [{:<<>>, [], [pattern]}, flags]}
@@ -404,12 +420,24 @@ defmodule Ash.SparkFile.Literal do
     error in ArgumentError -> {:error, Exception.message(error)}
   end
 
-  defp parse_literal("regex", [{:literal, pattern}]) when is_binary(pattern),
-    do: compile_regex(pattern, "")
+  defp parse_literal(name, [{:literal, pattern}])
+       when name in ["regex", "Regex.compile!"] and is_binary(pattern),
+       do: compile_regex(pattern, "")
 
-  defp parse_literal("regex", [{:literal, pattern}, {:literal, flags}])
-       when is_binary(pattern) and is_binary(flags),
+  defp parse_literal(name, [{:literal, pattern}, {:literal, flags}])
+       when name in ["regex", "Regex.compile!"] and is_binary(pattern) and is_binary(flags),
        do: compile_regex(pattern, flags)
+
+  defp parse_literal("Regex.compile!", [{:literal, pattern}, {:list, entries}])
+       when is_binary(pattern),
+       do: compile_regex_options(pattern, entries)
+
+  defp parse_literal("Regex.compile!", [{:literal, pattern} | [{:option, _, _} | _] = entries])
+       when is_binary(pattern),
+       do: compile_regex_options(pattern, entries)
+
+  defp parse_literal("Regex.compile!", _),
+    do: {:error, "expected a static pattern and optional flags or a static options list"}
 
   defp parse_literal("regex", _), do: {:error, "expected a pattern and optional flags as strings"}
   defp parse_literal(_name, _), do: {:error, "expected one literal value"}
@@ -503,10 +531,50 @@ defmodule Ash.SparkFile.Literal do
     apply(module, function, [value])
   end
 
-  defp compile_regex(pattern, flags) do
-    case Regex.compile(pattern, flags) do
-      {:ok, _} -> {:runtime_ast, {{:., [], [Regex, :compile!]}, [], [pattern, flags]}}
-      {:error, error} -> {:error, inspect(error)}
+  defp compile_regex_options(pattern, entries) do
+    case regex_options(entries) do
+      {:ok, options} -> compile_regex(pattern, options)
+      :error -> {:error, "expected a static list of regex options"}
     end
   end
+
+  defp regex_options(entries) do
+    result =
+      Enum.reduce_while(entries, [], fn entry, options ->
+        case regex_option(entry) do
+          {:ok, option} -> {:cont, [option | options]}
+          :error -> {:halt, :error}
+        end
+      end)
+
+    if is_list(result), do: {:ok, Enum.reverse(result)}, else: :error
+  end
+
+  defp regex_option({:literal, value}), do: {:ok, value}
+  defp regex_option({:symbol, name}), do: {:ok, String.to_atom(name)}
+  defp regex_option({:list, entries}), do: regex_options(entries)
+
+  defp regex_option({:tuple, entries}) do
+    with {:ok, elements} <- regex_options(entries), do: {:ok, List.to_tuple(elements)}
+  end
+
+  defp regex_option({:option, {kind, name}, value}) when kind in [:symbol, :string],
+    do: regex_option({:option, name, value})
+
+  defp regex_option({:option, name, value}) do
+    with {:ok, value} <- regex_option(value), do: {:ok, {String.to_atom(name), value}}
+  end
+
+  defp regex_option(_), do: :error
+
+  defp compile_regex(pattern, options) do
+    case Regex.compile(pattern, options) do
+      {:ok, _} -> {:runtime_ast, regex_ast(pattern, options)}
+      {:error, error} -> {:error, inspect(error)}
+    end
+  rescue
+    error in ArgumentError -> {:error, Exception.message(error)}
+  end
+
+  defp regex_ast(pattern, options), do: {{:., [], [Regex, :compile!]}, [], [pattern, options]}
 end

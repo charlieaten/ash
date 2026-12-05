@@ -813,7 +813,7 @@
     },
     "typed-call": {
       "name": "meta.call.ash-spark",
-      "begin": "((?<![:\\w]):timer\\.(?:seconds|minutes|hours|hms)|\\b(?:date|time|naive_datetime|utc_datetime|decimal|Decimal\\.new|ci_string|duration|Duration\\.new!|regex|struct|bytes|range))([ \\t]*)(\\()",
+      "begin": "((?<![:\\w]):timer\\.(?:seconds|minutes|hours|hms)|\\b(?:date|time|naive_datetime|utc_datetime|decimal|Decimal\\.new|ci_string|duration|Duration\\.new!|regex|Regex\\.compile!|struct|bytes|range))([ \\t]*)(\\()",
       "end": "\\)",
       "beginCaptures": {
         "1": {
@@ -1460,7 +1460,7 @@
     "regex": {
       "patterns": [
         {
-          "begin": "~r\"\"\"[ \\t]*$",
+          "begin": "~[rR]\"\"\"[ \\t]*$",
           "end": "^[ \\t]*\"\"\"[A-Za-z0-9]*",
           "name": "string.regexp.ash-spark",
           "patterns": [
@@ -1470,7 +1470,7 @@
           ]
         },
         {
-          "begin": "~r'''[ \\t]*$",
+          "begin": "~[rR]'''[ \\t]*$",
           "end": "^[ \\t]*'''[A-Za-z0-9]*",
           "name": "string.regexp.ash-spark",
           "patterns": [
@@ -1480,7 +1480,7 @@
           ]
         },
         {
-          "begin": "~r/",
+          "begin": "~[rR]/",
           "end": "/[A-Za-z0-9]*",
           "name": "string.regexp.ash-spark",
           "patterns": [
@@ -1490,7 +1490,7 @@
           ]
         },
         {
-          "begin": "~r\"",
+          "begin": "~[rR]\"",
           "end": "\"[A-Za-z0-9]*",
           "name": "string.regexp.ash-spark",
           "patterns": [
@@ -1500,7 +1500,7 @@
           ]
         },
         {
-          "begin": "~r'",
+          "begin": "~[rR]'",
           "end": "'[A-Za-z0-9]*",
           "name": "string.regexp.ash-spark",
           "patterns": [
@@ -1510,7 +1510,7 @@
           ]
         },
         {
-          "begin": "~r\\|",
+          "begin": "~[rR]\\|",
           "end": "\\|[A-Za-z0-9]*",
           "name": "string.regexp.ash-spark",
           "patterns": [
@@ -1520,7 +1520,7 @@
           ]
         },
         {
-          "begin": "~r\\(",
+          "begin": "~[rR]\\(",
           "end": "\\)[A-Za-z0-9]*",
           "name": "string.regexp.ash-spark",
           "patterns": [
@@ -1530,7 +1530,7 @@
           ]
         },
         {
-          "begin": "~r\\[",
+          "begin": "~[rR]\\[",
           "end": "\\][A-Za-z0-9]*",
           "name": "string.regexp.ash-spark",
           "patterns": [
@@ -1540,7 +1540,7 @@
           ]
         },
         {
-          "begin": "~r\\{",
+          "begin": "~[rR]\\{",
           "end": "\\}[A-Za-z0-9]*",
           "name": "string.regexp.ash-spark",
           "patterns": [
@@ -1550,7 +1550,7 @@
           ]
         },
         {
-          "begin": "~r<",
+          "begin": "~[rR]<",
           "end": ">[A-Za-z0-9]*",
           "name": "string.regexp.ash-spark",
           "patterns": [

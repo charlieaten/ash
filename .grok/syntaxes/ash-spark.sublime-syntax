@@ -78,7 +78,7 @@ contexts:
     - match: '(?:^|(?<=\bdo\s)|(?<=;))[ \t]*({{identifier}})(?=[ \t(])'
       captures:
         1: entity.name.function.ash-spark
-    - match: '\b(?:Decimal\.new|Duration\.new!|bytes|ci_string|date|decimal|duration|naive_datetime|range|regex|struct|time|utc_datetime)(?=[ \t]*\()'
+    - match: '\b(?:Decimal\.new|Duration\.new!|bytes|ci_string|date|decimal|duration|naive_datetime|range|regex|Regex\.compile!|struct|time|utc_datetime)(?=[ \t]*\()'
       scope: support.function.ash-spark
     - match: '(?<![.:\w])(?:[A-Z][A-Za-z_0-9]*\.)+expr(?=[ \t(]|$)'
       scope: support.function.ash-spark
@@ -181,14 +181,14 @@ contexts:
       scope: variable.other.property.ash-spark
 
   sigils:
-    - match: '~[cCDiNrSsTUwW]("""|'''''')(?=[ \t]*$)'
+    - match: '~[cCDiNrRSsTUwW]("""|'''''')(?=[ \t]*$)'
       scope: punctuation.definition.string.begin.ash-spark
       push:
         - meta_scope: string.other.sigil.heredoc.ash-spark
         - match: '^[ \t]*\1[a-z]*'
           scope: punctuation.definition.string.end.ash-spark
           pop: true
-    - match: '~[cCDiNrSsTUwW]\['
+    - match: '~[cCDiNrRSsTUwW]\['
       scope: punctuation.definition.string.begin.ash-spark
       push:
         - meta_scope: string.other.sigil.ash-spark
@@ -196,7 +196,7 @@ contexts:
         - match: '\][a-z]*'
           scope: punctuation.definition.string.end.ash-spark
           pop: true
-    - match: '~[cCDiNrSsTUwW]\('
+    - match: '~[cCDiNrRSsTUwW]\('
       scope: punctuation.definition.string.begin.ash-spark
       push:
         - meta_scope: string.other.sigil.ash-spark
@@ -204,7 +204,7 @@ contexts:
         - match: '\)[a-z]*'
           scope: punctuation.definition.string.end.ash-spark
           pop: true
-    - match: '~[cCDiNrSsTUwW]\{'
+    - match: '~[cCDiNrRSsTUwW]\{'
       scope: punctuation.definition.string.begin.ash-spark
       push:
         - meta_scope: string.other.sigil.ash-spark
@@ -212,7 +212,7 @@ contexts:
         - match: '\}[a-z]*'
           scope: punctuation.definition.string.end.ash-spark
           pop: true
-    - match: '~[cCDiNrSsTUwW]<'
+    - match: '~[cCDiNrRSsTUwW]<'
       scope: punctuation.definition.string.begin.ash-spark
       push:
         - meta_scope: string.other.sigil.ash-spark
@@ -220,7 +220,7 @@ contexts:
         - match: '>[a-z]*'
           scope: punctuation.definition.string.end.ash-spark
           pop: true
-    - match: '~[cCDiNrSsTUwW]([/|"''`])'
+    - match: '~[cCDiNrRSsTUwW]([/|"''])'
       scope: punctuation.definition.string.begin.ash-spark
       push:
         - meta_scope: string.other.sigil.ash-spark

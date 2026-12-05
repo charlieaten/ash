@@ -259,6 +259,9 @@ defmodule Ash.SparkFile do
   Static regex sigils accept Elixir's delimiters and modifiers, for example
   `~r/^draft/i` and `~r"^/posts/[^/]+$"`. Escape the closing delimiter
   or choose a delimiter that does not appear in the pattern.
+  The raw `~R` form preserves backslashes and interpolation markers as pattern
+  text. `Regex.compile!("^draft$", [:caseless])` also accepts a static pattern
+  with either a flags string or a list of regex options.
   Write a struct literal as
   `%MyApp.Tag{name: "featured"}` or `struct(MyApp.Tag, %{name: "featured"})`.
   Underscores can separate digits in numeric literals, as in `1_000_000`.

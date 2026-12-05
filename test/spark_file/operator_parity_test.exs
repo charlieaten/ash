@@ -467,6 +467,14 @@ defmodule Ash.SparkFile.OperatorParityTest do
     assert Regex.source(regex) == "^foo"
     assert Regex.match?(regex, "FOO")
     refute Regex.match?(regex, "seafood")
+
+    regex = evaluate(emit(~S|^Regex.compile!("^draft$", [:caseless])|))
+    assert Regex.match?(regex, "DRAFT")
+    refute Regex.match?(regex, "republished draft")
+
+    regex = evaluate(emit(~S|^~R/^#{tag}$/|))
+    assert Regex.match?(regex, ~S|#{tag}|)
+    refute Regex.match?(regex, "tag")
   end
 
   test "tuple keyword options must follow every positional element" do

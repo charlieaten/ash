@@ -785,7 +785,19 @@ defmodule Ash.SparkFile.LiteralTest do
       {"~r/^first\nsecond$/", Regex.compile!("^first\nsecond$")},
       {"~r/^first\\\nsecond$/", ~r/^firstsecond$/},
       {"~r\"\"\"\n    ^first$\n    \"\"\"i", Regex.compile!("^first$\n", "i")},
-      {"~r'''\n    ^first$\n    '''x", Regex.compile!("^first$\n", "x")}
+      {"~r'''\n    ^first$\n    '''x", Regex.compile!("^first$\n", "x")},
+      {~S|~R/^#{token}$/i|, Regex.compile!(~S|^#{token}$|, "i")},
+      {~S|~R{a\}b}|, Regex.compile!("a}b")},
+      {"~R/^first\\\nsecond$/", Regex.compile!("^first\\\nsecond$")},
+      {"~R\"\"\"\n    ^raw$\n    \"\"\"m", Regex.compile!("^raw$\n", "m")},
+      {~S|Regex.compile!("^draft$")|, Regex.compile!("^draft$")},
+      {~S|Regex.compile!("^draft$", "i")|, Regex.compile!("^draft$", "i")},
+      {~S|Regex.compile!("^draft$", [:caseless, {:newline, :anycrlf}])|,
+       Regex.compile!("^draft$", [:caseless, {:newline, :anycrlf}])},
+      {~S|Regex.compile!("^draft$", [:caseless, newline: :anycrlf])|,
+       Regex.compile!("^draft$", [:caseless, newline: :anycrlf])},
+      {~S|Regex.compile!("^draft$", newline: :anycrlf)|,
+       Regex.compile!("^draft$", newline: :anycrlf)}
     ]
 
     defaults =
@@ -832,6 +844,50 @@ defmodule Ash.SparkFile.LiteralTest do
 
   def regex_probe(_, _), do: {:ok, nil}
 
+  test "static native regex constructors and raw sigils run in Ash validations" do
+    source = ~S"""
+    spark 1
+    resource SparkExamples.Literals.ValidationRegex do
+      storage embedded
+
+      attributes do
+        attribute :title, :string
+        attribute :tag, :string
+      end
+
+      actions do
+        defaults [:read]
+        create :submit do
+          accept [:title, :tag]
+          validate match(:title, Regex.compile!("^draft$", [:caseless]))
+          validate match(:tag, ~R/^#{tag}$/i)
+        end
+      end
+    end
+    """
+
+    modules =
+      [{"validation_regex.spark", source}]
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string("generated_validation_regex.ex")
+
+    on_exit(fn ->
+      Enum.each(modules, fn {module, _} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    resource = SparkExamples.Literals.ValidationRegex
+    assert {:ok, _} = Ash.create(resource, %{title: "DRAFT", tag: ~S|#{TAG}|}, action: :submit)
+
+    assert {:error, %Ash.Error.Invalid{}} =
+             Ash.create(resource, %{title: "draft", tag: "TAG"}, action: :submit)
+
+    assert {:error, %Ash.Error.Invalid{}} =
+             Ash.create(resource, %{title: "published", tag: ~S|#{tag}|}, action: :submit)
+  end
+
   test "invalid static regex literals report their source line" do
     for {literal, error} <- [
           {"~r/[a/", "invalid regex literal"},
@@ -840,7 +896,11 @@ defmodule Ash.SparkFile.LiteralTest do
           {~S(~r/abc#{value}/), "regex literals require a static pattern"},
           {"~r/abc", "unclosed regex literal"},
           {"~r<abc", "unclosed regex literal; expected '>'"},
-          {~S|~r"abc#{value}"|, "regex literals require a static pattern"}
+          {~S|~r"abc#{value}"|, "regex literals require a static pattern"},
+          {"~R/abc", "unclosed regex literal"},
+          {"~R/abc/q", "invalid regex literal"},
+          {~S|Regex.compile!("abc", opts())|, "invalid Regex.compile! literal"},
+          {~S|Regex.compile!("abc", [:not_a_regex_option])|, "invalid Regex.compile! literal"}
         ] do
       source = """
       spark 1
@@ -853,7 +913,9 @@ defmodule Ash.SparkFile.LiteralTest do
       end
       """
 
-      assert [%{file: "regex.spark", line: 6, severity: :error, message: message}] =
+      line = if String.starts_with?(literal, "Regex.compile!"), do: 5, else: 6
+
+      assert [%{file: "regex.spark", line: ^line, severity: :error, message: message}] =
                Ash.SparkFile.Diagnostics.check([{"regex.spark", source}])
 
       assert message =~ error
