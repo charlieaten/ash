@@ -147,6 +147,7 @@
         {
           "include": "#ash-expression-call"
         },
+        { "include": "#ash-expression-inline" },
         {
           "include": "#calc-call"
         },
@@ -208,6 +209,7 @@
         {
           "include": "#ash-expression-call"
         },
+        { "include": "#ash-expression-inline" },
         {
           "include": "#calc-call"
         },
@@ -932,6 +934,18 @@
         {
           "include": "#expression"
         }
+      ]
+    },
+    "ash-expression-inline": {
+      "name": "meta.call.ash-spark",
+      "contentName": "meta.expression.ash-spark",
+      "begin": "(?<![\\w.:])((?:Ash\\.Expr\\.)?expr)(?=[ \\t]+(?:-(?=[0-9])|[^ \\t\\r\\n(,;)}\\]#+*/<>!=&|-]))",
+      "end": "$|(?=[;)}\\]])",
+      "beginCaptures": {
+        "1": { "name": "support.function.ash-spark" }
+      },
+      "patterns": [
+        { "include": "#expression" }
       ]
     },
     "calc-call": {

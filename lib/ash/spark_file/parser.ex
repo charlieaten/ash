@@ -1316,8 +1316,24 @@ defmodule Ash.SparkFile.Parser do
     index = length(arguments)
 
     case {@expression_positions[name], skip_lines(rest)} do
-      {^index, [{"do", _} | rest]} -> Expression.parse_block!(rest, file, position)
-      _ -> value(tokens, file)
+      {^index, [{"do", _}, {":", _} | body]} ->
+        Expression.parse_inline!(body, file, position)
+
+      {^index, [{"do", _} | body]} ->
+        Expression.parse_block!(body, file, position)
+
+      {^index, _} ->
+        case rest do
+          [{start, _} | _]
+          when start not in [:end_line, "(", "{", ")", "]", "}", ",", ";", ":", "end"] ->
+            Expression.parse_inline!(rest, file, position)
+
+          _ ->
+            value(tokens, file)
+        end
+
+      _ ->
+        value(tokens, file)
     end
   end
 

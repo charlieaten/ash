@@ -84,6 +84,31 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            ] = Diagnostics.check([{"dates.spark", source}])
   end
 
+  test "an unfinished bare expression points to the closing token" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.BareExpression do
+      storage embedded
+      actions do
+        read :filtered do
+          filter expr do:
+        end
+      end
+    end
+    """
+
+    assert [
+             %{
+               line: 7,
+               column: 4,
+               end_column: 7,
+               severity: :error,
+               message: "expected an expression"
+             }
+           ] =
+             Diagnostics.check([{"bare_expression.spark", source}])
+  end
+
   test "an invalid bracket path reports the affected calculation" do
     source = """
     spark 1

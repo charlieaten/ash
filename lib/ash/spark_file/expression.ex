@@ -62,6 +62,20 @@ defmodule Ash.SparkFile.Expression do
     {{:call, name, arguments}, rest}
   end
 
+  def parse_inline!(tokens, file, position) do
+    case skip_lines(tokens) do
+      [{closer, _} = token | _] when closer in ["end", ")", "]", "}", ";", ","] ->
+        Parser.error!(file, token, "expected an expression")
+
+      [] ->
+        Parser.error!(file, position, "expected an expression")
+
+      tokens ->
+        {body, rest} = expression_with_boundary(tokens, file, position, 1)
+        {{:call, "expr", [body]}, rest}
+    end
+  end
+
   def parse_block!(tokens, file, position) do
     {body, rest} = expression(tokens, file, position, 1)
 
@@ -476,9 +490,14 @@ defmodule Ash.SparkFile.Expression do
   end
 
   defp expression(tokens, file, line, minimum) do
+    {left, rest} = expression_with_boundary(tokens, file, line, minimum)
+    {left, skip_lines(rest)}
+  end
+
+  defp expression_with_boundary(tokens, file, line, minimum) do
     {left, rest} = term(skip_lines(tokens), file, line)
     {left, rest} = access(left, rest, file)
-    operators(left, skip_lines(rest), file, line, minimum)
+    operators(left, rest, file, line, minimum)
   end
 
   defp access(left, tokens, file) do
@@ -496,11 +515,20 @@ defmodule Ash.SparkFile.Expression do
     end
   end
 
+  defp operators(left, [{:end_line, _} | _] = tokens, file, line, minimum) do
+    tail = skip_lines(tokens)
+
+    case operators(left, tail, file, line, minimum) do
+      {^left, ^tail} -> {left, tokens}
+      result -> result
+    end
+  end
+
   defp operators(left, [{"not", _} | rest] = tokens, file, line, minimum)
        when minimum <= @membership_precedence do
     case skip_lines(rest) do
       [{"in", _} | rest] ->
-        {right, rest} = expression(rest, file, line, @membership_precedence + 1)
+        {right, rest} = expression_with_boundary(rest, file, line, @membership_precedence + 1)
         operators({:unary, :not, {:operator, :in, left, right}}, rest, file, line, minimum)
 
       _ ->
@@ -510,12 +538,12 @@ defmodule Ash.SparkFile.Expression do
 
   defp operators(first, [{"..", _} | rest], file, line, minimum)
        when minimum <= @range_precedence do
-    {last, rest} = expression(rest, file, line, @range_precedence)
+    {last, rest} = expression_with_boundary(rest, file, line, @range_precedence)
 
     {parts, rest} =
-      case rest do
+      case skip_lines(rest) do
         [{"//", _} | rest] ->
-          {step, rest} = expression(rest, file, line, @range_precedence)
+          {step, rest} = expression_with_boundary(rest, file, line, @range_precedence)
           {[first, last, step], rest}
 
         _ ->
@@ -529,7 +557,7 @@ defmodule Ash.SparkFile.Expression do
     case @operators[operator] do
       {precedence, operator} when precedence >= minimum ->
         minimum_right = if operator == :<>, do: precedence, else: precedence + 1
-        {right, rest} = expression(rest, file, line, minimum_right)
+        {right, rest} = expression_with_boundary(rest, file, line, minimum_right)
         operators(infix(operator, left, right), rest, file, line, minimum)
 
       _ ->
@@ -718,6 +746,7 @@ defmodule Ash.SparkFile.Expression do
 
   defp term([{name, position} | rest], file, _) when name in ["expr", "Ash.Expr.expr"] do
     case skip_lines(rest) do
+      [{"do", _}, {":", _} | body] -> parse_inline!(body, file, position)
       [{"do", _} | body] -> parse_block!(body, file, position)
       _ -> {reference_value(name), rest}
     end
@@ -793,10 +822,10 @@ defmodule Ash.SparkFile.Expression do
     if Enum.any?(options, &match?({:option, ^key, _}, &1)),
       do: Parser.error!(file, token, "duplicate '#{key}:' branch for if")
 
-    {value, rest} = expression(rest, file, line, 1)
+    {value, rest} = expression_with_boundary(rest, file, line, 1)
     options = [{:option, key, value} | options]
 
-    case rest do
+    case skip_lines(rest) do
       [{",", _} | tail] ->
         case skip_lines(tail) do
           [{branch, _}, {":", _} | _] = tokens when branch in ["do", "else"] ->

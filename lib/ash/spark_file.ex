@@ -270,8 +270,9 @@ defmodule Ash.SparkFile do
   entire path, as in `metadata[^arg(:path)]`.
   Bracket access and the two words of `not in` can span lines, including
   across comments.
-  The `expr(do: expression)` and `expr do … end` forms also accept a single
-  expression body, including in nested aggregate query options such as
+  In filters and calculation declarations, the body can follow `expr`
+  directly, as in `filter expr points > 5`. The `expr do: expression`,
+  `expr(do: expression)`, and `expr do … end` forms accept a single expression body, including in nested aggregate query options such as
   `count(MyApp.Comment, query: [filter: expr do visible? end])`.
   Use a string template such as `expr(f"Score \#{points}")` to interpolate an
   Ash expression and cast its result to a string. Use `\\\#{` for a literal

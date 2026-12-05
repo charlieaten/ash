@@ -310,6 +310,10 @@ defmodule Ash.SparkFile.CompletionTest do
     assert [%{label: "name"}, %{label: "profile"}] =
              candidates.("filter expr(exists(author, ")
 
+    assert candidates.("filter expr ") == candidates.("filter expr(")
+    assert candidates.("filter Ash.Expr.expr author.") == candidates.("filter expr(author.")
+    assert candidates.("filter expr do: ") == candidates.("filter expr(")
+
     assert [] == candidates.("filter expr(ref(")
     assert [] == candidates.("filter expr(parent(")
     assert [] == candidates.("filter expr(actor.")

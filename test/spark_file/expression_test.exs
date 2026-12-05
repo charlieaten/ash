@@ -38,6 +38,15 @@ defmodule Ash.SparkFile.ExpressionTest do
                   )
                   prepare build(sort: [{Ash.Expr.calc(points, type: :integer), :desc}])
               end
+              read :bare do
+                  argument :minimum, :integer, allow_nil?: false
+                  filter expr points >= ^arg(:minimum) and
+                      points != 6
+                  prepare build(sort: [points: :desc])
+              end
+              read :bare_colon do
+                  filter Ash.Expr.expr do: points == 10
+              end
               read :with_account do
                   argument :account_id, :integer, allow_nil?: false
                   filter expr(metadata[:account]["id"] == ^arg(:account_id))
@@ -55,9 +64,7 @@ defmodule Ash.SparkFile.ExpressionTest do
               update advance do
                   accept []
                   argument increment, integer, allow_nil?: false
-                  change atomic_update(points, expr do
-                      points + ^arg("increment")
-                  end)
+                  change atomic_update(points, expr do: points + ^arg("increment"))
                   change atomic_update(points, expr(^atomic_ref(:points) * 2))
               end
               create save {
@@ -89,6 +96,8 @@ defmodule Ash.SparkFile.ExpressionTest do
               calculate(:template_label, :string, expr do
                   f"Score \#{points} (\#{band})"
               end)
+              calculate(:bare_points, :integer, Ash.Expr.expr points + 1)
+              calculate :bare_if, :integer, expr if points >= 10, do: 1, else: 2
               calculate :qualified_points, :integer, Ash.Expr.expr do
                   ^Ash.Expr.ref(:points) + 1
               end
@@ -235,6 +244,19 @@ defmodule Ash.SparkFile.ExpressionTest do
 
     scores = Ash.read!(SparkExamples.Expression.Score, action: :by_parent)
     assert Enum.map(scores, & &1.id) == [12, 13]
+  end
+
+  test "bare expression bodies in Ash filters leave following declarations intact" do
+    load_score!()
+    save!(%{id: 31, points: 3})
+    save!(%{id: 32, points: 6})
+    high = save!(%{id: 33, points: 10})
+
+    resource = SparkExamples.Expression.Score
+    query = Ash.Query.for_read(resource, :bare, %{minimum: 3})
+    assert Enum.map(Ash.read!(query), & &1.id) == [33, 31]
+    assert [%{id: 33}] = Ash.read!(resource, action: :bare_colon)
+    assert %{bare_points: 11, bare_if: 1} = Ash.load!(high, [:bare_points, :bare_if])
   end
 
   test "bracket access builds the same path as native Ash in filters and calculations" do
