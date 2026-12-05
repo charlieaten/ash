@@ -30,7 +30,26 @@ defmodule Ash.SparkFile.Expression do
     "/" => {9, :/}
   }
 
+  @template_calls %{
+    "actor" => {:actor, [1]},
+    "arg" => {:arg, [1]},
+    "atomic_ref" => {:atomic_ref, [1]},
+    "combinations" => {:combinations, [1]},
+    "context" => {:context, [1]},
+    "ref" => {:ref, [1, 2]},
+    "tenant" => {:tenant, [0]}
+  }
+
+  @ash_macros ~w(expr calc where or_where)
+
+  defp call_name("Ash.Expr." <> name)
+       when name in @ash_macros or is_map_key(@template_calls, name),
+       do: name
+
+  defp call_name(name), do: String.normalize(name, :nfc)
+
   def parse_call!(name, tokens, file, line) do
+    name = call_name(name)
     {arguments, rest} = arguments(tokens, ")", file, line)
 
     arguments =
@@ -39,7 +58,7 @@ defmodule Ash.SparkFile.Expression do
         _ -> arguments
       end
 
-    {{:call, String.normalize(name, :nfc), arguments}, rest}
+    {{:call, name, arguments}, rest}
   end
 
   def parse_block!(tokens, file, position) do
@@ -51,16 +70,6 @@ defmodule Ash.SparkFile.Expression do
       [] -> Parser.error!(file, position, "expected 'end' after expression")
     end
   end
-
-  @template_calls %{
-    "actor" => {:actor, [1]},
-    "arg" => {:arg, [1]},
-    "atomic_ref" => {:atomic_ref, [1]},
-    "combinations" => {:combinations, [1]},
-    "context" => {:context, [1]},
-    "ref" => {:ref, [1, 2]},
-    "tenant" => {:tenant, [0]}
-  }
 
   def emit(expression, node, bindings), do: emit(expression, {node, bindings})
 
@@ -559,6 +568,10 @@ defmodule Ash.SparkFile.Expression do
        when is_map_key(@template_calls, name) or name == "implementation",
        do: parse_call!(name, rest, file, position)
 
+  defp term([{"^", _}, {"Ash.Expr." <> name, position}, {"(", _} | rest], file, _)
+       when is_map_key(@template_calls, name),
+       do: parse_call!(name, rest, file, position)
+
   defp term([{"^", position} | rest], file, _) do
     {value, rest} = term(skip_lines(rest), file, position)
     {value, rest} = access(value, rest, file)
@@ -648,10 +661,10 @@ defmodule Ash.SparkFile.Expression do
     parse_call!(name, rest, file, line)
   end
 
-  defp term([{"expr", position} | rest], file, _) do
+  defp term([{name, position} | rest], file, _) when name in ["expr", "Ash.Expr.expr"] do
     case skip_lines(rest) do
       [{"do", _} | body] -> parse_block!(body, file, position)
-      _ -> {{:reference, ["expr"]}, rest}
+      _ -> {reference_value(name), rest}
     end
   end
 

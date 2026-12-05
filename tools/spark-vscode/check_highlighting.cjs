@@ -250,6 +250,13 @@ resource App.Next do end`;
   expect("belongs_to :note, __MODULE__.Note", "__MODULE__", "variable.language", "meta.module.path");
   expect("belongs_to :note, __MODULE__.Note", "Note", "support.type", "meta.module.path");
   expect("belongs_to :note, __MODULE__.\n    Note", "Note", "support.type", "meta.module.path");
+  expect("filter Ash.Expr.expr(points > 10)", "Ash.Expr.expr", "support.function", "meta.call");
+  expect("filter Ash.Expr.expr(points > 10)", "points", "variable.other.property", "meta.expression");
+  expect("filter Ash.Expr.expr do\n    enabled?\nend", "enabled?", "variable.other.property", "meta.expression");
+  expect("filter Ash.Expr.where(points >= ^Ash.Expr.arg(:minimum), true)", "Ash.Expr.where", "support.function.expression", "meta.call");
+  expect("filter Ash.Expr.where(points >= ^Ash.Expr.arg(:minimum), true)", "arg", "support.function.expression", "meta.expression");
+  expect("prepare build(sort: [{Ash.Expr.calc(points, type: :integer), :desc}])",
+    "Ash.Expr.calc", "support.function.expression", "meta.call");
   expect("expr(^__MODULE__.Note)", "Note", "support.type", "meta.module.path");
   expect('expr(%__MODULE__.Note{title: "Draft"})', "__MODULE__.Note", "support.type", "meta.struct");
 

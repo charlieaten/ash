@@ -224,7 +224,9 @@ defmodule Ash.SparkFile do
   `prepare build(sort: [(calc(author.name, type: string), :asc)])`.
 
   Ash's `where(left, right)` and `or_where(left, right)` helpers also accept
-  expressions directly in a filter declaration.
+  expressions directly in a filter declaration. The `Ash.Expr.` prefix is
+  accepted on these helpers, `expr`, `calc`, and the Ash template calls
+  supported in Spark expressions.
 
   Expressions follow Ash's operator precedence and support function pipelines
   such as `expr(title |> string_downcase())` and conditional branches such as

@@ -546,6 +546,10 @@ defmodule Ash.SparkFile.CompletionTest do
              %{label: "with-dash", insertText: "with-dash"}
            ] = suggestions.(~s|arg("|)
 
+    assert suggestions.(~s|^Ash.Expr.arg("|) == suggestions.(~s|arg("|)
+
+    assert suggestions.("^Ash.Expr.arg(") == suggestions.("^arg(")
+
     assert [%{label: "search", insertText: "search"}] = suggestions.("arg.")
 
     assert [%{label: ":search"}, %{label: ~s|:"with-dash"|}] =

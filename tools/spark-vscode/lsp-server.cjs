@@ -130,7 +130,7 @@ async function complete(id, params) {
   }
 
   const precedingLines = lines.slice(0, line * 2).join("");
-  const quotedName = /(?:^|[^\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}.])(?:implementation|arg)[ \t]*\(\s*:?"((?:\\[^\r\n]|[^"\\\r\n])*)$/u.exec(precedingLines + before);
+  const quotedName = /(?:^|[^\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}.])(?:implementation|(?:Ash\.Expr\.)?arg)[ \t]*\(\s*:?"((?:\\[^\r\n]|[^"\\\r\n])*)$/u.exec(precedingLines + before);
   const relativePath = !quotedName && /(?<![\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}.!?:])__MODULE__(?:\.[A-Z][A-Za-z_0-9]*)*\.[A-Za-z_0-9]*$/u.exec(before);
   const partial = quotedName?.[1] ?? relativePath?.[0] ??
     /(?<![\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}.!?])(?:[A-Z][A-Za-z_0-9]*\.)+[A-Za-z_0-9]*$|(?<![\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}?!"]):[\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}?!]*$|[\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}?!]*$/u.exec(before)[0];

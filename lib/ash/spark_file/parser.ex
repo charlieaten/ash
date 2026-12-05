@@ -1305,7 +1305,8 @@ defmodule Ash.SparkFile.Parser do
     "calculate" => 2
   }
 
-  defp declaration_value([{"expr", position} | rest] = tokens, file, name, arguments) do
+  defp declaration_value([{expr, position} | rest] = tokens, file, name, arguments)
+       when expr in ["expr", "Ash.Expr.expr"] do
     index = length(arguments)
 
     case {@expression_positions[name], skip_lines(rest)} do

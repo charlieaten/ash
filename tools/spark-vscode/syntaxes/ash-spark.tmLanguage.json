@@ -905,7 +905,7 @@
     "ash-expression-block": {
       "name": "meta.call.ash-spark",
       "contentName": "meta.expression.ash-spark",
-      "begin": "\\b(expr)(?=[ \\t]*(?:do(?![\\p{L}\\p{Nl}\\p{M}\\p{Nd}\\p{Pc}.?!:])|#|$))",
+      "begin": "(?<![\\w.])((?:Ash\\.Expr\\.)?expr)(?=[ \\t]*(?:do(?![\\p{L}\\p{Nl}\\p{M}\\p{Nd}\\p{Pc}.?!:])|#|$))",
       "end": "(?<=\\bend)|(?=(?!\\bdo(?![\\p{L}\\p{Nl}\\p{M}\\p{Nd}\\p{Pc}.?!:]))[^ \\t#\\r\\n])",
       "beginCaptures": {
         "1": { "name": "support.function.ash-spark" }
@@ -918,7 +918,7 @@
     "ash-expression-call": {
       "name": "meta.call.ash-spark",
       "contentName": "meta.expression.ash-spark",
-      "begin": "\\b(?:(expr)|(where|or_where))[ \\t]*(\\()",
+      "begin": "(?<![\\w.])(?:((?:Ash\\.Expr\\.)?expr)|((?:Ash\\.Expr\\.)?(?:where|or_where)))[ \\t]*(\\()",
       "end": "\\)",
       "beginCaptures": {
         "1": { "name": "support.function.ash-spark" },
@@ -936,7 +936,7 @@
     },
     "calc-call": {
       "name": "meta.call.ash-spark",
-      "begin": "\\b(calc)[ \\t]*(\\()",
+      "begin": "(?<![\\w.])((?:Ash\\.Expr\\.)?calc)[ \\t]*(\\()",
       "end": "\\)",
       "beginCaptures": {
         "1": { "name": "support.function.expression.ash-spark" },
@@ -1663,6 +1663,14 @@
         {
           "match": "\\b(?:true|false|nil)\\b",
           "name": "constant.language.ash-spark"
+        },
+        {
+          "match": "(?<![\\w.])(Ash\\.Expr)(\\.)(actor|arg|atomic_ref|combinations|context|ref|tenant)(?=[ \\t]*\\()",
+          "captures": {
+            "1": { "name": "support.type.ash-spark" },
+            "2": { "name": "punctuation.separator.ash-spark" },
+            "3": { "name": "support.function.expression.ash-spark" }
+          }
         },
         {
           "match": "\\b[A-Z][A-Za-z_0-9]*(?:\\.[A-Z][A-Za-z_0-9]*)*\\b",

@@ -29,6 +29,14 @@ defmodule Ash.SparkFile.ExpressionTest do
                   end
                   prepare build(sort: [(calc(parent_score.points, type: integer), :desc)])
               }
+              read :qualified do
+                  argument :minimum, :integer, allow_nil?: false
+                  filter Ash.Expr.where(
+                      points >= ^Ash.Expr.arg("minimum"),
+                      Ash.Expr.or_where(points == 3, points >= 10)
+                  )
+                  prepare build(sort: [{Ash.Expr.calc(points, type: :integer), :desc}])
+              end
               update advance do
                   accept []
                   argument increment, integer, allow_nil?: false
@@ -66,6 +74,12 @@ defmodule Ash.SparkFile.ExpressionTest do
               calculate(:template_label, :string, expr do
                   f"Score \#{points} (\#{band})"
               end)
+              calculate :qualified_points, :integer, Ash.Expr.expr do
+                  ^Ash.Expr.ref(:points) + 1
+              end
+              calculate :qualified_nested, :integer, Ash.Expr.expr(
+                  Ash.Expr.expr(do: points + 2)
+              )
               calculate adjusted, integer, expr(fragment(implementation("scores:increment"), points))
               calculate boosted, integer, expr(fragment(implementation("scores:boost"), points))
               calculate threshold, integer, expr(lazy(implementation(:"scores:threshold")))
@@ -205,6 +219,20 @@ defmodule Ash.SparkFile.ExpressionTest do
 
     scores = Ash.read!(SparkExamples.Expression.Score, action: :by_parent)
     assert Enum.map(scores, & &1.id) == [12, 13]
+  end
+
+  test "qualified Ash.Expr helpers run through filters, sort calculations, and expressions" do
+    load_score!()
+    save!(%{id: 21, points: 3})
+    save!(%{id: 22, points: 4})
+    high = save!(%{id: 23, points: 10})
+
+    resource = SparkExamples.Expression.Score
+    query = Ash.Query.for_read(resource, :qualified, %{minimum: 3})
+    assert Enum.map(Ash.read!(query), & &1.id) == [23, 21]
+
+    assert %{qualified_points: 11, qualified_nested: 12} =
+             Ash.load!(high, [:qualified_points, :qualified_nested])
   end
 
   test "malformed branches report the Spark file" do
