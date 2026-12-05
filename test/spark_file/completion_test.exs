@@ -2180,6 +2180,52 @@ defmodule Ash.SparkFile.CompletionTest do
     assert "max_length" in labels(array <> "items: [")
   end
 
+  defmodule CustomArrayType do
+    use Ash.Type.NewType, subtype_of: :string
+
+    @impl Ash.Type
+    def array_constraints, do: Keyword.put(super(), :base_only?, type: :boolean)
+  end
+
+  test "completion resolves source types below the cursor and across uncompiled files" do
+    prefix = "spark 1\nresource Example.Post do\n  attributes do\n    "
+    types = "spark 1\nnew_type Example.Base subtype_of: #{inspect(CustomArrayType)}\n"
+    declaration = "new_type Example.Caption subtype_of: Example.Base\n"
+    sources = fn -> [types] end
+
+    scalar = prefix <> "attribute :caption, Example.Caption, constraints: ["
+    document = scalar <> "\n  end\nend\n" <> declaration
+    items = Completion.items(scalar, [], %{}, sources, document)
+    assert "max_length" in Enum.map(items, & &1.label)
+
+    array = prefix <> "attribute :captions, {:array, Example.Caption}, constraints: ["
+    document = array <> "\n  end\nend\n" <> declaration
+    titles = Completion.items(array, [], %{}, sources, document) |> Enum.map(& &1.label)
+    assert "items" in titles
+    refute "base_only?" in titles
+    assert Keyword.has_key?(CustomArrayType.array_constraints(), :base_only?)
+
+    items_prefix = array <> "items: ["
+    document = items_prefix <> "\n  end\nend\n" <> declaration
+
+    assert "trim?" in Enum.map(
+             Completion.items(items_prefix, [], %{}, sources, document),
+             & &1.label
+           )
+  end
+
+  test "completion tolerates circular source type references" do
+    prefix = """
+    spark 1
+    new_type Example.First subtype_of: Example.Second
+    new_type Example.Second subtype_of: Example.First
+    resource Example.Post do
+      attributes do
+    """
+
+    assert Completion.items(prefix <> "    attribute :value, Example.First, constraints: [") == []
+  end
+
   test "completes constraints for named and positional Ash types" do
     named = "spark 1\nnew_type Example.Title"
     attributes = "spark 1\nresource Example.Post do\n  attributes do\n    "

@@ -5,7 +5,7 @@
 defmodule Ash.SparkFile.Types do
   @moduledoc false
 
-  alias Ash.SparkFile.Aliases
+  alias Ash.SparkFile.{Aliases, Parser}
 
   def module({:tuple, [array, type]}) when array in ["array", {:symbol, "array"}] do
     if module = module(type), do: {:array, module}
@@ -28,6 +28,57 @@ defmodule Ash.SparkFile.Types do
   end
 
   def module(_value), do: nil
+
+  def catalog(declarations) do
+    for %{name: kind, arguments: [name | _]} = node <- declarations,
+        kind in ["enum", "new_type", "typed_struct"],
+        Parser.module_name?(name),
+        into: %{} do
+      type =
+        case kind do
+          "new_type" -> {:new_type, declaration_type(node, :new_type)}
+          "typed_struct" -> {:new_type, :struct}
+          "enum" -> {:source_enum}
+        end
+
+      {canonical_name(name), type}
+    end
+  end
+
+  def resolve(reference, catalog), do: resolve(reference, catalog, MapSet.new())
+
+  defp resolve({:tuple, [array, item]}, catalog, seen)
+       when array in ["array", {:symbol, "array"}],
+       do: resolve({:array, item}, catalog, seen)
+
+  defp resolve({:array, item}, catalog, seen) do
+    if item = resolve(item, catalog, seen), do: {:array, item}
+  end
+
+  defp resolve({:symbol, name}, catalog, seen), do: resolve(name, catalog, seen)
+
+  defp resolve(reference, catalog, seen) do
+    name = canonical_name(reference)
+
+    if MapSet.member?(seen, name) do
+      nil
+    else
+      case Map.fetch(catalog, name) do
+        {:ok, {:new_type, subtype}} ->
+          {:new_type, resolve(subtype, catalog, MapSet.put(seen, name))}
+
+        {:ok, {:source_enum}} ->
+          {:source_enum}
+
+        :error ->
+          module(reference)
+      end
+    end
+  end
+
+  defp canonical_name(name) when is_atom(name), do: name |> Atom.to_string() |> canonical_name()
+  defp canonical_name("Elixir." <> name), do: name
+  defp canonical_name(name), do: name
 
   def declaration_type(node, :new_type), do: declaration_option(node, "subtype_of")
 
@@ -69,13 +120,22 @@ defmodule Ash.SparkFile.Types do
       end)
   end
 
-  def constraints({:array, type}, 0), do: Ash.Type.array_constraints(type)
+  def constraints({:array, type}, 0), do: array_constraints(type)
   def constraints({:array, type}, depth), do: constraints(type, depth - 1)
+  def constraints({:new_type, subtype}, 0), do: constraints(subtype, 0)
+  def constraints({:source_enum}, 0), do: []
   def constraints(nil, _depth), do: nil
   def constraints(type, 0), do: Ash.Type.constraints(type)
   def constraints(_type, _depth), do: nil
 
-  def diagnostics(node, entities) do
+  defp array_constraints({:array, type}), do: [items: array_constraints(type)]
+
+  # Generated new types and enums get the default array schema from use Ash.Type.
+  defp array_constraints({:new_type, _}), do: Ash.Type.constraints({:array, :term})
+  defp array_constraints({:source_enum}), do: Ash.Type.constraints({:array, :term})
+  defp array_constraints(type), do: Ash.Type.array_constraints(type)
+
+  def diagnostics(node, entities, catalog) do
     locations =
       node.constraint_locations ++
         Enum.flat_map(node.children || [], fn
@@ -86,7 +146,7 @@ defmodule Ash.SparkFile.Types do
     if locations == [] do
       []
     else
-      types = Enum.map(entities, &module(declaration_type(node, &1)))
+      types = Enum.map(entities, &resolve(declaration_type(node, &1), catalog))
 
       for {key, depth, line, column, end_column} <- locations,
           types != [],

@@ -503,6 +503,49 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  defmodule CompiledConstraintType do
+    use Ash.Type.NewType, subtype_of: :integer
+  end
+
+  test "source declarations supply constraints before compilation and override compiled types" do
+    types = """
+    spark 1
+    new_type #{inspect(CompiledConstraintType)} subtype_of: :string
+    new_type SparkDiagnostics.Title subtype_of: #{inspect(CompiledConstraintType)}
+    enum SparkDiagnostics.State values: [:draft, :published]
+    """
+
+    resource = """
+    spark 1
+    alias SparkDiagnostics.Title, as: Caption
+    resource SparkDiagnostics.SourceTypes do
+      storage embedded
+      attributes do
+        attribute :title, Caption, constraints: [min_length: 2, min: 3]
+        attribute :titles, {:array, Caption}, constraints: [items: [max_lenght: 8]]
+        attribute :state, SparkDiagnostics.State, constraints: [one_of: [:draft]]
+      end
+    end
+    """
+
+    diagnostics = Diagnostics.check([{"uses.spark", resource}, {"types.spark", types}])
+
+    assert Enum.map(diagnostics, &{&1.line, &1.message}) == [
+             {6, "Unknown constraint 'min' on the 'attribute' declaration"},
+             {7, "Unknown constraint 'max_lenght' on the 'attribute' declaration"},
+             {8, "Unknown constraint 'one_of' on the 'attribute' declaration"}
+           ]
+
+    for {diagnostic, key} <- Enum.zip(diagnostics, ["min:", "max_lenght", "one_of"]) do
+      line = Enum.at(String.split(resource, "\n"), diagnostic.line - 1)
+      {column, _} = :binary.match(line, key)
+
+      assert diagnostic.file == "uses.spark"
+      assert diagnostic.column == column
+      assert diagnostic.end_column == column + byte_size(String.trim_trailing(key, ":"))
+    end
+  end
+
   test "unknown options in comma-separated attribute options highlight each key" do
     source = """
     spark 1

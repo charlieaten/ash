@@ -134,7 +134,8 @@ defmodule Ash.SparkFile.Declarations do
     diagnostics =
       if config.check_declarations? do
         extension_diagnostics ++
-          syntax_diagnostics ++ section_diagnostics(host, extensions, sections)
+          syntax_diagnostics ++
+          section_diagnostics(host, extensions, sections, config.type_catalog)
       else
         []
       end
@@ -465,7 +466,7 @@ defmodule Ash.SparkFile.Declarations do
     }
   end
 
-  defp section_diagnostics(host, extensions, nodes) do
+  defp section_diagnostics(host, extensions, nodes, catalog) do
     sections = Enum.flat_map(extensions, & &1.sections())
 
     global_imports =
@@ -480,7 +481,7 @@ defmodule Ash.SparkFile.Declarations do
         _ -> false
       end)
 
-    top_level = top_level_diagnostics(nodes, top_level, extensions, global_imports)
+    top_level = top_level_diagnostics(nodes, top_level, extensions, global_imports, catalog)
 
     nested =
       blocks
@@ -510,7 +511,7 @@ defmodule Ash.SparkFile.Declarations do
                 end
 
               matching ->
-                entity_diagnostics(node, matching, imports, [])
+                entity_diagnostics(node, matching, imports, [], catalog)
             end
         end)
       end)
@@ -518,7 +519,7 @@ defmodule Ash.SparkFile.Declarations do
     Enum.uniq(top_level ++ nested)
   end
 
-  defp top_level_diagnostics(nodes, sections, extensions, global_imports) do
+  defp top_level_diagnostics(nodes, sections, extensions, global_imports, catalog) do
     entries =
       Enum.flat_map(sections, fn {section, path, _} ->
         imports = MapSet.union(global_imports, imported_names(section.imports))
@@ -534,17 +535,17 @@ defmodule Ash.SparkFile.Declarations do
         matches ->
           {entities, imports} = Enum.unzip(matches)
           imports = Enum.reduce(imports, global_imports, &MapSet.union/2)
-          entity_diagnostics(node, entities, imports, [])
+          entity_diagnostics(node, entities, imports, [], catalog)
       end
     end)
   end
 
-  defp entity_diagnostics(node, entities, imports, recursive) do
+  defp entity_diagnostics(node, entities, imports, recursive, catalog) do
     typed = Enum.filter(entities, &Keyword.has_key?(&1.schema, :constraints))
 
     option_diagnostics(node, entities) ++
-      Types.diagnostics(node, typed) ++
-      entity_block_diagnostics(node, entities, imports, recursive)
+      Types.diagnostics(node, typed, catalog) ++
+      entity_block_diagnostics(node, entities, imports, recursive, catalog)
   end
 
   defp option_diagnostics(node, entities) do
@@ -596,7 +597,13 @@ defmodule Ash.SparkFile.Declarations do
   defp option_key({kind, key}) when kind in [:symbol, :string], do: key
   defp option_key(key), do: key
 
-  defp entity_block_diagnostics(%Node{children: children} = node, entities, imports, recursive)
+  defp entity_block_diagnostics(
+         %Node{children: children} = node,
+         entities,
+         imports,
+         recursive,
+         catalog
+       )
        when is_list(children) do
     imports =
       Enum.reduce(entities, imports, fn entity, imports ->
@@ -616,12 +623,12 @@ defmodule Ash.SparkFile.Declarations do
           end
 
         matching ->
-          entity_diagnostics(child, matching, imports, recursive)
+          entity_diagnostics(child, matching, imports, recursive, catalog)
       end
     end)
   end
 
-  defp entity_block_diagnostics(_node, _entities, _imports, _recursive), do: []
+  defp entity_block_diagnostics(_node, _entities, _imports, _recursive, _catalog), do: []
 
   defp nested_entities(entities, recursive) do
     recursive = Enum.filter(entities, & &1.recursive_as) ++ recursive

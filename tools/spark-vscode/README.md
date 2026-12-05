@@ -63,6 +63,8 @@ DSL errors together, including unknown sections, ambiguous extensions, and
 invalid declaration syntax. Unknown declarations and inline options are
 underlined at their source. When the Ash type is known, unknown constraint keys
 are also underlined, including keys nested under array `items`.
+Constraint checks and suggestions also follow `new_type` declarations through
+other Spark files before the generated Elixir modules are compiled.
 Once these checks pass, Ash compiler errors and
 warnings point to the affected Spark entry when the compiler provides a
 location, or to the originating declaration otherwise.

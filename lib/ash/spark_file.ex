@@ -701,11 +701,14 @@ defmodule Ash.SparkFile do
   end
 
   defp compile_modules!(declarations, opts) do
+    check_declarations? = Keyword.get(opts, :check_declarations?, false)
+
     config = %{
       sections: Keyword.get(opts, :sections, %{}),
       extensions: Keyword.get(opts, :extensions, []),
       bindings: Keyword.get(opts, :bindings, %{}),
-      check_declarations?: Keyword.get(opts, :check_declarations?, false),
+      check_declarations?: check_declarations?,
+      type_catalog: if(check_declarations?, do: Types.catalog(declarations), else: %{}),
       fragments: %{}
     }
 
@@ -1375,8 +1378,12 @@ defmodule Ash.SparkFile do
     if config.check_declarations? && node.name == "new_type" do
       {name, meta, arguments} = declaration
 
-      {name, Keyword.put(meta, :spark_diagnostics, Types.diagnostics(node, [:new_type])),
-       arguments}
+      {name,
+       Keyword.put(
+         meta,
+         :spark_diagnostics,
+         Types.diagnostics(node, [:new_type], config.type_catalog)
+       ), arguments}
     else
       declaration
     end

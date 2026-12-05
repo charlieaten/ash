@@ -149,7 +149,7 @@ defmodule Ash.SparkFile.Completion do
             declaration_container(scope, root, path, extensions, bindings, sources, document)
 
         container
-        |> scoped_items(root, path, mode)
+        |> scoped_items(root, path, mode, fn -> sources.() ++ [document || prefix] end)
         |> Enum.concat(root_options(scope, path, mode))
         |> expand_project_names(prefix, root, sources, compiled_names)
         |> Enum.uniq_by(& &1.label)
@@ -369,13 +369,15 @@ defmodule Ash.SparkFile.Completion do
     end
   end
 
-  defp scoped_items(container, root, path, {:type_constraints, {kind, depth, selector}}) do
+  defp scoped_items(container, root, path, {:type_constraints, {kind, depth, selector}}, sources) do
     path = if match?(%{name: "constraints"}, List.last(path)), do: Enum.drop(path, -1), else: path
+
+    catalog = sources.() |> Parser.project_declarations() |> Types.catalog()
 
     container
     |> declaration_types(root, path)
     |> Enum.flat_map(fn reference ->
-      schema = reference |> Types.module() |> Types.constraints(depth) || []
+      schema = reference |> Types.resolve(catalog) |> Types.constraints(depth) || []
 
       case kind do
         :keys ->
@@ -388,7 +390,7 @@ defmodule Ash.SparkFile.Completion do
     end)
   end
 
-  defp scoped_items(container, _root, path, mode), do: path_items(container, path, mode)
+  defp scoped_items(container, _root, path, mode, _sources), do: path_items(container, path, mode)
 
   defp declaration_types(_container, %{name: "new_type"} = root, []),
     do: [Types.declaration_type(root, :new_type)]

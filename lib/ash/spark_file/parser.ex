@@ -1313,7 +1313,7 @@ defmodule Ash.SparkFile.Parser do
       |> root_starts()
       |> Enum.reduce({nil, []}, fn [{kind, {line, _}} | _] = tail, {next_line, nodes} ->
         nodes =
-          if kind in ["resource", "domain", "fragment"] do
+          if kind in ["resource", "domain", "fragment", "new_type", "enum", "typed_struct"] do
             declaration =
               if next_line do
                 Enum.take_while(tail, fn {_, {token_line, _}} -> token_line < next_line end)
