@@ -562,6 +562,8 @@ resource App.Next do end`;
     "variable.parameter.option", "meta.block");
   expect("attribute amount, decimal, default:decimal(\"10.10\")", "decimal", "support.function.type");
   expect('expr(balance + ^Decimal.new("0.0816"))', "Decimal.new", "support.function.type");
+  expect('expr(balance + ^Elixir.Decimal.from_float(0.0816))',
+    "Elixir.Decimal.from_float", "support.function.type");
   expect('expr(balance + ^Elixir.Decimal.new("0.0816"))',
     "Elixir.Decimal.new", "support.function.type");
   expect('load [author: Elixir.Ash.Query.filter(Author, active?)]',

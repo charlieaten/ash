@@ -476,6 +476,8 @@ defmodule Ash.SparkFile.OperatorParityTest do
           ~s|^Decimal.new("0.0816")|,
           "^Decimal.new(-1, 816, -4)",
           "^Decimal.new(-12)",
+          "^Decimal.from_float(-0.0816)",
+          "^Decimal.new(Decimal.from_float(1.25))",
           "^Date.new!(2026, 12, 4, Calendar.ISO)",
           ~s|^Date.from_iso8601!("2026-12-04")|,
           "^Time.new!(8, 30, 0, {123_000, 3}, Calendar.ISO)",
@@ -542,11 +544,30 @@ defmodule Ash.SparkFile.OperatorParityTest do
     end
   end
 
+  if Code.ensure_loaded?(Decimal) and function_exported?(Decimal, :parse, 2) do
+    test "native decimal keyword limits use Decimal's parsing behavior" do
+      for source <- [
+            ~s|^Decimal.new("1.300", max_digits: 4)|,
+            ~s|^Decimal.new("1.300", ["max_digits": 4, max_exponent: :infinity])|
+          ] do
+        assert evaluate(emit(source)) ==
+                 evaluate(Code.string_to_quoted!(source, emit_warnings: false))
+      end
+
+      assert_raise CompileError, ~r/within the specified limits/, fn ->
+        emit(~s|^Decimal.new("1.300", max_digits: 2)|)
+      end
+    end
+  end
+
   test "native Ash value constructors report invalid static arguments" do
     for {source, message} <- [
           {~s|Ash.CiString.new("draft", :mixed)|, "expected :lower, :upper, or nil casing"},
           {"Ash.CiString.new(choose_label())", "expected a static string"},
-          {"Ash.Range.empty(:integer)", "expected no arguments"}
+          {"Ash.Range.empty(:integer)", "expected no arguments"},
+          {"Decimal.from_float(1)", "expected one static float"},
+          {"Decimal.from_float(read_value())", "expected one static float"},
+          {~s|Decimal.new("1.5", max_digts: 4)|, "expected max_digits or max_exponent"}
         ] do
       assert Exception.message(assert_raise(CompileError, fn -> emit(source) end)) =~ message
     end

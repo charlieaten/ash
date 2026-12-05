@@ -40,6 +40,7 @@ defmodule Ash.SparkFile.Literal do
                   [
                     "decimal",
                     "Decimal.new",
+                    "Decimal.from_float",
                     "ci_string",
                     "Ash.CiString.new",
                     "Ash.Range.empty",
@@ -444,7 +445,23 @@ defmodule Ash.SparkFile.Literal do
     end
   end
 
+  defp parse_literal("Decimal.new", [{:literal, text}, {:list, limits}]) when is_binary(text),
+    do: parse_decimal_with_limits(text, limits)
+
+  defp parse_literal("Decimal.new", [{:literal, text} | [{:option, _, _} | _] = limits])
+       when is_binary(text),
+       do: parse_decimal_with_limits(text, limits)
+
+  defp parse_literal("Decimal.new", [{:call, name, arguments}])
+       when name in ["Decimal.new", "Decimal.from_float", "decimal"],
+       do: parse_literal(name, arguments)
+
   defp parse_literal("Decimal.new", arguments), do: parse_literal("decimal", arguments)
+
+  defp parse_literal("Decimal.from_float", [{:literal, value}]) when is_float(value),
+    do: {:ok, Decimal.from_float(value)}
+
+  defp parse_literal("Decimal.from_float", _), do: {:error, "expected one static float"}
 
   defp parse_literal("bytes", arguments) do
     if Enum.all?(
@@ -531,6 +548,41 @@ defmodule Ash.SparkFile.Literal do
 
   defp parse_literal("regex", _), do: {:error, "expected a pattern and optional flags as strings"}
   defp parse_literal(_name, _), do: {:error, "expected one literal value"}
+
+  @decimal_limits %{"max_digits" => :max_digits, "max_exponent" => :max_exponent}
+
+  defp parse_decimal_with_limits(text, []) do
+    parse_literal("decimal", [{:literal, text}])
+  end
+
+  defp parse_decimal_with_limits(text, limits) do
+    options =
+      for {:option, name, value} <- limits,
+          key = decimal_limit_key(name),
+          limit = decimal_limit(value),
+          do: {key, limit}
+
+    cond do
+      length(options) != length(limits) ->
+        {:error, "expected max_digits or max_exponent with a non-negative integer or :infinity"}
+
+      not (Code.ensure_loaded?(Decimal) and function_exported?(Decimal, :parse, 2)) ->
+        {:error, "this version of Decimal does not support parse limits"}
+
+      true ->
+        case apply(Decimal, :parse, [text, options]) do
+          {decimal, ""} -> {:ok, decimal}
+          _ -> {:error, "expected a decimal number in a string within the specified limits"}
+        end
+    end
+  end
+
+  defp decimal_limit_key({kind, name}) when kind in [:symbol, :string], do: @decimal_limits[name]
+  defp decimal_limit_key(name), do: @decimal_limits[name]
+
+  defp decimal_limit({:literal, value}) when is_integer(value) and value >= 0, do: value
+  defp decimal_limit({:symbol, "infinity"}), do: :infinity
+  defp decimal_limit(_), do: nil
 
   defp temporal_values([]), do: {:ok, []}
 

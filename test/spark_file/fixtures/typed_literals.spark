@@ -14,6 +14,7 @@ resource SparkExamples.Literals.Entry
 do
     domain SparkExamples.Literals
     storage ets
+    @adjustment 0.20
     attributes
     do
         id uuid primary_key
@@ -34,7 +35,7 @@ do
         attribute balance,
             decimal, # Keep the decimal type on its own line.
             constraints: [
-                min: decimal("-0.99")
+                min: Decimal.from_float(-0.99)
             ],
             default: Decimal.new("10.10")
         attribute title, ci_string, default: ~i|Føø|u
@@ -106,7 +107,7 @@ Path C:\scratch and "quotes".
             """)
         calculate alternate_words, term, expr(~w"ready pending"a)
         calculate nested_text, string, expr(f"#{~S|keep # this} and "quotes"|}")
-        calculate total, decimal, expr(balance + ^Decimal.new("0.20"))
+        calculate total, decimal, expr(balance + ^Elixir.Decimal.from_float(@adjustment))
         calculate on_time, boolean, expr(if(expires >= ~D[2026-12-01]) # Continue below.
         do
             true

@@ -113,7 +113,7 @@ contexts:
     - match: '(?:^|(?<=\bdo\s)|(?<=;))[ \t]*({{identifier}})(?=[ \t(])'
       captures:
         1: entity.name.function.ash-spark
-    - match: '\b(?:(?:Elixir\.)?(?:Ash\.(?:CiString\.new|Range\.empty)|Decimal\.new|Duration\.new!|(?:Date|Time|NaiveDateTime)\.(?:new!|from_iso8601!)|DateTime\.(?:new!|from_naive!|from_unix!)|Regex\.compile!)|bytes|ci_string|date|decimal|duration|naive_datetime|range|regex|struct|time|utc_datetime)(?=[ \t]*\()'
+    - match: '\b(?:(?:Elixir\.)?(?:Ash\.(?:CiString\.new|Range\.empty)|Decimal\.(?:new|from_float)|Duration\.new!|(?:Date|Time|NaiveDateTime)\.(?:new!|from_iso8601!)|DateTime\.(?:new!|from_naive!|from_unix!)|Regex\.compile!)|bytes|ci_string|date|decimal|duration|naive_datetime|range|regex|struct|time|utc_datetime)(?=[ \t]*\()'
       scope: support.function.ash-spark
     - match: '(?<![.:\w])(?:[A-Z][A-Za-z_0-9]*\.)+expr(?=[ \t(]|$)'
       scope: support.function.ash-spark

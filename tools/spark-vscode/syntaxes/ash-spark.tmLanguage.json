@@ -918,7 +918,7 @@
     },
     "typed-call": {
       "name": "meta.call.ash-spark",
-      "begin": "((?<![:\\w]):timer\\.(?:seconds|minutes|hours|hms)|\\b(?:date|time|naive_datetime|utc_datetime|decimal|(?:Elixir\\.)?Decimal\\.new|ci_string|(?:Elixir\\.)?Ash\\.(?:CiString\\.new|Range\\.empty)|duration|(?:Elixir\\.)?Duration\\.new!|(?:Elixir\\.)?(?:(?:Date|Time|NaiveDateTime)\\.(?:new!|from_iso8601!)|DateTime\\.(?:new!|from_naive!|from_unix!))|regex|(?:Elixir\\.)?Regex\\.compile!|struct|bytes|range))([ \\t]*)(\\()",
+      "begin": "((?<![:\\w]):timer\\.(?:seconds|minutes|hours|hms)|\\b(?:date|time|naive_datetime|utc_datetime|decimal|(?:Elixir\\.)?Decimal\\.(?:new|from_float)|ci_string|(?:Elixir\\.)?Ash\\.(?:CiString\\.new|Range\\.empty)|duration|(?:Elixir\\.)?Duration\\.new!|(?:Elixir\\.)?(?:(?:Date|Time|NaiveDateTime)\\.(?:new!|from_iso8601!)|DateTime\\.(?:new!|from_naive!|from_unix!))|regex|(?:Elixir\\.)?Regex\\.compile!|struct|bytes|range))([ \\t]*)(\\()",
       "end": "\\)",
       "beginCaptures": {
         "1": {
