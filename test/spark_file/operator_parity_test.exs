@@ -298,6 +298,25 @@ defmodule Ash.SparkFile.OperatorParityTest do
     assert evaluate(emit(~s|%{"do": 1, "else": 2}|)) == %{"do" => 1, "else" => 2}
   end
 
+  test "conditionals accept explicit native keyword lists and branch groups" do
+    for source <- [
+          "if true, [do: 1, else: 2]",
+          "if(true, [1, 2], [3, 4])",
+          "if true, [do: [1, 2], else: [3, 4]]",
+          ~s|if(false, ["do": 1, 'else': 2])|,
+          "cond([do: (true -> 1)])",
+          "cond(do: (false -> 1; true -> 2))",
+          ~s|cond(["do": (false -> 1; true -> 2)])|,
+          "cond [do: (false -> 1; true -> 2)]",
+          "cond do: (false -> 1; true -> 2)",
+          "cond([do: (false -> 1; true -> 2),])"
+        ] do
+      assert evaluate(emit(source)) ==
+               evaluate(Code.string_to_quoted!(source, emit_warnings: false)),
+             source
+    end
+  end
+
   test "a parenthesized negation works as a membership operand" do
     source = "(not true) in [false]"
     assert evaluate(emit(source))

@@ -54,26 +54,42 @@ defmodule Ash.SparkFile.Expression do
     {arguments, rest} = arguments(tokens, ")", file, line)
 
     arguments =
-      if name in ["expr", "if"] do
-        Enum.map(arguments, fn
-          {:option, {kind, key}, value}
-          when kind in [:symbol, :string] and key in ["do", "else"] ->
-            {:option, key, value}
-
-          argument ->
-            argument
-        end)
-      else
-        arguments
-      end
-
-    arguments =
       case {name, arguments} do
-        {"expr", [{:option, "do", body}]} -> [body]
+        {"expr", [{:list, options}]} -> expr_arguments(options, arguments)
+        {"expr", _} -> expr_arguments(arguments, arguments)
+        {"if", [condition, {:list, options}]} -> [condition | if_list_arguments(options)]
+        {"if", _} -> conditional_keywords(arguments)
         _ -> arguments
       end
 
     {{:call, name, arguments}, rest}
+  end
+
+  defp expr_arguments(options, original) do
+    case conditional_keywords(options) do
+      [{:option, "do", body}] -> [body]
+      _ -> original
+    end
+  end
+
+  defp if_list_arguments(entries) do
+    options = conditional_keywords(entries)
+
+    if Enum.all?(options, &match?({:option, _, _}, &1)) &&
+         Enum.any?(options, &match?({:option, "do", _}, &1)),
+       do: options,
+       else: [{:list, entries}]
+  end
+
+  defp conditional_keywords(arguments) do
+    Enum.map(arguments, fn
+      {:option, {kind, key}, value}
+      when kind in [:symbol, :string] and key in ["do", "else"] ->
+        {:option, key, value}
+
+      argument ->
+        argument
+    end)
   end
 
   def parse_inline!(tokens, file, position) do
@@ -728,11 +744,14 @@ defmodule Ash.SparkFile.Expression do
   end
 
   defp term([{"cond", line} | rest], file, _) do
-    case skip_lines(rest) do
-      [{"do", _} | tokens] -> cond_block(skip_lines(tokens), file, line, [])
-      [{"(", _} | tokens] -> parse_call!("cond", tokens, file, line)
-      _ -> {{:reference, ["cond"]}, rest}
-    end
+    tokens = skip_lines(rest)
+
+    cond_keyword_body(tokens, file, line) ||
+      case tokens do
+        [{"do", _} | tokens] -> cond_block(skip_lines(tokens), "end", file, line, [])
+        [{"(", _} | tokens] -> parse_call!("cond", tokens, file, line)
+        _ -> {{:reference, ["cond"]}, rest}
+      end
   end
 
   defp term([{"if", {line, column} = position}, {"(", {line, open}} | tokens], file, _)
@@ -751,14 +770,11 @@ defmodule Ash.SparkFile.Expression do
         if_block([condition], rest, file, line)
 
       {condition, [{",", _} | rest]} ->
-        case if_options(skip_lines(rest), file, line, []) do
+        case if_keyword_options(skip_lines(rest), file, line) do
           {[], _rest} ->
             {{:reference, ["if"]}, tokens}
 
           {options, rest} ->
-            if !Enum.any?(options, &match?({:option, "do", _}, &1)),
-              do: Parser.error!(file, line, "expected a 'do:' branch for if")
-
             {{:call, "if", [condition | options]}, rest}
         end
 
@@ -848,6 +864,20 @@ defmodule Ash.SparkFile.Expression do
     Parser.Error -> nil
   end
 
+  defp if_keyword_options([{"[", position} | tokens], file, _line) do
+    {options, rest} = arguments(tokens, "]", file, position)
+    {if_list_arguments(options), rest}
+  end
+
+  defp if_keyword_options(tokens, file, line) do
+    {options, rest} = if_options(tokens, file, line, [])
+
+    if options != [] and !Enum.any?(options, &match?({:option, "do", _}, &1)),
+      do: Parser.error!(file, line, "expected a 'do:' branch for if")
+
+    {options, rest}
+  end
+
   defp if_options(tokens, file, line, options) do
     case Parser.block_keyword(tokens, file, ["do", "else"]) do
       {key, token, rest} ->
@@ -898,28 +928,69 @@ defmodule Ash.SparkFile.Expression do
   defp if_block(_args, _tokens, file, line),
     do: Parser.error!(file, line, "expected one condition before the if block")
 
-  defp cond_block([{"end", _} | _], file, line, []),
+  defp cond_keyword_body([{"[", {line, open}} | _], _file, {line, column})
+       when open == column + 4,
+       do: nil
+
+  defp cond_keyword_body(tokens, file, line) do
+    {tokens, closers} =
+      case tokens do
+        [{"(", _} | rest] -> {skip_lines(rest), [")"]}
+        _ -> {tokens, []}
+      end
+
+    {tokens, closers} =
+      case tokens do
+        [{"[", _} | rest] -> {skip_lines(rest), ["]" | closers]}
+        _ -> {tokens, closers}
+      end
+
+    with {"do", _, body} <- Parser.block_keyword(tokens, file, ["do"]),
+         [{"(", opening} | clauses] <- skip_lines(body) do
+      {cond, rest} = cond_block(skip_lines(clauses), ")", file, opening, [])
+      {cond, Enum.reduce(closers, rest, &close_cond_keywords(&2, &1, file, line))}
+    else
+      _ -> nil
+    end
+  end
+
+  defp close_cond_keywords(tokens, closer, file, position) do
+    tokens =
+      case skip_lines(tokens) do
+        [{",", _} | rest] -> skip_lines(rest)
+        tokens -> tokens
+      end
+
+    case tokens do
+      [{^closer, _} | rest] -> rest
+      [token | _] -> Parser.error!(file, token, "expected '#{closer}' after the cond body")
+      [] -> Parser.error!(file, position, "expected '#{closer}' after the cond body")
+    end
+  end
+
+  defp cond_block([{closer, _} | _], closer, file, line, []),
     do: Parser.error!(file, line, "expected at least one cond branch")
 
-  defp cond_block([{"end", _} | rest], _file, _line, branches),
+  defp cond_block([{closer, _} | rest], closer, _file, _line, branches),
     do: {{:call, "cond", Enum.reverse(branches)}, rest}
 
-  defp cond_block([], file, line, _branches),
-    do: Parser.error!(file, line, "expected 'end' to close cond")
+  defp cond_block([], closer, file, line, _branches),
+    do: Parser.error!(file, line, "expected '#{closer}' to close cond")
 
-  defp cond_block([{closer, _} | _], file, line, _branches) when closer in [")", "]", "}"],
-    do: Parser.error!(file, line, "expected 'end' to close cond")
+  defp cond_block([{token, _} | _], closer, file, line, _branches)
+       when token in ["end", ")", "]", "}"],
+       do: Parser.error!(file, line, "expected '#{closer}' to close cond")
 
-  defp cond_block([{";", _} | rest], file, line, branches),
-    do: cond_block(skip_lines(rest), file, line, branches)
+  defp cond_block([{";", _} | rest], closer, file, line, branches),
+    do: cond_block(skip_lines(rest), closer, file, line, branches)
 
-  defp cond_block([{_, branch_line} | _] = tokens, file, line, branches) do
+  defp cond_block([{_, branch_line} | _] = tokens, closer, file, line, branches) do
     {condition, rest} = expression(tokens, file, branch_line, 1)
 
     case rest do
       [{arrow, _} | rest] when arrow in ["->", "=>"] ->
         {result, rest} = expression(rest, file, branch_line, 1)
-        cond_block(rest, file, line, [{:entry, condition, result} | branches])
+        cond_block(rest, closer, file, line, [{:entry, condition, result} | branches])
 
       _ ->
         Parser.error!(file, branch_line, "expected '->' after the cond condition")

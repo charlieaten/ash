@@ -75,8 +75,8 @@ defmodule Ash.SparkFile.ExpressionTest do
               }
           }
           calculations {
-              calculate band, string, expr(cond # Continue the block on the next line.
-              do
+              calculate band, string, expr(cond([do: (
+                  # Continue the block on the next line.
                   ref(:points) >= 10 -> "high"
                   true ->
                       if(points not in [0, 1]) do
@@ -84,7 +84,7 @@ defmodule Ash.SparkFile.ExpressionTest do
                       else
                           "low"
                       end
-              end)
+              )]))
               calculate show_summary, boolean, expr(
                   if (points >= 10 or points == 3) and points != 10,
                       else: false,
@@ -99,7 +99,7 @@ defmodule Ash.SparkFile.ExpressionTest do
               calculate(:bare_points, :integer, Ash.Expr.expr points + 1)
               calculate :cast_points, :auto, expr(points |> type(:string))
               calculate :cast_array, {:array, :integer}, expr(type(["1", "2"], {:array, :integer}))
-              calculate :bare_if, :integer, expr "do": if points >= 10, "do": 1, 'else': 2
+              calculate :bare_if, :integer, expr "do": if points >= 10, ["do": 1, 'else': 2]
               calculate :qualified_points, :integer, Ash.Expr.expr do
                   ^Ash.Expr.ref(:points) + 1
               end

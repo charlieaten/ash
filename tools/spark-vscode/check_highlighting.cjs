@@ -963,6 +963,9 @@ resource App.Next {}`;
   const continuedCalculation = "calculations {\n calculate fixed, integer, calculation: # expression follows\n\n  expr(42)\n}";
   expect(continuedCalculation, "expr", "support.function", "meta.call");
   expect(continuedCalculation, "42", "constant.numeric", "meta.call");
+  const groupedConditional = "expr(cond([do: (false -> 1; true -> 2)]))";
+  expect(groupedConditional, "cond", "keyword.control.conditional");
+  expect(groupedConditional, "->", "keyword.operator");
   const conditional = `expr(cond do
     score >= 10 -> "high"
     true -> if(score > 1) do

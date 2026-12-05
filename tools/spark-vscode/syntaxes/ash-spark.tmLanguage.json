@@ -827,6 +827,10 @@
         },
         {
           "include": "#cond-expression"
+        },
+        {
+          "match": "(?<![A-Za-z_0-9.])cond(?=[ \\t]*(?:\\(|\\[|do:))",
+          "name": "keyword.control.conditional.ash-spark"
         }
       ]
     },

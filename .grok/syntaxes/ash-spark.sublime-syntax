@@ -34,6 +34,8 @@ contexts:
       scope: support.function.ash-spark
     - match: '(?<![:\w]):(?:{{atom}}|[*+\-/<>=]+)'
       scope: constant.other.symbol.ash-spark
+    - match: '\bcond(?=[ \t]*(?:\(|\[|do\b))'
+      scope: keyword.control.conditional.ash-spark
     - match: '\b(?:do|end){{word_end}}'
       scope: keyword.control.ash-spark
     - match: '(?<![.\w]){{identifier}}(?=[ \t]*:(?![:=]))'
@@ -55,7 +57,7 @@ contexts:
       scope: support.type.ash-spark
     - match: '(?<![\w.])-?(?:0[xX][\da-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d[\d_]*)?)'
       scope: constant.numeric.ash-spark
-    - match: '\b(?:and|or|not|in|when){{word_end}}|\|>|==|!=|=~|<=|>=|=>|<-|\+\+|--|&&|\|\||\.\.|[+*/<>^!=-]'
+    - match: '\b(?:and|or|not|in|when){{word_end}}|\|>|==|!=|=~|<=|>=|=>|->|<-|\+\+|--|&&|\|\||\.\.|[+*/<>^!=-]'
       scope: keyword.operator.ash-spark
     - match: '[,.:;(){}\[\]]'
       scope: punctuation.separator.ash-spark

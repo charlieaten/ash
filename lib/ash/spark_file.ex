@@ -79,6 +79,8 @@ defmodule Ash.SparkFile do
   `action :greet, [do: description "A greeting"]` describes a generic action.
   Other keyword options can follow a grouped `do:` body. Quoted keys such
   as `"do":` also work in inline blocks and conditional expressions.
+  Ash expressions also accept `if condition, [do: success, else: failure]`
+  and grouped clauses such as `cond([do: (ready? -> 1; true -> 0)])`.
   Existing brace-delimited blocks
   still compile, and map literals use `%{...}`. Use `:do` and `:end` to
   pass those words as symbols. Native call-style declarations such as
