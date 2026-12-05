@@ -202,8 +202,9 @@ defmodule Ash.SparkFile do
   decimal to keep its exact precision. In maps, `"external-id": value` and
   `"external-id" => value` use a string key. Use `:"external-id" => value`
   for a symbol key. A symbol can also precede the colon, as in
-  `:"external-id": value`. This form works in keyword lists such as an enum’s
-  `values` list.
+  `:"external-id": value`. Single-quoted atoms such as `:'external-id'`
+  and keyword keys such as `'external-id': value` also use symbol keys.
+  These forms work in keyword lists such as an enum’s `values` list.
 
   Share declarations through a Spark fragment. Attach the fragment under
   `use_options do fragments [MyApp.SharedFields] end` in a resource. Attached

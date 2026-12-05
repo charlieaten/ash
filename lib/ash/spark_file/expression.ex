@@ -462,6 +462,12 @@ defmodule Ash.SparkFile.Expression do
     {{:option, {:string, key}, value}, rest}
   end
 
+  defp argument([{"'" <> _ = token, key_line}, {":", _} | rest], file, line) do
+    key = Parser.symbol_key!(token, file, key_line)
+    {value, rest} = expression(rest, file, line, 1)
+    {{:option, key, value}, rest}
+  end
+
   defp argument([{":" <> _ = token, key_line}, {":", _} | rest], file, line) when token != ":" do
     key = Parser.symbol_key!(token, file, key_line)
     {value, rest} = expression(rest, file, line, 1)
@@ -691,7 +697,8 @@ defmodule Ash.SparkFile.Expression do
     tokens = skip_lines(rest)
 
     case {tokens, parse_call!("call", tokens, file, line)} do
-      {[{":\"" <> _, _} | _], {{:call, "call", [{:symbol, name} | args]}, rest}} ->
+      {[{<<":", quote, _::binary>>, _} | _], {{:call, "call", [{:symbol, name} | args]}, rest}}
+      when quote in [?", ?'] ->
         {{:call, "call", [{:quoted_call_target, name} | args]}, rest}
 
       {_, parsed} ->

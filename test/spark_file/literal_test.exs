@@ -283,6 +283,57 @@ defmodule Ash.SparkFile.LiteralTest do
     assert error.line == 5
   end
 
+  test "single-quoted symbols and keyword keys stay atoms in Ash resources" do
+    source = ~S"""
+    spark 1
+    resource SparkExamples.Literals.SingleQuotedSymbols do
+        domain SparkExamples.Literals.SingleQuoted
+        storage ets
+        actions do defaults [:read, :create] end
+        attributes do
+            uuid_primary_key :id
+            attribute :'review-state', :atom, default: :'ready-for-review'
+            attribute :metadata, :map, default: %{'review-state': true, "review-state": false}
+            attribute :keywords, :term, default: ['review-state': :ready]
+            attribute :escaped, :atom, default: :'it\'s ready'
+        end
+        calculations do
+            calculate :'review-count', :integer, expr(3 * arg(:factor)) do
+                argument :factor, :integer
+            end
+            calculate :alias_count, :integer, expr(call(:'review-count', factor: 2))
+            calculate :map_value, :boolean, expr(%{'review-state': true}[:'review-state'])
+        end
+    end
+    """
+
+    modules =
+      [{"single_quoted_symbols.spark", source}]
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string("generated_single_quoted_symbols.ex")
+
+    on_exit(fn ->
+      Enum.each(modules, fn {module, _} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    resource = SparkExamples.Literals.SingleQuotedSymbols
+    assert Ash.Resource.Info.attribute(resource, :"review-state").default == :"ready-for-review"
+
+    assert Ash.Resource.Info.attribute(resource, :metadata).default == %{
+             "review-state" => false,
+             "review-state": true
+           }
+
+    assert Ash.Resource.Info.attribute(resource, :keywords).default == ["review-state": :ready]
+    assert Ash.Resource.Info.attribute(resource, :escaped).default == :"it's ready"
+
+    assert %{alias_count: 6, map_value: true} =
+             resource |> Ash.create!() |> Ash.load!([:alias_count, :map_value])
+  end
+
   test "native single-quoted charlists work as defaults and expression values" do
     source = ~S"""
     spark 1

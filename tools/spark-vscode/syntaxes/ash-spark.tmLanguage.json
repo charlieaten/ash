@@ -1270,13 +1270,25 @@
           "name": "string.quoted.single.heredoc.ash-spark",
           "begin": "'{3}[ \\t]*$",
           "end": "^[ \\t]*'{3}",
-          "patterns": [{ "include": "#string-escape" }]
+          "patterns": [{ "include": "#single-quote-escape" }]
+        },
+        {
+          "name": "variable.parameter.option.ash-spark",
+          "begin": "(?:(?<![\\p{L}\\p{Nl}\\p{M}\\p{Nd}\\p{Pc}?!']):)?'(?=(?:[^'\\\\]|\\\\.)*'[ \\t]*:)",
+          "end": "'",
+          "patterns": [{ "include": "#single-quote-escape" }]
+        },
+        {
+          "name": "constant.other.symbol.ash-spark",
+          "begin": "(?<![\\p{L}\\p{Nl}\\p{M}\\p{Nd}\\p{Pc}?!']):'",
+          "end": "'",
+          "patterns": [{ "include": "#single-quote-escape" }]
         },
         {
           "name": "string.quoted.single.ash-spark",
           "begin": "'",
           "end": "'",
-          "patterns": [{ "include": "#string-escape" }]
+          "patterns": [{ "include": "#single-quote-escape" }]
         },
         {
           "include": "#ci-sigil"
@@ -1321,6 +1333,10 @@
           ]
         }
       ]
+    },
+    "single-quote-escape": {
+      "match": "\\\\(?:'|x[0-9a-fA-F]{2}|u\\{[0-9a-fA-F]+\\}|.)",
+      "name": "constant.character.escape.ash-spark"
     },
     "string-escape": {
       "match": "\\\\(?:[\"\\\\/bfnrt]|u[0-9a-fA-F]{4})",

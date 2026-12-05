@@ -53,9 +53,10 @@ defmodule Ash.SparkFile.Parser do
     (?<triple_quote> """ [\s\S]*? """)
     (?<quoted_chars> (?: \\[^\r\n] | [^"\\\r\n] )*+ )
     (?<double_quote> "(?!"")(?&quoted_chars)")
+    (?<single_quote> ' (?! '{2}) (?: \\[\s\S] | [^'\\] )*+ ' )
     (?<charlist>
       '{3} [ \t]* (?:\r\n|\n) [\s\S]*? (?m:^[ \t]*'{3})
-      | ' (?! '{2}) (?: \\[\s\S] | [^'\\] )*+ '
+      | (?&single_quote)
     )
     (?<static_sigil>
       ~[irwWsScCDTNU](?: "{3} [ \t]* (?:\r\n|\n) [\s\S]*? (?m:^[ \t]*"{3})
@@ -88,7 +89,7 @@ defmodule Ash.SparkFile.Parser do
     #{@template_patterns}
     (?<![A-Za-z_0-9?!])(?:(?&template)|f")
     | """[\s\S]*?(?:"""|\z)
-    | (?<!#{@continue}|[?!"]):(?:"(?!"")(?:[^"\\\r\n]|\\[^\r\n])*"|#{@initial}(?:#{@continue}|\.)*[?!]?|\*)
+    | (?<!#{@continue}|[?!"']):(?:(?&single_quote)|"(?!"")(?:[^"\\\r\n]|\\[^\r\n])*"|#{@initial}(?:#{@continue}|\.)*[?!]?|\*)
     | "(?:[^"\\\r\n]|\\[^\r\n])*"
     | (?&static_sigil)
     | (?&charlist)
@@ -1036,6 +1037,9 @@ defmodule Ash.SparkFile.Parser do
   defp tokenize(["'" <> _ = text], position),
     do: {[{text, position}], advance(text, position)}
 
+  defp tokenize([":'" <> _ = text], position),
+    do: {[{text, position}], advance(text, position)}
+
   defp tokenize(["?" <> _ = text], position),
     do: {[{text, position}], advance(text, position)}
 
@@ -1149,7 +1153,20 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
+  def symbol!(":'" <> _ = token, file, line) do
+    <<":", key::binary>> = token
+    quoted_symbol!(key, token, file, line)
+  end
+
   def symbol!(":" <> name, _file, _line), do: {:symbol, String.normalize(name, :nfc)}
+
+  defp quoted_symbol!(key, token, file, line) do
+    {:literal, name} = Literal.static_sigil!("~s" <> key, file, line, token)
+    {:symbol, name}
+  end
+
+  def symbol_key!("'" <> _ = token, file, line),
+    do: quoted_symbol!(token, token, file, line)
 
   def symbol_key!(token, file, line) do
     {:symbol, name} = symbol = symbol!(token, file, line)
@@ -1485,6 +1502,12 @@ defmodule Ash.SparkFile.Parser do
 
   defp plain_value([{":" <> _ = symbol, line} | rest], file) when symbol != ":" do
     {symbol!(symbol, file, line), rest}
+  end
+
+  defp plain_value([{"'" <> _ = token, line}, {":", _} | rest], file) do
+    key = symbol_key!(token, file, line)
+    {value, rest} = option_value(rest, file, {token, line}, key)
+    {{:option, key, value}, rest}
   end
 
   defp plain_value([{name, _} = token, {":", _} | rest], file) when is_binary(name) do
