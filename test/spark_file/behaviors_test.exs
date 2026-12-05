@@ -108,6 +108,33 @@ defmodule Ash.SparkFile.BehaviorsTest do
     ]
   ]
 
+  defmodule ReviewRules do
+    defmodule Rule do
+      defstruct [:check, :on_pass, __spark_metadata__: nil]
+    end
+
+    @validation {:spark_function_behaviour, Ash.Resource.Validation,
+                 Ash.Resource.Validation.Builtins, {Ash.Resource.Validation.Function, 2}}
+    @change {:spark_function_behaviour, Ash.Resource.Change, Ash.Resource.Change.Builtins,
+             {Ash.Resource.Change.Function, 2}}
+
+    @rule %Spark.Dsl.Entity{
+      name: :rule,
+      args: [:check],
+      target: Rule,
+      schema: [check: [type: @validation], on_pass: [type: @change]]
+    }
+
+    @rules %Spark.Dsl.Section{
+      name: :review_rules,
+      imports: [Ash.Resource.Validation.Builtins, Ash.Resource.Change.Builtins],
+      schema: [gate: [type: {:wrap_list, @validation}]],
+      entities: [@rule]
+    }
+
+    use Spark.Dsl.Extension, sections: [@rules]
+  end
+
   @source """
   spark 1
   signals SparkExamples.RegisteredBehavior.Signals do
@@ -402,6 +429,84 @@ defmodule Ash.SparkFile.BehaviorsTest do
 
     assert end_column == column + length
     assert message =~ "matches expects a remote function of arity 2"
+  end
+
+  test "extension schemas select registered behavior kinds for options and entity arguments" do
+    source = """
+    spark 1
+    resource SparkExamples.ExtensionBehavior.Post do
+      storage embedded
+      use_options do extensions [#{inspect(ReviewRules)}] end
+
+      review_rules do
+        gate [all([valid_tax_id(:tax_id)])]
+
+        rule valid_tax_id(:tax_id), on_pass: normalize_title(:title)
+
+        rule valid_tax_id(:tax_id) do
+          on_pass normalize_title(:title)
+        end
+      end
+    end
+    """
+
+    resource = SparkExamples.ExtensionBehavior.Post
+
+    modules =
+      [{"extension_behaviors.spark", source}]
+      |> SparkFile.compile!(behaviors: @behaviors)
+      |> Code.compile_string("generated_extension_behaviors.ex")
+
+    on_exit(fn ->
+      for {module, _binary} <- modules do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    check = {ValidTaxId, [field: :tax_id]}
+    change = {NormalizeTitle, [field: :title]}
+
+    assert [{Ash.Resource.Validation.All, [validations: [^check]]}] =
+             Spark.Dsl.Extension.get_opt(resource, [:review_rules], :gate)
+
+    assert [%{check: ^check, on_pass: ^change}, %{check: ^check, on_pass: ^change}] =
+             Spark.Dsl.Extension.get_entities(resource, [:review_rules])
+
+    invalid =
+      String.replace(
+        source,
+        "gate [all([valid_tax_id(:tax_id)])]",
+        "gate [normalize_title(:title)]"
+      )
+
+    assert [%{line: 7, column: 10, message: "unknown validation 'normalize_title'"}] =
+             Diagnostics.check([{"extension_behaviors.spark", invalid}], behaviors: @behaviors)
+
+    for {marker, name, argument} <- [
+          {"gate [all([", "valid_tax_id", ":tax_id"},
+          {"rule ", "valid_tax_id", ":tax_id"},
+          {"on_pass: ", "normalize_title", "field"},
+          {"on_pass ", "normalize_title", "field"}
+        ] do
+      [before, _rest] = String.split(source, marker, parts: 2)
+
+      items = fn suffix ->
+        Completion.items(
+          before <> marker <> suffix,
+          [],
+          %{},
+          fn -> [] end,
+          nil,
+          fn -> %{} end,
+          @behaviors
+        )
+      end
+
+      assert name in Enum.map(items.(""), & &1.label)
+      assert argument in Enum.map(items.(name <> "("), & &1.label)
+      refute "actor_is_admin" in Enum.map(items.(""), & &1.label)
+    end
   end
 
   test "registrations reject names already used by Ash built-ins" do

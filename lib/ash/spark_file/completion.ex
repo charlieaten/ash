@@ -46,8 +46,31 @@ defmodule Ash.SparkFile.Completion do
     prefix =
       if relative?, do: String.replace_suffix(prefix, @relative_module_prefix, ""), else: prefix
 
-    {context, keyword_container} =
+    context =
       case Parser.completion_context(prefix) do
+        {{:behavior_or_options, _kind}, _path} = context ->
+          context
+
+        {:behavior_names, _kind} = context ->
+          context
+
+        {:behavior_argument, _kind, _name, _position} = context ->
+          context
+
+        context ->
+          schema_behavior_context(
+            prefix,
+            extensions,
+            bindings,
+            sources,
+            document,
+            behavior_registrations
+          ) ||
+            context
+      end
+
+    {context, keyword_container} =
+      case context do
         {{:keyword_argument, count, candidate, fallback}, [root | path]} ->
           path = dsl_path(path)
 
@@ -310,6 +333,41 @@ defmodule Ash.SparkFile.Completion do
   end
 
   defp relative_modules(_items, _context, true), do: []
+
+  defp schema_behavior_context(_prefix, _extensions, _bindings, _sources, _document, []),
+    do: nil
+
+  defp schema_behavior_context(prefix, extensions, bindings, sources, document, _registrations) do
+    with {{:schema_behavior, position, value}, [root | path]} <-
+           Parser.schema_behavior_context(prefix),
+         scope when not is_nil(scope) <- scope(root) do
+      path = dsl_path(path)
+
+      container =
+        declaration_container(scope, root, path, extensions, bindings, sources, document)
+
+      matching = containers(container, path)
+
+      kind =
+        case matching do
+          [] ->
+            case {position, List.pop_at(path, -1)} do
+              {{:argument, 0}, {setter, owner_path}} when not is_nil(setter) ->
+                schemas = Enum.map(containers(container, owner_path), & &1.schema)
+                Map.get(Behaviors.setter_schema_positions(schemas, setter.name), position)
+
+              _ ->
+                nil
+            end
+
+          matching ->
+            entities = for %{entity: entity} <- matching, do: entity
+            Map.get(Behaviors.entity_schema_positions(entities), position)
+        end
+
+      if kind, do: Parser.behavior_cursor(value, kind)
+    end
+  end
 
   defp declaration_container(scope, root, path, extensions, bindings, sources, document) do
     document_nodes = if document, do: Parser.project_declarations([document]), else: []

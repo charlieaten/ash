@@ -205,6 +205,10 @@ Names are scoped to their behavior kind. Registrations that conflict with
 Ash built-ins fail, and the editor suggests names and schema values in the
 corresponding declaration.
 
+An active extension can offer the same calls on its own declarations. Spark
+reads the expected Ash behavior from the extension's option schema, whether
+the value appears as an entity argument, an inline keyword, or a block option.
+
 Register module implementations for `manual` under `manual_read`, `manual_create`,
 `manual_update`, `manual_destroy`, or `manual_relationship`. The surrounding
 action or relationship determines which kind Spark looks up. For example, register

@@ -23,6 +23,8 @@ defmodule Ash.SparkFile.Behaviors do
     manual_relationship: {Ash.Resource.ManualRelationship, nil}
   }
 
+  @schema_kinds Map.new(@kinds, fn {kind, {module, _builtins}} -> {module, kind} end)
+
   @manual_kinds %{
     "read" => :manual_read,
     "create" => :manual_create,
@@ -73,6 +75,65 @@ defmodule Ash.SparkFile.Behaviors do
   def position("where", {:argument, 0}, :unknown_parent), do: :validation
   def position("where", {:argument, 0}, parent), do: position(parent, {:option, "where"})
   def position(_declaration, _position, _parent), do: nil
+
+  def entity_schema_positions(entities) do
+    positions =
+      for entity <- entities,
+          {argument, index} <- Enum.with_index(Spark.Dsl.Entity.arg_names(entity)),
+          do: {{:argument, index}, entity.schema[argument][:type]}
+
+    positions
+    |> Kernel.++(
+      for entity <- entities, {key, definition} <- entity.schema do
+        {{:option, Atom.to_string(key)}, definition[:type]}
+      end
+    )
+    |> schema_positions()
+  end
+
+  def setter_schema_positions(schemas, name) do
+    positions =
+      for schema <- schemas,
+          {key, definition} <- schema,
+          Atom.to_string(key) == name,
+          do: {{:argument, 0}, definition[:type]}
+
+    schema_positions(positions)
+  end
+
+  defp schema_positions(positions) do
+    positions
+    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+    |> Enum.flat_map(fn {position, types} ->
+      case types |> Enum.map(&schema_kind/1) |> Enum.uniq() do
+        [kind] when not is_nil(kind) -> [{position, kind}]
+        _ -> []
+      end
+    end)
+    |> Map.new()
+  end
+
+  defp schema_kind({wrapper, type}) when wrapper in [:wrap_list, :list],
+    do: schema_kind(type)
+
+  defp schema_kind({:or, types}) do
+    case types |> Enum.map(&schema_kind/1) |> Enum.reject(&is_nil/1) |> Enum.uniq() do
+      [kind] -> kind
+      _ -> nil
+    end
+  end
+
+  defp schema_kind({:custom, Ash.Policy.Authorizer, :validate_condition, []}), do: :policy_check
+
+  defp schema_kind({:spark_behaviour, module}),
+    do: @schema_kinds[module]
+
+  defp schema_kind({tag, module, _})
+       when tag in [:spark_behaviour, :spark_function_behaviour],
+       do: @schema_kinds[module]
+
+  defp schema_kind({:spark_function_behaviour, module, _, _}), do: @schema_kinds[module]
+  defp schema_kind(_type), do: nil
 
   def validation_combiner?(:validation, name) do
     function =

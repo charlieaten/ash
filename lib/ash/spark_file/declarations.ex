@@ -204,7 +204,7 @@ defmodule Ash.SparkFile.Declarations do
       {nodes, errors} =
         case Enum.filter(sections, &(Atom.to_string(&1.name) == node.name)) do
           [] ->
-            normalize_entity(node, entities, recursive, check?, schema, path)
+            normalize_entity(node, entities, recursive, check?, schema, path, [schema])
 
           matching ->
             normalize_section(node, matching, extensions, path, check?)
@@ -258,7 +258,8 @@ defmodule Ash.SparkFile.Declarations do
          recursive,
          check?,
          schema,
-         path \\ []
+         path,
+         behavior_schemas
        ) do
     matching = Enum.filter(entities, &(Atom.to_string(&1.name) == node.name))
 
@@ -274,14 +275,33 @@ defmodule Ash.SparkFile.Declarations do
       validate_entity_atoms!(node, matching)
     end
 
+    behavior_positions =
+      case matching do
+        [] -> Behaviors.setter_schema_positions(behavior_schemas, node.name)
+        _ -> Behaviors.entity_schema_positions(matching)
+      end
+
+    node = %{node | behavior_positions: behavior_positions}
+
     if matching != [] and is_list(children) do
       node = merge_entity_block_options(node, matching)
       {nested, recursive} = nested_entities(matching, recursive)
       setter_schema = entity_setter_schema(matching)
+      behavior_schemas = Enum.map(matching, & &1.schema)
 
       {children, diagnostics} =
         Enum.flat_map_reduce(children, [], fn child, diagnostics ->
-          {nodes, errors} = normalize_entity(child, nested, recursive, check?, setter_schema)
+          {nodes, errors} =
+            normalize_entity(
+              child,
+              nested,
+              recursive,
+              check?,
+              setter_schema,
+              [],
+              behavior_schemas
+            )
+
           {nodes, errors ++ diagnostics}
         end)
 
@@ -1535,13 +1555,11 @@ defmodule Ash.SparkFile.Declarations do
   @doc false
   def emit_node(node, bindings), do: emit_node(node, bindings, false, %{})
 
-  defp emit_node(node, bindings, check?, behaviors, parent \\ nil)
+  defp emit_node(node, bindings, false, behaviors),
+    do: emit_node!(node, bindings, false, behaviors)
 
-  defp emit_node(node, bindings, false, behaviors, parent),
-    do: emit_node!(node, bindings, false, behaviors, parent)
-
-  defp emit_node(node, bindings, true, behaviors, parent) do
-    emit_node!(node, bindings, true, behaviors, parent)
+  defp emit_node(node, bindings, true, behaviors) do
+    emit_node!(node, bindings, true, behaviors)
   rescue
     error in [Parser.Error, CompileError] ->
       diagnostic_form([Ash.SparkFile.compile_error_diagnostic(error, node)])
@@ -1553,8 +1571,7 @@ defmodule Ash.SparkFile.Declarations do
          %Node{inline_call?: true, children: nil} = node,
          bindings,
          _check?,
-         _behaviors,
-         _parent
+         _behaviors
        ),
        do: value!({:call, node.name, node.arguments}, node, bindings)
 
@@ -1562,8 +1579,7 @@ defmodule Ash.SparkFile.Declarations do
          %Node{name: name, arguments: arguments, children: children} = node,
          bindings,
          check?,
-         behaviors,
-         parent
+         behaviors
        ) do
     name = identifier!(node, name)
     node = %{node | behavior_registry: behaviors}
@@ -1575,7 +1591,7 @@ defmodule Ash.SparkFile.Declarations do
       positional
       |> Enum.with_index()
       |> Enum.map(fn {value, index} ->
-        case Behaviors.position(node.name, {:argument, index}, parent) do
+        case Map.get(node.behavior_positions, {:argument, index}) do
           nil -> value!(value, node, bindings)
           kind -> behavior_value!(value, node, [index], bindings, kind, behaviors)
         end
@@ -1586,7 +1602,7 @@ defmodule Ash.SparkFile.Declarations do
       |> Enum.with_index(length(positional))
       |> Enum.map(fn
         {{:option, key, value} = pair, index} ->
-          case Behaviors.position(node.name, {:option, key}) do
+          case Map.get(node.behavior_positions, {:option, option_key(key)}) do
             nil ->
               pair!(pair, node, bindings)
 
@@ -1603,9 +1619,7 @@ defmodule Ash.SparkFile.Declarations do
       if is_list(children) do
         options ++
           [
-            do:
-              {:__block__, [],
-               Enum.map(children, &emit_node(&1, bindings, check?, behaviors, node.name))}
+            do: {:__block__, [], Enum.map(children, &emit_node(&1, bindings, check?, behaviors))}
           ]
       else
         options

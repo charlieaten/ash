@@ -32,6 +32,7 @@ defmodule Ash.SparkFile.Parser do
       completion_aliases: %{},
       argument_tokens: [],
       behavior_call_tokens: %{},
+      behavior_positions: %{},
       behavior_registry: %{},
       option_locations: [],
       constraint_locations: [],
@@ -158,6 +159,9 @@ defmodule Ash.SparkFile.Parser do
          completion_path(prefix <> @completion_marker <> ~s|"|, :cursor))
   end
 
+  def schema_behavior_context(prefix),
+    do: completion_path(prefix <> @completion_marker, :behavior)
+
   defp completion_path(source, mode) do
     tokens = tokens(source)
 
@@ -270,6 +274,18 @@ defmodule Ash.SparkFile.Parser do
     end)
   end
 
+  defp completion_at(node, :behavior, parents) do
+    node.arguments
+    |> Enum.with_index()
+    |> Enum.find_value(fn
+      {{:option, key, value}, _index} ->
+        schema_behavior_at(value, {:option, option_key(key)}, node, parents)
+
+      {value, index} ->
+        schema_behavior_at(value, {:argument, index}, node, parents)
+    end)
+  end
+
   defp completion_at(%Node{name: @completion_marker}, :cursor, parents),
     do: {:body, Enum.reverse(parents)}
 
@@ -354,6 +370,12 @@ defmodule Ash.SparkFile.Parser do
         _ ->
           nil
       end
+    end
+  end
+
+  defp schema_behavior_at(value, position, node, parents) do
+    if behavior_cursor(value, nil) || behavior_cursor(value, :validation) do
+      {{:schema_behavior, position, value}, Enum.reverse([node | parents])}
     end
   end
 
@@ -462,19 +484,20 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
-  defp behavior_cursor({:list, list}, kind), do: behavior_cursor(list, kind)
+  def behavior_cursor({:list, list}, kind), do: behavior_cursor(list, kind)
 
-  defp behavior_cursor(list, kind) when is_list(list),
+  def behavior_cursor(list, kind) when is_list(list),
     do: Enum.find_value(list, &behavior_cursor(&1, kind))
 
-  defp behavior_cursor({:call, "implementation", _arguments}, _kind), do: nil
+  def behavior_cursor({:call, "implementation", _arguments}, _kind), do: nil
 
-  defp behavior_cursor({:call, name, arguments}, kind) do
+  def behavior_cursor({:call, name, arguments}, kind) do
     cond do
       Behaviors.validation_combiner?(kind, name) ->
         behavior_cursor(arguments, kind)
 
-      Behaviors.builtin?(kind, name) || Behaviors.qualified_builtin_namespace?(kind, name) ->
+      kind &&
+          (Behaviors.builtin?(kind, name) || Behaviors.qualified_builtin_namespace?(kind, name)) ->
         nil
 
       true ->
@@ -492,7 +515,7 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
-  defp behavior_cursor(value, kind) do
+  def behavior_cursor(value, kind) do
     if cursor_placeholder?(value), do: {:behavior_names, kind}
   end
 
@@ -1958,7 +1981,7 @@ defmodule Ash.SparkFile.Parser do
       unseparated_argument: unseparated_argument,
       argument_tokens:
         Enum.map(located_arguments, fn {_, token, position} -> {token, position} end),
-      behavior_call_tokens: behavior_call_tokens(name, located_arguments, tokens),
+      behavior_call_tokens: behavior_call_tokens(located_arguments, tokens),
       option_locations: option_locations(located_arguments),
       constraint_locations: constraint_locations(name, located_arguments, tokens, file),
       trailing_keyword_locations: trailing_keyword_locations
@@ -2062,12 +2085,12 @@ defmodule Ash.SparkFile.Parser do
 
   # Record call tokens separately so alias expansion and expression normalization
   # can keep using the value AST without carrying source metadata.
-  defp behavior_call_tokens(name, arguments, tokens) do
+  defp behavior_call_tokens(arguments, tokens) do
     arguments
     |> Enum.with_index()
     |> Enum.reduce(%{}, fn
-      {{{:option, key, value}, _, position}, index}, locations ->
-        if Behaviors.position(name, {:option, key}) do
+      {{{:option, _, value}, _, position}, index}, locations ->
+        if contains_call?(value) do
           case at_position(tokens, position) do
             [_, {":", _} | rest] -> behavior_call_tokens(value, rest, [index], locations)
             _ -> locations
@@ -2077,14 +2100,16 @@ defmodule Ash.SparkFile.Parser do
         end
 
       {{value, _, position}, index}, locations ->
-        if Behaviors.position(name, {:argument, index}, :unknown_parent) ||
-             (name == "manual" && index == 0) do
-          behavior_call_tokens(value, at_position(tokens, position), [index], locations)
-        else
-          locations
-        end
+        if contains_call?(value),
+          do: behavior_call_tokens(value, at_position(tokens, position), [index], locations),
+          else: locations
     end)
   end
+
+  defp contains_call?({:call, _, _}), do: true
+  defp contains_call?({:list, entries}), do: contains_call?(entries)
+  defp contains_call?(entries) when is_list(entries), do: Enum.any?(entries, &contains_call?/1)
+  defp contains_call?(_value), do: false
 
   defp behavior_call_tokens(value, tokens, path, locations) do
     case {value, skip_lines(tokens)} do
