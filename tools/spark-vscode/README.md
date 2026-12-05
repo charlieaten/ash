@@ -226,6 +226,13 @@ custom :author_names, :authors, :string do
 end
 ```
 
+The same registration works in the `implementation:` option of an inline Ash
+expression.
+
+```spark
+expr(custom_aggregate(authors, type: :string, implementation: join_names(", ")))
+```
+
 ## Ash examples
 
 For an Ash attribute, either write `attribute :title, :string, public?: true`

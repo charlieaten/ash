@@ -1566,6 +1566,7 @@ defmodule Ash.SparkFile.Declarations do
          parent
        ) do
     name = identifier!(node, name)
+    node = %{node | behavior_registry: behaviors}
 
     {positional, options} =
       Enum.split_while(arguments, fn value -> !match?({:option, _, _}, value) end)
@@ -1612,6 +1613,12 @@ defmodule Ash.SparkFile.Declarations do
 
     arguments = if options == [], do: positional, else: positional ++ [options]
     {name, [spark_range: {node.line, node.column, node.end_column}], arguments}
+  end
+
+  @doc false
+  def emit_behavior_reference!(value, node, token, bindings, kind) do
+    node = %{node | behavior_call_tokens: %{[0] => token}}
+    behavior_value!(value, node, [0], bindings, kind, node.behavior_registry)
   end
 
   defp behavior_value!(

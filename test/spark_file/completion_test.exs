@@ -2413,7 +2413,13 @@ resource Example.Post do
 
     for prefix <- [
           base <> "aggregates do custom :titles, :children, :string do implementation ",
-          base <> "aggregates do custom :titles, :children, :string, implementation: "
+          base <> "aggregates do custom :titles, :children, :string, implementation: ",
+          base <>
+            "calculations do calculate :title, :string, expr(custom_aggregate(children, implementation: ",
+          base <>
+            "calculations do calculate :title, :string, expr(custom_aggregate(children, [implementation: ",
+          base <>
+            "calculations do calculate :title, :string, expr(exists(children, custom_aggregate(children, implementation: "
         ] do
       assert [%{label: "join_titles"}] = options.(prefix)
       assert ~s|", "| in Enum.map(options.(prefix <> "join_titles("), & &1.label)

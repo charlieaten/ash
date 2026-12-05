@@ -79,10 +79,7 @@ defmodule Ash.SparkFile.Completion do
         behavior_name_items(behavior_registrations, kind)
 
       {:behavior_argument, kind, name, position} ->
-        case Behaviors.resolve(behavior_registry(behavior_registrations), kind, name) do
-          nil -> []
-          %{arguments: arguments} -> behavior_argument_items(arguments, position)
-        end
+        registered_behavior_argument_items(behavior_registrations, kind, name, position)
 
       {{:constant, names}, []} ->
         names |> Enum.sort() |> Enum.map(&item("@" <> &1, 21, &1))
@@ -123,19 +120,21 @@ defmodule Ash.SparkFile.Completion do
         Enum.map(Map.keys(@scopes) ++ ~w(spark fragment), &item(&1, 9, &1 <> " "))
 
       {{:expression, segments}, [root | path]} ->
-        module_items =
-          case List.last(segments) do
-            :cast_type -> type_items(:symbol)
-            _ -> nil
-          end
+        case List.last(segments) do
+          {:behavior_names, kind} ->
+            behavior_name_items(behavior_registrations, kind)
 
-        if module_items do
-          module_items
-          |> expand_project_names(prefix, root, sources, compiled_names)
-          |> Enum.uniq_by(& &1.label)
-          |> Enum.sort_by(& &1.label)
-        else
-          Fields.items(root, path, segments, sources, extensions, bindings, compiled_names)
+          {:behavior_argument, kind, name, position} ->
+            registered_behavior_argument_items(behavior_registrations, kind, name, position)
+
+          :cast_type ->
+            type_items(:symbol)
+            |> expand_project_names(prefix, root, sources, compiled_names)
+            |> Enum.uniq_by(& &1.label)
+            |> Enum.sort_by(& &1.label)
+
+          _ ->
+            Fields.items(root, path, segments, sources, extensions, bindings, compiled_names)
         end
 
       {:relationship_reference, [root | path]} ->
@@ -603,6 +602,13 @@ defmodule Ash.SparkFile.Completion do
 
           item(name, 3, name <> "(" <> placeholders <> ")") |> Map.put(:insertTextFormat, 2)
       end
+    end
+  end
+
+  defp registered_behavior_argument_items(registrations, kind, name, position) do
+    case Behaviors.resolve(behavior_registry(registrations), kind, name) do
+      nil -> []
+      %{arguments: arguments} -> behavior_argument_items(arguments, position)
     end
   end
 

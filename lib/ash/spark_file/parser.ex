@@ -32,6 +32,7 @@ defmodule Ash.SparkFile.Parser do
       completion_aliases: %{},
       argument_tokens: [],
       behavior_call_tokens: %{},
+      behavior_registry: %{},
       option_locations: [],
       constraint_locations: [],
       trailing_keyword_locations: []
@@ -969,7 +970,8 @@ defmodule Ash.SparkFile.Parser do
       if expression_target(target) && Enum.any?(options, &cursor_placeholder?/1) do
         [{:aggregate_options, name, named_option_keys(options)}]
       else
-        aggregate_value_cursor(target, options)
+        inline_aggregate_implementation_cursor(name, options) ||
+          aggregate_value_cursor(target, options)
       end
   end
 
@@ -1026,6 +1028,29 @@ defmodule Ash.SparkFile.Parser do
       _ -> nil
     end
   end
+
+  defp inline_aggregate_implementation_cursor("custom_aggregate", [{:list, options}]),
+    do: inline_aggregate_implementation_cursor("custom_aggregate", options)
+
+  defp inline_aggregate_implementation_cursor("custom_aggregate", options) do
+    Enum.find_value(options, fn
+      {:option, key, value} ->
+        if option_key(key) == "implementation" do
+          value =
+            case value do
+              {:inline_aggregate_implementation, call, _token} -> call
+              value -> value
+            end
+
+          if cursor = behavior_cursor(value, :custom_aggregate), do: [cursor]
+        end
+
+      _ ->
+        nil
+    end)
+  end
+
+  defp inline_aggregate_implementation_cursor(_name, _options), do: nil
 
   defp aggregate_value_cursor(target, options) do
     Enum.find_value(options, &aggregate_join_filters_cursor/1) ||

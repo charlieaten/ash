@@ -1900,6 +1900,14 @@ defmodule Ash.SparkFile.DeclarationsTest do
           implementation {implementation(explicit_join), delimiter: "."}
         end
       end
+      calculations do
+        calculate :inline_call, :string, expr(
+          custom_aggregate(children, type: :string, implementation: join_titles("~"))
+        )
+        calculate :list_call, :string, expr(
+          custom_aggregate(children, [type: :string, implementation: join_titles("/")])
+        )
+      end
     end
     """
 
@@ -1932,12 +1940,36 @@ defmodule Ash.SparkFile.DeclarationsTest do
                Ash.Resource.Info.aggregate(resource, name)
     end
 
+    for {name, delimiter} <- [inline_call: "~", list_call: "/"] do
+      assert %{calculation: {Ash.Resource.Calculation.Expression, options}} =
+               Ash.Resource.Info.calculation(resource, name)
+
+      assert %Ash.Query.Call{name: :custom_aggregate, args: [_, arguments]} = options[:expr]
+      assert {JoinTitles, [delimiter: ^delimiter]} = arguments[:implementation]
+    end
+
     invalid = String.replace(source, ~s|join_titles(", ")|, "join_titles(:wrong)")
 
     assert [%{line: 19, column: 21, message: message}] =
              Ash.SparkFile.Diagnostics.check([{"registered_aggregate.spark", invalid}], opts)
 
     assert message =~ "invalid custom aggregate 'join_titles'"
+
+    invalid = String.replace(source, ~s|join_titles("/")|, "unknown_join(:wrong)")
+
+    {expression, line} =
+      invalid
+      |> String.split("\n")
+      |> Enum.with_index(1)
+      |> Enum.find(fn {text, _line} -> String.contains?(text, "unknown_join") end)
+
+    {column, length} = :binary.match(expression, "unknown_join")
+
+    assert [%{line: ^line, column: ^column, end_column: end_column, message: message}] =
+             Ash.SparkFile.Diagnostics.check([{"registered_aggregate.spark", invalid}], opts)
+
+    assert end_column == column + length
+    assert message == "unknown custom aggregate 'unknown_join'"
   end
 
   defmodule ConfiguredManualWrites do

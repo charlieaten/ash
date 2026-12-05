@@ -63,6 +63,11 @@ defmodule Ash.SparkFile.Expression do
     normalize_call(call_name(name), arguments)
   end
 
+  def parse_call!("custom_aggregate" = name, tokens, file, line) do
+    {arguments, rest} = arguments(tokens, ")", file, line, &inline_aggregate_argument/3)
+    {normalize_call(name, arguments), rest}
+  end
+
   def parse_call!(name, tokens, file, line) do
     {arguments, rest} = arguments(tokens, ")", file, line)
 
@@ -359,6 +364,13 @@ defmodule Ash.SparkFile.Expression do
   defp emit({:map, entries}, context),
     do: {:%{}, [], Enum.map(entries, &emit(&1, context))}
 
+  defp emit({:inline_aggregate_implementation, value, token}, {node, bindings}) do
+    reference =
+      Declarations.emit_behavior_reference!(value, node, token, bindings, :custom_aggregate)
+
+    call(:^, [reference])
+  end
+
   defp emit({:option, {kind, key}, value}, context) when kind in [:symbol, :string],
     do: {String.to_atom(key), emit(value, context)}
 
@@ -601,26 +613,52 @@ defmodule Ash.SparkFile.Expression do
       )
   end
 
-  defp arguments(tokens, close, file, line) do
+  defp arguments(tokens, close, file, line, parse_argument \\ &argument/3) do
     case skip_lines(tokens) do
       [{^close, _} | rest] -> {[], rest}
-      tokens -> argument_list(tokens, close, file, line, [])
+      tokens -> argument_list(tokens, close, file, line, [], parse_argument)
     end
   end
 
-  defp argument_list([{close, _} | rest], close, _file, _line, arguments),
+  defp argument_list([{close, _} | rest], close, _file, _line, arguments, _parse),
     do: {Enum.reverse(arguments), rest}
 
-  defp argument_list(tokens, close, file, line, arguments) do
-    {argument, rest} = argument(tokens, file, line)
+  defp argument_list(tokens, close, file, line, arguments, parse) do
+    {argument, rest} = parse.(tokens, file, line)
     arguments = [argument | arguments]
 
     case skip_lines(rest) do
       [{^close, _} | rest] -> {Enum.reverse(arguments), rest}
-      [{",", _} | rest] -> argument_list(skip_lines(rest), close, file, line, arguments)
+      [{",", _} | rest] -> argument_list(skip_lines(rest), close, file, line, arguments, parse)
       [unexpected | _] -> Parser.error!(file, unexpected, "expected ',' or '#{close}'")
       [] -> Parser.error!(file, line, "expected '#{close}'")
     end
+  end
+
+  defp inline_aggregate_argument(tokens, file, line) do
+    {value, rest} = argument(tokens, file, line)
+
+    value =
+      case {value, tokens} do
+        {{:option, key, {:call, name, _} = implementation}, [_, {":", _} | value_tokens]}
+        when key in ["implementation", {:symbol, "implementation"}, {:string, "implementation"}] and
+               name != "implementation" ->
+          token = value_tokens |> skip_lines() |> hd()
+          {:option, key, {:inline_aggregate_implementation, implementation, token}}
+
+        {{:list, options}, [{"[", opening} | entries]} ->
+          if Enum.any?(options, &match?({:option, _, _}, &1)) do
+            {values, _} = arguments(entries, "]", file, opening, &inline_aggregate_argument/3)
+            {:list, values}
+          else
+            value
+          end
+
+        _ ->
+          value
+      end
+
+    {value, rest}
   end
 
   defp argument([{"\"" <> _ = key, key_line}, {":", _} | rest], file, line) do
@@ -1192,7 +1230,9 @@ defmodule Ash.SparkFile.Expression do
         {expression, rest}
 
       {_, [{",", _} | rest]} ->
-        {values, rest} = argument_list(skip_lines(rest), ")", file, line, [expression])
+        {values, rest} =
+          argument_list(skip_lines(rest), ")", file, line, [expression], &argument/3)
+
         {Parser.tuple_value!(values, file, line), rest}
 
       _ ->
