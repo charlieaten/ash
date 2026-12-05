@@ -1,5 +1,6 @@
 spark 1
 alias Ash.CiString
+alias Elixir.Date, as: Day
 
 typed_struct SparkExamples.Literals.Tag do
     typed_struct do
@@ -16,9 +17,10 @@ do
     attributes
     do
         id uuid primary_key
-        attribute expires, date, default: ~D[2026-12-04]
+        attribute expires, date, default: Day.new!(2026, 12, 4)
+        attribute imported_date, :date, default: Day.from_iso8601!("2026-12-06", Calendar.ISO)
         attribute valid_dates, range, constraints: [inner_type: date],
-            default: range(~D[2026-12-01], ~D[2026-12-04], bounds: "[]")
+            default: range(Day.new!(2026, 12, 1), Date.from_iso8601!("2026-12-04"), bounds: "[]")
         attribute limited_window, range,
             constraints: [inner_type: integer, lower: [limit: 10], upper: [limit: 20]],
             default: range(:start, :end)
@@ -28,6 +30,7 @@ do
         attribute closes_at, naive_datetime, default: ~N[2026-12-04 17:30:00]
         attribute stamped_at, utc_datetime_usec, default: utc_datetime("2026-12-04T14:05:09.123456+03:00")
         attribute published_at, utc_datetime, default: ~U[2026-12-04 08:30:00Z]
+        attribute assembled_at, utc_datetime, default: DateTime.new!(~D[2026-12-04], Time.new!(8, 30, 0))
         attribute balance,
             decimal, # Keep the decimal type on its own line.
             constraints: [

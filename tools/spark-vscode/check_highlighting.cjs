@@ -814,6 +814,11 @@ resource App.Next do end`;
   expect(literals, "~D[2026-12-04]", "constant.other.temporal", "meta.block");
   expect(literals, "~T[08:30:00]", "constant.other.temporal", "meta.block");
   expect(literals, "~N[2026-12-04 17:30:00]", "constant.other.temporal", "meta.block");
+  for (const method of ["Date.new!", "Date.from_iso8601!", "Time.new!", "Time.from_iso8601!",
+    "NaiveDateTime.new!", "NaiveDateTime.from_iso8601!", "DateTime.new!", "DateTime.from_naive!",
+    "Elixir.DateTime.from_unix!"]) {
+    expect(`attribute stamp, :term, default: ${method}(42)`, method, "support.function.type", "meta.call");
+  }
   expect(literals, "~U[2026-12-04 08:30:00Z]", "constant.other.temporal", "meta.block");
   expect("expr(~D[2026-12-01])", "~D[2026-12-01]", "constant.other.temporal", "meta.expression");
   expect("expr(~T[08:30:00", "~T[08:30:00", "constant.other.temporal", "meta.expression");

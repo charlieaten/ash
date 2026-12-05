@@ -253,6 +253,11 @@ defmodule Ash.SparkFile do
       attribute delay, duration, default: Duration.new!(day: 1, microsecond: {1000, 6})
       calculate tomorrow, date, expr(expires + duration(day: 1))
 
+  Native temporal constructors also accept static arguments, for example
+  `Date.new!(2026, 12, 4)`, `Time.from_iso8601!("08:30:00")`, and
+  `DateTime.from_unix!(5_000, :millisecond)`. These use `Calendar.ISO` and
+  the configured time-zone database when a time zone is needed.
+
   Use static timer conversions such as `timeout :timer.seconds(30)` for
   settings that take milliseconds. `:timer.minutes`, `:timer.hours`, and
   `:timer.hms` also accept numeric literals.

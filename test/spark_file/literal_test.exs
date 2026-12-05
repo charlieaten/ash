@@ -98,10 +98,12 @@ defmodule Ash.SparkFile.LiteralTest do
       ])
 
     assert record.expires == ~D[2026-12-04]
+    assert record.imported_date == ~D[2026-12-06]
     assert record.opens_at == ~T[08:30:00]
     assert record.closes_at == ~N[2026-12-04 17:30:00]
     assert record.stamped_at == ~U[2026-12-04 11:05:09.123456Z]
     assert record.published_at == ~U[2026-12-04 08:30:00Z]
+    assert record.assembled_at == record.published_at
     assert Ash.CiString.value(record.title) == "FØØ"
     assert record.native_title == record.title
     assert record.ci_lower == expr(~i"Føø"l)

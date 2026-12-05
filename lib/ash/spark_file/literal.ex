@@ -14,6 +14,18 @@ defmodule Ash.SparkFile.Literal do
     "naive_datetime" => {NaiveDateTime, :from_iso8601},
     "utc_datetime" => {DateTime, :from_iso8601}
   }
+  @native_temporal %{
+    "Date.new!" => {Date, :new!, [3, 4]},
+    "Date.from_iso8601!" => {Date, :from_iso8601!, [1, 2]},
+    "Time.new!" => {Time, :new!, [3, 4, 5]},
+    "Time.from_iso8601!" => {Time, :from_iso8601!, [1, 2]},
+    "NaiveDateTime.new!" => {NaiveDateTime, :new!, [2, 6, 7, 8]},
+    "NaiveDateTime.from_iso8601!" => {NaiveDateTime, :from_iso8601!, [1, 2]},
+    "DateTime.new!" => {DateTime, :new!, [2, 3, 4]},
+    "DateTime.from_naive!" => {DateTime, :from_naive!, [2, 3]},
+    "DateTime.from_unix!" => {DateTime, :from_unix!, [1, 2, 3]}
+  }
+  @temporal_units ~w(second millisecond microsecond nanosecond native seconds milliseconds microseconds nanoseconds)
   @duration_constructors ["duration", "Duration.new!"]
   @timer_constructors %{
     ":timer.seconds" => {:seconds, 1},
@@ -22,6 +34,7 @@ defmodule Ash.SparkFile.Literal do
     ":timer.hms" => {:hms, 3}
   }
   @constructors Map.keys(@formats) ++
+                  Map.keys(@native_temporal) ++
                   Map.keys(@timer_constructors) ++
                   @duration_constructors ++
                   [
@@ -369,6 +382,21 @@ defmodule Ash.SparkFile.Literal do
     end
   end
 
+  defp parse_literal(name, arguments) when is_map_key(@native_temporal, name) do
+    {module, function, arities} = Map.fetch!(@native_temporal, name)
+
+    with true <- length(arguments) in arities,
+         {:ok, values} <- temporal_values(arguments) do
+      {:ok, apply(module, function, values)}
+    else
+      false -> {:error, "expected #{Enum.join(arities, " or ")} arguments"}
+      :error -> {:error, "expected static temporal arguments"}
+      {:error, _} = error -> error
+    end
+  rescue
+    error in [ArgumentError, FunctionClauseError] -> {:error, Exception.message(error)}
+  end
+
   defp parse_literal(name, arguments) when is_map_key(@timer_constructors, name) do
     {function, arity} = Map.fetch!(@timer_constructors, name)
 
@@ -501,6 +529,45 @@ defmodule Ash.SparkFile.Literal do
   defp parse_literal("regex", _), do: {:error, "expected a pattern and optional flags as strings"}
   defp parse_literal(_name, _), do: {:error, "expected one literal value"}
 
+  defp temporal_values([]), do: {:ok, []}
+
+  defp temporal_values([first | rest]) do
+    with {:ok, first} <- temporal_value(first),
+         {:ok, rest} <- temporal_values(rest) do
+      {:ok, [first | rest]}
+    end
+  end
+
+  defp temporal_value({:literal, value}), do: {:ok, value}
+
+  defp temporal_value({:symbol, name}) when name in @temporal_units,
+    do: {:ok, String.to_atom(name)}
+
+  defp temporal_value({:symbol, "Elixir." <> name}), do: temporal_module(name)
+
+  defp temporal_value({:tuple, values}) do
+    with {:ok, values} <- temporal_values(values), do: {:ok, List.to_tuple(values)}
+  end
+
+  defp temporal_value({:reference, parts}) do
+    parts |> Enum.join(".") |> String.replace_prefix("Elixir.", "") |> temporal_module()
+  end
+
+  defp temporal_value({:call, name, arguments})
+       when is_map_key(@native_temporal, name) or is_map_key(@formats, name),
+       do: parse_literal(name, arguments)
+
+  defp temporal_value(_), do: :error
+
+  defp temporal_module(name) do
+    modules = [Calendar.ISO, Calendar.UTCOnlyTimeZoneDatabase, Calendar.get_time_zone_database()]
+
+    case Enum.find(modules, &(inspect(&1) == name)) do
+      nil -> :error
+      module -> {:ok, module}
+    end
+  end
+
   defp ci_string_input({:literal, value})
        when is_binary(value) or is_struct(value, Ash.CiString) or is_nil(value),
        do: {:ok, value}
@@ -530,9 +597,11 @@ defmodule Ash.SparkFile.Literal do
               is_struct(value, DateTime),
        do: {:ok, value}
 
-  defp range_bound({:call, name, arguments}, _bound)
-       when name in ["date", "naive_datetime", "utc_datetime"],
-       do: parse_literal(name, arguments)
+  defp range_bound({:call, name, arguments}, bound)
+       when is_map_key(@native_temporal, name) or
+              name in ["date", "naive_datetime", "utc_datetime"] do
+    with {:ok, value} <- parse_literal(name, arguments), do: range_bound({:literal, value}, bound)
+  end
 
   defp range_bound(_, bound),
     do: {:error, "expected an integer, date, datetime, or nil for the #{bound} bound"}

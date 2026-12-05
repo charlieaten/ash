@@ -475,6 +475,16 @@ defmodule Ash.SparkFile.OperatorParityTest do
           ~s|^Decimal.new("0.0816")|,
           "^Decimal.new(-1, 816, -4)",
           "^Decimal.new(-12)",
+          "^Date.new!(2026, 12, 4, Calendar.ISO)",
+          ~s|^Date.from_iso8601!("2026-12-04")|,
+          "^Time.new!(8, 30, 0, {123_000, 3}, Calendar.ISO)",
+          ~s|^Time.from_iso8601!("08:30:00.123", Calendar.ISO)|,
+          "^NaiveDateTime.new!(2026, 12, 4, 8, 30, 0, {123_000, 3})",
+          "^NaiveDateTime.new!(Date.new!(2026, 12, 4), Time.new!(8, 30, 0))",
+          ~s|^NaiveDateTime.from_iso8601!("2026-12-04T08:30:00", Calendar.ISO)|,
+          "^DateTime.from_unix!(5_000, :millisecond, Calendar.ISO)",
+          ~s|^DateTime.from_naive!(~N[2026-12-04 08:30:00], "Etc/UTC", Calendar.UTCOnlyTimeZoneDatabase)|,
+          ~s|^DateTime.new!(~D[2026-07-04], ~T[08:30:00], "Europe/London", Tz.TimeZoneDatabase)|,
           ~s|^Ash.CiString.new("Draft")|,
           ~s|^Ash.CiString.new("Draft", :lower)|,
           ~s|^Ash.CiString.new("Draft", nil)|,
@@ -516,6 +526,19 @@ defmodule Ash.SparkFile.OperatorParityTest do
     regex = evaluate(emit(~S|^~R/^#{tag}$/|))
     assert Regex.match?(regex, ~S|#{tag}|)
     refute Regex.match?(regex, "tag")
+  end
+
+  test "native temporal constructors diagnose invalid static inputs" do
+    for {source, message} <- [
+          {"Date.new!(2025, 2, 29)", "invalid Date.new! literal"},
+          {"Time.new!(8, 30)", "expected 3 or 4 or 5 arguments"},
+          {"Date.new!(current_year(), 12, 4)", "expected static temporal arguments"},
+          {"Date.new!(2026, 12, 4, Example.Calendar)", "expected static temporal arguments"},
+          {~s|Date.new!(2026, 12, 4, :"Elixir.Example.Calendar")|,
+           "expected static temporal arguments"}
+        ] do
+      assert Exception.message(assert_raise(CompileError, fn -> emit(source) end)) =~ message
+    end
   end
 
   test "native Ash value constructors report invalid static arguments" do
