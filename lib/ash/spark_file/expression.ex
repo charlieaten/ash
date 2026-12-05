@@ -86,15 +86,28 @@ defmodule Ash.SparkFile.Expression do
        when name in @ash_macros or is_map_key(@template_calls, name),
        do: name
 
-  defp call_name(name), do: String.normalize(name, :nfc)
+  defp call_name(name), do: name
+
+  def resolve_call(name, arguments) do
+    name =
+      case name do
+        "Elixir." <> <<initial, rest::binary>> when initial in ?A..?Z ->
+          <<initial, rest::binary>>
+
+        name ->
+          name
+      end
+
+    normalize_call(call_name(name), arguments)
+  end
 
   def parse_call!(name, tokens, file, line) do
     {arguments, rest} = arguments(tokens, ")", file, line)
     {normalize_call(name, arguments), rest}
   end
 
-  def normalize_call(name, arguments) do
-    name = call_name(name)
+  defp normalize_call(name, arguments) do
+    name = String.normalize(name, :nfc)
 
     arguments =
       case {name, arguments} do
@@ -185,7 +198,7 @@ defmodule Ash.SparkFile.Expression do
   defp emit({:constant_expression, value}, {node, _bindings}),
     do: call(:^, [Declarations.emit_static_value(value, node)])
 
-  defp emit({:qualified_pin, _call, file, {line, _column}}, _context),
+  defp emit({:unresolved_pin, _value, file, {line, _column}}, _context),
     do: raise(CompileError, file: file, line: line, description: @invalid_pin)
 
   defp emit({:pin, value}, {node, _bindings}) do
@@ -758,10 +771,6 @@ defmodule Ash.SparkFile.Expression do
        when is_map_key(@template_calls, name) or name == "implementation",
        do: parse_call!(name, rest, file, position)
 
-  defp term([{"^", _}, {"Ash.Expr." <> name, position}, {"(", _} | rest], file, _)
-       when is_map_key(@template_calls, name),
-       do: parse_call!(name, rest, file, position)
-
   defp term(
          [{"^", position}, {<<initial, _::binary>> = name, call_position}, {"(", _} | rest],
          file,
@@ -769,7 +778,7 @@ defmodule Ash.SparkFile.Expression do
        )
        when initial in ?A..?Z and not Literal.is_constructor(name) do
     {call, rest} = parse_call!(name, rest, file, call_position)
-    {normalize_qualified_pin(call, file, position), rest}
+    {normalize_pin(call, file, position), rest}
   end
 
   defp term([{"^", _}, {"@", position} | rest], file, _),
@@ -782,9 +791,7 @@ defmodule Ash.SparkFile.Expression do
     {value, rest} = term(skip_lines(rest), file, position)
     {value, rest} = access(value, rest, file)
 
-    if !static_pin_value?(value), do: invalid_pin!(file, position)
-
-    {{:pin, value}, rest}
+    {normalize_pin(value, file, position), rest}
   end
 
   defp term([{operator, _} | rest], file, line) when operator in ["not", "-"] do
@@ -890,12 +897,12 @@ defmodule Ash.SparkFile.Expression do
     end
   end
 
-  def normalize_qualified_pin({:call, name, _} = call, _file, _position)
+  def normalize_pin({:call, name, _} = call, _file, _position)
       when is_map_key(@template_calls, name),
       do: call
 
-  def normalize_qualified_pin(call, file, position) do
-    if static_pin_value?(call), do: {:pin, call}, else: {:qualified_pin, call, file, position}
+  def normalize_pin(value, file, position) do
+    if static_pin_value?(value), do: {:pin, value}, else: {:unresolved_pin, value, file, position}
   end
 
   def invalid_pin!(file, position), do: Parser.error!(file, {"^", position}, @invalid_pin)

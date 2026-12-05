@@ -813,7 +813,7 @@
     },
     "typed-call": {
       "name": "meta.call.ash-spark",
-      "begin": "((?<![:\\w]):timer\\.(?:seconds|minutes|hours|hms)|\\b(?:date|time|naive_datetime|utc_datetime|decimal|Decimal\\.new|ci_string|Ash\\.(?:CiString\\.new|Range\\.empty)|duration|Duration\\.new!|regex|Regex\\.compile!|struct|bytes|range))([ \\t]*)(\\()",
+      "begin": "((?<![:\\w]):timer\\.(?:seconds|minutes|hours|hms)|\\b(?:date|time|naive_datetime|utc_datetime|decimal|(?:Elixir\\.)?Decimal\\.new|ci_string|(?:Elixir\\.)?Ash\\.(?:CiString\\.new|Range\\.empty)|duration|(?:Elixir\\.)?Duration\\.new!|regex|(?:Elixir\\.)?Regex\\.compile!|struct|bytes|range))([ \\t]*)(\\()",
       "end": "\\)",
       "beginCaptures": {
         "1": {
@@ -993,7 +993,7 @@
     },
     "calc-call": {
       "name": "meta.call.ash-spark",
-      "begin": "(?<![\\w.:])((?:[A-Z][A-Za-z_0-9]*(?:\\.[A-Z][A-Za-z_0-9]*)*\\.)?calc|Ash\\.Sort\\.expr_sort)[ \\t]*(\\()",
+      "begin": "(?<![\\w.:])((?:[A-Z][A-Za-z_0-9]*(?:\\.[A-Z][A-Za-z_0-9]*)*\\.)?calc|(?:Elixir\\.)?Ash\\.Sort\\.expr_sort)[ \\t]*(\\()",
       "end": "\\)",
       "beginCaptures": {
         "1": { "name": "support.function.expression.ash-spark" },
@@ -1081,7 +1081,7 @@
     },
     "query-call": {
       "name": "meta.call.ash-spark",
-      "begin": "(?<![.\\w:])(Ash\\.Query\\.(?:new|build|for_read|filter|filter_input|sort|sort_input|default_sort|distinct|distinct_sort|limit|offset|load|select|deselect|ensure_selected|aggregate|calculate|set_context|set_tenant|as_of|combination_of|Combination\\.(?:base|union|union_all|except|intersect)))[ \\t]*(\\()",
+      "begin": "(?<![.\\w:])((?:Elixir\\.)?Ash\\.Query\\.(?:new|build|for_read|filter|filter_input|sort|sort_input|default_sort|distinct|distinct_sort|limit|offset|load|select|deselect|ensure_selected|aggregate|calculate|set_context|set_tenant|as_of|combination_of|Combination\\.(?:base|union|union_all|except|intersect)))[ \\t]*(\\()",
       "end": "\\)",
       "beginCaptures": {
         "1": { "name": "support.function.ash-spark" },

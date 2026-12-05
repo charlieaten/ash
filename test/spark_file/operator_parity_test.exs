@@ -31,6 +31,24 @@ defmodule Ash.SparkFile.OperatorParityTest do
     assert message =~ "expected a static literal, Ash template call, or named implementation"
   end
 
+  test "Ash expression helpers respect a locally shadowed module name" do
+    source = """
+    spark 1
+    alias URI, as: Ash
+    resource Example.Entry do
+      storage embedded
+      calculations do
+        calculate :label, :string, expr(^Ash.Expr.arg(:label))
+      end
+    end
+    """
+
+    assert [%{line: 6, message: message}] =
+             Ash.SparkFile.Diagnostics.check([{"shadowed_helper.spark", source}])
+
+    assert message =~ "expected a static literal, Ash template call, or named implementation"
+  end
+
   test "unparenthesized operator trees match native Ash expression syntax" do
     for source <- [
           "a == b < c",

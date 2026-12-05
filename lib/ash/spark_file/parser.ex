@@ -1206,12 +1206,7 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp resolve_declarations(nodes, tokens, mode) do
-    nodes =
-      if Enum.any?(tokens, &match?({"alias", _}, &1)),
-        do: Aliases.resolve(nodes, mode),
-        else: nodes
-
-    nodes = resolve_local_modules(nodes)
+    nodes = nodes |> Aliases.resolve(mode) |> resolve_local_modules()
 
     if Enum.any?(tokens, &match?({"@", _}, &1)), do: Constants.resolve(nodes, mode), else: nodes
   end

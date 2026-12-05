@@ -156,7 +156,7 @@ defmodule Ash.SparkFile.DeclarationsTest do
                   filter: expr(listed?),
                   calculations: %{part: calc(1, type: :integer)}
                 ),
-                Ash.Query.Combination.union_all(
+                Elixir.Ash.Query.Combination.union_all(
                   filter: expr(title == "Hidden"),
                   calculations: %{part: calc(2, type: :integer)}
                 ),
@@ -1394,12 +1394,13 @@ defmodule Ash.SparkFile.DeclarationsTest do
     source = """
     spark 1
     alias SparkExamples.Aliases, as: Demo
-    alias Ash.{UUID, Query}
+    alias Elixir.Ash.{UUID, Query}
 
     resource Demo.Record do
       domain Demo
       alias Demo.{Related, Identifier}
-      alias Ash.Expr, as: E
+      alias Elixir.Ash.Expr, as: E
+      alias URI, as: Ash
       alias Decimal, as: Number
       @id_type Identifier
       alias Demo.Related, as: Identifier
@@ -1431,14 +1432,22 @@ defmodule Ash.SparkFile.DeclarationsTest do
         calculate :has_related, :boolean, E.expr do: exists(Related, true)
         calculate :slug_size, :integer, E.expr string_length(slug)
         calculate :display_title, :string, expr(
-          E.expr do
+          Elixir.Ash.Expr.expr do
             string_downcase("TITLE: " <> slug)
           end
         )
-        calculate :rank, :decimal, expr(^Number.new("1.25"))
+        calculate :rank, :decimal, expr(^Elixir.Decimal.new("1.25") + ^Number.new("0"))
+        calculate :pinned_values, :term, expr(^[
+          Elixir.Ash.Range.empty(),
+          Number.new("1.25")
+        ])
         calculate :related_names, {:array, :string},
-          {Ash.SparkFile.DeclarationsTest.LoadedTitles, relationship: :related},
-          load: [related: Related |> Query.filter(title == "Shown") |> Query.ensure_selected([:title])]
+          {Elixir.Ash.SparkFile.DeclarationsTest.LoadedTitles, relationship: :related},
+          load: [
+            related: Elixir.Ash.Query.new(Related)
+            |> Query.filter(title == "Shown")
+            |> Elixir.Ash.Query.ensure_selected([:title])
+          ]
       end
 
       alias Ash, as: Demo
@@ -1501,6 +1510,7 @@ defmodule Ash.SparkFile.DeclarationsTest do
     assert id == record.id
     assert Ash.calculate!(record, :display_title) == "title: draft"
     assert Decimal.equal?(Ash.calculate!(record, :rank), Decimal.new("1.25"))
+    assert Ash.calculate!(record, :pinned_values) == [Ash.Range.empty(), Decimal.new("1.25")]
 
     Ash.create!(target, %{title: "Shown", record_id: record.id})
     Ash.create!(target, %{title: "Hidden", record_id: record.id})

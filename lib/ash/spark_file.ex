@@ -102,6 +102,9 @@ defmodule Ash.SparkFile do
   directly inside a module declaration applies to the rest of that declaration.
   Module completion offers the aliases in scope for the expected resource,
   domain, or type.
+  Use `Elixir.Ash.Expr.expr` or `Elixir.Ash.Query.filter` to start from the
+  root namespace when a local alias uses the same module name.
+
   Aliases also work in expression blocks and pinned helpers. For example,
   after `alias Ash.Expr, as: E`, write `filter E.expr do ... end` and
   `^E.arg(:search)`.

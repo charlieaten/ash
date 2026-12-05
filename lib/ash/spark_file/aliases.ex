@@ -115,15 +115,15 @@ defmodule Ash.SparkFile.Aliases do
     {:reference, String.split(path, ".")}
   end
 
-  defp expand({:qualified_pin, call, file, position}, aliases, mode) do
-    case call |> expand(aliases, mode) |> Expression.normalize_qualified_pin(file, position) do
-      {:qualified_pin, _, _, _} when mode == :strict -> Expression.invalid_pin!(file, position)
+  defp expand({:unresolved_pin, value, file, position}, aliases, mode) do
+    case value |> expand(aliases, mode) |> Expression.normalize_pin(file, position) do
+      {:unresolved_pin, _, _, _} when mode == :strict -> Expression.invalid_pin!(file, position)
       resolved -> resolved
     end
   end
 
   defp expand({:call, name, arguments}, aliases, mode) do
-    Expression.normalize_call(replace_prefix(name, aliases), expand(arguments, aliases, mode))
+    Expression.resolve_call(replace_prefix(name, aliases), expand(arguments, aliases, mode))
   end
 
   defp expand({:operator, :|>, source, {:call, name, arguments}}, aliases, mode) do
@@ -136,11 +136,8 @@ defmodule Ash.SparkFile.Aliases do
   end
 
   defp expand({:aliased_query_stage, name, arguments, _file, _position} = stage, aliases, mode) do
-    qualified = replace_prefix(name, aliases)
-
-    if Expression.query_stage?(qualified),
-      do: {:call, qualified, expand(arguments, aliases, mode)},
-      else: stage
+    {:call, qualified, _} = call = expand({:call, name, arguments}, aliases, mode)
+    if Expression.query_stage?(qualified), do: call, else: stage
   end
 
   defp expand(values, aliases, mode) when is_list(values),

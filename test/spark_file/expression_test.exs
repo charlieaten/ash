@@ -28,7 +28,7 @@ defmodule Ash.SparkFile.ExpressionTest do
                   filter expr do
                       not is_nil(parent_score_id)
                   end
-                  prepare build(sort: [{Ash.Sort.expr_sort(parent_score.points, {:integer, [min: 0]}), :desc}])
+                  prepare build(sort: [{Elixir.Ash.Sort.expr_sort(parent_score.points, {:integer, [min: 0]}), :desc}])
               }
               read :by_parent_inferred do
                   filter expr(not is_nil(parent_score_id))

@@ -449,6 +449,10 @@ defmodule Ash.SparkFile.CompletionTest do
 
     assert candidates.("filter expr ") == candidates.("filter expr(")
     assert candidates.("filter Ash.Expr.expr author.") == candidates.("filter expr(author.")
+
+    assert candidates.("filter Elixir.Ash.Expr.expr author.") ==
+             candidates.("filter expr(author.")
+
     assert candidates.("filter E.expr author.") == candidates.("filter expr(author.")
     assert candidates.("filter E.expr do: author.") == candidates.("filter expr(author.")
     assert candidates.("filter E.expr do\n        author.") == candidates.("filter expr(author.")
@@ -1731,6 +1735,7 @@ defmodule Ash.SparkFile.CompletionTest do
     end
 
     assert "points" in labels(sort <> "Ash.Sort.expr_sort(")
+    assert labels(sort <> "Elixir.Ash.Sort.expr_sort(") == labels(sort <> "Ash.Sort.expr_sort(")
 
     assert "points" in labels(fields <> "type(")
     assert ":integer" not in labels(fields <> "type(")
