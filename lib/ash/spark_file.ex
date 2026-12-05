@@ -379,11 +379,9 @@ defmodule Ash.SparkFile do
   to strings and concatenate them with the surrounding text. Use `\\\#{` for a literal opening delimiter inside an
   expression. Ordinary quoted strings in DSL descriptions preserve the delimiter
   as text.
-  A named host function can be referenced directly as `&Module.function/arity`.
-  For example, use `default &Ash.UUID.generate/0` or
-  `expr(fragment(&MyApp.Format.label/1, title))`. The module may be
-  `__MODULE__`, a relative module such as `__MODULE__.Hooks`, or an
-  Erlang module such as `:erlang`.
+  Use `implementation(name)` wherever an Ash declaration takes a custom
+  function. For example, bind `generate_uuid` in the host and use
+  `default implementation(generate_uuid)` in the resource.
 
   A backend can bind named code for a lazy value or a fragment through
   `lazy(implementation(clock))` and `fragment(implementation(format), title)`.

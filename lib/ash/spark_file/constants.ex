@@ -105,7 +105,6 @@ defmodule Ash.SparkFile.Constants do
   defp static?({kind, _}) when kind in [:literal, :string, :symbol, :bitstring, :reference],
     do: true
 
-  defp static?({:capture, _, _, _}), do: true
   defp static?({:regex_sigil, _, _, _}), do: true
   defp static?({:struct, _, fields}), do: static?(fields)
 

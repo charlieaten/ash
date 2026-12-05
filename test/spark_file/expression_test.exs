@@ -176,6 +176,31 @@ defmodule Ash.SparkFile.ExpressionTest do
     assert error.line == 5
   end
 
+  test "an expression reports direct host captures at the ampersand" do
+    source = """
+    spark 1
+    resource SparkExamples.Capture do
+      storage embedded
+      calculations do
+        calculate :absolute, :integer, expr(fragment(&:erlang.abs/1, -3))
+      end
+    end
+    """
+
+    line = source |> String.split("\n") |> Enum.at(4)
+    {column, 1} = :binary.match(line, "&")
+    end_column = column + 1
+
+    assert [
+             %{
+               line: 5,
+               column: ^column,
+               end_column: ^end_column,
+               message: "reference a named host function with implementation(name)"
+             }
+           ] = Ash.SparkFile.Diagnostics.check([{"expression_capture.spark", source}])
+  end
+
   test "incompatible expression bindings report the Spark declaration" do
     for {expression, binding, message} <- [
           {"lazy(implementation(broken))", &String.trim/1,

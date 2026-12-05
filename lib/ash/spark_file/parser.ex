@@ -1688,36 +1688,12 @@ defmodule Ash.SparkFile.Parser do
   def constant_reference!([], file, position, _kind),
     do: error!(file, {"@", position}, "expected a module attribute name")
 
-  def capture!(tokens, file, position) do
-    with [{target, _}, {"/", _} | tail] when is_binary(target) <- skip_lines(tokens),
-         [{arity, _} | rest] when is_binary(arity) <- skip_lines(tail),
-         {:ok, number} when is_integer(number) and number in 0..255 <- number(arity),
-         {function, [_ | _] = module} <- List.pop_at(String.split(target, "."), -1),
-         true <- Identifier.field?(function),
-         module when not is_nil(module) <- capture_module(Enum.join(module, ".")) do
-      {{:capture, module, String.normalize(function, :nfc), number}, rest}
-    else
-      _ ->
-        error!(
-          file,
-          {"&", position},
-          "expected a remote function reference such as &Module.function/arity with arity from 0 to 255"
-        )
-    end
-  end
-
-  defp capture_module(":" <> module) do
-    if Identifier.name?(module), do: {:symbol, String.normalize(module, :nfc)}
-  end
-
-  defp capture_module("__MODULE__"), do: "__MODULE__"
-
-  defp capture_module(module) do
-    cond do
-      relative = local_module_suffix(module) -> {:local_module, relative}
-      module_name?(module) -> module
-      true -> nil
-    end
+  def reject_capture!(file, position) do
+    error!(
+      file,
+      {"&", position},
+      "reference a named host function with implementation(name)"
+    )
   end
 
   def module_name?(name) when is_binary(name),
@@ -2678,7 +2654,7 @@ defmodule Ash.SparkFile.Parser do
        do: {Literal.static_sigil!(token, file, position), rest}
 
   defp plain_value([{"<<", position} | rest], file), do: bitstring!(rest, file, position)
-  defp plain_value([{"&", position} | rest], file), do: capture!(rest, file, position)
+  defp plain_value([{"&", position} | _rest], file), do: reject_capture!(file, position)
 
   defp plain_value([{"@", position} | rest], file),
     do: constant_reference!(rest, file, position, :value)

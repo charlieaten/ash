@@ -369,15 +369,10 @@ resource App.Next do end`;
   assert.equal(blockEnd(afterMalformedStruct, afterMalformedStruct.length, "    ", "\n")?.text, "\n    \nend");
   checks += 3;
 
-  const capture = "attribute :uuid, :uuid, default: &Ash.UUID.generate/0";
-  expect(capture, "&", "keyword.operator", "meta.function.reference");
-  expect(capture, "Ash.UUID", "support.type", "meta.function.reference");
-  expect(capture, "generate", "support.function", "meta.function.reference");
-  expect(capture, "0", "constant.numeric", "meta.function.reference");
-  expect("change before_action(&__MODULE__.Hooks.stamp/2)", "__MODULE__.Hooks",
-    "support.type", "meta.function.reference");
-  expect("expr(fragment(&:erlang.abs/1, -3))", ":erlang",
-    "support.type", "meta.function.reference");
+  expect("attribute :uuid, :uuid, default: implementation(generate_uuid)",
+    "generate_uuid", "variable.other.binding", "meta.call.binding");
+  expect("expr(fragment(implementation(absolute), -3))",
+    "absolute", "variable.other.binding", "meta.call.binding");
 
   expect('@constraints [max_length: 15]', '@constraints', 'variable.other.constant');
   expect('attribute :title, :string, constraints: @constraints', '@constraints', 'variable.other.constant');

@@ -1646,7 +1646,7 @@ defmodule Ash.SparkFile.DeclarationsTest do
     end
   end
 
-  test "remote function references work in native defaults, changes, and fragments" do
+  test "named implementations work in native defaults, changes, and fragments" do
     source = """
     spark 1
     alias Elixir.Ash.Resource.Change.Builtins, as: Change
@@ -1654,29 +1654,29 @@ defmodule Ash.SparkFile.DeclarationsTest do
     resource SparkExamples.RemoteCallbacks.Entry do
       storage embedded
       attributes do
-        attribute :uuid, :uuid, default: &Ash.UUID.generate/0
+        attribute :uuid, :uuid, default: implementation(generate_uuid)
         attribute :title, :string do
-          default &__MODULE__.Functions.draft/0
-          update_default &__MODULE__.Functions.updated/0
+          default implementation(draft)
+          update_default implementation(updated)
         end
         attribute :status, :string
       end
       actions do
         defaults [:read, create: []]
         read :marked do
-          prepare Prepare.before_action(&__MODULE__.Functions.reading/2)
-          prepare after_action(&__MODULE__.Functions.loaded/3)
+          prepare Prepare.before_action(implementation(reading))
+          prepare after_action(implementation(loaded))
         end
         update :publish do
           accept []
           change Ash.Resource.Change.Builtins.before_transaction(implementation(start_publish))
-          change before_action(&__MODULE__.Functions.stamp/2)
-          change Change.after_transaction(&__MODULE__.Functions.mark_transaction/3, prepend?: true)
+          change before_action(implementation(stamp))
+          change Change.after_transaction(implementation(mark_transaction), prepend?: true)
         end
       end
       calculations do
-        calculate :heading, :string, expr(fragment(&__MODULE__.Functions.uppercase/1, title))
-        calculate :absolute, :integer, expr(fragment(&:erlang.abs/1, -3))
+        calculate :heading, :string, expr(fragment(implementation(uppercase), title))
+        calculate :absolute, :integer, expr(fragment(implementation(absolute), -3))
       end
     end
     """
@@ -1684,7 +1684,18 @@ defmodule Ash.SparkFile.DeclarationsTest do
     modules =
       [{"remote_callbacks.spark", source}]
       |> Ash.SparkFile.compile!(
-        bindings: %{"start_publish" => &SparkExamples.RemoteCallbacks.Entry.Functions.begin/2}
+        bindings: %{
+          "generate_uuid" => &Ash.UUID.generate/0,
+          "draft" => &SparkExamples.RemoteCallbacks.Entry.Functions.draft/0,
+          "updated" => &SparkExamples.RemoteCallbacks.Entry.Functions.updated/0,
+          "reading" => &SparkExamples.RemoteCallbacks.Entry.Functions.reading/2,
+          "loaded" => &SparkExamples.RemoteCallbacks.Entry.Functions.loaded/3,
+          "start_publish" => &SparkExamples.RemoteCallbacks.Entry.Functions.begin/2,
+          "stamp" => &SparkExamples.RemoteCallbacks.Entry.Functions.stamp/2,
+          "mark_transaction" => &SparkExamples.RemoteCallbacks.Entry.Functions.mark_transaction/3,
+          "uppercase" => &SparkExamples.RemoteCallbacks.Entry.Functions.uppercase/1,
+          "absolute" => &:erlang.abs/1
+        }
       )
       |> Code.compile_string("generated_remote_callbacks.ex")
 
@@ -1749,14 +1760,16 @@ defmodule Ash.SparkFile.DeclarationsTest do
         storage embedded
         actions do
           #{action} :test do
-            #{hook}(&String.trim/1)
+            #{hook}(implementation(wrong_arity))
           end
         end
       end
       """
 
       assert [%{line: 6, message: message}] =
-               Ash.SparkFile.Diagnostics.check([{"action_hook.spark", source}])
+               Ash.SparkFile.Diagnostics.check([{"action_hook.spark", source}],
+                 bindings: %{"wrong_arity" => &String.trim/1}
+               )
 
       assert message =~ "#{hook} expects a remote function of arity #{arity}"
     end
@@ -1890,7 +1903,7 @@ defmodule Ash.SparkFile.DeclarationsTest do
   end
 
   test "unsupported capture syntax reports the position of the reference" do
-    for reference <- ["&local/0", "&(&1 + 1)", "&Ash.UUID.generate/-1", "&Ash.UUID.generate/256"] do
+    for reference <- ["&Ash.UUID.generate/0", "&local/0", "&(&1 + 1)"] do
       source = """
       spark 1
       resource Example.Callback do
@@ -1904,7 +1917,7 @@ defmodule Ash.SparkFile.DeclarationsTest do
       assert [%{line: 5, column: 35, message: message}] =
                Ash.SparkFile.Diagnostics.check([{"capture.spark", source}])
 
-      assert message =~ "expected a remote function reference"
+      assert message =~ "reference a named host function with implementation(name)"
     end
   end
 
@@ -2003,7 +2016,7 @@ defmodule Ash.SparkFile.DeclarationsTest do
     source = """
     spark 1
     alias SparkExamples.Aliases, as: Demo
-    alias Elixir.Ash.{UUID, Query}
+    alias Elixir.Ash.Query
 
     resource Demo.Record do
       domain Demo
@@ -2019,7 +2032,7 @@ defmodule Ash.SparkFile.DeclarationsTest do
       attributes do
         uuid_primary_key :id
         attribute :slug, @id_type, default: "draft"
-        attribute :generated, :uuid, default: &UUID.generate/0
+        attribute :generated, :uuid, default: implementation(generate_uuid)
         attribute :description, :string, default: "Identifier"
       end
 
@@ -2091,7 +2104,7 @@ defmodule Ash.SparkFile.DeclarationsTest do
 
     modules =
       [{"aliases.spark", source}]
-      |> Ash.SparkFile.compile!()
+      |> Ash.SparkFile.compile!(bindings: %{"generate_uuid" => &Ash.UUID.generate/0})
       |> Code.compile_string("generated_aliases.ex")
 
     on_exit(fn ->

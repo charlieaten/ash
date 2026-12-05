@@ -47,15 +47,6 @@ contexts:
     - match: ':''(?:\\.|[^''\\])*'''
       scope: constant.other.symbol.ash-spark
     - include: strings
-    - match: '(?<!&)(&)(?!&)[ \t]*((?:__MODULE__(?:\.[A-Z][A-Za-z_0-9]*)*|[A-Z][A-Za-z_0-9]*(?:\.[A-Z][A-Za-z_0-9]*)*|:[\p{L}\p{Nl}_][\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}]*))(\.)([\p{Ll}\p{Lo}\p{Lm}\p{Nl}_][\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}]*[?!]?)[ \t]*(/)[ \t]*((?:0x[\da-fA-F_]+|0b[01_]+|0o[0-7_]+|\d[\d_]*))(?![\w.])'
-      scope: meta.function.reference.ash-spark
-      captures:
-        1: keyword.operator.ash-spark
-        2: support.type.ash-spark
-        3: punctuation.separator.ash-spark
-        4: support.function.ash-spark
-        5: keyword.operator.ash-spark
-        6: constant.numeric.ash-spark
     - include: sigils
     - match: '@{{identifier}}'
       scope: variable.other.constant.ash-spark
@@ -119,6 +110,13 @@ contexts:
       scope: support.function.ash-spark
     - match: '(?<![.:\w])(?:[A-Z][A-Za-z_0-9]*\.)+(?:actor|arg|atomic_ref|calc|combinations|context|or_where|ref|tenant|where)(?=[ \t]*\()'
       scope: support.function.ash-spark
+    - match: '(?<![.:\w])(implementation)[ \t]*(\()[ \t]*(:?(?:"(?:\\.|[^"\\])*"|{{identifier}}))[ \t]*(\))'
+      scope: meta.call.binding.ash-spark
+      captures:
+        1: support.function.ash-spark
+        2: punctuation.section.group.begin.ash-spark
+        3: variable.other.binding.ash-spark
+        4: punctuation.section.group.end.ash-spark
     - match: '\b(?:arg|actor|context|implementation|expr|calc|call|where|or_where|exists|parent|atomic_ref|upsert_conflict|combinations)(?=[ \t]*\()'
       scope: support.function.ash-spark
     - match: '(?<![.:\w])(?:[A-Z][A-Za-z_0-9]*\.)+filter(?=[ \t]+do\b)'

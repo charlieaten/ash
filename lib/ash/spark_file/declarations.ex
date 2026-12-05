@@ -1531,9 +1531,6 @@ defmodule Ash.SparkFile.Declarations do
   defp value!({:integer_range, parts}, node, _bindings),
     do: Literal.emit_integer_range!(parts, node)
 
-  defp value!({:capture, _, _, _} = capture, node, _bindings),
-    do: Literal.emit_capture(capture, node)
-
   defp value!({:constant_expression, value}, node, bindings), do: value!(value, node, bindings)
 
   defp value!({:literal, value}, _node, _bindings), do: Macro.escape(value)
