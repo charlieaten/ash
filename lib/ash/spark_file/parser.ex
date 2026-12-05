@@ -265,19 +265,19 @@ defmodule Ash.SparkFile.Parser do
 
   defp completion_at(node, :cursor, parents) do
     path = Enum.reverse([node | parents])
+    last_index = length(node.arguments) - 1
 
     node.arguments
     |> Enum.with_index()
     |> Enum.find_value(fn
-      {{:option, key, @completion_marker}, _} when key in @sort_options ->
-        {{:expression, [{:sort_fields, []}]}, path}
-
-      {{:option, key, @completion_marker}, _} ->
-        declared_aggregate_completion(@completion_marker, {:option, key}, path) ||
-          {{:value, key}, path}
-
       {{:option, key, value}, _} ->
-        argument_completion(value, {:option, key}, path)
+        option_completion(key, value, path)
+
+      {value, index}
+      when is_list(value) and index == last_index and
+             node.name not in ["use_options", "new_type", "enum"] ->
+        fallback = argument_completion(value, {:argument, index}, path)
+        keyword_argument_completion(value, index + 1, path, fallback)
 
       {value, index} ->
         argument_completion(value, {:argument, index}, path)
@@ -298,6 +298,39 @@ defmodule Ash.SparkFile.Parser do
       end
     end
   end
+
+  defp keyword_argument_completion(entries, count, path, fallback) do
+    if Enum.all?(entries, &(&1 == @completion_marker or match?({:option, _, _}, &1))) do
+      options = for {:option, key, value} <- entries, do: {key, value}
+
+      context =
+        if @completion_marker in entries do
+          used =
+            Enum.map(options, fn
+              {{kind, key}, _} when kind in [:symbol, :string] -> key
+              {key, _} -> key
+            end)
+
+          {{:keyword_option_keys, count, used}, path}
+        else
+          Enum.find_value(options, fn {key, value} -> option_completion(key, value, path) end)
+        end
+
+      if context, do: {{:keyword_argument, count, context, fallback}, path}, else: fallback
+    else
+      fallback
+    end
+  end
+
+  defp option_completion(key, @completion_marker, path) when key in @sort_options,
+    do: {{:expression, [{:sort_fields, []}]}, path}
+
+  defp option_completion(key, @completion_marker, path),
+    do:
+      declared_aggregate_completion(@completion_marker, {:option, key}, path) ||
+        {{:value, key}, path}
+
+  defp option_completion(key, value, path), do: argument_completion(value, {:option, key}, path)
 
   defp argument_completion(value, position, path) do
     cond do

@@ -35,7 +35,33 @@ defmodule Ash.SparkFile.Completion do
     prefix =
       if relative?, do: String.replace_suffix(prefix, @relative_module_prefix, ""), else: prefix
 
-    context = Parser.completion_context(prefix)
+    {context, keyword_container} =
+      case Parser.completion_context(prefix) do
+        {{:keyword_argument, count, candidate, fallback}, [root | path]} ->
+          path = dsl_path(path)
+
+          if positional_list?(candidate, fallback, path) do
+            {fallback, nil}
+          else
+            container =
+              declaration_container(
+                scope(root),
+                root,
+                path,
+                extensions,
+                bindings,
+                sources,
+                document
+              )
+
+            if keyword_option_entities(container, path, count) == [],
+              do: {fallback, nil},
+              else: {candidate, container}
+          end
+
+        context ->
+          {context, nil}
+      end
 
     case context do
       {:binding, spelling} ->
@@ -73,10 +99,11 @@ defmodule Ash.SparkFile.Completion do
         Fields.attribute_items(root, path, position, selected, sources, extensions, bindings)
 
       {mode, [root | path]} ->
-        {scope, path} = {scope(root), Enum.reject(path, &(&1.name == "dsl"))}
+        {scope, path} = {scope(root), dsl_path(path)}
 
         container =
-          declaration_container(scope, root, path, extensions, bindings, sources, document)
+          keyword_container ||
+            declaration_container(scope, root, path, extensions, bindings, sources, document)
 
         container
         |> path_items(path, mode)
@@ -90,6 +117,17 @@ defmodule Ash.SparkFile.Completion do
     end
     |> relative_modules(context, relative?)
   end
+
+  defp dsl_path(path), do: Enum.reject(path, &(&1.name == "dsl"))
+
+  defp positional_list?(
+         {{:keyword_option_keys, _, []}, _},
+         {{:list_element, position, _}, _},
+         path
+       ),
+       do: Fields.attribute_list_mode(path, position) != nil
+
+  defp positional_list?(_candidate, _fallback, _path), do: false
 
   defp relative_modules(items, _context, false), do: items
 
@@ -223,10 +261,26 @@ defmodule Ash.SparkFile.Completion do
       else: []
   end
 
+  defp path_items(root, path, {:keyword_option_keys, count, used}) do
+    root
+    |> keyword_option_entities(path, count)
+    |> Enum.flat_map(&container_items(&1, :options, nil))
+    |> Enum.reject(&(&1.label in used))
+  end
+
   defp path_items(root, path, mode) do
     root
     |> containers(path)
     |> Enum.flat_map(&container_items(&1, mode, List.last(path)))
+  end
+
+  defp keyword_option_entities(root, path, count) do
+    root
+    |> containers(path)
+    |> Enum.filter(fn
+      %{entity: entity} -> Declarations.entity_options_argument?(entity, count)
+      _ -> false
+    end)
   end
 
   defp array_type_setter?(root, [_ | _] = path, 0) do
@@ -250,8 +304,12 @@ defmodule Ash.SparkFile.Completion do
   defp option_types(containers, key) do
     for container <- containers,
         {name, config} <- container.schema,
-        key in [Atom.to_string(name), {:symbol, Atom.to_string(name)}] do
-      config[:type]
+        name = Atom.to_string(name),
+        key in [name, {:symbol, name}, {:string, name}] do
+      case config[:type] do
+        {:spark_type, Ash.Type, :builtins, _} -> :ash_type
+        type -> type
+      end
     end
   end
 
@@ -365,6 +423,7 @@ defmodule Ash.SparkFile.Completion do
 
           %{
             schema: entity.schema,
+            entity: entity,
             args: entity.args,
             sections: [],
             entities: Enum.concat(Keyword.values(entity.entities)) ++ recursive

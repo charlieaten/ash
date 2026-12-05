@@ -342,24 +342,24 @@ defmodule Ash.SparkFile.Completion.Fields do
     %{label: symbol, kind: 5, insertText: symbol}
   end
 
-  defp attribute_list_mode([%Node{name: "identities"}, %Node{name: "identity"}], {:argument, 1}),
+  def attribute_list_mode([%Node{name: "identities"}, %Node{name: "identity"}], {:argument, 1}),
     do: :attributes
 
-  defp attribute_list_mode(
-         [%Node{name: "actions"}, %Node{name: action}],
-         {:option, key}
-       )
-       when action in @write_actions and key in @action_attribute_options,
-       do: action_attribute_mode(action, key)
+  def attribute_list_mode(
+        [%Node{name: "actions"}, %Node{name: action}],
+        {:option, key}
+      )
+      when action in @write_actions and key in @action_attribute_options,
+      do: action_attribute_mode(action, key)
 
-  defp attribute_list_mode(
-         [%Node{name: "actions"}, %Node{name: action}, %Node{name: key}],
-         {:argument, 0}
-       )
-       when action in @write_actions and key in @action_attribute_options,
-       do: action_attribute_mode(action, key)
+  def attribute_list_mode(
+        [%Node{name: "actions"}, %Node{name: action}, %Node{name: key}],
+        {:argument, 0}
+      )
+      when action in @write_actions and key in @action_attribute_options,
+      do: action_attribute_mode(action, key)
 
-  defp attribute_list_mode(_path, _position), do: nil
+  def attribute_list_mode(_path, _position), do: nil
 
   defp action_attribute_mode(_action, "accept"), do: :writable
   defp action_attribute_mode("create", "upsert_fields"), do: :attributes

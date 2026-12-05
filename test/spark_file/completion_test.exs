@@ -222,6 +222,27 @@ defmodule Ash.SparkFile.CompletionTest do
     assert Enum.any?(items, &(&1.label == "Example.State"))
   end
 
+  test "completes keys and values in explicit entity keyword lists" do
+    resource = "spark 1\nresource Example.Post do\n"
+    attributes = resource <> "  attributes do\n    "
+    actions = resource <> "  actions do\n    "
+
+    for prefix <- ["attribute(:title, :string, [", "attribute :title, :string, ["] do
+      items = Completion.items(attributes <> prefix)
+      assert %{insertText: "allow_nil?: "} = Enum.find(items, &(&1.label == "allow_nil?"))
+      assert "public?" in Enum.map(items, & &1.label)
+    end
+
+    used = labels(attributes <> "attribute(:title, :string, [public?: true, ")
+    assert "allow_nil?" in used
+    assert "public?" not in used
+
+    assert "description" in labels(actions <> "action(:greet, [")
+    assert "returns" in labels(actions <> "action(:greet, [")
+    assert "string" in labels(actions <> "action(:greet, [returns: ")
+    assert ["false", "true"] == labels(attributes <> ~s|attribute(:title, :string, ["public?": |)
+  end
+
   test "suggests project resources in relationship and domain-registration slots" do
     sources = fn ->
       [
@@ -380,6 +401,11 @@ defmodule Ash.SparkFile.CompletionTest do
 
     assert candidates.("actions do\n    create :publish, accept: [") ==
              [":author_id", ":last_editor", ":status", ":title"]
+
+    assert candidates.("actions do\n    create(:publish, [accept: [:title, ") ==
+             [":author_id", ":last_editor", ":status"]
+
+    assert ":title" in candidates.("identities do\n    identity(:unique, [")
 
     assert candidates.("identities do\n    identity :unique, [:title, ") ==
              [":author_id", ":inserted_at", ":last_editor", ":slug", ":status", ":updated_at"]

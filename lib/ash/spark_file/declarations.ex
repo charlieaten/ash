@@ -241,7 +241,8 @@ defmodule Ash.SparkFile.Declarations do
 
   defp trailing_entity_options(_node, _entities), do: []
 
-  defp entity_options_argument?(entity, count) do
+  @doc false
+  def entity_options_argument?(entity, count) do
     names = Spark.Dsl.Entity.arg_names(entity)
     required = Spark.Dsl.Entity.required_arg_names(entity)
 

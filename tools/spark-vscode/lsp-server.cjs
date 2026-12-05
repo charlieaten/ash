@@ -190,7 +190,7 @@ function receive({id, method, params}) {
       mix = params?.initializationOptions?.mixPath || "mix";
       send({id, result: {capabilities: {
         textDocumentSync: {openClose: true, change: 1, save: {includeText: true}},
-        completionProvider: {triggerCharacters: [",", ":", "(", "."]}
+        completionProvider: {triggerCharacters: [",", ":", "(", ".", "["]}
       }}});
       break;
     case "textDocument/didOpen": {

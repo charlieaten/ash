@@ -74,6 +74,8 @@ and Cursor extension supplies Spark syntax highlighting, completion, and the
 Use **Trigger Suggest** in a Spark file to see the declarations or options
 available in the current block, including types in casts such as
 `type(points, :integer)` and `:auto` for inferred calculation types.
+Opening an entity's keyword list, as in `attribute(:title, :string, [`,
+suggests option keys. Option values also get suggestions based on their Ash types.
 Type suggestions include aliases registered with Ash and enums, new types,
 typed structs, and embedded resources from Spark sources and open buffers. The same types are
 available inside array declarations such as `(array, Example.Status)`.
