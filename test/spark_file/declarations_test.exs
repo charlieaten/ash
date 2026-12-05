@@ -179,7 +179,7 @@ defmodule Ash.SparkFile.DeclarationsTest do
       ets private?: true
       attributes do
         uuid_primary_key :id
-        attribute :title, :string, public?: true
+        attribute :title, SparkExamples.ReadQuery.DetailTitle, public?: true
       end
       actions do defaults [:read, create: [:title, :comment_id]] end
       relationships do
@@ -213,8 +213,19 @@ defmodule Ash.SparkFile.DeclarationsTest do
     end
     """
 
+    types = """
+    spark 1
+    new_type SparkExamples.ReadQuery.DetailTitle do
+      subtype_of SparkExamples.ReadQuery.ShortText
+    end
+    new_type SparkExamples.ReadQuery.ShortText do
+      subtype_of :string
+      constraints [min_length: 2]
+    end
+    """
+
     modules =
-      [{"read_query.spark", source}]
+      [{"read_query.spark", source}, {"read_query_types.spark", types}]
       |> Ash.SparkFile.compile!()
       |> Code.compile_string("generated_read_query.ex")
 
@@ -246,6 +257,9 @@ defmodule Ash.SparkFile.DeclarationsTest do
     shown = Ash.create!(comments, %{title: "Shown", listed?: true, post_id: post.id})
     Ash.create!(comments, %{title: "Hidden", listed?: false, post_id: post.id})
     Ash.create!(details, %{title: "Extra context", comment_id: shown.id})
+
+    assert {:error, %Ash.Error.Invalid{}} =
+             Ash.create(details, %{title: "X", comment_id: shown.id})
 
     assert %{visible_titles: ["Shown"]} = Ash.get!(posts, post.id, load: [:visible_titles])
 

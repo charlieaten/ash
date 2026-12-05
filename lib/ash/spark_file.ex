@@ -916,8 +916,9 @@ defmodule Ash.SparkFile do
           interfaces = domain_interface_dependencies(body, attachments, fragments)
           dependencies = referenced_modules(attachments ++ interfaces, names)
 
+          # Query ordering can also move a resource before one of its types.
           dependencies =
-            if MapSet.member?(early, name),
+            if MapSet.member?(early, name) || Map.has_key?(domains, name),
               do: MapSet.union(dependencies, compile_dependencies(name, body, early)),
               else: dependencies
 
