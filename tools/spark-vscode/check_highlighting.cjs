@@ -529,6 +529,25 @@ resource App.Next do end`;
   expect(explicitCall, "factor", "variable.parameter.option", "meta.call");
   expect('expr(call(:"review-count", factor: 3))', "review-count", "constant.other.symbol", "meta.call");
   expect('expr(call(:"review.count", factor: 4))', "review.count", "constant.other.symbol", "meta.call");
+  const postgres = [
+    "postgres do",
+    '  table "comment_likes"',
+    "  repo MyApp.Repo",
+    "  references do",
+    "    reference :user, on_delete: :delete",
+    "  end",
+    "  custom_indexes do",
+    "    index [:user_id, :comment_id], unique: true",
+    "  end",
+    "end",
+  ].join("\n");
+  for (const section of ["postgres", "references", "custom_indexes"])
+    expect(postgres, section, "keyword.control.section");
+  expect(postgres, "reference", "keyword.declaration");
+  expect(postgres, ":user", "variable.other.property");
+  expect(postgres, "on_delete", "variable.parameter.option");
+  expect(postgres, "index", "keyword.declaration");
+
   expect(commentLike, "first", "keyword.declaration", "meta.block");
   expect(commentLike, ':"reviewed-comment-id"', "variable.other.property", "meta.block");
   expect('actions { create :"publish-item" {} }', ':"publish-item"', "entity.name.function");

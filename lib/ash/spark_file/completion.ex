@@ -138,6 +138,26 @@ defmodule Ash.SparkFile.Completion do
           Fields.items(root, path, segments, sources, extensions, bindings, compiled_names)
         end
 
+      {:relationship_reference, [root | path]} ->
+        path = dsl_path(path)
+
+        container =
+          declaration_container(scope(root), root, path, extensions, bindings, sources, document)
+
+        if Enum.any?(containers(container, path), &match?(%{args: [:relationship]}, &1)) do
+          Fields.items(
+            root,
+            [],
+            [{:relationship_target, [], :symbol}],
+            fn -> sources.() ++ [document || prefix] end,
+            extensions,
+            bindings,
+            compiled_names
+          )
+        else
+          []
+        end
+
       {{:declared_aggregate_target, relationships, spelling}, [root | _path]} ->
         Fields.items(
           root,

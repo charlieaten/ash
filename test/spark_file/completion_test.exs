@@ -25,6 +25,29 @@ defmodule Ash.SparkFile.CompletionTest do
     use Spark.Dsl.Extension, sections: [@section], dsl_patches: [@patch]
   end
 
+  defmodule ReferenceExtension do
+    defmodule Reference do
+      defstruct [:relationship, :on_delete, __spark_metadata__: nil]
+    end
+
+    @reference %Spark.Dsl.Entity{
+      name: :reference,
+      args: [:relationship],
+      schema: [
+        relationship: [type: :atom, required: true],
+        on_delete: [type: {:one_of, [:delete, :restrict]}]
+      ],
+      target: Reference
+    }
+
+    @postgres %Spark.Dsl.Section{
+      name: :postgres,
+      sections: [%Spark.Dsl.Section{name: :references, entities: [@reference]}]
+    }
+
+    use Spark.Dsl.Extension, sections: [@postgres]
+  end
+
   defmodule CompiledFragment do
     use Spark.Dsl.Fragment, of: Ash.Resource, extensions: [LocalExtension]
   end
@@ -79,6 +102,43 @@ defmodule Ash.SparkFile.CompletionTest do
     assert "threshold" in labels(prefix <> "    ranking do\n        ")
     assert "ranking_field" in labels(prefix <> "    attributes do\n        ")
     refute "ranking" in labels("spark 1\nresource Example.Other do\n    ")
+  end
+
+  test "reference completion uses resource relationships when the extension declares that argument" do
+    prefix = """
+    spark 1
+    resource Example.CommentLike do
+      use_options do extensions [#{inspect(ReferenceExtension)}] end
+
+      postgres do
+        references do
+    """
+
+    relationships = """
+        end
+      end
+      relationships do
+        belongs_to :user, Example.User
+        belongs_to :comment, Example.Comment
+      end
+      attributes do attribute :note, :string end
+    end
+    """
+
+    for spelling <- ["", ":"] do
+      cursor = prefix <> "      reference " <> spelling
+      document = cursor <> if(spelling == "", do: ":user", else: "user") <> "\n" <> relationships
+
+      assert Enum.map(Completion.items(cursor, [], %{}, fn -> [] end, document), & &1.label) ==
+               [":comment", ":user"]
+    end
+
+    assert labels(prefix <> "      reference :user, on_delete: ") == [":delete", ":restrict"]
+
+    unavailable =
+      "spark 1\nresource Example.CommentLike do\n  postgres do references do reference :"
+
+    assert labels(unavailable) == []
   end
 
   test "completion follows extension selections through fragments and later options" do

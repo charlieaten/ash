@@ -361,7 +361,7 @@
         },
         {
           "name": "meta.call.ash-spark",
-          "begin": "(?:^|(?<=[({;}])|(?<=\\bdo)|(?<=\\bdo:)|(?<=\\bend))[ \\t]*(actions|aggregates|ash|attributes|authorization|calculations|changes|code_interface|domain|dsl|ets|execution|field_policies|graphql|identities|middlewares|mnesia|multitenancy|mutations|pagination|pipelines|policies|pub_sub|preparations|queries|reactor|relationships|resource|resources|signals|signals_in|subscriptions|temporal|typed_struct|use_options|validations)(\\()",
+          "begin": "(?:^|(?<=[({;}])|(?<=\\bdo)|(?<=\\bdo:)|(?<=\\bend))[ \\t]*(actions|aggregates|ash|attributes|authorization|calculations|changes|check_constraints|code_interface|custom_indexes|custom_statements|domain|dsl|ets|execution|field_policies|graphql|identities|manage_tenant|middlewares|mnesia|multitenancy|mutations|pagination|pipelines|policies|postgres|pub_sub|preparations|queries|reactor|references|relationships|resource|resources|signals|signals_in|subscriptions|temporal|typed_struct|use_options|validations)(\\()",
           "end": "\\)",
           "beginCaptures": {
             "1": {
@@ -387,7 +387,7 @@
         },
         {
           "name": "meta.call.ash-spark",
-          "begin": "(?:^|(?<=[({;}])|(?<=\\bdo)|(?<=\\bdo:)|(?<=\\bend))[ \\t]*(attribute|argument|input|field|calculate|identity|belongs_to|has_one|has_many|many_to_many|metadata|custom_input|uuid_primary_key|uuid_v7_primary_key|integer_primary_key|create_timestamp|update_timestamp|count|first|sum|avg|max|min|exists|custom|list)(\\()",
+          "begin": "(?:^|(?<=[({;}])|(?<=\\bdo)|(?<=\\bdo:)|(?<=\\bend))[ \\t]*(attribute|argument|input|field|calculate|identity|belongs_to|has_one|has_many|many_to_many|metadata|custom_input|reference|statement|check_constraint|uuid_primary_key|uuid_v7_primary_key|integer_primary_key|create_timestamp|update_timestamp|count|first|sum|avg|max|min|exists|custom|list)(\\()",
           "end": "\\)",
           "beginCaptures": {
             "1": {
@@ -530,7 +530,7 @@
           }
         },
         {
-          "match": "(?:^|(?<=[({;}])|(?<=\\bdo)|(?<=\\bdo:)|(?<=\\bend))[ \\t]*(attribute|argument|input|field|calculate|identity|belongs_to|has_one|has_many|many_to_many|metadata|custom_input|uuid_primary_key|uuid_v7_primary_key|integer_primary_key|create_timestamp|update_timestamp|count|first|sum|avg|max|min|exists|custom|list)([ \\t]+)((?::\"(?:[^\"\\\\]|\\\\.)*\"|(?::[\\p{L}\\p{Nl}_][\\p{L}\\p{Nl}\\p{M}\\p{Nd}\\p{Pc}.]*|[\\p{L}\\p{Nl}_][\\p{L}\\p{Nl}\\p{M}\\p{Nd}\\p{Pc}]*)[?!]?)(?![\\p{L}\\p{Nl}\\p{M}\\p{Nd}\\p{Pc}?!:.]))",
+          "match": "(?:^|(?<=[({;}])|(?<=\\bdo)|(?<=\\bdo:)|(?<=\\bend))[ \\t]*(attribute|argument|input|field|calculate|identity|belongs_to|has_one|has_many|many_to_many|metadata|custom_input|reference|statement|check_constraint|uuid_primary_key|uuid_v7_primary_key|integer_primary_key|create_timestamp|update_timestamp|count|first|sum|avg|max|min|exists|custom|list)([ \\t]+)((?::\"(?:[^\"\\\\]|\\\\.)*\"|(?::[\\p{L}\\p{Nl}_][\\p{L}\\p{Nl}\\p{M}\\p{Nd}\\p{Pc}.]*|[\\p{L}\\p{Nl}_][\\p{L}\\p{Nl}\\p{M}\\p{Nd}\\p{Pc}]*)[?!]?)(?![\\p{L}\\p{Nl}\\p{M}\\p{Nd}\\p{Pc}?!:.]))",
           "captures": {
             "1": {
               "name": "keyword.declaration.ash-spark"
@@ -563,7 +563,7 @@
           }
         },
         {
-          "match": "(?:^|(?<=[({;}])|(?<=\\bdo)|(?<=\\bdo:)|(?<=\\bend))[ \\t]*(actions|aggregates|ash|attributes|authorization|calculations|changes|code_interface|domain|dsl|ets|execution|field_policies|graphql|identities|middlewares|mnesia|multitenancy|mutations|pagination|pipelines|policies|pub_sub|preparations|queries|reactor|relationships|resource|resources|signals|signals_in|subscriptions|temporal|typed_struct|use_options|validations)(?=[ \\t]*(?:do:|\\{|(?<![\\p{L}\\p{Nl}\\p{M}\\p{Nd}\\p{Pc}.:])do(?![\\p{L}\\p{Nl}\\p{M}\\p{Nd}\\p{Pc}.?!:])|#|$)|[ \\t]+[\\p{Ll}\\p{Lo}\\p{Lm}\\p{Nl}_][\\p{L}\\p{Nl}\\p{M}\\p{Nd}\\p{Pc}]*[?!]?(?::|[ \\t]+:(?![A-Za-z_*\"])))",
+          "match": "(?:^|(?<=[({;}])|(?<=\\bdo)|(?<=\\bdo:)|(?<=\\bend))[ \\t]*(actions|aggregates|ash|attributes|authorization|calculations|changes|check_constraints|code_interface|custom_indexes|custom_statements|domain|dsl|ets|execution|field_policies|graphql|identities|manage_tenant|middlewares|mnesia|multitenancy|mutations|pagination|pipelines|policies|postgres|pub_sub|preparations|queries|reactor|references|relationships|resource|resources|signals|signals_in|subscriptions|temporal|typed_struct|use_options|validations)(?=[ \\t]*(?:do:|\\{|(?<![\\p{L}\\p{Nl}\\p{M}\\p{Nd}\\p{Pc}.:])do(?![\\p{L}\\p{Nl}\\p{M}\\p{Nd}\\p{Pc}.?!:])|#|$)|[ \\t]+[\\p{Ll}\\p{Lo}\\p{Lm}\\p{Nl}_][\\p{L}\\p{Nl}\\p{M}\\p{Nd}\\p{Pc}]*[?!]?(?::|[ \\t]+:(?![A-Za-z_*\"])))",
           "captures": {
             "1": {
               "name": "keyword.control.section.ash-spark"
@@ -641,7 +641,7 @@
           ]
         },
         {
-          "match": "(?:^|(?<=[({;}])|(?<=\\bdo)|(?<=\\bdo:)|(?<=\\bend))[ \\t]*(emit|from|pipe_through|publish|publish_all)(?=[ \\t]+[^ \\t;{}#])",
+          "match": "(?:^|(?<=[({;}])|(?<=\\bdo)|(?<=\\bdo:)|(?<=\\bend))[ \\t]*(emit|from|pipe_through|publish|publish_all|index)(?=[ \\t]+[^ \\t;{}#])",
           "captures": {
             "1": {
               "name": "keyword.declaration.ash-spark"

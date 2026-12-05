@@ -302,6 +302,14 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
+  defp completion_at(
+         %Node{name: "reference", arguments: [value]} = node,
+         :cursor,
+         [%Node{name: "references"} | _] = parents
+       )
+       when value in [@completion_marker, {:symbol, @completion_marker}],
+       do: {:relationship_reference, Enum.reverse([node | parents])}
+
   defp completion_at(%Node{arguments: [@completion_marker]} = node, :cursor, [_ | _] = parents) do
     path = Enum.reverse([node | parents])
 
