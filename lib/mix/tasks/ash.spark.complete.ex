@@ -39,7 +39,8 @@ defmodule Mix.Tasks.Ash.Spark.Complete do
         config[:bindings],
         project_sources,
         document,
-        &compiled_names/0
+        &compiled_names/0,
+        config[:behaviors]
       )
 
     File.write!(Keyword.fetch!(opts, :output), Jason.encode!(suggestions))

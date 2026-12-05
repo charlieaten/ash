@@ -8,6 +8,7 @@ defmodule Ash.SparkFile.Declarations do
   import Ash.SparkFile, only: [call: 2, error!: 2, module!: 2]
 
   alias Ash.SparkFile.{
+    Behaviors,
     Expression,
     Graphql,
     Identifier,
@@ -175,7 +176,12 @@ defmodule Ash.SparkFile.Declarations do
         []
       end
 
-    body = Enum.map(sections, &emit_node(&1, config.bindings, config.check_declarations?))
+    body =
+      Enum.map(
+        sections,
+        &emit_node(&1, config.bindings, config.check_declarations?, config.behaviors)
+      )
+
     body = if diagnostics == [], do: body, else: [diagnostic_form(diagnostics) | body]
 
     {options, body}
@@ -1482,12 +1488,13 @@ defmodule Ash.SparkFile.Declarations do
   end
 
   @doc false
-  def emit_node(node, bindings), do: emit_node(node, bindings, false)
+  def emit_node(node, bindings), do: emit_node(node, bindings, false, %{})
 
-  defp emit_node(node, bindings, false), do: emit_node!(node, bindings, false)
+  defp emit_node(node, bindings, false, behaviors),
+    do: emit_node!(node, bindings, false, behaviors)
 
-  defp emit_node(node, bindings, true) do
-    emit_node!(node, bindings, true)
+  defp emit_node(node, bindings, true, behaviors) do
+    emit_node!(node, bindings, true, behaviors)
   rescue
     error in [Parser.Error, CompileError] ->
       diagnostic_form([Ash.SparkFile.compile_error_diagnostic(error, node)])
@@ -1495,31 +1502,111 @@ defmodule Ash.SparkFile.Declarations do
 
   defp diagnostic_form(diagnostics), do: {:__block__, [spark_diagnostics: diagnostics], []}
 
-  defp emit_node!(%Node{inline_call?: true, children: nil} = node, bindings, _check?),
+  defp emit_node!(%Node{inline_call?: true, children: nil} = node, bindings, _check?, _behaviors),
     do: value!({:call, node.name, node.arguments}, node, bindings)
 
   defp emit_node!(
          %Node{name: name, arguments: arguments, children: children} = node,
          bindings,
-         check?
+         check?,
+         behaviors
        ) do
     name = identifier!(node, name)
 
     {positional, options} =
       Enum.split_while(arguments, fn value -> !match?({:option, _, _}, value) end)
 
-    positional = Enum.map(positional, &value!(&1, node, bindings))
+    positional =
+      positional
+      |> Enum.with_index()
+      |> Enum.map(fn {value, index} ->
+        case Behaviors.position(node.name, index) do
+          nil -> value!(value, node, bindings)
+          kind -> behavior_value!(value, node, index, bindings, kind, behaviors)
+        end
+      end)
+
     options = Enum.map(options, &pair!(&1, node, bindings))
 
     options =
       if is_list(children) do
-        options ++ [do: {:__block__, [], Enum.map(children, &emit_node(&1, bindings, check?))}]
+        options ++
+          [do: {:__block__, [], Enum.map(children, &emit_node(&1, bindings, check?, behaviors))}]
       else
         options
       end
 
     arguments = if options == [], do: positional, else: positional ++ [options]
     {name, [spark_range: {node.line, node.column, node.end_column}], arguments}
+  end
+
+  defp behavior_value!(
+         {:call, "implementation", _} = value,
+         node,
+         _index,
+         bindings,
+         _kind,
+         _registry
+       ),
+       do: value!(value, node, bindings)
+
+  defp behavior_value!({:call, name, arguments} = value, node, index, bindings, kind, registry) do
+    cond do
+      registration = Behaviors.resolve(registry, kind, name) ->
+        {positional, named} =
+          Enum.split_while(arguments, fn argument -> !match?({:option, _, _}, argument) end)
+
+        positional = Enum.map(positional, &static_behavior_argument!(&1, node, index, bindings))
+
+        named =
+          Enum.map(named, fn
+            {:option, key, argument} ->
+              {option_name!(key, node),
+               static_behavior_argument!(argument, node, index, bindings)}
+
+            _ ->
+              behavior_error!(node, index, "write positional arguments before keyword arguments")
+          end)
+
+        case Behaviors.bind(registration, positional, named) do
+          {:ok, reference} ->
+            Macro.escape(reference)
+
+          {:error, message} ->
+            behavior_error!(node, index, "invalid #{Behaviors.label(kind)} '#{name}': #{message}")
+        end
+
+      Behaviors.builtin?(kind, name) || Behaviors.qualified_builtin_namespace?(kind, name) ->
+        value!(value, node, bindings)
+
+      true ->
+        behavior_error!(node, index, "unknown #{Behaviors.label(kind)} '#{name}'")
+    end
+  end
+
+  defp behavior_value!(list, node, index, bindings, kind, registry) when is_list(list),
+    do: Enum.map(list, &behavior_value!(&1, node, index, bindings, kind, registry))
+
+  defp behavior_value!({:list, list}, node, index, bindings, kind, registry),
+    do: behavior_value!(list, node, index, bindings, kind, registry)
+
+  defp behavior_value!(value, node, _index, bindings, _kind, _registry),
+    do: value!(value, node, bindings)
+
+  defp static_behavior_argument!(value, node, index, bindings) do
+    quoted = value!(value, node, bindings)
+
+    if Macro.quoted_literal?(quoted) do
+      {literal, _} = Code.eval_quoted(quoted)
+      literal
+    else
+      behavior_error!(node, index, "expected a static argument for the registered behavior")
+    end
+  end
+
+  defp behavior_error!(node, index, message) do
+    location = Enum.at(node.argument_tokens, index) || {node.line, node.column, node.end_column}
+    Parser.error!(node.file, location, message)
   end
 
   defp value!({:bitstring, _} = bitstring, _node, _bindings),

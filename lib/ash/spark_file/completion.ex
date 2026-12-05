@@ -5,7 +5,17 @@
 defmodule Ash.SparkFile.Completion do
   @moduledoc false
 
-  alias Ash.SparkFile.{Aliases, Declarations, Expression, Identifier, Parser, Signals, Types}
+  alias Ash.SparkFile.{
+    Aliases,
+    Behaviors,
+    Declarations,
+    Expression,
+    Identifier,
+    Parser,
+    Signals,
+    Types
+  }
+
   alias Ash.SparkFile.Completion.Fields
 
   @scopes %{
@@ -28,7 +38,8 @@ defmodule Ash.SparkFile.Completion do
         bindings \\ %{},
         sources \\ fn -> [] end,
         document \\ nil,
-        compiled_names \\ fn -> %{} end
+        compiled_names \\ fn -> %{} end,
+        behavior_registrations \\ []
       ) do
     relative? = Regex.match?(@relative_module_suffix, prefix)
 
@@ -64,6 +75,33 @@ defmodule Ash.SparkFile.Completion do
       end
 
     case context do
+      {:behavior_names, kind} ->
+        registry = behavior_registry(behavior_registrations)
+
+        for name <- Behaviors.names(registry, kind) do
+          case Behaviors.resolve(registry, kind, name) do
+            nil ->
+              item(name, 3, name)
+
+            %{arguments: arguments} ->
+              placeholders =
+                arguments
+                |> Enum.filter(fn {_name, definition} -> definition[:required] end)
+                |> Enum.with_index(1)
+                |> Enum.map_join(", ", fn {{argument, _}, index} ->
+                  "$" <> "{#{index}:#{argument}}"
+                end)
+
+              item(name, 3, name <> "(" <> placeholders <> ")") |> Map.put(:insertTextFormat, 2)
+          end
+        end
+
+      {:behavior_argument, kind, name, position} ->
+        case Behaviors.resolve(behavior_registry(behavior_registrations), kind, name) do
+          nil -> []
+          %{arguments: arguments} -> behavior_argument_items(arguments, position)
+        end
+
       {{:constant, names}, []} ->
         names |> Enum.sort() |> Enum.map(&item("@" <> &1, 21, &1))
 
@@ -527,6 +565,33 @@ defmodule Ash.SparkFile.Completion do
   end
 
   defp type_argument?(_container, _index), do: false
+
+  defp behavior_registry(registrations) do
+    case Behaviors.new(registrations) do
+      {:ok, registry} -> registry
+      {:error, _} -> %{}
+    end
+  end
+
+  defp behavior_argument_items(arguments, {:argument, index}) do
+    case Enum.at(arguments, index) do
+      {name, definition} ->
+        [
+          item(Atom.to_string(name), 10, "#{name}: ", definition[:doc])
+          | value_items([definition[:type]])
+        ]
+
+      nil ->
+        []
+    end
+  end
+
+  defp behavior_argument_items(arguments, {:option, name}) do
+    case Enum.find(arguments, fn {key, _} -> Atom.to_string(key) == name end) do
+      {_key, definition} -> value_items([definition[:type]])
+      nil -> []
+    end
+  end
 
   defp option_types(containers, key) do
     for container <- containers, config <- option_definitions([container], key) do

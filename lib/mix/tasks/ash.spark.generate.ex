@@ -77,6 +77,7 @@ defmodule Mix.Tasks.Ash.Spark.Generate do
     [
       sections: Application.get_env(:ash, :spark_file_sections, %{}),
       bindings: Application.get_env(:ash, :spark_file_bindings, %{}),
+      behaviors: Application.get_env(:ash, :spark_file_behaviors, []),
       extensions: Application.get_env(:ash, :spark_file_extensions, [])
     ]
   end

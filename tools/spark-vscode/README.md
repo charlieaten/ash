@@ -127,6 +127,50 @@ bind `normalize_title` to `&MyApp.Posts.normalize_title/1` in
 change update_change(:title, implementation(normalize_title))
 ```
 
+## Register application behavior
+
+Register the names that resource authors can call in the host application's
+Mix configuration. Each registration identifies the native Ash implementation
+and its argument schema. Schema keys are used in order for positional
+arguments. Callers can also supply them by name.
+
+```elixir
+config :ash, :spark_file_behaviors,
+  policy_check: [
+    actor_is_admin: [implementation: MyApp.Checks.ActorIsAdmin]
+  ],
+  validation: [
+    valid_tax_id: [
+      implementation: MyApp.Validations.ValidTaxId,
+      arguments: [field: [type: :atom, required: true]]
+    ]
+  ],
+  change: [
+    normalize_title: [
+      implementation: MyApp.Changes.NormalizeTitle,
+      arguments: [field: [type: :atom, required: true]]
+    ]
+  ]
+```
+
+```spark
+policy always() do
+  authorize_if actor_is_admin()
+end
+
+create :publish do
+  validate valid_tax_id(:tax_id)
+  change normalize_title(:title)
+end
+```
+
+The implementation receives the checked arguments as ordinary Ash options.
+Names are scoped to their behavior kind. Registrations that conflict with
+Ash built-ins fail, and the editor suggests names and schema values in the
+corresponding declaration.
+
+## Ash examples
+
 For an Ash attribute, either write `attribute :title, :string, public?: true`
 or write `attribute :title, :string do` and place the options inside the block.
 Short-form attributes, typed struct fields, and action metadata also use

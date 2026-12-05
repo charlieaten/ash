@@ -1,0 +1,188 @@
+# SPDX-FileCopyrightText: 2019 ash contributors <https://github.com/ash-project/ash/graphs/contributors>
+#
+# SPDX-License-Identifier: MIT
+
+defmodule Ash.SparkFile.BehaviorsTest do
+  use ExUnit.Case, async: false
+
+  alias Ash.SparkFile
+  alias Ash.SparkFile.{Completion, Diagnostics}
+
+  defmodule ActorIsAdmin do
+    use Ash.Policy.SimpleCheck
+
+    @impl true
+    def describe(_opts), do: "the actor is an admin"
+
+    @impl true
+    def match?(actor, _context, _opts), do: match?(%{role: :admin}, actor)
+  end
+
+  defmodule ValidTaxId do
+    use Ash.Resource.Validation
+
+    @impl true
+    def validate(changeset, opts, _context) do
+      field = Keyword.fetch!(opts, :field)
+
+      case Ash.Changeset.get_attribute(changeset, field) do
+        "TAX-" <> <<_first, _rest::binary>> -> :ok
+        _ -> {:error, field: field, message: "must start with TAX-"}
+      end
+    end
+  end
+
+  defmodule NormalizeTitle do
+    use Ash.Resource.Change
+
+    @impl true
+    def change(changeset, opts, _context) do
+      Ash.Changeset.update_change(changeset, Keyword.fetch!(opts, :field), &String.trim/1)
+    end
+  end
+
+  @behaviors [
+    policy_check: [actor_is_admin: [implementation: ActorIsAdmin, arguments: []]],
+    validation: [
+      valid_tax_id: [
+        implementation: ValidTaxId,
+        arguments: [field: [type: {:in, [:tax_id]}, required: true]]
+      ]
+    ],
+    change: [
+      normalize_title: [
+        implementation: NormalizeTitle,
+        arguments: [field: [type: :atom, required: true]]
+      ]
+    ]
+  ]
+
+  @source """
+  spark 1
+  resource SparkExamples.RegisteredBehavior.Post do
+    domain SparkExamples.RegisteredBehavior
+    storage ets
+    ets do private? true end
+
+    attributes do
+      uuid_primary_key :id
+      attribute :title, :string, public?: true
+      attribute :tax_id, :string, public?: true
+    end
+
+    actions do
+      defaults [:read]
+      create :publish do
+        accept [:title, :tax_id]
+        validate valid_tax_id(:tax_id)
+        change normalize_title(field: :title)
+      end
+    end
+
+    policies do
+      policy always() do
+        authorize_if actor_is_admin()
+      end
+    end
+  end
+  """
+
+  test "registered calls run as native Ash checks, validations and changes" do
+    modules =
+      [{"registered.spark", @source}]
+      |> SparkFile.compile!(behaviors: @behaviors)
+      |> Code.compile_string("generated_registered_behaviors.ex")
+
+    resource = SparkExamples.RegisteredBehavior.Post
+
+    on_exit(fn ->
+      Ash.DataLayer.Ets.stop(resource)
+
+      for {module, _binary} <- modules do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    input = %{title: " Example ", tax_id: "TAX-42"}
+    admin = %{role: :admin}
+
+    assert {:ok, %{title: "Example"}} =
+             Ash.create(resource, input, action: :publish, actor: admin, authorize?: true)
+
+    assert {:error, %Ash.Error.Forbidden{}} =
+             Ash.create(resource, input,
+               action: :publish,
+               actor: %{role: :editor},
+               authorize?: true
+             )
+
+    assert {:error, %Ash.Error.Invalid{errors: errors}} =
+             Ash.create(resource, %{input | tax_id: "invalid"},
+               action: :publish,
+               actor: admin,
+               authorize?: true
+             )
+
+    assert [%Ash.Error.Changes.InvalidAttribute{field: :tax_id, message: "must start with TAX-"}] =
+             errors
+  end
+
+  test "behaviors resolve by kind and report argument errors at the call" do
+    for {from, to, message} <- [
+          {"actor_is_admin()", "valid_tax_id(:tax_id)", "unknown policy check 'valid_tax_id'"},
+          {"actor_is_admin()", "actor_is_admin(:extra)",
+           "expected at most 0 positional arguments"},
+          {"valid_tax_id(:tax_id)", "valid_tax_id(:title)", "invalid validation 'valid_tax_id'"},
+          {"normalize_title(field: :title)", "normalize_title()",
+           "invalid change 'normalize_title'"}
+        ] do
+      source = String.replace(@source, from, to)
+
+      {line, index} =
+        @source
+        |> String.split("\n")
+        |> Enum.with_index(1)
+        |> Enum.find(fn {line, _} -> String.contains?(line, from) end)
+
+      {column, _} = :binary.match(line, from)
+
+      assert [%{line: ^index, column: ^column, message: actual}] =
+               Diagnostics.check([{"registered.spark", source}], behaviors: @behaviors)
+
+      assert actual =~ message
+    end
+  end
+
+  test "registrations reject names already used by Ash built-ins" do
+    registrations = [policy_check: [always: [implementation: ActorIsAdmin]]]
+
+    assert_raise CompileError,
+                 ~r/Spark policy check 'always' conflicts with an Ash built-in/,
+                 fn ->
+                   SparkFile.compile!([{"registered.spark", @source}], behaviors: registrations)
+                 end
+  end
+
+  test "completion provides behavior names and arguments for the current kind" do
+    options = fn prefix ->
+      Completion.items(prefix, [], %{}, fn -> [] end, nil, fn -> %{} end, @behaviors)
+    end
+
+    [policy, _rest] = String.split(@source, "actor_is_admin()", parts: 2)
+    policy_items = options.(policy)
+
+    assert %{insertText: "actor_is_admin()"} =
+             Enum.find(policy_items, &(&1.label == "actor_is_admin"))
+
+    refute Enum.any?(policy_items, &(&1.label == "valid_tax_id"))
+
+    [validation, _rest] = String.split(@source, "valid_tax_id(:tax_id)", parts: 2)
+    assert "valid_tax_id" in Enum.map(options.(validation), & &1.label)
+    assert ":tax_id" in Enum.map(options.(validation <> "valid_tax_id("), & &1.label)
+    refute "actor_is_admin" in Enum.map(options.(validation), & &1.label)
+
+    [change, _rest] = String.split(@source, "normalize_title(field: :title)", parts: 2)
+    assert [%{label: "field", insertText: "field: "}] = options.(change <> "normalize_title(")
+  end
+end

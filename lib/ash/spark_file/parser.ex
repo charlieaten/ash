@@ -37,7 +37,16 @@ defmodule Ash.SparkFile.Parser do
     ]
   end
 
-  alias Ash.SparkFile.{Aliases, Constants, Declarations, Expression, Identifier, Literal}
+  alias Ash.SparkFile.{
+    Aliases,
+    Behaviors,
+    Constants,
+    Declarations,
+    Expression,
+    Identifier,
+    Literal
+  }
+
   require Literal
 
   @root_declarations ~w(resource domain typed_struct signals reactor enum new_type fragment)
@@ -297,6 +306,7 @@ defmodule Ash.SparkFile.Parser do
 
     signal_completion(@completion_marker, {:argument, 0}, path) ||
       pipeline_completion(@completion_marker, {:argument, 0}, path) ||
+      behavior_completion(@completion_marker, {:argument, 0}, path) ||
       declared_aggregate_completion(@completion_marker, {:argument, 0}, path) ||
       {{:block_value, node.name}, Enum.reverse([%{node | arguments: []} | parents])}
   end
@@ -383,6 +393,9 @@ defmodule Ash.SparkFile.Parser do
       schema_binding = schema_binding_completion(value, position, path) ->
         schema_binding
 
+      behavior = behavior_completion(value, position, path) ->
+        behavior
+
       signal = signal_completion(value, position, path) ->
         signal
 
@@ -415,6 +428,36 @@ defmodule Ash.SparkFile.Parser do
         expression_or_binding(value, path)
     end
   end
+
+  defp behavior_completion(value, {:argument, index}, path) do
+    with kind when is_atom(kind) and not is_nil(kind) <-
+           Behaviors.position(List.last(path).name, index) do
+      cond do
+        cursor_placeholder?(value) ->
+          {:behavior_names, kind}
+
+        match?({:call, name, _} when name != "implementation", value) ->
+          {:call, name, arguments} = value
+
+          arguments
+          |> Enum.with_index()
+          |> Enum.find_value(fn
+            {{:option, key, value}, _index} ->
+              if cursor_placeholder?(value),
+                do: {:behavior_argument, kind, name, {:option, option_key(key)}}
+
+            {value, index} ->
+              if cursor_placeholder?(value),
+                do: {:behavior_argument, kind, name, {:argument, index}}
+          end)
+
+        true ->
+          nil
+      end
+    end
+  end
+
+  defp behavior_completion(_value, _position, _path), do: nil
 
   defp schema_binding_completion(value, position, path) do
     with {binding, form} <- binding_slot(value),
