@@ -546,6 +546,31 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            ] = Diagnostics.check([{"action_style.spark", source}])
   end
 
+  test "calculations and identities require bare declarations with comma-separated options" do
+    prefix = "spark 1\nresource SparkDiagnostics.ComputedFields do\n  storage embedded\n"
+
+    for {section, entry, marker, message} <- [
+          {"calculations", "calculate(:score, :integer, expr(1))", "(",
+           "write calculate declarations without parentheses"},
+          {"calculations", "calculate :score, :integer, [public?: true]", "[",
+           "write calculate options as comma-separated keywords"},
+          {"calculations", "calculate :score, :integer, expr(1), public?: true do end", "do",
+           "put calculate options inside the 'do' block"},
+          {"identities", "identity(:name, [:title])", "(",
+           "write identity declarations without parentheses"},
+          {"identities", "identity :name, [:title], [nils_distinct?: false]", "[nils_distinct?",
+           "write identity options as comma-separated keywords"}
+        ] do
+      line = "    " <> entry
+      {column, _} = :binary.match(line, marker)
+      end_column = column + if(marker == "do", do: 2, else: 1)
+      source = prefix <> "  #{section} do\n" <> line <> "\n  end\nend\n"
+
+      assert [%{line: 5, column: ^column, end_column: ^end_column, message: ^message}] =
+               Diagnostics.check([{"computed_fields.spark", source}])
+    end
+  end
+
   test "unknown inline options on sections retain the key ranges" do
     source = """
     spark 1

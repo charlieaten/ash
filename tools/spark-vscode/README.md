@@ -113,6 +113,21 @@ Relationships and arguments use the same forms, for example
 `argument :limit, :integer, default: 10`.
 Action declarations follow the same rule, as in
 `action :preview, :string, public?: false`.
+Calculations and identities also use bare declarations, while `expr(...)`
+keeps its parentheses.
+
+```spark
+calculations do
+  calculate :display_title, :string, expr(title <> arg(:suffix)) do
+    public? true
+    argument :suffix, :string, default: ""
+  end
+end
+
+identities do
+  identity :unique_title, [:title]
+end
+```
 
 ## Autocomplete
 

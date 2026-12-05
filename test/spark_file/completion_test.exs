@@ -249,6 +249,15 @@ defmodule Ash.SparkFile.CompletionTest do
     assert "public?" in labels(actions <> "action :greet, :string do\n      ")
   end
 
+  test "completes calculation options around an optional implementation" do
+    calculations = "spark 1\nresource Example.Post do\n  calculations do\n    "
+
+    assert "calculation" in labels(calculations <> "calculate :score, :integer, ")
+    assert "public?" in labels(calculations <> "calculate :score, :integer, ")
+    assert "public?" in labels(calculations <> "calculate :score, :integer, expr(1), ")
+    assert "argument" in labels(calculations <> "calculate :score, :integer, expr(1) do\n      ")
+  end
+
   test "suggests project resources in relationship and domain-registration slots" do
     sources = fn ->
       [
@@ -499,7 +508,7 @@ defmodule Ash.SparkFile.CompletionTest do
     assert candidates.("actions do\n    create :publish, accept: [:title, ") ==
              [":author_id", ":last_editor", ":status"]
 
-    assert ":title" in candidates.("identities do\n    identity(:unique, [")
+    assert ":title" in candidates.("identities do\n    identity :unique, [")
 
     assert candidates.("identities do\n    identity :unique, [:title, ") ==
              [":author_id", ":inserted_at", ":last_editor", ":slug", ":status", ":updated_at"]

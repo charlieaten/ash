@@ -97,10 +97,10 @@ defmodule Ash.SparkFile.ExpressionTest do
               calculate label, string, expr("do":
                   "Score " <> type(points, :string) <> " (" <> band <> ")"
               )
-              calculate(:template_label, :string, expr do
+              calculate :template_label, :string, expr(
                   f"Score \#{points} (\#{band})"
-              end)
-              calculate(:bare_points, :integer, Ash.Expr.expr points + 1)
+              )
+              calculate :bare_points, :integer, Ash.Expr.expr(points + 1)
               calculate :cast_points, :auto, expr(points |> type(:string))
               calculate :cast_array, {:array, :integer}, expr(type(["1", "2"], {:array, :integer}))
               calculate :bare_if, :integer, expr "do": if points >= 10, ["do": 1, 'else': 2]
@@ -120,16 +120,16 @@ defmodule Ash.SparkFile.ExpressionTest do
               calculate pinned_match, boolean, expr(points in ^[1, 3])
               calculate pinned_module, atom, expr(^__MODULE__)
               calculate pinned_binding, integer, expr(points + ^implementation("scores:offset"))
-              calculate range, integer, expr(points * arg("factor")) {
+              calculate range, integer, expr(points * arg("factor")) do
                   argument factor, integer
-              }
+              end
               calculate doubled, integer, expr(call(:range, factor: 2))
-              calculate :"review-count", integer, expr(points * arg.factor) {
+              calculate :"review-count", integer, expr(points * arg.factor) do
                   argument factor, integer
-              }
-              calculate :"review.count", integer, expr(points * arg.factor) {
+              end
+              calculate :"review.count", integer, expr(points * arg.factor) do
                   argument factor, integer
-              }
+              end
               calculate hyphenated, integer, expr(call(:"review-count", factor: 3))
               calculate dotted, integer, expr(call(:"review.count", factor: 4))
               calculate parent_doubled, integer, expr(

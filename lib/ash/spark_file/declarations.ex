@@ -199,10 +199,12 @@ defmodule Ash.SparkFile.Declarations do
     {:argument, Ash.Resource.Calculation.Argument},
     {:attribute, Ash.Resource.Attribute},
     {:belongs_to, Ash.Resource.Relationships.BelongsTo},
+    {:calculate, Ash.Resource.Calculation},
     {:create, Ash.Resource.Actions.Create},
     {:destroy, Ash.Resource.Actions.Destroy},
     {:has_one, Ash.Resource.Relationships.HasOne},
     {:has_many, Ash.Resource.Relationships.HasMany},
+    {:identity, Ash.Resource.Identity},
     {:many_to_many, Ash.Resource.Relationships.ManyToMany},
     {:read, Ash.Resource.Actions.Read},
     {:update, Ash.Resource.Actions.Update}
@@ -219,9 +221,10 @@ defmodule Ash.SparkFile.Declarations do
     positional_count = min(length(positional), max_positional)
 
     positional_count =
-      if name == :action && positional_count == 2 && is_list(Enum.at(positional, 1)) do
-        # The optional return type is an Ash type. A list here spells wrapped options.
-        1
+      if name in [:action, :calculate] && positional_count == max_positional &&
+           is_list(Enum.at(positional, positional_count - 1)) do
+        # Optional return types and calculation implementations cannot be lists.
+        positional_count - 1
       else
         positional_count
       end

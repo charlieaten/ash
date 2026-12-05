@@ -68,6 +68,6 @@ resource SparkExamples.Declarations.Native.Post do
     end
     calculations do
         calculate published, boolean, expr(status == "published")
-        calculate :labeled_status, :string, Ash.Resource.Calculation.Builtins.concat [:title, :status], ": "
+        calculate :labeled_status, :string, Ash.Resource.Calculation.Builtins.concat([:title, :status], ": ")
     end
 end
