@@ -437,6 +437,8 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
 
   defp bare_entity?(%{name: :calculate, target: target}), do: target == Ash.Resource.Calculation
   defp bare_entity?(%{name: :identity, target: target}), do: target == Ash.Resource.Identity
+  defp bare_entity?(%{target: Ash.Resource.Aggregate}), do: true
+  defp bare_entity?(%{target: Ash.Resource.Aggregate.JoinFilter}), do: true
 
   defp bare_entity?(%{name: name}),
     do: name in [:attribute, :belongs_to, :has_one, :has_many, :many_to_many]

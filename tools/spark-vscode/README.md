@@ -129,6 +129,21 @@ identities do
 end
 ```
 
+Resource aggregates use the same style. Use an atom for a single relationship
+or a list for a path. Each join filter specifies its own path and expression.
+
+```spark
+aggregates do
+  count :comment_count, :comments, public?: true
+
+  first :first_active_author, [:comments, :author], :name do
+    join_filter [:comments], expr(visible?)
+    filter expr(active?)
+    sort [:name]
+  end
+end
+```
+
 ## Autocomplete
 
 Use **Trigger Suggest** in a Spark file to see the declarations or options

@@ -1003,7 +1003,11 @@ defmodule Ash.SparkFile.CompletionTest do
 
     assert labels.("first :author, comments.author, ") == [":name"]
     assert labels.("first :some_author, Example.Author, ") == [":name"]
+    assert "integer" in labels.("custom :position, :comments, ")
     refute ":body" in labels.("custom :position, :comments, ")
+    assert "filter" in labels.("count :total, :comments do\n  ")
+    refute "sort" in labels.("count :total, :comments do\n  ")
+    assert "sort" in labels.("first :first_body, :comments, :body do\n  ")
 
     assert labels.("count :total, comments.author do\n  join_filter ") == ["comments"]
 

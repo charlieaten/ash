@@ -571,6 +571,37 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "resource aggregate syntax errors highlight the declaration, option, or join filter" do
+    prefix = """
+    spark 1
+    resource SparkDiagnostics.AggregateStyle do
+      storage embedded
+      aggregates do
+    """
+
+    for {entry, marker, message} <- [
+          {"count(:total, :comments)", "(", "write count declarations without parentheses"},
+          {"first :latest, :comments, :title, [public?: true]", "[",
+           "write first options as comma-separated keywords"},
+          {"exists :any, :comments, public?: true do end", "do",
+           "put exists options inside the 'do' block"},
+          {"list :titles, :comments, :title do public?(true) end", "(",
+           "write the 'public?' option without parentheses"},
+          {"count :total, [:comments, :author] do join_filter([:comments], expr(true)) end", "(",
+           "write join_filter declarations without parentheses"},
+          {"count :total, :comments do sort [:title] end", "sort",
+           "Unknown declaration 'sort' in the 'count' block"}
+        ] do
+      line = "    " <> entry
+      {column, size} = :binary.match(line, marker)
+      end_column = column + size
+      source = prefix <> line <> "\n  end\nend\n"
+
+      assert [%{line: 5, column: ^column, end_column: ^end_column, message: ^message}] =
+               Diagnostics.check([{"aggregate_style.spark", source}])
+    end
+  end
+
   test "unknown inline options on sections retain the key ranges" do
     source = """
     spark 1
