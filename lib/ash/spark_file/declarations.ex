@@ -1530,11 +1530,13 @@ defmodule Ash.SparkFile.Declarations do
   @doc false
   def emit_node(node, bindings), do: emit_node(node, bindings, false, %{})
 
-  defp emit_node(node, bindings, false, behaviors),
-    do: emit_node!(node, bindings, false, behaviors)
+  defp emit_node(node, bindings, check?, behaviors, parent \\ nil)
 
-  defp emit_node(node, bindings, true, behaviors) do
-    emit_node!(node, bindings, true, behaviors)
+  defp emit_node(node, bindings, false, behaviors, parent),
+    do: emit_node!(node, bindings, false, behaviors, parent)
+
+  defp emit_node(node, bindings, true, behaviors, parent) do
+    emit_node!(node, bindings, true, behaviors, parent)
   rescue
     error in [Parser.Error, CompileError] ->
       diagnostic_form([Ash.SparkFile.compile_error_diagnostic(error, node)])
@@ -1542,14 +1544,21 @@ defmodule Ash.SparkFile.Declarations do
 
   defp diagnostic_form(diagnostics), do: {:__block__, [spark_diagnostics: diagnostics], []}
 
-  defp emit_node!(%Node{inline_call?: true, children: nil} = node, bindings, _check?, _behaviors),
-    do: value!({:call, node.name, node.arguments}, node, bindings)
+  defp emit_node!(
+         %Node{inline_call?: true, children: nil} = node,
+         bindings,
+         _check?,
+         _behaviors,
+         _parent
+       ),
+       do: value!({:call, node.name, node.arguments}, node, bindings)
 
   defp emit_node!(
          %Node{name: name, arguments: arguments, children: children} = node,
          bindings,
          check?,
-         behaviors
+         behaviors,
+         parent
        ) do
     name = identifier!(node, name)
 
@@ -1560,18 +1569,38 @@ defmodule Ash.SparkFile.Declarations do
       positional
       |> Enum.with_index()
       |> Enum.map(fn {value, index} ->
-        case Behaviors.position(node.name, index) do
+        case Behaviors.position(node.name, {:argument, index}, parent) do
           nil -> value!(value, node, bindings)
           kind -> behavior_value!(value, node, index, bindings, kind, behaviors)
         end
       end)
 
-    options = Enum.map(options, &pair!(&1, node, bindings))
+    options =
+      options
+      |> Enum.with_index(length(positional))
+      |> Enum.map(fn
+        {{:option, key, value} = pair, index} ->
+          case Behaviors.position(node.name, {:option, key}) do
+            nil ->
+              pair!(pair, node, bindings)
+
+            kind ->
+              {option_name!(key, node),
+               behavior_value!(value, node, index, bindings, kind, behaviors)}
+          end
+
+        {entry, _index} ->
+          pair!(entry, node, bindings)
+      end)
 
     options =
       if is_list(children) do
         options ++
-          [do: {:__block__, [], Enum.map(children, &emit_node(&1, bindings, check?, behaviors))}]
+          [
+            do:
+              {:__block__, [],
+               Enum.map(children, &emit_node(&1, bindings, check?, behaviors, node.name))}
+          ]
       else
         options
       end
@@ -1615,6 +1644,11 @@ defmodule Ash.SparkFile.Declarations do
           {:error, message} ->
             behavior_error!(node, index, "invalid #{Behaviors.label(kind)} '#{name}': #{message}")
         end
+
+      length(arguments) == 1 && Behaviors.validation_combiner?(kind, name) ->
+        [condition] = arguments
+        argument = behavior_value!(condition, node, index, bindings, kind, registry)
+        declaration_call!(name, [argument], node)
 
       Behaviors.builtin?(kind, name) || Behaviors.qualified_builtin_namespace?(kind, name) ->
         value!(value, node, bindings)

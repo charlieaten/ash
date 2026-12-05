@@ -22,6 +22,9 @@ defmodule Ash.SparkFile.BehaviorsTest do
     use Ash.Resource.Validation
 
     @impl true
+    def describe(_opts), do: [message: "must start with TAX-"]
+
+    @impl true
     def validate(changeset, opts, _context) do
       field = Keyword.fetch!(opts, :field)
 
@@ -66,7 +69,7 @@ defmodule Ash.SparkFile.BehaviorsTest do
 
     attributes do
       uuid_primary_key :id
-      attribute :title, :string, public?: true
+      attribute :title, :string, public?: true, constraints: [trim?: false]
       attribute :tax_id, :string, public?: true
     end
 
@@ -76,6 +79,18 @@ defmodule Ash.SparkFile.BehaviorsTest do
         accept [:title, :tax_id]
         validate valid_tax_id(:tax_id)
         change normalize_title(field: :title)
+      end
+
+      create :publish_inline do
+        accept [:title, :tax_id]
+        change normalize_title(:title), where: [valid_tax_id(:tax_id)]
+      end
+
+      create :publish_block do
+        accept [:title, :tax_id]
+        change normalize_title(:title) do
+          where [all([valid_tax_id(:tax_id)])]
+        end
       end
     end
 
@@ -110,6 +125,18 @@ defmodule Ash.SparkFile.BehaviorsTest do
     assert {:ok, %{title: "Example"}} =
              Ash.create(resource, input, action: :publish, actor: admin, authorize?: true)
 
+    for action <- [:publish_inline, :publish_block] do
+      assert {:ok, %{title: "Example"}} =
+               Ash.create(resource, input, action: action, actor: admin, authorize?: true)
+
+      assert {:ok, %{title: " Example "}} =
+               Ash.create(resource, %{input | tax_id: "invalid"},
+                 action: action,
+                 actor: admin,
+                 authorize?: true
+               )
+    end
+
     assert {:error, %Ash.Error.Forbidden{}} =
              Ash.create(resource, input,
                action: :publish,
@@ -137,7 +164,7 @@ defmodule Ash.SparkFile.BehaviorsTest do
           {"normalize_title(field: :title)", "normalize_title()",
            "invalid change 'normalize_title'"}
         ] do
-      source = String.replace(@source, from, to)
+      source = String.replace(@source, from, to, global: false)
 
       {line, index} =
         @source
@@ -148,6 +175,22 @@ defmodule Ash.SparkFile.BehaviorsTest do
       {column, _} = :binary.match(line, from)
 
       assert [%{line: ^index, column: ^column, message: actual}] =
+               Diagnostics.check([{"registered.spark", source}], behaviors: @behaviors)
+
+      assert actual =~ message
+    end
+  end
+
+  test "conditions resolve validations and report unknown or invalid calls" do
+    for {from, to, message} <- [
+          {"where: [valid_tax_id(:tax_id)]", "where: [actor_is_admin()]",
+           "unknown validation 'actor_is_admin'"},
+          {"all([valid_tax_id(:tax_id)])", "all([valid_tax_id(:title)])",
+           "invalid validation 'valid_tax_id'"}
+        ] do
+      source = String.replace(@source, from, to, global: false)
+
+      assert [%{message: actual}] =
                Diagnostics.check([{"registered.spark", source}], behaviors: @behaviors)
 
       assert actual =~ message
@@ -181,6 +224,18 @@ defmodule Ash.SparkFile.BehaviorsTest do
     assert "valid_tax_id" in Enum.map(options.(validation), & &1.label)
     assert ":tax_id" in Enum.map(options.(validation <> "valid_tax_id("), & &1.label)
     refute "actor_is_admin" in Enum.map(options.(validation), & &1.label)
+
+    for {marker, nested} <- [{"where: [", ""}, {"where [", "all(["}] do
+      [condition, _rest] = String.split(@source, marker, parts: 2)
+      prefix = condition <> marker <> nested
+      labels = Enum.map(options.(prefix), & &1.label)
+
+      assert "valid_tax_id" in labels
+      assert "present" in labels
+      refute "actor_is_admin" in labels
+      refute "normalize_title" in labels
+      assert ":tax_id" in Enum.map(options.(prefix <> "valid_tax_id("), & &1.label)
+    end
 
     [change, _rest] = String.split(@source, "normalize_title(field: :title)", parts: 2)
     assert [%{label: "field", insertText: "field: "}] = options.(change <> "normalize_title(")

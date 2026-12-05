@@ -319,6 +319,12 @@ defmodule Ash.SparkFile.Parser do
     else
       # Expression maps need a key/value pair even while the user is typing a key.
       case completion_at(node, :cursor, parents) do
+        {:behavior_names, _kind} = completion ->
+          completion
+
+        {:behavior_argument, _kind, _name, _position} = completion ->
+          completion
+
         {{:expression, segments}, _path} = completion ->
           case List.last(segments) do
             {kind, _} when kind in [:filter_keys, :filter_input_keys] -> completion
@@ -381,7 +387,8 @@ defmodule Ash.SparkFile.Parser do
 
   defp option_completion(key, @completion_marker, path),
     do:
-      declared_aggregate_completion(@completion_marker, {:option, key}, path) ||
+      behavior_completion(@completion_marker, {:option, key}, path) ||
+        declared_aggregate_completion(@completion_marker, {:option, key}, path) ||
         {{:value, key}, path}
 
   defp option_completion(key, value, path), do: argument_completion(value, {:option, key}, path)
@@ -427,35 +434,43 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
-  defp behavior_completion(value, {:argument, index}, path) do
-    with kind when is_atom(kind) and not is_nil(kind) <-
-           Behaviors.position(List.last(path).name, index) do
-      cond do
-        cursor_placeholder?(value) ->
-          {:behavior_names, kind}
+  defp behavior_completion(value, position, path) do
+    [node | ancestors] = Enum.reverse(path)
+    parent = List.first(ancestors)
 
-        match?({:call, name, _} when name != "implementation", value) ->
-          {:call, name, arguments} = value
-
-          arguments
-          |> Enum.with_index()
-          |> Enum.find_value(fn
-            {{:option, key, value}, _index} ->
-              if cursor_placeholder?(value),
-                do: {:behavior_argument, kind, name, {:option, option_key(key)}}
-
-            {value, index} ->
-              if cursor_placeholder?(value),
-                do: {:behavior_argument, kind, name, {:argument, index}}
-          end)
-
-        true ->
-          nil
-      end
+    if kind = Behaviors.position(node.name, position, parent && parent.name) do
+      behavior_cursor(value, kind)
     end
   end
 
-  defp behavior_completion(_value, _position, _path), do: nil
+  defp behavior_cursor({:list, list}, kind), do: behavior_cursor(list, kind)
+
+  defp behavior_cursor(list, kind) when is_list(list),
+    do: Enum.find_value(list, &behavior_cursor(&1, kind))
+
+  defp behavior_cursor({:call, "implementation", _arguments}, _kind), do: nil
+
+  defp behavior_cursor({:call, name, arguments}, kind) do
+    if Behaviors.validation_combiner?(kind, name) do
+      behavior_cursor(arguments, kind)
+    else
+      arguments
+      |> Enum.with_index()
+      |> Enum.find_value(fn
+        {{:option, key, value}, _index} ->
+          if cursor_placeholder?(value),
+            do: {:behavior_argument, kind, name, {:option, option_key(key)}}
+
+        {value, index} ->
+          if cursor_placeholder?(value),
+            do: {:behavior_argument, kind, name, {:argument, index}}
+      end)
+    end
+  end
+
+  defp behavior_cursor(value, kind) do
+    if cursor_placeholder?(value), do: {:behavior_names, kind}
+  end
 
   defp schema_binding_completion(value, position, path) do
     with {binding, form} <- binding_slot(value),

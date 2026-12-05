@@ -13,16 +13,36 @@ defmodule Ash.SparkFile.Behaviors do
     change: {Ash.Resource.Change, Ash.Resource.Change.Builtins}
   }
 
-  def position(declaration, 0)
+  def position(declaration, position, parent \\ nil)
+
+  def position(declaration, {:argument, 0}, _parent)
       when declaration in ~w(authorize_if authorize_unless forbid_if forbid_unless policy bypass policy_group),
       do: :policy_check
 
-  def position(declaration, 1) when declaration in ~w(field_policy field_policy_bypass),
-    do: :policy_check
+  def position(declaration, {:argument, 1}, _parent)
+      when declaration in ~w(field_policy field_policy_bypass),
+      do: :policy_check
 
-  def position("validate", 0), do: :validation
-  def position("change", 0), do: :change
-  def position(_declaration, _index), do: nil
+  def position("validate", {:argument, 0}, _parent), do: :validation
+  def position("change", {:argument, 0}, _parent), do: :change
+
+  def position(declaration, {:option, "where"}, _parent)
+      when declaration in ~w(change validate prepare),
+      do: :validation
+
+  def position("where", {:argument, 0}, parent), do: position(parent, {:option, "where"})
+  def position(_declaration, _position, _parent), do: nil
+
+  def validation_combiner?(:validation, name) do
+    function =
+      name
+      |> String.replace_prefix("Elixir.", "")
+      |> String.replace_prefix("Ash.Resource.Validation.Builtins.", "")
+
+    function in ~w(any all negate)
+  end
+
+  def validation_combiner?(_kind, _name), do: false
 
   def label(:policy_check), do: "policy check"
   def label(kind), do: Atom.to_string(kind)
