@@ -77,6 +77,7 @@ defmodule Ash.SparkFile do
   An explicit keyword list can contain a single declaration or a group.
   For example, `attributes([do: uuid_primary_key :id])` declares an ID and
   `action :greet, [do: description "A greeting"]` describes a generic action.
+  Other keyword options can follow a grouped `do:` body.
   Existing brace-delimited blocks
   still compile, and map literals use `%{...}`. Use `:do` and `:end` to
   pass those words as symbols. Native call-style declarations such as
@@ -398,7 +399,7 @@ defmodule Ash.SparkFile do
     modules = sources |> Enum.flat_map(&parse_source!/1) |> compile_modules!(opts)
 
     @header <>
-      Enum.map_join(modules, "\n\n", fn {_node, form} -> Macro.to_string(form) end) <> "\n"
+      Enum.map_join(modules, "\n\n", fn {_node, form} -> render_form(form) end) <> "\n"
   rescue
     error in Parser.Error -> reraise Parser.Error.to_compile_error(error), __STACKTRACE__
   end
@@ -471,7 +472,7 @@ defmodule Ash.SparkFile do
   defp render_with_locations(modules) do
     {forms, {_next_line, locations}} =
       Enum.map_reduce(modules, {2, []}, fn {node, form}, {first, locations} ->
-        source = Macro.to_string(form)
+        source = render_form(form)
         size = length(:binary.matches(source, "\n")) + 1
         parsed = Code.string_to_quoted!(source, line: first, token_metadata: true)
         {:defmodule, _, [module, _]} = form
@@ -630,6 +631,25 @@ defmodule Ash.SparkFile do
 
     order_read_query_modules(modules, ordered_early, resources, config.fragments) ++
       order_modules(reactor_modules, &reactor_dependencies/3, :reactors)
+  end
+
+  defp render_form(form) do
+    # Render non-final do entries as explicit tuples. Macro.to_string/1
+    # otherwise treats any do keyword as the start of a block and can
+    # move the following keywords into its body.
+    form
+    |> Macro.postwalk(fn
+      [_ | _] = entries ->
+        if Keyword.keyword?(entries) and Keyword.has_key?(Enum.drop(entries, -1), :do) do
+          Enum.map(entries, fn {key, value} -> {:{}, [], [key, value]} end)
+        else
+          entries
+        end
+
+      other ->
+        other
+    end)
+    |> Macro.to_string()
   end
 
   @doc false

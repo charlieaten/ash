@@ -243,6 +243,19 @@ defmodule Ash.SparkFile.CompletionTest do
     assert ["false", "true"] == labels(attributes <> ~s|attribute(:title, :string, ["public?": |)
   end
 
+  test "completes keyword options after an inline do body" do
+    attributes = "spark 1\nresource Example.Post do\n  attributes do\n    "
+
+    for prefix <- [
+          ~s|attribute(:title, :string, do: (description "Title"), |,
+          ~s|attribute(:title, :string, [do: (description "Title"), |,
+          ~s|attribute :title, :string, do: (description "Title"), |
+        ] do
+      assert "public?" in labels(attributes <> prefix)
+      assert ["false", "true"] == labels(attributes <> prefix <> "public?: ")
+    end
+  end
+
   test "suggests project resources in relationship and domain-registration slots" do
     sources = fn ->
       [

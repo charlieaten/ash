@@ -1322,10 +1322,16 @@ defmodule Ash.SparkFile.Parser do
       {arguments, [{"do", position}, {":", _} | rest]} ->
         {children, rest} = inline_block(rest, file, position)
 
-        case skip_lines(rest) do
-          [{")", _} | rest] -> {arguments, children, rest}
-          [token | _] -> error!(file, token, "expected ')' after inline block")
-          [] -> error!(file, position, "expected ')' after inline block")
+        case inline_block_suffix(rest, ")", file, position) do
+          {options, rest} ->
+            {arguments ++ options, children, rest}
+
+          :none ->
+            error!(
+              file,
+              List.first(skip_lines(rest), position),
+              "expected ')' after inline block"
+            )
         end
 
       {arguments, rest} ->
@@ -1344,7 +1350,8 @@ defmodule Ash.SparkFile.Parser do
     case skip_lines(tokens) do
       [{"do", position}, {":", _} | rest] ->
         {children, rest} = inline_block(rest, file, position)
-        {arguments, children, rest}
+        {options, rest} = inline_block_suffix(rest, nil, file, position)
+        {arguments ++ options, children, rest}
 
       [{"do", _} = opener | rest] ->
         {children, rest} = declarations(rest, file, {"end", opener}, [])
@@ -1376,6 +1383,35 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
+  defp inline_block_suffix(tokens, close, file, position) do
+    case skip_lines(tokens) do
+      [{",", _} | rest] ->
+        {options, rest} =
+          if close,
+            do: located_values(rest, close, file, position, [], nil),
+            else: arguments(skip_lines(rest), file, [], nil)
+
+        Enum.each(options, fn
+          {{:option, key, _}, _, _} when key not in ["do", {:symbol, "do"}, {:string, "do"}] ->
+            :ok
+
+          {_, token, location} ->
+            error!(file, {token, location}, "expected a keyword option after 'do:'")
+        end)
+
+        {options, rest}
+
+      [{^close, _} | rest] ->
+        {[], rest}
+
+      _ when is_nil(close) ->
+        {[], tokens}
+
+      _ ->
+        :none
+    end
+  end
+
   defp arguments([{",", _} | rest], file, [_ | _] = arguments, name) do
     case skip_lines(rest) do
       [{"{", _} | _] = tokens -> take_argument(tokens, file, arguments, name)
@@ -1383,7 +1419,7 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
-  defp arguments([{"[", opening} | rest] = tokens, file, arguments, name) do
+  defp arguments([{"[", opening} | rest] = tokens, file, arguments, name) when is_binary(name) do
     case keyword_block(rest, file, opening) do
       {:ok, options, children, rest} ->
         case rest do
@@ -1864,8 +1900,8 @@ defmodule Ash.SparkFile.Parser do
          true <- Enum.all?(options, &match?({{:option, _, _}, _, _}, &1)),
          true <- keyword_declarations?(skip_lines(body)),
          {children, rest} <- inline_block(body, file, position),
-         [{"]", _} | rest] <- skip_lines(rest) do
-      {:ok, options, children, rest}
+         {suffix, rest} <- inline_block_suffix(rest, "]", file, position) do
+      {:ok, options ++ suffix, children, rest}
     else
       _ -> :none
     end

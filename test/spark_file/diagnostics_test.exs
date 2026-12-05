@@ -374,6 +374,27 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            ] = Diagnostics.check([{"keyword_block.spark", source}])
   end
 
+  test "an option after an inline do block retains its key range" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.KeywordBlockSuffix do
+      storage embedded
+      attributes do
+        attribute(:title, :string, [do: (description "Title"), pubic?: true])
+      end
+    end
+    """
+
+    assert [
+             %{
+               line: 5,
+               column: 59,
+               end_column: 65,
+               message: "Unknown option 'pubic?' on the 'attribute' declaration"
+             }
+           ] = Diagnostics.check([{"keyword_suffix.spark", source}])
+  end
+
   test "unknown inline options on sections retain the key ranges" do
     source = """
     spark 1

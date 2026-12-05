@@ -182,6 +182,46 @@ defmodule Ash.SparkFileTest do
     assert Ash.Resource.Info.attribute(resource, :metadata).default == [do: {:item, :other}]
   end
 
+  test "inline do bodies can precede keyword options without changing keyword data" do
+    source = """
+    spark 1
+    resource SparkExamples.ExplicitDo.Ordered do
+      storage embedded
+      attributes do
+        attribute(:parenthesized_list, :string, [do: (description("Grouped"); allow_nil?(false)), public?: true])
+        attribute(:parenthesized, :string, do: (description("Grouped"); allow_nil?(false)), public?: true)
+        attribute :bare_list, :string, [do: (description("Grouped"); allow_nil?(false)), public?: true]
+        attribute :bare, :string, do: (description("Grouped"); allow_nil?(false)), public?: true
+        attribute(:single, :string, [do: description("Single"), public?: true])
+        attribute :metadata, :term do
+          default([do: :literal, other: 42])
+        end
+      end
+    end
+    """
+
+    modules = Code.compile_string(SparkFile.compile!([{"ordered_do.spark", source}]))
+
+    on_exit(fn ->
+      Enum.each(modules, fn {module, _} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    resource = SparkExamples.ExplicitDo.Ordered
+
+    for name <- [:parenthesized_list, :parenthesized, :bare_list, :bare] do
+      assert %{description: "Grouped", allow_nil?: false, public?: true} =
+               Ash.Resource.Info.attribute(resource, name)
+    end
+
+    assert %{description: "Single", public?: true} =
+             Ash.Resource.Info.attribute(resource, :single)
+
+    assert Ash.Resource.Info.attribute(resource, :metadata).default == [do: :literal, other: 42]
+  end
+
   test "inline DSL blocks are equivalent to do and end blocks" do
     source = """
     spark 1
