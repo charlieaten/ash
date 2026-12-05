@@ -25,6 +25,8 @@ contexts:
     - include: tokens
 
   tokens:
+    - match: '(?<![\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}])\?(?:\\[^\r\n]|[^\r\n])'
+      scope: constant.character.ash-spark
     - include: comments
     - match: '(:)?("(?:\\.|[^"\\])*"|''(?:\\.|[^''\\])*'')(?=[ \t]*:)'
       scope: variable.parameter.option.ash-spark
@@ -74,14 +76,17 @@ contexts:
       scope: comment.line.number-sign.ash-spark
 
   strings:
-    - match: 'f?"""'
+    - match: '(?<![\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}?!])f"'
+      scope: punctuation.definition.string.begin.ash-spark
+      push: string-template
+    - match: '"""'
       scope: punctuation.definition.string.begin.ash-spark
       push:
         - meta_scope: string.quoted.double.heredoc.ash-spark
         - match: '"""'
           scope: punctuation.definition.string.end.ash-spark
           pop: true
-    - match: 'f?"'
+    - match: '"'
       scope: punctuation.definition.string.begin.ash-spark
       push:
         - meta_scope: string.quoted.double.ash-spark
@@ -107,7 +112,45 @@ contexts:
           scope: punctuation.definition.string.end.ash-spark
           pop: true
 
+  string-template:
+    - meta_scope: string.quoted.double.template.ash-spark
+    - match: '\\.'
+      scope: constant.character.escape.ash-spark
+    - match: '#\{'
+      scope: punctuation.section.interpolation.begin.ash-spark
+      push:
+        - clear_scopes: 1
+        - meta_scope: meta.interpolation.ash-spark
+        - match: '\}'
+          scope: punctuation.section.interpolation.end.ash-spark
+          pop: true
+        - include: interpolation-expression
+    - match: '"'
+      scope: punctuation.definition.string.end.ash-spark
+      pop: true
+    - match: '$'
+      pop: true
+
+  interpolation-expression:
+    - match: '\{'
+      scope: punctuation.separator.ash-spark
+      push:
+        - match: '\}'
+          scope: punctuation.separator.ash-spark
+          pop: true
+        - include: interpolation-expression
+    - include: tokens
+    - match: '{{identifier}}'
+      scope: variable.other.property.ash-spark
+
   sigils:
+    - match: '~[cCDiNrSsTUwW]("""|'''''')(?=[ \t]*$)'
+      scope: punctuation.definition.string.begin.ash-spark
+      push:
+        - meta_scope: string.other.sigil.heredoc.ash-spark
+        - match: '^[ \t]*\1[a-z]*'
+          scope: punctuation.definition.string.end.ash-spark
+          pop: true
     - match: '~[cCDiNrSsTUwW]\['
       scope: punctuation.definition.string.begin.ash-spark
       push:
