@@ -116,6 +116,72 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            ] = Diagnostics.check([{"unfinished.spark", unfinished}, {"ready.spark", complete}])
   end
 
+  test "recoverable module and resource header errors preserve sibling diagnostics" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.Legacy {
+      storage embedded
+    }
+    resource SparkDiagnostics.NoBlock
+    resource SparkDiagnostics.Header do
+      storage broken
+      storage embedded
+      use_options do
+        primary_read_warnin? false
+        unrecognized? true
+      end
+      attributes do
+        attribute :title, :string, pubic?: true
+      end
+    end
+    resource SparkDiagnostics.Header do storage embedded end
+    """
+
+    other = """
+    spark 1
+    resource SparkDiagnostics.OtherHeader do
+      storage embedded
+      attributes do
+        attribute :amount, :integer, pubic?: true
+      end
+    end
+    """
+
+    expected = [
+      {2, "{", "write resource blocks with 'do' and 'end'"},
+      {5, "resource",
+       "expected a resource, domain, enum, new_type, typed_struct, signals, reactor, or fragment block"},
+      {7, "broken", ~s|unknown storage "broken"|},
+      {8, "storage", ~s|duplicate resource section "storage"|},
+      {10, "primary_read_warnin?", "unknown Ash use option :primary_read_warnin?"},
+      {11, "unrecognized?", "unknown Ash use option :unrecognized?"},
+      {14, "pubic?", "Unknown option 'pubic?' on the 'attribute' declaration"},
+      {17, "resource", "duplicate module SparkDiagnostics.Header"}
+    ]
+
+    {header_diagnostics, other_diagnostics} =
+      Diagnostics.check([{"headers.spark", source}, {"other.spark", other}])
+      |> Enum.split_with(&(&1.file == "headers.spark"))
+
+    assert length(header_diagnostics) == length(expected)
+
+    for {diagnostic, {line, token, message}} <- Enum.zip(header_diagnostics, expected) do
+      {column, length} = source |> String.split("\n") |> Enum.at(line - 1) |> :binary.match(token)
+
+      assert diagnostic == %{
+               file: "headers.spark",
+               line: line,
+               column: column,
+               end_column: column + length,
+               severity: :error,
+               message: message
+             }
+    end
+
+    assert [%{line: 5, message: "Unknown option 'pubic?' on the 'attribute' declaration"}] =
+             other_diagnostics
+  end
+
   test "independent setter, schema, and lowering errors survive in one resource" do
     source = """
     spark 1

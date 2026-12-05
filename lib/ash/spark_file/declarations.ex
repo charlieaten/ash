@@ -74,25 +74,46 @@ defmodule Ash.SparkFile.Declarations do
   def use_option_schema(scope) when is_map_key(@hosts, scope), do: @hosts[scope].opt_schema()
   def use_option_schema(_scope), do: []
 
-  def prepare(scope, declarations, bindings, options) do
+  def prepare(scope, declarations, bindings, options, check?) do
     host = Map.fetch!(@hosts, scope)
     {use_options, sections} = Enum.split_with(declarations, &(&1.name == "use_options"))
 
-    options =
+    {options, diagnostics} =
       use_options
       |> Enum.map(&inline_section_options/1)
-      |> Enum.reduce(options, fn
-        %Node{arguments: [], children: children}, options when is_list(children) ->
-          Enum.reduce(children, options, fn child, options ->
-            {key, value} = use_option!(child, host, bindings)
-            put_option!(options, key, value, host, child)
-          end)
+      |> Enum.reduce({options, []}, fn
+        %Node{arguments: [], children: children}, state when is_list(children) ->
+          Enum.reduce(children, state, &prepare_use_option(&1, &2, host, bindings, check?))
 
-        node, _options ->
+        node, {options, diagnostics} when check? ->
+          diagnostic = %{
+            file: node.file,
+            line: node.line,
+            column: node.column,
+            end_column: node.end_column,
+            severity: :error,
+            message: "expected named use options or a use_options block"
+          }
+
+          {options, [diagnostic | diagnostics]}
+
+        node, _state ->
           error!(node, "expected named use options or a use_options block")
       end)
 
-    {sections, options}
+    {sections, options, diagnostics}
+  end
+
+  defp prepare_use_option(node, {options, diagnostics}, host, bindings, check?) do
+    {key, value} = use_option!(node, host, bindings)
+    {put_option!(options, key, value, host, node), diagnostics}
+  rescue
+    error in [Parser.Error, CompileError] ->
+      if check? do
+        {options, [Ash.SparkFile.compile_error_diagnostic(error, node) | diagnostics]}
+      else
+        reraise error, __STACKTRACE__
+      end
   end
 
   def emit(scope, sections, config, options, emitter_extensions) do
@@ -1375,13 +1396,7 @@ defmodule Ash.SparkFile.Declarations do
     emit_node!(node, bindings, true)
   rescue
     error in [Parser.Error, CompileError] ->
-      diagnostic =
-        Map.merge(
-          %{column: node.column, end_column: node.end_column},
-          Ash.SparkFile.compile_error_diagnostic(error)
-        )
-
-      diagnostic_form([diagnostic])
+      diagnostic_form([Ash.SparkFile.compile_error_diagnostic(error, node)])
   end
 
   defp diagnostic_form(diagnostics), do: {:__block__, [spark_diagnostics: diagnostics], []}

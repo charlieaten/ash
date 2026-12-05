@@ -57,10 +57,11 @@ The server runs Mix non-interactively. When Mix cannot find Hex and Hex is
 already installed under `~/.mix/archives`, it retries with that archive path.
 Compiler startup failures appear in the **Ash Spark** output channel.
 
-The server reports the first parser or file-header error from each affected
-Spark file and continues to check the files that parse. It reports independent
-DSL errors together, including unknown sections, ambiguous extensions, invalid
-declaration syntax, unbound implementations, and invalid static literals.
+The server continues checking other files when a document has a parser error.
+When a file parses, a malformed module header leaves sibling modules available
+for checking. The server reports independent DSL errors together, including bad
+resource directives, unknown use options, unknown sections, ambiguous
+extensions, unbound implementations, and invalid static literals.
 Unknown declarations and inline options are underlined at their source. When the Ash type is known, unknown constraint keys
 are also underlined, including keys nested under array `items`.
 Constraint checks and suggestions also follow `new_type` declarations through

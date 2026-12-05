@@ -541,27 +541,50 @@ defmodule Ash.SparkFile do
 
   @doc false
   def compile_with_locations!(sources, opts \\ []) do
-    {declarations, parser_diagnostics} = parse_sources(sources)
+    {declarations, parser_diagnostics} = parse_sources(sources, true)
+
+    {declarations, duplicate_errors} =
+      unique_declarations(declarations, &declaration_module!/1, "module")
+
+    header_diagnostics = parser_diagnostics ++ duplicate_errors
 
     try do
       declarations
       |> compile_modules!(Keyword.put(opts, :check_declarations?, true))
-      |> render_diagnostics(parser_diagnostics)
+      |> render_diagnostics(header_diagnostics)
     rescue
       error in [Parser.Error, CompileError] ->
-        {:invalid, sort_diagnostics([compile_error_diagnostic(error) | parser_diagnostics])}
+        {:invalid, sort_diagnostics([compile_error_diagnostic(error) | header_diagnostics])}
     end
   end
 
-  defp parse_sources(sources) do
+  defp parse_sources(sources, recover_declarations? \\ false) do
     Enum.flat_map_reduce(sources, [], fn source, diagnostics ->
       try do
-        {parse_source!(source), diagnostics}
+        if recover_declarations? do
+          {declarations, errors} =
+            source
+            |> source_declarations!()
+            |> Enum.flat_map_reduce([], &check_root_declaration/2)
+
+          {declarations, errors ++ diagnostics}
+        else
+          {parse_source!(source), diagnostics}
+        end
       rescue
         error in [Parser.Error, CompileError] ->
           {[], [compile_error_diagnostic(error) | diagnostics]}
       end
     end)
+  end
+
+  defp check_root_declaration(node, diagnostics) do
+    validate_root_style!(node)
+    declaration_module!(node)
+    {[node], diagnostics}
+  rescue
+    error in [Parser.Error, CompileError] ->
+      {[], [compile_error_diagnostic(error, node) | diagnostics]}
   end
 
   defp render_source(modules) do
@@ -585,6 +608,14 @@ defmodule Ash.SparkFile do
       _ ->
         diagnostic
     end
+  end
+
+  @doc false
+  def compile_error_diagnostic(error, node) do
+    Map.merge(
+      %{column: node.column, end_column: node.end_column},
+      compile_error_diagnostic(error)
+    )
   end
 
   defp render_diagnostics(modules, parser_diagnostics) do
@@ -689,13 +720,19 @@ defmodule Ash.SparkFile do
 
   defp block_entries(_), do: []
 
-  defp parse_source!({file, source}) do
+  defp parse_source!(source) do
+    declarations = source_declarations!(source)
+    Enum.each(declarations, &validate_root_style!/1)
+    declarations
+  end
+
+  defp validate_root_style!(node) do
+    if node.block_opener, do: Parser.validate_bare_declaration!(node)
+  end
+
+  defp source_declarations!({file, source}) do
     case Parser.parse_with_locations!(file, source) do
       [%Node{name: "spark", arguments: ["1"], children: nil} | declarations] ->
-        Enum.each(declarations, fn node ->
-          if node.block_opener, do: Parser.validate_bare_declaration!(node)
-        end)
-
         declarations
 
       [node | _] ->
@@ -926,7 +963,7 @@ defmodule Ash.SparkFile do
   end
 
   defp emit_fragment(fragment, by_module, config, path) do
-    %{module: module, node: node, sections: {scope, options, _, _}} = fragment
+    %{module: module, node: node, sections: {scope, options, _, _, _}} = fragment
 
     if module in path do
       cycle = Enum.reverse([module | path]) |> Enum.map_join(" -> ", &inspect/1)
@@ -944,7 +981,7 @@ defmodule Ash.SparkFile do
             nil ->
               config
 
-            %{sections: {^scope, _, _, _}} = attached ->
+            %{sections: {^scope, _, _, _, _}} = attached ->
               emit_fragment(attached, by_module, config, [module | path])
 
             _ ->
@@ -1421,19 +1458,28 @@ defmodule Ash.SparkFile do
   defp emit_resource(resource, config) do
     nodes = unwrap_sections!(:resource, resource.children, config)
     {directives, nodes} = Enum.split_with(nodes, &(&1.name in ["domain", "storage"]))
-    reject_duplicates!(directives, & &1.name, "resource section")
+    {directives, duplicate_errors} = resource_directives(directives, config.check_declarations?)
+    {storage, storage_errors} = storage_options(directives, config.check_declarations?)
 
     {options, body, extensions} =
       :resource
-      |> prepare_unwrapped_sections(nodes, config, storage_options(directives))
+      |> prepare_unwrapped_sections(nodes, config, storage)
       |> emit_prepared_sections(config)
 
     embedded? = Declarations.embedded_resource?(options, config.fragments)
     domain_node = Enum.find(directives, &(&1.name == "domain"))
 
     {{domain, _origin} = domain_info, body} =
-      resource_domain(resource, domain_node, options, embedded?, body, config.check_declarations?)
+      resource_domain(
+        resource,
+        domain_node,
+        options,
+        embedded? or (storage_errors != [] and not Keyword.has_key?(options, :data_layer)),
+        body,
+        config.check_declarations?
+      )
 
+    body = prepend_diagnostics(body, duplicate_errors ++ storage_errors)
     resource_use = use(Ash.Resource, Keyword.put(options, :domain, domain), extensions)
     form = block(:defmodule, [declaration_module!(resource)], [resource_use | body])
 
@@ -1451,39 +1497,84 @@ defmodule Ash.SparkFile do
   rescue
     error in [Parser.Error, CompileError] ->
       if check? do
-        node = directive || resource
-
-        diagnostic =
-          %{column: node.column, end_column: node.end_column}
-          |> Map.merge(compile_error_diagnostic(error))
-
-        {{nil, :external}, [{:__block__, [spark_diagnostics: [diagnostic]], []} | body]}
+        diagnostic = compile_error_diagnostic(error, directive || resource)
+        {{nil, :external}, prepend_diagnostics(body, [diagnostic])}
       else
         reraise error, __STACKTRACE__
       end
   end
 
-  defp storage_options(directives) do
-    case Enum.find(directives, &(&1.name == "storage")) do
-      nil ->
-        []
+  defp resource_directives(directives, false) do
+    reject_duplicates!(directives, & &1.name, "resource section")
+    {directives, []}
+  end
 
-      %Node{arguments: [storage], children: nil} = node ->
-        storage =
-          case storage do
-            {:symbol, name} -> name
-            name -> name
-          end
+  defp resource_directives(directives, true),
+    do: unique_declarations(directives, & &1.name, "resource section")
 
-        case Map.fetch(@storage, storage) do
-          {:ok, data_layer} -> [data_layer: data_layer]
-          :error -> error!(node, "invalid storage declaration")
+  defp unique_declarations(nodes, key, description) do
+    {nodes, {_seen, diagnostics}} =
+      Enum.flat_map_reduce(nodes, {MapSet.new(), []}, fn node, {seen, diagnostics} ->
+        value = key.(node)
+
+        if MapSet.member?(seen, value) do
+          diagnostic = %{
+            file: node.file,
+            line: node.line,
+            column: node.column,
+            end_column: node.end_column,
+            severity: :error,
+            message: "duplicate #{description} #{inspect(value)}"
+          }
+
+          {[], {seen, [diagnostic | diagnostics]}}
+        else
+          {[node], {MapSet.put(seen, value), diagnostics}}
         end
+      end)
 
-      node ->
-        error!(node, "invalid storage declaration")
+    {nodes, diagnostics}
+  end
+
+  defp storage_options(directives, check?) do
+    node = Enum.find(directives, &(&1.name == "storage"))
+    {storage_options!(node), []}
+  rescue
+    error in Parser.Error ->
+      if check? do
+        {[], [compile_error_diagnostic(error)]}
+      else
+        reraise error, __STACKTRACE__
+      end
+  end
+
+  defp storage_options!(nil), do: []
+
+  defp storage_options!(%Node{arguments: [storage], children: nil} = node) do
+    storage = if match?({:symbol, _}, storage), do: elem(storage, 1), else: storage
+
+    case Map.fetch(@storage, storage) do
+      {:ok, data_layer} ->
+        [data_layer: data_layer]
+
+      :error ->
+        position = List.first(node.argument_tokens, {node.line, node.column, node.end_column})
+        Parser.error!(node.file, position, "unknown storage #{inspect(storage)}")
     end
   end
+
+  defp storage_options!(node) do
+    Parser.error!(
+      node.file,
+      {node.line, node.column, node.end_column},
+      "invalid storage declaration"
+    )
+  end
+
+  defp prepend_diagnostics(body, []), do: body
+
+  defp prepend_diagnostics(body, diagnostics),
+    do: [{:__block__, [spark_diagnostics: diagnostics], []} | body]
 
   defp register_resources(body, [], _fragments), do: body
 
@@ -1546,8 +1637,16 @@ defmodule Ash.SparkFile do
     {custom, declarations} = Enum.split_with(nodes, &is_map_key(sections, {scope, &1.name}))
     reject_duplicates!(custom, & &1.name, "#{scope} section")
 
-    {declarations, options} = Declarations.prepare(scope, declarations, config.bindings, options)
-    {scope, options, declarations, custom}
+    {declarations, options, diagnostics} =
+      Declarations.prepare(
+        scope,
+        declarations,
+        config.bindings,
+        options,
+        config.check_declarations?
+      )
+
+    {scope, options, declarations, custom, diagnostics}
   end
 
   defp unwrap_dsl!(nodes) do
@@ -1565,7 +1664,7 @@ defmodule Ash.SparkFile do
     end)
   end
 
-  defp emit_prepared_sections({scope, options, declarations, custom}, config) do
+  defp emit_prepared_sections({scope, options, declarations, custom, diagnostics}, config) do
     sections = config.sections
 
     {extensions, custom_body} =
@@ -1582,7 +1681,7 @@ defmodule Ash.SparkFile do
     {options, body} =
       Declarations.emit(scope, declarations ++ schema_nodes, config, options, extensions)
 
-    {options, body ++ quoted_body, extensions}
+    {options, prepend_diagnostics(body ++ quoted_body, diagnostics), extensions}
   end
 
   defp use(module, options, []) do
