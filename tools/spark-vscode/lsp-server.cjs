@@ -170,6 +170,7 @@ async function complete(id, params) {
 
   const trigger = params.context?.triggerCharacter;
   if ((trigger === "(" && !/\b(?:implementation|arg|exists|ref|atomic_ref|filter_input|select|deselect|ensure_selected|load)[ \t]*\($/.test(before)) ||
+      (trigger === "{" && !before.endsWith("%{")) ||
       (trigger === "." && !/[A-Za-z_][A-Za-z_0-9]*[?!]?\.$/.test(before))) {
     send({id, result: []});
     return;
@@ -244,7 +245,7 @@ function receive({id, method, params}) {
       mix = params?.initializationOptions?.mixPath || "mix";
       send({id, result: {capabilities: {
         textDocumentSync: {openClose: true, change: 1, save: {includeText: true}},
-        completionProvider: {triggerCharacters: [",", ":", "(", ".", "["]}
+        completionProvider: {triggerCharacters: [",", ":", "(", ".", "[", "{"]}
       }}});
       break;
     case "textDocument/didOpen": {

@@ -314,6 +314,8 @@ defmodule Ash.SparkFile.Parser do
           case List.last(segments) do
             {kind, _} when kind in [:filter_keys, :filter_input_keys] -> completion
             {:query_read_inputs, _, _} -> completion
+            {:query_calculation_inputs, _, _} -> completion
+            {:query_load_entry, _, _, _} -> completion
             _ -> nil
           end
 
@@ -832,9 +834,14 @@ defmodule Ash.SparkFile.Parser do
   defp query_modifier_cursor("Ash.Query.filter_input", []), do: nil
 
   defp query_modifier_cursor("Ash.Query.load_calculation_as", [calculation | arguments]) do
+    inputs = calculation_load_cursor(calculation, Enum.drop(arguments, 1))
+
     cond do
       cursor_placeholder?(calculation) ->
         [:query_calculations]
+
+      inputs ->
+        inputs
 
       match?([_alias, {:map, _} | _], arguments) ->
         query_options_cursor(Enum.drop(arguments, 2), :query_calculation_through_options)
@@ -929,6 +936,33 @@ defmodule Ash.SparkFile.Parser do
 
   defp query_read_input_cursor(_action, _arguments), do: nil
 
+  defp calculation_load_cursor({:symbol, name}, arguments) do
+    case arguments do
+      [{:map, entries} | _] ->
+        calculation_inputs_cursor(name, entries)
+
+      [{:list, options}] ->
+        calculation_load_cursor({:symbol, name}, options)
+
+      _ ->
+        Enum.find_value(arguments, fn
+          {:option, key, {:map, entries}} ->
+            if option_key(key) == "args", do: calculation_inputs_cursor(name, entries)
+
+          _ ->
+            nil
+        end)
+    end
+  end
+
+  defp calculation_load_cursor(_, _), do: nil
+
+  defp calculation_inputs_cursor(name, entries) do
+    if Enum.any?(entries, &filter_key_placeholder?/1) do
+      [{:query_calculation_inputs, name, selected_query_keys(entries)}]
+    end
+  end
+
   defp query_options_cursor(arguments, marker) do
     options =
       case List.last(arguments) do
@@ -980,14 +1014,7 @@ defmodule Ash.SparkFile.Parser do
 
   defp query_fields_cursor(fields, purpose) when is_list(fields) do
     if Enum.any?(fields, &cursor_placeholder?/1) do
-      selected =
-        Enum.flat_map(fields, fn
-          {:symbol, name} -> [name]
-          {:option, key, _} -> [option_key(key)]
-          _ -> []
-        end)
-
-      [{:query_fields, purpose, selected}]
+      [{:query_fields, purpose, selected_query_keys(fields)}]
     end
   end
 
@@ -1001,15 +1028,45 @@ defmodule Ash.SparkFile.Parser do
     query_fields_cursor(loads, purpose) || Enum.find_value(loads, &query_load_cursor(&1, purpose))
   end
 
-  defp query_load_cursor({:option, key, value}, purpose) do
+  defp query_load_cursor({:option, key, {kind, entries} = value}, :load)
+       when kind in [:list, :map] do
+    name = option_key(key)
+
+    if Enum.any?(entries, &filter_key_placeholder?/1) do
+      [{:query_load_entry, name, selected_query_keys(entries), kind}]
+    else
+      nested_query_load_cursor(name, value, :load)
+    end
+  end
+
+  defp query_load_cursor({:option, key, {:tuple, [{kind, entries} | _]}}, :load)
+       when kind in [:list, :map] do
+    if Enum.any?(entries, &filter_key_placeholder?/1) do
+      [{:query_load_entry, option_key(key), selected_query_keys(entries), :map}]
+    end
+  end
+
+  defp query_load_cursor({:option, key, value}, purpose),
+    do: nested_query_load_cursor(option_key(key), value, purpose)
+
+  defp query_load_cursor(value, purpose),
+    do: query_fields_cursor(value, purpose) || expression_completion(value)
+
+  defp nested_query_load_cursor(name, value, purpose) do
     case query_load_cursor(value, purpose) do
-      cursor when is_list(cursor) -> [{:enter, {:path, [option_key(key)]}} | cursor]
+      cursor when is_list(cursor) -> [{:enter, {:path, [name]}} | cursor]
       nil -> nil
     end
   end
 
-  defp query_load_cursor(value, purpose),
-    do: query_fields_cursor(value, purpose) || expression_completion(value)
+  defp selected_query_keys(entries) do
+    Enum.flat_map(entries, fn
+      {:symbol, name} -> [name]
+      {:option, key, _} -> [option_key(key)]
+      {:entry, {kind, name}, _} when kind in [:literal, :symbol] and is_binary(name) -> [name]
+      _ -> []
+    end)
+  end
 
   defp filter_input_cursor(value) do
     selectors = if cursor_placeholder?(value), do: [], else: filter_key_cursor(value, [])

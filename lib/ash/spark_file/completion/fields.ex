@@ -93,6 +93,32 @@ defmodule Ash.SparkFile.Completion.Fields do
           selected
         )
 
+      {{:query_calculation_inputs, name, selected}, scope} ->
+        scoped_load_entry(
+          root,
+          path,
+          scope,
+          sources,
+          registered_extensions,
+          bindings,
+          name,
+          selected,
+          :alias
+        )
+
+      {{:query_load_entry, name, selected, form}, scope} ->
+        scoped_load_entry(
+          root,
+          path,
+          scope,
+          sources,
+          registered_extensions,
+          bindings,
+          name,
+          selected,
+          form
+        )
+
       {:query_calculations, scope} ->
         scoped_fields(root, path, scope, sources, registered_extensions, bindings, :calculation)
 
@@ -200,6 +226,31 @@ defmodule Ash.SparkFile.Completion.Fields do
             Enum.sort(fields_at([module], scope, modules, schemas, mode)),
           section in sections and name not in selected,
           do: symbol_item(name)
+    else
+      _ -> []
+    end
+  end
+
+  defp scoped_load_entry(root, path, scope, sources, extensions, bindings, name, selected, form) do
+    with {:ok, module} <- resource_name(root),
+         {:ok, scope} <- expression_scope(path, scope) do
+      {modules, schemas} = field_inventory(root, module, sources, extensions, bindings)
+      fields = fields_at([module], scope, modules, schemas, :filter)
+
+      case Map.get(fields, name) do
+        %{section: "calculations", arguments: arguments} ->
+          names = if form == :alias, do: arguments, else: ["as" | arguments]
+
+          for key <- Enum.sort(Enum.uniq(names)), key not in selected, do: filter_item(key, 10)
+
+        %{section: "relationships", destination: destination}
+        when is_binary(destination) and form == :list ->
+          fields = fields_at([destination], [], modules, schemas, :filter)
+          for field <- Enum.sort(Map.keys(fields) -- selected), do: symbol_item(field)
+
+        _ ->
+          []
+      end
     else
       _ -> []
     end
@@ -939,6 +990,7 @@ defmodule Ash.SparkFile.Completion.Fields do
     %{
       section: section,
       destination: destination(section, args, module),
+      arguments: if(section == "calculations", do: argument_names(node), else: []),
       sortable?: sortable?(node, options),
       public?: public?(node, options),
       filterable?: filterable?(node, options)

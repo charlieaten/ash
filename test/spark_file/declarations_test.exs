@@ -369,6 +369,7 @@ defmodule Ash.SparkFile.DeclarationsTest do
               |> Ash.Query.load_calculation_as(:headline, :display_title, args: %{suffix: "!"})
               |> Ash.Query.load_calculation_as(:headline, :short_title)
               |> Ash.Query.load_calculation_as(:headline, :long_title, %{suffix: "!!!"}, [])
+              |> Ash.Query.load(derived_annotation: {%{as: :tuple_annotation}, [:display_label]})
               |> Ash.Query.set_context(%{spark_fixture: true})
               |> Ash.Query.offset(1)
               |> Ash.Query.limit(1)
@@ -415,6 +416,7 @@ defmodule Ash.SparkFile.DeclarationsTest do
         calculate :headline, :string, expr(title <> ^arg(:suffix)) do
           argument :suffix, :string, default: "."
         end
+        calculate :derived_annotation, SparkExamples.ReadQuery.Annotation, expr(annotation)
       end
       actions do defaults [:read, create: [:title, :comment_id, :annotation]] end
       relationships do
@@ -536,7 +538,8 @@ defmodule Ash.SparkFile.DeclarationsTest do
                  inline_title: "Extra context?",
                  display_title: "Extra context!",
                  short_title: "Extra context.",
-                 long_title: "Extra context!!!"
+                 long_title: "Extra context!!!",
+                 tuple_annotation: %{display_label: "Nested!"}
                },
                annotation: %{display_label: "Nested!"}
              }

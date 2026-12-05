@@ -94,6 +94,11 @@ defmodule Ash.SparkFile.Completion.Compiled do
            section: section,
            sortable?: field.sortable?,
            destination: destination(field),
+           arguments:
+             if(section == "calculations",
+               do: Enum.map(field.arguments, &Atom.to_string(&1.name)),
+               else: []
+             ),
            public?: field.public?,
            filterable?: Map.get(field, :filterable?, true)
          }}

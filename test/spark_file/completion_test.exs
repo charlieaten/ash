@@ -58,6 +58,16 @@ defmodule Ash.SparkFile.CompletionTest do
     end
   end
 
+  defmodule CompiledCalculation do
+    use Ash.Resource, data_layer: :embedded
+
+    calculations do
+      calculate :label, :string, expr(^arg(:locale)) do
+        argument :locale, :string, default: "en"
+      end
+    end
+  end
+
   test "completion sees extensions selected by the current declaration" do
     prefix = """
     spark 1
@@ -1784,7 +1794,12 @@ defmodule Ash.SparkFile.CompletionTest do
             attribute :body, :string
             attribute :published?, :boolean
           end
-          calculations do calculate :headline, :string, expr(body) end
+          calculations do
+            calculate :headline, :string, expr(body <> ^arg(:suffix)) do
+              argument :suffix, :string, default: "!"
+              argument :locale, :string, default: "en"
+            end
+          end
           relationships do belongs_to :author, Example.Author end
         end
 
@@ -1909,7 +1924,11 @@ defmodule Ash.SparkFile.CompletionTest do
 
     assert labels.("Query.load(Message, [author: [:") == [":name"]
     assert labels.("Query.load(Message, author: [") == [":name"]
-    assert [] == labels.("Query.load(Message, [headline: [")
+    assert labels.("Query.load(Message, [headline: [") == ["as", "locale", "suffix"]
+    assert labels.(~s|Query.load(Message, [headline: %{suffix: "!", |) == ["as", "locale"]
+    assert labels.("Ash.Query.build(Message, load: [headline: [") == ["as", "locale", "suffix"]
+    assert labels.("Query.load(Message, [headline: {%{") == ["as", "locale", "suffix"]
+    assert labels.("Query.load(#{inspect(CompiledCalculation)}, label: [") == ["as", "locale"]
     assert labels.("Ash.Query.build(Message, strict_load: [author: [") == [":name"]
 
     assert labels.(query <> " |> Query.unload([:") == [":author", ":headline"]
@@ -1932,6 +1951,14 @@ defmodule Ash.SparkFile.CompletionTest do
     assert labels.(named_calculation <> ":headline, :title, ") == ["args", "load_through"]
     assert labels.(named_calculation <> ":headline, :title, args: %{}, ") == ["load_through"]
     assert labels.(named_calculation <> ":headline, :title, %{}, [") == ["load_through"]
+
+    assert labels.(named_calculation <> ":headline, :title, %{") == ["locale", "suffix"]
+
+    assert labels.(named_calculation <> ~s|:headline, :title, args: %{"locale" => "en", |) == [
+             "suffix"
+           ]
+
+    assert labels.(named_calculation <> ":headline, :title, [args: %{") == ["locale", "suffix"]
 
     page = query <> " |> Ash.Query.page("
     assert labels.(page) == ["after", "before", "count", "filter", "limit", "offset"]
