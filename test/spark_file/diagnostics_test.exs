@@ -116,6 +116,102 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            ] = Diagnostics.check([{"unfinished.spark", unfinished}, {"ready.spark", complete}])
   end
 
+  test "independent setter, schema, and lowering errors survive in one resource" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.IndependentErrors do
+      storage embedded
+      attributes do
+        attribute :title, :string do
+          allow_nil?(false)
+          public?(true)
+          descripton "Title"
+          default implementation(missing_title)
+        end
+        attribute :amount, :decimal, default: Decimal.from_float(1)
+      end
+    end
+    """
+
+    assert [
+             %{
+               line: 6,
+               column: 16,
+               end_column: 17,
+               message: "write the 'allow_nil?' option without parentheses"
+             },
+             %{
+               line: 7,
+               column: 13,
+               end_column: 14,
+               message: "write the 'public?' option without parentheses"
+             },
+             %{
+               line: 8,
+               column: 6,
+               end_column: 16,
+               message: "Unknown declaration 'descripton' in the 'attribute' block"
+             },
+             %{
+               line: 9,
+               column: 6,
+               end_column: 13,
+               message: "no implementation bound for 'missing_title'"
+             },
+             %{
+               line: 11,
+               column: 4,
+               end_column: 13,
+               message: "invalid Decimal.from_float literal: expected one static float"
+             }
+           ] = Diagnostics.check([{"independent.spark", source}])
+
+    assert_raise CompileError, ~r/write the 'allow_nil\?' option without parentheses/, fn ->
+      Ash.SparkFile.compile!([{"independent.spark", source}])
+    end
+  end
+
+  test "a section without a block does not break inferred domain registrations" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.BareDomain.Entry do
+      domain SparkDiagnostics.BareDomain
+      storage ets
+      attributes do uuid_primary_key :id end
+    end
+    domain SparkDiagnostics.BareDomain do
+      use_options validate_config_inclusion?: false
+      resources
+      execution timout: 100
+    end
+    """
+
+    assert [
+             %{
+               line: 9,
+               column: 2,
+               end_column: 11,
+               message: "expected a 'resources' block or inline options"
+             },
+             %{
+               line: 10,
+               column: 12,
+               end_column: 18,
+               message: "Unknown option 'timout' on the 'execution' section"
+             }
+           ] = Diagnostics.check([{"resources.spark", source}])
+
+    edited =
+      source
+      |> String.replace("  resources\n", "  resources do end\n")
+      |> String.replace("timout:", "timeout:")
+
+    assert [] = Diagnostics.check([{"resources.spark", edited}])
+
+    assert Ash.SparkFile.compile!([{"resources.spark", edited}]) =~
+             "resource(SparkDiagnostics.BareDomain.Entry)"
+  end
+
   test "ambiguous patch diagnostics retain the providers alongside independent errors" do
     source = """
     spark 1

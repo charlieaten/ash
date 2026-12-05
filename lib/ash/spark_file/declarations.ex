@@ -144,11 +144,8 @@ defmodule Ash.SparkFile.Declarations do
         []
       end
 
-    body =
-      case diagnostics do
-        [] -> Enum.map(sections, &emit_node(&1, config.bindings))
-        diagnostics -> [{:__block__, [spark_diagnostics: diagnostics], []}]
-      end
+    body = Enum.map(sections, &emit_node(&1, config.bindings, config.check_declarations?))
+    body = if diagnostics == [], do: body, else: [diagnostic_form(diagnostics) | body]
 
     {options, body}
   end
@@ -215,7 +212,11 @@ defmodule Ash.SparkFile.Declarations do
 
       {[%{node | children: children}], errors}
     else
-      {[node], []}
+      Parser.error!(
+        node.file,
+        {node.line, node.column, node.end_column},
+        "expected a '#{node.name}' block or inline options"
+      )
     end
   rescue
     error in Parser.Error ->
@@ -238,10 +239,11 @@ defmodule Ash.SparkFile.Declarations do
     if matching != [] and is_list(children) do
       node = merge_entity_block_options(node, matching)
       {nested, recursive} = nested_entities(matching, recursive)
+      setter_schema = entity_setter_schema(matching)
 
       {children, diagnostics} =
         Enum.flat_map_reduce(children, [], fn child, diagnostics ->
-          {nodes, errors} = normalize_entity(child, nested, recursive, check?, [])
+          {nodes, errors} = normalize_entity(child, nested, recursive, check?, setter_schema)
           {nodes, errors ++ diagnostics}
         end)
 
@@ -360,11 +362,17 @@ defmodule Ash.SparkFile.Declarations do
         Parser.error!(node.file, node.block_opener, "put #{name} options inside the 'do' block")
 
       true ->
-        Enum.each(node.children || [], &validate_setter_syntax!(&1, entity.schema))
+        :ok
     end
   end
 
   defp validate_entity_syntax!(_node, _entities), do: :ok
+
+  defp entity_setter_schema([%{name: name, target: target, schema: schema} | _])
+       when {name, target} in @bare_entities,
+       do: schema
+
+  defp entity_setter_schema(_entities), do: []
 
   defp validate_setter_syntax!(node, schema) do
     if node.call_opener && schema_member?(schema, node.name) do
@@ -1359,10 +1367,33 @@ defmodule Ash.SparkFile.Declarations do
   end
 
   @doc false
-  def emit_node(%Node{inline_call?: true, children: nil} = node, bindings),
+  def emit_node(node, bindings), do: emit_node(node, bindings, false)
+
+  defp emit_node(node, bindings, false), do: emit_node!(node, bindings, false)
+
+  defp emit_node(node, bindings, true) do
+    emit_node!(node, bindings, true)
+  rescue
+    error in [Parser.Error, CompileError] ->
+      diagnostic =
+        Map.merge(
+          %{column: node.column, end_column: node.end_column},
+          Ash.SparkFile.compile_error_diagnostic(error)
+        )
+
+      diagnostic_form([diagnostic])
+  end
+
+  defp diagnostic_form(diagnostics), do: {:__block__, [spark_diagnostics: diagnostics], []}
+
+  defp emit_node!(%Node{inline_call?: true, children: nil} = node, bindings, _check?),
     do: value!({:call, node.name, node.arguments}, node, bindings)
 
-  def emit_node(%Node{name: name, arguments: arguments, children: children} = node, bindings) do
+  defp emit_node!(
+         %Node{name: name, arguments: arguments, children: children} = node,
+         bindings,
+         check?
+       ) do
     name = identifier!(node, name)
 
     {positional, options} =
@@ -1373,7 +1404,7 @@ defmodule Ash.SparkFile.Declarations do
 
     options =
       if is_list(children) do
-        options ++ [do: {:__block__, [], Enum.map(children, &emit_node(&1, bindings))}]
+        options ++ [do: {:__block__, [], Enum.map(children, &emit_node(&1, bindings, check?))}]
       else
         options
       end
