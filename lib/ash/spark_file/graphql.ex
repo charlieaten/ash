@@ -8,35 +8,18 @@ defmodule Ash.SparkFile.Graphql do
   import Ash.SparkFile, only: [error!: 2]
   alias Ash.SparkFile.{Declarations, Parser.Node}
 
-  def resource(node, bindings, check?), do: emit(node, :resource, bindings, check?)
-  def domain(node, bindings, check?), do: emit(node, :domain, bindings, check?)
-
   def extension(:resource), do: AshGraphql.Resource
   def extension(:domain), do: AshGraphql.Domain
   def extension(_), do: nil
 
-  defp emit(node, scope, bindings, check?) do
-    extension = extension(scope)
-
-    cond do
-      Code.ensure_loaded?(extension) and function_exported?(extension, :sections, 0) ->
-        {extension, normalize_section!(node, scope)}
-
-      check? ->
-        diagnostic = %{
-          file: node.file,
-          line: node.line,
-          column: node.column,
-          end_column: node.end_column,
-          severity: :error,
-          message:
-            "unknown #{scope} section 'graphql'; add the ash_graphql dependency to enable it"
-        }
-
-        {nil, {:graphql, [spark_diagnostics: [diagnostic]], []}}
-
-      true ->
-        {extension, node |> normalize_section!(scope) |> Declarations.emit_node(bindings)}
+  def normalize_sections(sections, scope, extensions) do
+    if extension(scope) in extensions do
+      Enum.map(sections, fn
+        %Node{name: "graphql"} = node -> normalize_section!(node, scope)
+        node -> node
+      end)
+    else
+      sections
     end
   end
 

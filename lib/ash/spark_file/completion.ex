@@ -233,7 +233,14 @@ defmodule Ash.SparkFile.Completion do
     roots = [root | matching_declarations(root, document_nodes)]
 
     available =
-      Declarations.completion_extensions(scope, extensions, roots, document_nodes, bindings)
+      Declarations.completion_extensions(
+        scope,
+        extensions,
+        roots,
+        document_nodes,
+        bindings,
+        :selected
+      )
 
     container = root_container(available, scope)
 
@@ -241,7 +248,10 @@ defmodule Ash.SparkFile.Completion do
          containers(container, path) == [] do
       project = Parser.project_declarations(sources.())
       roots = roots ++ matching_declarations(root, project)
-      available = Declarations.completion_extensions(scope, extensions, roots, project, bindings)
+
+      available =
+        Declarations.completion_extensions(scope, extensions, roots, project, bindings, :selected)
+
       root_container(available, scope)
     else
       container
@@ -610,11 +620,17 @@ defmodule Ash.SparkFile.Completion do
       entities: []
     }
 
-  defp root_container(extensions, scope) do
-    {top_level, named} =
+  defp root_container({selected, extensions}, scope) do
+    selected_sections = Enum.flat_map(selected, & &1.sections())
+    selected_names = MapSet.new(selected_sections, &{&1.name, &1.top_level?})
+
+    other_sections =
       extensions
+      |> Enum.reject(&(&1 in selected))
       |> Enum.flat_map(& &1.sections())
-      |> Enum.split_with(& &1.top_level?)
+      |> Enum.reject(&MapSet.member?(selected_names, {&1.name, &1.top_level?}))
+
+    {top_level, named} = Enum.split_with(selected_sections ++ other_sections, & &1.top_level?)
 
     sections = Enum.map(named, &section(&1, [], extensions))
 

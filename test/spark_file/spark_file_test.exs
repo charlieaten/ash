@@ -634,40 +634,51 @@ defmodule Ash.SparkFileTest do
     }
     """
 
-    source =
-      SparkFile.compile!([
-        {"domain.spark", domain},
-        {"post.spark", @post},
-        {"author.spark", author}
-      ])
+    sources = [{"domain.spark", domain}, {"post.spark", @post}, {"author.spark", author}]
 
-    assert source =~ "use Ash.Domain, extensions: [AshGraphql.Domain]"
-    assert source =~ "resource(Ash.SparkFileTest.Blog.Post)"
-    assert source =~ "resource(Ash.SparkFileTest.Blog.Author)"
-    assert source =~ "list(Ash.SparkFileTest.Blog.Post, :posts, :list)"
-    assert source =~ "extensions: [AshGraphql.Resource]"
-    assert source =~ "list(:authors, :list)"
+    if Code.ensure_loaded?(AshGraphql.Domain) && Code.ensure_loaded?(AshGraphql.Resource) do
+      source = SparkFile.compile!(sources)
+      assert source =~ "use Ash.Domain, extensions: AshGraphql.Domain"
+      assert source =~ "resource(Ash.SparkFileTest.Blog.Post)"
+      assert source =~ "resource(Ash.SparkFileTest.Blog.Author)"
+      assert source =~ "list(Ash.SparkFileTest.Blog.Post, :posts, :list)"
+      assert source =~ "extensions: AshGraphql.Resource"
+      assert source =~ "list(:authors, :list)"
+    else
+      assert_raise CompileError, ~r/unknown (resource|domain) section 'graphql'/, fn ->
+        SparkFile.compile!(sources)
+      end
+    end
   end
 
   test "GraphQL fragments accept native queries, mutations and options" do
     fixture = Path.join([__DIR__, "fixtures", "graphql_posts.spark"])
-    generated = SparkFile.compile!([{fixture, File.read!(fixture)}])
+    sources = [{fixture, File.read!(fixture)}]
 
-    assert generated =~ "use Spark.Dsl.Fragment, of: Ash.Domain, extensions: [AshGraphql.Domain]"
+    if Code.ensure_loaded?(AshGraphql.Domain) && Code.ensure_loaded?(AshGraphql.Resource) do
+      generated = SparkFile.compile!(sources)
 
-    assert generated =~
-             "use Spark.Dsl.Fragment, of: Ash.Resource, extensions: [AshGraphql.Resource]"
+      assert generated =~
+               "use Spark.Dsl.Fragment, of: Ash.Domain, extensions: AshGraphql.Domain"
 
-    refute generated =~ "Ash.DataLayer.Simple"
-    refute generated =~ "Ash.Resource.Dsl"
-    assert generated =~ "fragments: [SparkExamples.GraphQL.BlogQueries]"
+      assert generated =~
+               "use Spark.Dsl.Fragment, of: Ash.Resource, extensions: AshGraphql.Resource"
 
-    assert generated =~
-             "fragments: [SparkExamples.GraphQL.PostAPI, SparkExamples.GraphQL.PostMutations]"
+      refute generated =~ "Ash.DataLayer.Simple"
+      refute generated =~ "Ash.Resource.Dsl"
+      assert generated =~ "fragments: [SparkExamples.GraphQL.BlogQueries]"
 
-    assert generated =~ "get(SparkExamples.GraphQL.Post, :post_by_id, :read)"
-    assert generated =~ "list(:posts, :read, description: \"List all posts\")"
-    assert generated =~ "create(:publish_post, :create)"
+      assert generated =~
+               "fragments: [SparkExamples.GraphQL.PostAPI, SparkExamples.GraphQL.PostMutations]"
+
+      assert generated =~ "get(SparkExamples.GraphQL.Post, :post_by_id, :read)"
+      assert generated =~ "list(:posts, :read, description: \"List all posts\")"
+      assert generated =~ "create(:publish_post, :create)"
+    else
+      assert_raise CompileError, ~r/unknown (resource|domain) section 'graphql'/, fn ->
+        SparkFile.compile!(sources)
+      end
+    end
   end
 
   test "packages can contribute a natural section through a registered emitter" do

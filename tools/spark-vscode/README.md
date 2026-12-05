@@ -46,9 +46,11 @@ In a trusted workspace, the editor checks `.spark` files when opened and as you
 edit, including changes you have yet to save. The language server runs `mix ash.spark.diagnostics` in the nearest Mix
 project, using that project's Spark source globs, extension registrations, and
 bindings. The active DSL schema determines which declarations and options
-belong in each block. For example, an installed AshGraphQL dependency supplies
-GraphQL sections and options. With the dependency absent, the editor flags
-the `graphql` section at its name. Build project dependencies first so Mix can load Ash and the host
+belong in each block. An installed AshGraphql dependency can supply `graphql`
+sections through the same extension selection as registered extensions.
+When no extension supplies the section, the editor flags `graphql` at its name
+and the generator reports the same error. If the source selects a provider,
+completion uses that provider's schema. Build project dependencies first so Mix can load Ash and the host
 modules used by the DSL. Use `ashSpark.mixPath` for a custom Mix executable.
 The server runs Mix non-interactively. When Mix cannot find Hex and Hex is
 already installed under `~/.mix/archives`, it retries with that archive path.

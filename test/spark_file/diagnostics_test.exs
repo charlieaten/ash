@@ -941,6 +941,51 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  defmodule LocalGraphql do
+    @graphql %Spark.Dsl.Section{name: :graphql, schema: [local_type: [type: :atom]]}
+    @catalog %Spark.Dsl.Section{name: :catalog_index, schema: [enabled?: [type: :boolean]]}
+    use Spark.Dsl.Extension, sections: [@graphql, @catalog]
+  end
+
+  defmodule AlternateGraphql do
+    @graphql %Spark.Dsl.Section{name: :graphql, schema: [remote_type: [type: :atom]]}
+    use Spark.Dsl.Extension, sections: [@graphql]
+  end
+
+  test "the selected extension owns its sections and their editor schemas" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.LocalGraphql do
+      storage embedded
+      graphql do
+        local_type :post
+      end
+      catalog_index enabled?: true
+    end
+    """
+
+    extensions = [resource: [LocalGraphql, AlternateGraphql]]
+    generated = Ash.SparkFile.compile!([{"local_graphql.spark", source}], extensions: extensions)
+    assert generated =~ "extensions: Ash.SparkFile.DiagnosticsTest.LocalGraphql"
+    refute generated =~ "AshGraphql.Resource"
+
+    assert [] = Diagnostics.check([{"local_graphql.spark", source}], extensions: extensions)
+
+    invalid = String.replace(source, "local_type", "remote_type")
+
+    assert [%{line: 5, message: "Unknown declaration 'remote_type' in the 'graphql' section"}] =
+             Diagnostics.check([{"local_graphql.spark", invalid}], extensions: extensions)
+
+    [prefix, _rest] = String.split(source, "local_type", parts: 2)
+
+    labels =
+      prefix
+      |> Ash.SparkFile.Completion.items(extensions, %{}, fn -> [] end, source)
+      |> Enum.map(& &1.label)
+
+    assert labels == ["local_type"]
+  end
+
   test "extension diagnostics resolve declarations at their exact schema path" do
     source = """
     spark 1

@@ -95,7 +95,7 @@ defmodule Ash.SparkFile.Declarations do
 
   def emit(scope, sections, config, options, emitter_extensions) do
     host = Map.fetch!(@hosts, scope)
-    available = Keyword.get(config.extensions, scope, [])
+    available = available_extensions(scope, config.extensions)
     fragments = expand_fragments(options[:fragments], scope, config.fragments)
     options = if fragments == [], do: options, else: Keyword.put(options, :fragments, fragments)
 
@@ -110,6 +110,7 @@ defmodule Ash.SparkFile.Declarations do
       check_extensions(sections, unresolved, scope, config.check_declarations?)
 
     extensions = enabled_extensions(scope, host, options, inherited)
+    sections = Graphql.normalize_sections(sections, scope, extensions)
 
     {top_level_schemas, section_schemas} =
       extensions |> Enum.flat_map(& &1.sections()) |> Enum.split_with(& &1.top_level?)
@@ -667,7 +668,7 @@ defmodule Ash.SparkFile.Declarations do
   def section_entities(section, path, extensions),
     do: section.entities ++ patched_entities(extensions, section, path)
 
-  def completion_extensions(scope, registered, roots, project, bindings) do
+  def completion_extensions(scope, registered, roots, project, bindings, mode \\ :discoverable) do
     with {:ok, host} <- Map.fetch(@hosts, scope) do
       options = Enum.map(roots, &completion_options(&1, host, bindings))
       extra = Enum.flat_map(options, &configured_extensions(host, &1))
@@ -685,17 +686,70 @@ defmodule Ash.SparkFile.Declarations do
       candidates =
         active_extensions(scope, host, []) ++
           Enum.map(Map.get(@implicit_extensions, scope, []), &elem(&1, 0)) ++
-          List.wrap(Graphql.extension(scope)) ++ Keyword.get(registered, scope, [])
+          available_extensions(scope, registered)
 
       available =
         candidates
         |> Enum.filter(&extension_module?/1)
         |> Enum.flat_map(&[&1 | &1.add_extensions()])
 
-      Enum.uniq(Enum.filter(extra ++ inherited ++ available, &extension_module?/1))
+      available = Enum.uniq(Enum.filter(extra ++ inherited ++ available, &extension_module?/1))
+
+      if mode == :selected do
+        {selected_extensions(scope, host, options, registered, inherited, roots), available}
+      else
+        available
+      end
     else
-      :error -> []
+      :error -> if mode == :selected, do: {[], []}, else: []
     end
+  end
+
+  defp selected_extensions(scope, host, options, registered, inherited, roots) do
+    many = [:extensions | host.many_extension_kinds()]
+
+    options =
+      Enum.reduce(Enum.reverse(options), [], fn options, acc ->
+        Keyword.merge(acc, options, fn key, left, right ->
+          if key in many, do: Enum.uniq(List.wrap(left) ++ List.wrap(right)), else: right
+        end)
+      end)
+
+    selected_extensions_for_root(scope, host, options, registered, inherited, roots)
+  end
+
+  defp selected_extensions_for_root(scope, host, options, registered, inherited, roots) do
+    declarations =
+      roots
+      |> Enum.flat_map(&completion_declarations(&1.children))
+      |> Enum.reject(fn node ->
+        node.name == "use_options" or (scope == :resource and node.name in ["storage", "domain"])
+      end)
+
+    {resolved, _pending} =
+      resolve_extensions(
+        scope,
+        host,
+        options,
+        available_extensions(scope, registered),
+        inherited,
+        declarations
+      )
+
+    enabled_extensions(scope, host, resolved, inherited)
+  rescue
+    _ in [CompileError, Parser.Error] -> enabled_extensions(scope, host, options, inherited)
+  end
+
+  defp completion_declarations(nodes) do
+    Enum.flat_map(nodes || [], fn
+      %Node{name: "dsl", children: children} -> completion_declarations(children)
+      node -> [node]
+    end)
+  end
+
+  defp available_extensions(scope, registered) do
+    List.wrap(Graphql.extension(scope)) ++ Keyword.get(registered, scope, [])
   end
 
   defp completion_fragments(scope, host, project, bindings) do
@@ -957,6 +1011,10 @@ defmodule Ash.SparkFile.Declarations do
   defp activate_provider(_host, node, kind, candidates, {options, pending}),
     do: {options, [{node, kind, candidates} | pending]}
 
+  defp unresolved_extension_message(%Node{name: "graphql"}, scope, "section", [])
+       when scope in [:resource, :domain],
+       do: "unknown #{scope} section 'graphql'; add the ash_graphql dependency to enable it"
+
   defp unresolved_extension_message(node, scope, kind, []),
     do: "unknown #{scope} #{kind} '#{node.name}'"
 
@@ -1149,8 +1207,8 @@ defmodule Ash.SparkFile.Declarations do
         extension_module?(extension) ->
           [extension | extension.add_extensions()]
 
-        # A built-in emitter can name an optional extension that is only
-        # loaded when the generated Elixir source is compiled.
+        # A configured emitter can name an extension that loads when its
+        # generated Elixir source is compiled.
         is_atom(extension) and String.starts_with?(Atom.to_string(extension), "Elixir.") ->
           [extension]
 
