@@ -158,6 +158,9 @@
           "include": "#expression-helper-call"
         },
         {
+          "include": "#query-filter-block"
+        },
+        {
           "include": "#qualified-dsl-call"
         },
         {
@@ -233,6 +236,9 @@
         },
         {
           "include": "#bare-nested-call"
+        },
+        {
+          "include": "#query-filter-block"
         },
         {
           "include": "#qualified-dsl-call"
@@ -1177,6 +1183,10 @@
           "include": "#expression"
         }
       ]
+    },
+    "query-filter-block": {
+      "match": "(?<![.\\w:])(?:[A-Z][A-Za-z_0-9]*\\.)+filter(?=[ \\t]+do\\b)",
+      "name": "support.function.ash-spark"
     },
     "qualified-dsl-call": {
       "name": "meta.call.ash-spark",

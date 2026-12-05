@@ -267,7 +267,9 @@ defmodule Ash.SparkFile.DeclarationsTest do
             comments:
               SparkExamples.ReadQuery.Comment
               |> Ash.Query.new(domain: SparkExamples.ReadQuery.Alternate)
-              |> Ash.Query.filter(title != "Hidden comment")
+              |> Ash.Query.filter do
+                title != "Hidden comment"
+              end
               |> Ash.Query.for_read(:visible, %{listed: true}, authorize?: false, load: [:title])
               |> Ash.Query.filter(listed?: true)
               |> Ash.Query.aggregate(:visible_details, :count, :details,
@@ -295,7 +297,7 @@ defmodule Ash.SparkFile.DeclarationsTest do
         calculate :timed_titles, {:array, :string}, Ash.SparkFile.DeclarationsTest.LoadedTitles,
           load: [comments: Ash.Query.timeout(SparkExamples.ReadQuery.Comment, :timer.seconds(5))]
         calculate :locked_titles, {:array, :string}, Ash.SparkFile.DeclarationsTest.LoadedTitles,
-          load: [comments: Ash.Query.lock(SparkExamples.ReadQuery.Comment, :for_update)]
+          load: [comments: Ash.Query.build(SparkExamples.ReadQuery.Comment, lock: :for_update)]
         calculate :combined_titles, {:array, :string}, Ash.SparkFile.DeclarationsTest.LoadedTitles,
           load: [
             comments: SparkExamples.ReadQuery.Comment
@@ -358,9 +360,9 @@ defmodule Ash.SparkFile.DeclarationsTest do
           {Ash.SparkFile.DeclarationsTest.LoadedTitles, relationship: :details},
           load: [
             details: Ash.Query.build(
-              SparkExamples.ReadQuery.Detail
-              |> Ash.Query.new()
-              |> Ash.Query.filter(title != "Hidden detail")
+              Ash.Query.filter(SparkExamples.ReadQuery.Detail) do
+                title != "Hidden detail"
+              end
               |> Ash.Query.filter_input(%{"title" => %{"not_eq" => "Filtered detail"}})
               |> Ash.Query.sort_input("title")
               |> Ash.Query.calculate(:inline_title, :string, expr(title <> "?"))
@@ -371,7 +373,7 @@ defmodule Ash.SparkFile.DeclarationsTest do
               |> Ash.Query.offset(1)
               |> Ash.Query.limit(1)
               |> Ash.Query.load([:title])
-              |> Ash.Query.deselect([:title])
+              |> Ash.Query.build(deselect: [:title])
               |> Ash.Query.ensure_selected([:title, :annotation])
               |> Ash.Query.load_through(:attribute, :annotation, [:display_label]),
               SparkExamples.ReadQuery.Details,
@@ -2036,7 +2038,9 @@ defmodule Ash.SparkFile.DeclarationsTest do
           {Elixir.Ash.SparkFile.DeclarationsTest.LoadedTitles, relationship: :related},
           load: [
             related: Elixir.Ash.Query.new(Related)
-            |> Query.filter(title == "Shown")
+            |> Query.filter do
+              title == "Shown"
+            end
             |> Elixir.Ash.Query.ensure_selected([:title])
           ]
       end

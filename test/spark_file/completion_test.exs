@@ -1708,6 +1708,8 @@ defmodule Ash.SparkFile.CompletionTest do
           "Ash.Query.build(Example.Comment |> Ash.Query.new(), "
         ] do
       assert "filter" in labels.(form)
+      assert "lock" in labels.(form)
+      assert "deselect" in labels.(form)
       assert "sort" in labels.(form <> "filter: [published?: true], ")
       refute "filter" in labels.(form <> "filter: [published?: true], ")
 
@@ -1737,6 +1739,11 @@ defmodule Ash.SparkFile.CompletionTest do
     end
 
     assert labels.(query <> " |> Ash.Query.filter(author.") == ["name"]
+    assert labels.(query <> " |> Ash.Query.filter do\n  author.") == ["name"]
+    assert labels.("Ash.Query.filter(Example.Comment) do\n  author.") == ["name"]
+    assert labels.("Message |> Query.filter do\n  author.") == ["name"]
+
+    assert labels.(query <> " |> Ash.Query.filter() do\n  author.") == ["name"]
 
     assert labels.(query <> " |> Ash.Query.unset(:limit) |> Ash.Query.filter(author.") ==
              ["name"]

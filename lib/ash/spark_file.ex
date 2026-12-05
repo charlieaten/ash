@@ -217,7 +217,9 @@ defmodule Ash.SparkFile do
   referenced resource and any domain needed to prepare the read are
   compiled before the caller when declared in the same batch. Calculation
   and domain fragments participate in that ordering. Query stages compose
-  with `|>`. Use `filter`, `filter_input`, `sort`, `sort_input`, `default_sort`,
+  with `|>`. A filter expression can follow `Ash.Query.filter do` in a
+  pipeline or `Ash.Query.filter(MyApp.Comment) do` in a direct call.
+  Close the expression with `end`. Use `filter`, `filter_input`, `sort`, `sort_input`, `default_sort`,
   `distinct`, `distinct_sort`, `limit`, `offset`, `load`, `select`, `deselect`,
   and `ensure_selected` to shape the query. Use `Ash.Query.unset([:limit, :offset])`
   in a pipeline to reset query clauses. Use `calculate` with an `expr(...)`

@@ -578,6 +578,8 @@ resource App.Next do end`;
     "Ash.Query.new", "support.function", "meta.call");
   expect("load [comments: Ash.Query.for_read(Ash.Query.new(Example.Comment), :read)]",
     "Ash.Query.for_read", "support.function", "meta.call");
+  expect("load [comments: Comment |> Ash.Query.filter do\n  published?\nend]",
+    "Ash.Query.filter", "support.function");
   for (const stage of ["filter", "filter_input", "sort", "sort_input", "default_sort",
     "distinct", "distinct_sort", "limit", "offset", "page", "timeout", "lock", "unset", "load",
     "unload", "load_calculation_as", "load_through", "select", "deselect", "ensure_selected", "aggregate", "calculate",

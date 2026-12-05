@@ -143,8 +143,27 @@ defmodule Ash.SparkFile.Expression do
 
   def parse_call!(name, tokens, file, line) do
     {arguments, rest} = arguments(tokens, ")", file, line)
-    {normalize_call(name, arguments), rest}
+
+    query_filter_block(name, arguments, rest, file) ||
+      {normalize_call(name, arguments), rest}
   end
+
+  # A query filter block takes one expression, like a parenthesized filter.
+  def query_filter_block(<<initial, _::binary>> = name, arguments, tokens, file)
+      when initial in ?A..?Z do
+    if String.ends_with?(name, ".filter") do
+      case skip_lines(tokens) do
+        [{"do", position} | body] ->
+          {{:call, _, [filter]}, rest} = parse_block!(body, file, position)
+          {{:call, name, arguments ++ [filter]}, rest}
+
+        _ ->
+          nil
+      end
+    end
+  end
+
+  def query_filter_block(_name, _arguments, _tokens, _file), do: nil
 
   @bare_argument_boundaries ~w| ( ) ] } : ; , do end else -> => .. // not |
 
@@ -995,9 +1014,16 @@ defmodule Ash.SparkFile.Expression do
 
   defp reference_term([{name, position} | rest] = tokens, file) do
     case expr_spelling?(name) && skip_lines(rest) do
-      [{"do", _}, {":", _} | body] -> parse_inline!(body, file, position, name)
-      [{"do", _} | body] -> parse_block!(body, file, position, name)
-      _ -> parse_bare_call(tokens, file) || {reference_value(name), rest}
+      [{"do", _}, {":", _} | body] ->
+        parse_inline!(body, file, position, name)
+
+      [{"do", _} | body] ->
+        parse_block!(body, file, position, name)
+
+      _ ->
+        query_filter_block(name, [], rest, file) ||
+          parse_bare_call(tokens, file) ||
+          {reference_value(name), rest}
     end
   end
 

@@ -53,7 +53,9 @@ resource SparkExamples.OrderedTags.Post do
             count(post_tags, query: ^(
                 SparkExamples.OrderedTags.PostTag
                 |> Query.for_read(:ordered)
-                |> Elixir.Ash.Query.filter(position <= 1)
+                |> Elixir.Ash.Query.filter do
+                    position <= 1
+                end
             ))
         )
         calculate :twice_positions, :integer, expr(

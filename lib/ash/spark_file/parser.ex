@@ -2343,10 +2343,9 @@ defmodule Ash.SparkFile.Parser do
   defp query_pipeline(left, tokens, file) do
     case skip_lines(tokens) do
       [{"|>", _} = pipe | rest] ->
-        with [{name, position}, {"(", _} | call_tokens] <- skip_lines(rest),
+        with [{name, position} | stage] <- skip_lines(rest),
              true <- Expression.query_stage?(name) || aliased_query_stage?(name),
-             {{:call, ^name, arguments}, tail} <-
-               Expression.parse_call!(name, call_tokens, file, position) do
+             {{:call, ^name, arguments}, tail} <- query_pipeline_call(name, position, stage, file) do
           query =
             if Expression.query_stage?(name),
               do: {:call, name, [left | arguments]},
@@ -2366,6 +2365,12 @@ defmodule Ash.SparkFile.Parser do
         {left, tokens}
     end
   end
+
+  defp query_pipeline_call(name, position, [{"(", _} | arguments], file),
+    do: Expression.parse_call!(name, arguments, file, position)
+
+  defp query_pipeline_call(name, _position, tokens, file),
+    do: Expression.query_filter_block(name, [], tokens, file)
 
   defp integer_range(first, [{"..", _} = operator | rest], file) do
     first = range_integer!(first, file, operator)

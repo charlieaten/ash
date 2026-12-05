@@ -3304,6 +3304,10 @@ defmodule Ash.Query do
       type: :any,
       doc: "A select statement to add to the query"
     ],
+    deselect: [
+      type: :any,
+      doc: "A list of fields to remove from the query's selection"
+    ],
     ensure_selected: [
       type: :any,
       doc: "An ensure_selected statement to add to the query"
@@ -3321,6 +3325,10 @@ defmodule Ash.Query do
     distinct: [
       type: {:list, :atom},
       doc: "A distinct clause to add to the query"
+    ],
+    lock: [
+      type: :any,
+      doc: "A lock type supported by the data layer"
     ],
     context: [
       type: :map,
