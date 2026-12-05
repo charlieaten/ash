@@ -86,7 +86,9 @@ contribute inherited fields and read actions. Live Spark declarations take
 precedence when available. Expressions suggest declared attributes,
 calculations, aggregates, and relationships. After a relationship name
 and a dot, suggestions follow the relationship to its destination resource.
-Inline aggregates such as `count(MyApp.Comment, ...)` suggest relationship
+In a path-based check such as `comment.exists(...)`, target suggestions start
+with the relationships on the receiver. Inline aggregates such as
+`count(MyApp.Comment, ...)` suggest relationship
 paths and project resources as targets. Their `field:`, `filter:`, and
 `query:` options suggest fields or settings for the aggregate target.
 Declared aggregates suggest targets, fields, and read actions that can run

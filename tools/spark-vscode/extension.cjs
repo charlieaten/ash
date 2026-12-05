@@ -34,7 +34,7 @@ function activate(context) {
           vscode.languages.registerCompletionItemProvider({language: "ash-spark", scheme: "file"}, {
             provideCompletionItems(document, position, token, completionContext) {
               const before = document.lineAt(position.line).text.slice(0, position.character);
-              if ((completionContext.triggerCharacter === "(" && !/\b(?:implementation|arg)[ \t]*\($/.test(before)) ||
+              if ((completionContext.triggerCharacter === "(" && !/\b(?:implementation|arg|exists)[ \t]*\($/.test(before)) ||
                   (completionContext.triggerCharacter === "." && !/[A-Za-z_][A-Za-z_0-9]*[?!]?\.$/.test(before))) {
                 return [];
               }

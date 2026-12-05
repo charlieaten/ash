@@ -573,20 +573,26 @@ defmodule Ash.SparkFile.Parser do
       end
   end
 
-  defp field_cursor({:call, name, [target, expr] = arguments}) do
+  defp field_cursor({:call, name, [target | arguments]}) do
     if String.ends_with?(name, ".exists") do
-      with {:path, path} <- expression_target(target) do
-        at_path = name |> String.split(".") |> Enum.drop(-1)
-        scoped_cursor(expr, {:enter, {:path, at_path ++ path}})
-      else
-        _ -> nil
+      at_path = name |> String.split(".") |> Enum.drop(-1)
+
+      case aggregate_target_cursor(target) do
+        [{:aggregate_target, path, spelling}] ->
+          at_path ++ [{:relationship_target, path, spelling}]
+
+        nil ->
+          case expression_target(target) do
+            {:path, path} -> scoped_cursor(arguments, {:enter, {:path, at_path ++ path}})
+            _ -> nil
+          end
       end
     else
-      ordinary_call_cursor(name, arguments)
+      ordinary_call_cursor(name, [target | arguments])
     end
   end
 
-  defp field_cursor({:call, name, arguments}), do: ordinary_call_cursor(name, arguments)
+  defp field_cursor({:call, _name, []}), do: nil
 
   defp field_cursor(values) when is_list(values), do: Enum.find_value(values, &field_cursor/1)
 

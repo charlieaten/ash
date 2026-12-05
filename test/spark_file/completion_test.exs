@@ -732,6 +732,54 @@ defmodule Ash.SparkFile.CompletionTest do
     end
   end
 
+  test "path-based exists completes targets on its receiver" do
+    prefix = """
+    spark 1
+    resource Example.Post do
+        attributes do attribute :title, :string end
+        relationships do
+            has_many :comments, Example.Comment
+            belongs_to :editor, Example.Author
+        end
+        actions do
+            read :list do
+    """
+
+    sources = fn ->
+      [
+        """
+        spark 1
+        resource Example.Comment do
+            attributes do attribute :body, :string end
+            relationships do belongs_to :author, Example.Author end
+        end
+        resource Example.Author do
+            attributes do attribute :name, :string end
+            relationships do belongs_to :team, Example.Team end
+        end
+        resource Example.Team do
+            attributes do attribute :team_name, :string end
+        end
+        """
+      ]
+    end
+
+    labels = fn expression ->
+      Completion.items(prefix <> "        filter expr(" <> expression, [], %{}, sources)
+      |> Enum.map(& &1.label)
+    end
+
+    assert labels.("comments.exists(") == ["author"]
+    assert labels.("comments.exists(:") == [":author"]
+    assert labels.("comments.exists([") == [":author"]
+    assert labels.("comments.exists(author.") == ["team"]
+    assert labels.("comments.exists([:author, ") == [":team"]
+    assert labels.("comments.author.exists(") == ["team"]
+    assert labels.("exists(comments, author.exists(") == ["team"]
+    assert labels.("comments.author.exists(team, ") == ["team_name"]
+    assert labels.("unknown.exists(") == []
+  end
+
   test "declared aggregates complete targets, fields, join paths, and eligible read actions" do
     prefix = """
     spark 1

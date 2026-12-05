@@ -26,7 +26,8 @@ defmodule Ash.SparkFile.Completion.Fields do
       {{:sort_fields, relationships}, scope} ->
         sort_items(root, path, scope ++ relationships, sources, registered_extensions, bindings)
 
-      {{:aggregate_target, relationships, spelling}, scope} ->
+      {{kind, relationships, spelling}, scope}
+      when kind in [:aggregate_target, :relationship_target] ->
         aggregate_targets(
           root,
           path,
@@ -36,7 +37,8 @@ defmodule Ash.SparkFile.Completion.Fields do
           sources,
           registered_extensions,
           bindings,
-          compiled_names
+          compiled_names,
+          kind
         )
 
       {{:join_target, name, spelling}, _scope} ->
@@ -74,7 +76,8 @@ defmodule Ash.SparkFile.Completion.Fields do
          sources,
          extensions,
          bindings,
-         compiled_names
+         compiled_names,
+         kind
        ) do
     with {:ok, module} <- resource_name(root),
          {:ok, scope} <- expression_scope(path, scope ++ relationships) do
@@ -86,7 +89,7 @@ defmodule Ash.SparkFile.Completion.Fields do
             relationships == [] or spelling == :list or Identifier.field?(name),
             do: relationship_target(name, spelling)
 
-      if relationships == [] and spelling == :bare do
+      if kind == :aggregate_target and relationships == [] and spelling == :bare do
         spark_resources = for {name, %Node{name: "resource"}} <- modules, do: name
 
         resources =
