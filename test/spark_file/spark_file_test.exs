@@ -86,6 +86,64 @@ defmodule Ash.SparkFileTest do
              SparkFile.compile!([{"bare.spark", bare}])
   end
 
+  test "a grouped inline block compiles every declaration in order" do
+    grouped = """
+    spark 1
+    resource SparkExamples.GroupedInline.Post do
+        storage embedded
+        attributes(do: (uuid_primary_key :id; attribute :title, :string))
+        actions do: (
+            read(:list, do: (
+                description "List posts"
+                filter expr(true)
+            ))
+            create :publish, do: (description "Publish a post"; accept [:title])
+        )
+    end
+    """
+
+    expanded = """
+    spark 1
+    resource SparkExamples.GroupedInline.Post do
+        storage embedded
+        attributes do
+            uuid_primary_key :id
+            attribute :title, :string
+        end
+        actions do
+            read :list do
+                description "List posts"
+                filter expr(true)
+            end
+            create :publish do
+                description "Publish a post"
+                accept [:title]
+            end
+        end
+    end
+    """
+
+    generated = SparkFile.compile!([{"grouped.spark", grouped}])
+    assert generated == SparkFile.compile!([{"expanded.spark", expanded}])
+
+    modules = Code.compile_string(generated, "generated_grouped_inline.ex")
+
+    on_exit(fn ->
+      Enum.each(modules, fn {module, _} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    resource = SparkExamples.GroupedInline.Post
+    assert %{title: "A post"} = Ash.create!(resource, %{title: "A post"}, action: :publish)
+    assert Ash.Resource.Info.action(resource, :list).description == "List posts"
+
+    assert_raise CompileError, ~r/expected '\)', got 'end'/, fn ->
+      SparkFile.compile!([{"unfinished.spark", String.replace(grouped, "    )\nend", "end")}])
+    end
+  end
+
   test "inline DSL blocks are equivalent to do and end blocks" do
     source = """
     spark 1

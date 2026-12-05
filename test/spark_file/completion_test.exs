@@ -1364,6 +1364,13 @@ defmodule Ash.SparkFile.CompletionTest do
     refute "auto" in labels(root <> "    attributes do\n        attribute :title, ")
   end
 
+  test "completes declarations and types inside grouped inline blocks" do
+    root = "spark 1\nresource Example.Post do\n"
+
+    assert "attribute" in labels(root <> "    attributes(do: (uuid_primary_key :id; ")
+    assert "string" in labels(root <> "    attributes do: (\n        attribute :title, ")
+  end
+
   test "suggests types inside array descriptors only when they are used as types" do
     prefix = "spark 1\nresource Example.Post do\n  attributes do\n    "
 

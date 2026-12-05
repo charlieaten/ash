@@ -1263,6 +1263,9 @@ defmodule Ash.SparkFile.Parser do
 
   defp inline_block(tokens, file, position) do
     case skip_lines(tokens) do
+      [{"(", _} = opener | rest] ->
+        declarations(rest, file, {")", opener}, [])
+
       [] ->
         error!(file, position, "expected a declaration after 'do:'")
 
