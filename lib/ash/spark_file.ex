@@ -407,16 +407,33 @@ defmodule Ash.SparkFile do
 
   @doc "Generates Elixir source from a list of `{filename, contents}` pairs."
   def compile!(sources, opts \\ []) do
-    modules = sources |> Enum.flat_map(&parse_source!/1) |> compile_modules!(opts)
-
-    @header <>
-      Enum.map_join(modules, "\n\n", fn {_node, form} -> render_form(form) end) <> "\n"
+    sources
+    |> Enum.flat_map(&parse_source!/1)
+    |> compile_modules!(opts)
+    |> render_source()
   rescue
     error in Parser.Error -> reraise Parser.Error.to_compile_error(error), __STACKTRACE__
   end
 
   @doc false
+  def compile_with_diagnostics(sources, opts) do
+    with {:ok, declarations} <- parse_sources(sources) do
+      {:ok, declarations |> compile_modules!(opts) |> render_source()}
+    end
+  rescue
+    error in [Parser.Error, CompileError] -> {:invalid, [compile_error_diagnostic(error)]}
+  end
+
+  @doc false
   def compile_with_locations!(sources, opts \\ []) do
+    with {:ok, declarations} <- parse_sources(sources) do
+      declarations
+      |> compile_modules!(Keyword.put(opts, :check_declarations?, true))
+      |> render_diagnostics()
+    end
+  end
+
+  defp parse_sources(sources) do
     {declarations, diagnostics} =
       Enum.map_reduce(sources, [], fn source, diagnostics ->
         try do
@@ -427,14 +444,14 @@ defmodule Ash.SparkFile do
         end
       end)
 
-    if diagnostics == [] do
-      declarations
-      |> Enum.concat()
-      |> compile_modules!(Keyword.put(opts, :check_declarations?, true))
-      |> render_diagnostics()
-    else
-      {:invalid, sort_diagnostics(diagnostics)}
-    end
+    if diagnostics == [],
+      do: {:ok, Enum.concat(declarations)},
+      else: {:invalid, sort_diagnostics(diagnostics)}
+  end
+
+  defp render_source(modules) do
+    @header <>
+      Enum.map_join(modules, "\n\n", fn {_node, form} -> render_form(form) end) <> "\n"
   end
 
   @doc false

@@ -20,6 +20,7 @@ defmodule Mix.Tasks.Compile.AshSpark do
   domains and refer to each other. It writes new output only when the
   generated source changes. Removing a Spark file removes its declarations
   from the output, including when the last source file is removed.
+  Syntax errors in multiple input files are reported together.
 
   Register extensions and bindings as for `mix ash.spark.generate`.
   Extension modules used to generate the Elixir source must already be available
@@ -35,22 +36,55 @@ defmodule Mix.Tasks.Compile.AshSpark do
     options = Mix.Project.config() |> Keyword.get(:ash, []) |> Keyword.get(:spark_files, [])
     output = Keyword.get(options, :output, "lib/generated/ash_spark.ex")
 
-    Mix.Tasks.Ash.Spark.Generate.generate!(output, sources(options))
-  rescue
-    error in CompileError ->
-      file = Path.expand(error.file)
+    case Mix.Tasks.Ash.Spark.Generate.generate_for_compiler(output, sources(options)) do
+      {:invalid, diagnostics, sources} ->
+        diagnostics = Enum.map(diagnostics, &mix_diagnostic(&1, sources))
+        Enum.each(diagnostics, &Code.print_diagnostic/1)
+        {:error, diagnostics}
 
-      {:error,
-       [
-         %Mix.Task.Compiler.Diagnostic{
-           file: file,
-           source: file,
-           position: error.line,
-           severity: :error,
-           message: error.description,
-           compiler_name: "ash_spark"
-         }
-       ]}
+      status ->
+        status
+    end
+  end
+
+  defp mix_diagnostic(diagnostic, sources) do
+    file = Path.expand(diagnostic.file)
+    {position, span} = source_range(diagnostic, Map.get(sources, diagnostic.file))
+
+    %Mix.Task.Compiler.Diagnostic{
+      file: file,
+      source: file,
+      position: position,
+      span: span,
+      severity: diagnostic.severity,
+      message: diagnostic.message,
+      compiler_name: "ash_spark"
+    }
+  end
+
+  defp source_range(%{line: line, column: column, end_column: end_column}, source)
+       when is_binary(source) and is_integer(column) and is_integer(end_column) do
+    text = source |> String.split(~r/\r\n|\n|\r/) |> Enum.at(line - 1, "")
+    graphemes = String.graphemes(text)
+
+    {{line, source_column(graphemes, column)}, {line, source_column(graphemes, end_column)}}
+  end
+
+  defp source_range(%{line: line}, _source), do: {line, nil}
+
+  # Editor diagnostics use UTF-16 offsets. Mix columns count graphemes from one.
+  defp source_column(graphemes, offset) do
+    {column, _} =
+      Enum.reduce_while(graphemes, {1, offset}, fn grapheme, {column, remaining} ->
+        width = grapheme |> :unicode.characters_to_binary(:utf8, {:utf16, :little}) |> byte_size()
+        units = div(width, 2)
+
+        if remaining < units,
+          do: {:halt, {column, remaining}},
+          else: {:cont, {column + 1, remaining - units}}
+      end)
+
+    column
   end
 
   @doc false

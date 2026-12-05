@@ -818,14 +818,52 @@ defmodule Ash.SparkFileTest do
       assert {:noop, _diagnostics} = compile_project()
       assert File.read!(output) == generated
 
-      File.write!(path, "spark 1\nnot_a_declaration {}")
+      invalid_prefix = ~s(    attribute :title, :string, description: "café 🍊", default: )
+      invalid_token = "12invalid"
 
-      assert {:error, [%Mix.Task.Compiler.Diagnostic{file: file, position: 2}]} =
-               compile_project()
+      File.write!(path, """
+      spark 1
+      resource Example.MixInvalid do
+        attributes do
+      #{invalid_prefix}#{invalid_token}
+        end
+      end
+      """)
 
-      assert file == Path.expand(path)
+      second_path = "declarations/z_invalid.spark"
+      File.write!(second_path, "spark 2")
+      file = Path.expand(path)
+      second_file = Path.expand(second_path)
+      start_column = String.length(invalid_prefix) + 1
+      end_column = start_column + String.length(invalid_token)
+
+      {result, messages} = ExUnit.CaptureIO.with_io(:stderr, &compile_project/0)
+
+      assert messages =~ ~s(unexpected token "12invalid")
+      assert messages =~ "expected 'spark 1' at the start of the file"
+      assert messages =~ "declarations/post.spark:4:#{start_column}"
+      assert messages =~ "declarations/z_invalid.spark:1:1"
+
+      assert {:error,
+              [
+                %Mix.Task.Compiler.Diagnostic{
+                  file: ^file,
+                  position: {4, ^start_column},
+                  span: {4, ^end_column},
+                  message: ~s(unexpected token "12invalid")
+                },
+                %Mix.Task.Compiler.Diagnostic{
+                  file: ^second_file,
+                  position: {1, 1},
+                  span: {1, 6},
+                  message: "expected 'spark 1' at the start of the file"
+                }
+              ]} = result
+
       assert File.read!(output) == generated
+      assert Ash.Resource.Info.attribute(post, :title)
 
+      File.rm!(second_path)
       File.write!(path, String.replace(source, "title", "headline"))
       assert {:ok, _diagnostics} = compile_project()
       assert Ash.Resource.Info.attribute(post, :headline)

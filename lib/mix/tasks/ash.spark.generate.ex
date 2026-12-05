@@ -30,11 +30,26 @@ defmodule Mix.Tasks.Ash.Spark.Generate do
 
   @doc false
   def generate!(output, paths) do
+    generated = Ash.SparkFile.compile!(sources!(output, paths), compiler_options())
+    write_generated!(output, generated, paths)
+  end
+
+  @doc false
+  def generate_for_compiler(output, paths) do
+    sources = sources!(output, paths)
+
+    case Ash.SparkFile.compile_with_diagnostics(sources, compiler_options()) do
+      {:ok, generated} -> write_generated!(output, generated, paths)
+      {:invalid, diagnostics} -> {:invalid, diagnostics, Map.new(sources)}
+    end
+  end
+
+  defp sources!(output, paths) do
     if Path.extname(output) != ".ex", do: Mix.raise("output must have an .ex extension")
+    Enum.map(paths, &{&1, File.read!(&1)})
+  end
 
-    sources = Enum.map(paths, &{&1, File.read!(&1)})
-    generated = Ash.SparkFile.compile!(sources, compiler_options())
-
+  defp write_generated!(output, generated, paths) do
     case File.read(output) do
       {:ok, ^generated} ->
         :noop
