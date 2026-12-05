@@ -249,6 +249,7 @@ defmodule Ash.SparkFile.CompletionTest do
     for prefix <- [
           ~s|attribute(:title, :string, do: (description "Title"), |,
           ~s|attribute(:title, :string, [do: (description "Title"), |,
+          ~s|attribute(:title, :string, ["do": (description "Title"), |,
           ~s|attribute :title, :string, do: (description "Title"), |
         ] do
       assert "public?" in labels(attributes <> prefix)

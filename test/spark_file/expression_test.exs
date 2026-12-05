@@ -90,7 +90,7 @@ defmodule Ash.SparkFile.ExpressionTest do
                       else: false,
                       do: true
               )
-              calculate label, string, expr(do:
+              calculate label, string, expr("do":
                   "Score " <> type(points, :string) <> " (" <> band <> ")"
               )
               calculate(:template_label, :string, expr do
@@ -99,7 +99,7 @@ defmodule Ash.SparkFile.ExpressionTest do
               calculate(:bare_points, :integer, Ash.Expr.expr points + 1)
               calculate :cast_points, :auto, expr(points |> type(:string))
               calculate :cast_array, {:array, :integer}, expr(type(["1", "2"], {:array, :integer}))
-              calculate :bare_if, :integer, expr if points >= 10, do: 1, else: 2
+              calculate :bare_if, :integer, expr "do": if points >= 10, "do": 1, 'else': 2
               calculate :qualified_points, :integer, Ash.Expr.expr do
                   ^Ash.Expr.ref(:points) + 1
               end

@@ -1215,6 +1215,29 @@ defmodule Ash.SparkFile.Parser do
     if Identifier.name?(name), do: name, else: symbol
   end
 
+  @doc false
+  def block_keyword([{key, position} = token, {":", _} | rest], file, names)
+      when is_binary(key) do
+    name =
+      case key do
+        <<?", _::binary>> -> string!(key, file, position)
+        "'" <> _ -> quoted_block_key!(key, file, position)
+        ":" <> _ -> quoted_block_key!(key, file, position)
+        _ -> key
+      end
+
+    if name in names, do: {name, token, rest}
+  end
+
+  def block_keyword(_tokens, _file, _names), do: nil
+
+  defp quoted_block_key!(token, file, position) do
+    case symbol_key!(token, file, position) do
+      {:symbol, name} -> name
+      name -> name
+    end
+  end
+
   def error!(file, {token, {line, column}}, description) when is_binary(token) do
     first_line = token |> String.split(@newline, parts: 2) |> hd()
     error!(file, {line, column, column + utf16_length(first_line)}, description)
@@ -1319,23 +1342,26 @@ defmodule Ash.SparkFile.Parser do
       {:keyword_block, arguments, children, rest} ->
         {arguments, children, rest}
 
-      {arguments, [{"do", position}, {":", _} | rest]} ->
-        {children, rest} = inline_block(rest, file, position)
-
-        case inline_block_suffix(rest, ")", file, position) do
-          {options, rest} ->
-            {arguments ++ options, children, rest}
-
-          :none ->
-            error!(
-              file,
-              List.first(skip_lines(rest), position),
-              "expected ')' after inline block"
-            )
-        end
-
       {arguments, rest} ->
-        declaration_body(arguments, rest, file)
+        case block_keyword(rest, file, ["do"]) do
+          {"do", {_, position}, body} ->
+            {children, rest} = inline_block(body, file, position)
+
+            case inline_block_suffix(rest, ")", file, position) do
+              {options, rest} ->
+                {arguments ++ options, children, rest}
+
+              :none ->
+                error!(
+                  file,
+                  List.first(skip_lines(rest), position),
+                  "expected ')' after inline block"
+                )
+            end
+
+          nil ->
+            declaration_body(arguments, rest, file)
+        end
     end
   end
 
@@ -1347,22 +1373,27 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp declaration_body(arguments, tokens, file) do
-    case skip_lines(tokens) do
-      [{"do", position}, {":", _} | rest] ->
-        {children, rest} = inline_block(rest, file, position)
+    rest = skip_lines(tokens)
+
+    case block_keyword(rest, file, ["do"]) do
+      {"do", {_, position}, body} ->
+        {children, rest} = inline_block(body, file, position)
         {options, rest} = inline_block_suffix(rest, nil, file, position)
         {arguments ++ options, children, rest}
 
-      [{"do", _} = opener | rest] ->
-        {children, rest} = declarations(rest, file, {"end", opener}, [])
-        {arguments, children, rest}
+      nil ->
+        case rest do
+          [{"do", _} = opener | rest] ->
+            {children, rest} = declarations(rest, file, {"end", opener}, [])
+            {arguments, children, rest}
 
-      [{"{", _} = opener | rest] ->
-        {children, rest} = declarations(rest, file, {"}", opener}, [])
-        {arguments, children, rest}
+          [{"{", _} = opener | rest] ->
+            {children, rest} = declarations(rest, file, {"}", opener}, [])
+            {arguments, children, rest}
 
-      _ ->
-        {arguments, nil, tokens}
+          _ ->
+            {arguments, nil, tokens}
+        end
     end
   end
 
@@ -1483,8 +1514,12 @@ defmodule Ash.SparkFile.Parser do
   defp legacy_declaration_name?(name), do: Identifier.name?(name)
 
   defp take_argument([{token, position} | _] = tokens, file, arguments, name) do
-    {value, rest} = located_argument_value(tokens, file, name, arguments)
-    arguments(rest, file, [{value, token, position} | arguments], name)
+    if is_binary(name) && block_keyword(tokens, file, ["do"]) do
+      {Enum.reverse(arguments), tokens}
+    else
+      {value, rest} = located_argument_value(tokens, file, name, arguments)
+      arguments(rest, file, [{value, token, position} | arguments], name)
+    end
   end
 
   @expression_positions %{
@@ -1504,14 +1539,16 @@ defmodule Ash.SparkFile.Parser do
        when expr in ["expr", "Ash.Expr.expr"] do
     index = length(arguments)
 
-    case {@expression_positions[name], skip_lines(rest)} do
-      {^index, [{"do", _}, {":", _} | body]} ->
+    body = skip_lines(rest)
+
+    case {@expression_positions[name], block_keyword(body, file, ["do"]), body} do
+      {^index, {"do", _, body}, _} ->
         Expression.parse_inline!(body, file, position)
 
-      {^index, [{"do", _} | body]} ->
+      {^index, nil, [{"do", _} | body]} ->
         Expression.parse_block!(body, file, position)
 
-      {^index, _} ->
+      {^index, _, _} ->
         case rest do
           [{start, _} | _]
           when start not in [:end_line, "(", "{", ")", "]", "}", ",", ";", ":", "end"] ->
@@ -1857,9 +1894,6 @@ defmodule Ash.SparkFile.Parser do
       [{^close, _} | rest] ->
         {Enum.reverse(values), rest}
 
-      [{"do", _}, {":", _} | _] = tokens when is_binary(name) ->
-        {Enum.reverse(values), tokens}
-
       [{"[", opening} | rest] = tokens when close == ")" and is_binary(name) ->
         case keyword_block(rest, file, opening) do
           {:ok, options, children, rest} ->
@@ -1873,7 +1907,9 @@ defmodule Ash.SparkFile.Parser do
         end
 
       [_ | _] = tokens ->
-        located_value(tokens, close, file, line, values, name)
+        if is_binary(name) && block_keyword(tokens, file, ["do"]),
+          do: {Enum.reverse(values), tokens},
+          else: located_value(tokens, close, file, line, values, name)
 
       [] ->
         error!(file, line, "expected '#{close}'")
@@ -1895,8 +1931,8 @@ defmodule Ash.SparkFile.Parser do
   # The final keyword argument can contain the declaration block itself.
   # Other lists keep their original value representation.
   defp keyword_block(tokens, file, opening) do
-    with {options, [{"do", position}, {":", _} | body]} <-
-           located_values(tokens, "]", file, opening, [], ""),
+    with {options, rest} <- located_values(tokens, "]", file, opening, [], ""),
+         {"do", {_, position}, body} <- block_keyword(rest, file, ["do"]),
          true <- Enum.all?(options, &match?({{:option, _, _}, _, _}, &1)),
          true <- keyword_declarations?(skip_lines(body)),
          {children, rest} <- inline_block(body, file, position),

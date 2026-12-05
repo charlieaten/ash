@@ -193,8 +193,11 @@ defmodule Ash.SparkFileTest do
         attribute :bare_list, :string, [do: (description("Grouped"); allow_nil?(false)), public?: true]
         attribute :bare, :string, do: (description("Grouped"); allow_nil?(false)), public?: true
         attribute(:single, :string, [do: description("Single"), public?: true])
+        attribute(:quoted_list, :string, ["do": (description("Grouped"); allow_nil?(false)), public?: true])
+        attribute(:quoted_inline, :string, 'do': (description("Grouped"); allow_nil?(false)), public?: true)
+        attribute :quoted_bare, :string, "do": (description("Grouped"); allow_nil?(false)), public?: true
         attribute :metadata, :term do
-          default([do: :literal, other: 42])
+          default(["do": :literal, other: 42])
         end
       end
     end
@@ -211,7 +214,15 @@ defmodule Ash.SparkFileTest do
 
     resource = SparkExamples.ExplicitDo.Ordered
 
-    for name <- [:parenthesized_list, :parenthesized, :bare_list, :bare] do
+    for name <- [
+          :parenthesized_list,
+          :parenthesized,
+          :bare_list,
+          :bare,
+          :quoted_list,
+          :quoted_inline,
+          :quoted_bare
+        ] do
       assert %{description: "Grouped", allow_nil?: false, public?: true} =
                Ash.Resource.Info.attribute(resource, name)
     end

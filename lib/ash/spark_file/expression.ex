@@ -54,6 +54,20 @@ defmodule Ash.SparkFile.Expression do
     {arguments, rest} = arguments(tokens, ")", file, line)
 
     arguments =
+      if name in ["expr", "if"] do
+        Enum.map(arguments, fn
+          {:option, {kind, key}, value}
+          when kind in [:symbol, :string] and key in ["do", "else"] ->
+            {:option, key, value}
+
+          argument ->
+            argument
+        end)
+      else
+        arguments
+      end
+
+    arguments =
       case {name, arguments} do
         {"expr", [{:option, "do", body}]} -> [body]
         _ -> arguments
@@ -834,30 +848,31 @@ defmodule Ash.SparkFile.Expression do
     Parser.Error -> nil
   end
 
-  defp if_options([{key, _} = token, {":", _} | rest], file, line, options)
-       when key in ["do", "else"] do
-    if Enum.any?(options, &match?({:option, ^key, _}, &1)),
-      do: Parser.error!(file, token, "duplicate '#{key}:' branch for if")
+  defp if_options(tokens, file, line, options) do
+    case Parser.block_keyword(tokens, file, ["do", "else"]) do
+      {key, token, rest} ->
+        if Enum.any?(options, &match?({:option, ^key, _}, &1)),
+          do: Parser.error!(file, token, "duplicate '#{key}:' branch for if")
 
-    {value, rest} = expression_with_boundary(rest, file, line, 1)
-    options = [{:option, key, value} | options]
+        {value, rest} = expression_with_boundary(rest, file, line, 1)
+        options = [{:option, key, value} | options]
 
-    case skip_lines(rest) do
-      [{",", _} | tail] ->
-        case skip_lines(tail) do
-          [{branch, _}, {":", _} | _] = tokens when branch in ["do", "else"] ->
-            if_options(tokens, file, line, options)
+        case skip_lines(rest) do
+          [{",", _} | tail] ->
+            tail = skip_lines(tail)
+
+            if Parser.block_keyword(tail, file, ["do", "else"]),
+              do: if_options(tail, file, line, options),
+              else: {Enum.reverse(options), rest}
 
           _ ->
             {Enum.reverse(options), rest}
         end
 
-      _ ->
-        {Enum.reverse(options), rest}
+      nil ->
+        {options, tokens}
     end
   end
-
-  defp if_options(tokens, _file, _line, options), do: {options, tokens}
 
   defp if_block([condition], tokens, file, line) do
     {body, rest} = expression(tokens, file, line, 1)

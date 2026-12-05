@@ -286,6 +286,18 @@ defmodule Ash.SparkFile.OperatorParityTest do
              without_metadata(Code.string_to_quoted!("if == :enabled"))
   end
 
+  test "quoted conditional branch keys stay contextual" do
+    for source <- [
+          ~s|if(true, "do": 1, 'else': 2)|,
+          ~s|if false, "do": 1, 'else': 2|
+        ] do
+      assert evaluate(emit(source)) ==
+               evaluate(Code.string_to_quoted!(source, emit_warnings: false))
+    end
+
+    assert evaluate(emit(~s|%{"do": 1, "else": 2}|)) == %{"do" => 1, "else" => 2}
+  end
+
   test "a parenthesized negation works as a membership operand" do
     source = "(not true) in [false]"
     assert evaluate(emit(source))

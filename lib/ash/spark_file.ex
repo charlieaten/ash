@@ -77,7 +77,8 @@ defmodule Ash.SparkFile do
   An explicit keyword list can contain a single declaration or a group.
   For example, `attributes([do: uuid_primary_key :id])` declares an ID and
   `action :greet, [do: description "A greeting"]` describes a generic action.
-  Other keyword options can follow a grouped `do:` body.
+  Other keyword options can follow a grouped `do:` body. Quoted keys such
+  as `"do":` also work in inline blocks and conditional expressions.
   Existing brace-delimited blocks
   still compile, and map literals use `%{...}`. Use `:do` and `:end` to
   pass those words as symbols. Native call-style declarations such as
