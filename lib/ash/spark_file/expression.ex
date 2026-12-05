@@ -60,6 +60,7 @@ defmodule Ash.SparkFile.Expression do
     "select" => {:select, 2..3, "resource_or_query, fields, optional_options"},
     "deselect" => {:deselect, 2..2, "resource_or_query, fields"},
     "ensure_selected" => {:ensure_selected, 2..2, "resource_or_query, fields"},
+    "aggregate" => {:aggregate, 4..5, "resource_or_query, name, kind, target, optional_options"},
     "calculate" =>
       {:calculate, 4..8,
        "resource_or_query, name, type, calculation, optional_arguments, optional_constraints, optional_context, optional_options"},

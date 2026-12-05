@@ -603,6 +603,7 @@ defmodule Ash.SparkFile.Parser do
 
   defp expression_completion({:call, name, [source | arguments]})
        when name in [
+              "Ash.Query.aggregate",
               "Ash.Query.calculate",
               "Ash.Query.distinct",
               "Ash.Query.filter",
@@ -658,6 +659,21 @@ defmodule Ash.SparkFile.Parser do
     do: build_query_option_cursor({:option, "filter", filter}) || field_cursor(filter)
 
   defp query_modifier_cursor("Ash.Query.filter", _), do: nil
+
+  defp query_modifier_cursor("Ash.Query.aggregate", [name, kind, target, {:list, options}]),
+    do: query_modifier_cursor("Ash.Query.aggregate", [name, kind, target | options])
+
+  defp query_modifier_cursor("Ash.Query.aggregate", [_name, _kind, target | options]) do
+    aggregate_target_cursor(target) ||
+      with scope when not is_nil(scope) <- expression_target(target),
+           segments when is_list(segments) <- Enum.find_value(options, &aggregate_option_cursor/1) do
+        [{:enter, scope} | segments]
+      else
+        _ -> nil
+      end
+  end
+
+  defp query_modifier_cursor("Ash.Query.aggregate", _), do: nil
 
   defp query_modifier_cursor("Ash.Query.calculate", [_name, type | arguments]) do
     cast_type_cursor(type) || expression_completion(arguments)
@@ -719,6 +735,12 @@ defmodule Ash.SparkFile.Parser do
 
   defp build_query_option_cursor({:option, key, value}) do
     case option_key(key) do
+      "aggregate" ->
+        case value do
+          {:tuple, arguments} -> query_modifier_cursor("Ash.Query.aggregate", arguments)
+          _ -> nil
+        end
+
       "filter" ->
         case filter_key_cursor(value, []) do
           nil -> expression_completion(value)
@@ -838,7 +860,8 @@ defmodule Ash.SparkFile.Parser do
   defp aggregate_option_cursor({:option, "sort", value}),
     do: sort_completion_segments(value) || field_cursor(value)
 
-  defp aggregate_option_cursor({:option, "query", value}), do: field_cursor(value)
+  defp aggregate_option_cursor({:option, "query", value}),
+    do: expression_completion(value) || field_cursor(value)
 
   defp aggregate_option_cursor({:option, "field", value}) do
     if aggregate_placeholder?(value), do: [:aggregate_field]

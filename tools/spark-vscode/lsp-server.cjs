@@ -134,8 +134,9 @@ async function complete(id, params) {
   const relativePath = !quotedName && /(?<![\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}.!?:])__MODULE__(?:\.[A-Z][A-Za-z_0-9]*)*\.[A-Za-z_0-9]*$/u.exec(before);
   const partial = quotedName?.[1] ?? relativePath?.[0] ??
     /(?<![\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}.!?])(?:[A-Z][A-Za-z_0-9]*\.)+[A-Za-z_0-9]*$|(?<![\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}?!"]):[\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}?!]*$|[\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}?!]*$/u.exec(before)[0];
+  const symbolPrefix = !quotedName && partial.startsWith(":") ? ":" : "";
   const prefix = precedingLines + before.slice(0, character - partial.length) +
-    (relativePath ? "__MODULE__." : "");
+    (relativePath ? "__MODULE__." : symbolPrefix);
   const remainder = lines[line * 2].slice(character);
   const quotedSuffix = quotedName && /^(?:\\[^\r\n]|[^"\\\r\n])*(?=")/.exec(remainder);
   const wordSuffix = relativePath || /^[A-Z]/.test(partial || remainder) ?

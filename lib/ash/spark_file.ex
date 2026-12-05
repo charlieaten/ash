@@ -184,7 +184,10 @@ defmodule Ash.SparkFile do
   with `|>`. Use `filter`, `filter_input`, `sort`, `sort_input`, `default_sort`,
   `distinct`, `distinct_sort`, `limit`, `offset`, `load`, `select`, `deselect`,
   and `ensure_selected` to shape the query. Use `calculate` with an `expr(...)`
-  or a calculation module, `set_context` and `set_tenant` for context and tenancy,
+  or a calculation module. Use `Ash.Query.aggregate(:comment_count, :count, :comments)`
+  to add an aggregate to the query. An aggregate can take a relationship path,
+  an unrelated resource, and native aggregate options such as `query: [filter: expr(visible?)]`.
+  Use `set_context` and `set_tenant` for context and tenancy,
   and `as_of` with a UTC datetime for historical reads.
 
       load: [
@@ -930,10 +933,8 @@ defmodule Ash.SparkFile do
   # A read query in the DSL is prepared while its owning module compiles.
   # Both the queried resource and its domain need to be available at that point.
   defp order_read_query_modules(modules, early_modules, resources, fragments) do
-    queries =
-      Map.new(modules, fn {_node, {:defmodule, _, [name, [do: body]]}} ->
-        {name, read_query_targets(body, name)}
-      end)
+    bodies = Map.new(modules, fn {_node, {:defmodule, _, [name, [do: body]]}} -> {name, body} end)
+    queries = Map.new(bodies, fn {name, body} -> {name, read_query_targets(body, name)} end)
 
     if Enum.all?(queries, fn {_name, targets} -> targets == [] end) do
       modules
@@ -958,18 +959,104 @@ defmodule Ash.SparkFile do
               do: MapSet.union(dependencies, compile_dependencies(name, body, early)),
               else: dependencies
 
-          Enum.reduce(queries[name], dependencies, fn {resource, domain, for_read?},
-                                                      dependencies ->
-            targets = if for_read?, do: [resource, domain || domains[resource]], else: [resource]
+          targets =
+            Enum.flat_map(queries[name], &query_dependencies(&1, bodies, fragments, domains))
 
-            for target <- targets, MapSet.member?(names, target), reduce: dependencies do
-              dependencies -> MapSet.put(dependencies, target)
-            end
-          end)
+          MapSet.union(dependencies, MapSet.intersection(names, MapSet.new(targets)))
         end,
         :read_queries
       )
     end
+  end
+
+  defp query_dependencies({:query, resource, domain, prepare?}, _bodies, _fragments, domains) do
+    if prepare?, do: [resource, domain || domains[resource]], else: [resource]
+  end
+
+  defp query_dependencies({:aggregate, source, target, prepare?}, bodies, fragments, domains) do
+    path = List.wrap(target)
+
+    {related, resources} =
+      case path do
+        [module] when is_atom(module) ->
+          if Map.has_key?(domains, module) || Ash.Resource.Info.resource?(module) do
+            {module, [module]}
+          else
+            query_path_resources(source, path, bodies, fragments)
+          end
+
+        _ ->
+          query_path_resources(source, path, bodies, fragments)
+      end
+
+    if related && prepare?,
+      do: [query_resource_domain(related, domains) | resources],
+      else: resources
+  end
+
+  defp query_path_resources(source, path, bodies, fragments) do
+    Enum.reduce_while(path, {source, [source]}, fn name, {source, resources} ->
+      case query_relationship(source, name, bodies, fragments) do
+        nil -> {:halt, {nil, resources}}
+        destination -> {:cont, {destination, [destination | resources]}}
+      end
+    end)
+  end
+
+  defp query_resource_domain(resource, domains) do
+    case Map.fetch(domains, resource) do
+      {:ok, domain} -> domain
+      :error -> if Ash.Resource.Info.resource?(resource), do: Ash.Resource.Info.domain(resource)
+    end
+  end
+
+  defp query_relationship(source, name, bodies, fragments) do
+    case Map.fetch(bodies, source) do
+      {:ok, {:__block__, _, entries} = body} ->
+        attachments =
+          case fragments do
+            %{^source => fragment} -> fragment.attachments
+            _ -> module_fragments(body)
+          end
+
+        query_relationship_destination(entries, name, source) ||
+          Enum.find_value(attachments, &query_relationship(&1, name, bodies, fragments))
+
+      _ ->
+        cond do
+          Ash.Resource.Info.resource?(source) ->
+            relationship = Ash.Resource.Info.relationship(source, name)
+            relationship && relationship.destination
+
+          Declarations.loaded_fragment?(source, Ash.Resource) ->
+            relationship = Ash.Resource.Info.relationship(source.spark_dsl_config(), name)
+            relationship && relationship.destination
+
+          true ->
+            nil
+        end
+    end
+  end
+
+  defp query_relationship_destination(entries, name, source) do
+    Enum.find_value(entries, fn
+      {:relationships, _, args} ->
+        Enum.find_value(block_entries(args), fn
+          {kind, _, [relationship, destination | _]}
+          when kind in [:has_one, :has_many, :belongs_to, :many_to_many] and
+                 is_atom(relationship) ->
+            if name == relationship || name == Atom.to_string(relationship) do
+              {resource, _domain} = read_query_source(destination, source)
+              resource
+            end
+
+          _ ->
+            nil
+        end)
+
+      _ ->
+        nil
+    end)
   end
 
   defp module_fragments({:__block__, _, [{:use, _, [_host, options]} | _]})
@@ -1020,10 +1107,11 @@ defmodule Ash.SparkFile do
   defp read_query_targets(body, owner) do
     {_body, targets} =
       Macro.prewalk(body, [], fn
-        {{:., _, [Ash.Query, function]}, _, [_ | _]} = node, targets ->
+        {{:., _, [Ash.Query, function]}, _, [_ | arguments]} = node, targets ->
           if Expression.query_function?(function) do
             {resource, domain} = read_query_source(node, owner)
-            {node, [{resource, domain, function == :for_read} | targets]}
+            aggregates = query_aggregate_targets(function, resource, arguments)
+            {node, [{:query, resource, domain, function == :for_read} | aggregates ++ targets]}
           else
             {node, targets}
           end
@@ -1033,6 +1121,21 @@ defmodule Ash.SparkFile do
       end)
 
     targets
+  end
+
+  defp query_aggregate_targets(:aggregate, resource, [_name, _kind, target | options]),
+    do: [query_aggregate_target(resource, target, List.first(options, []))]
+
+  defp query_aggregate_targets(:build, resource, arguments) do
+    for {:aggregate, {:{}, _, [_name, _kind, target | opts]}} <- List.wrap(List.last(arguments)),
+        do: query_aggregate_target(resource, target, List.first(opts, []))
+  end
+
+  defp query_aggregate_targets(_function, _resource, _arguments), do: []
+
+  defp query_aggregate_target(resource, target, options) do
+    query = if is_list(options) && Keyword.keyword?(options), do: options[:query]
+    {:aggregate, resource, target, is_nil(query) || is_list(query)}
   end
 
   defp read_query_source(

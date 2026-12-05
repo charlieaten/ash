@@ -141,6 +141,11 @@ defmodule Ash.SparkFile.DeclarationsTest do
               |> Ash.Query.filter(title != "Hidden comment")
               |> Ash.Query.for_read(:visible, %{listed: true}, authorize?: false, load: [:title])
               |> Ash.Query.filter(listed?: true)
+              |> Ash.Query.aggregate(:visible_details, :count, :details,
+                query: [filter: expr(title != "Hidden detail")])
+              |> Ash.Query.build(aggregate: {:all_details, :count, :details})
+              |> Ash.Query.aggregate(:global_details, :count, SparkExamples.ReadQuery.Detail,
+                query: Ash.Query.build(SparkExamples.ReadQuery.Detail, filter: expr(title == "Extra context")))
               |> Ash.Query.sort(title: :asc)
           ]
       end
@@ -187,8 +192,14 @@ defmodule Ash.SparkFile.DeclarationsTest do
           {Ash.SparkFile.DeclarationsTest.LoadedTitles, relationship: :details},
           load: [details: SparkExamples.ReadQuery.Detail |> Ash.Query.distinct(:title)]
       end
+      use_options fragments: [SparkExamples.ReadQuery.CommentRelationships]
       relationships do
         belongs_to :post, SparkExamples.ReadQuery.Post
+      end
+    end
+
+    fragment SparkExamples.ReadQuery.CommentRelationships for resource do
+      relationships do
         has_many :details, SparkExamples.ReadQuery.Detail
       end
     end
@@ -265,12 +276,14 @@ defmodule Ash.SparkFile.DeclarationsTest do
     end)
 
     assert [
-             comments: %Ash.Query{
-               resource: ^comments,
-               action: %{name: :visible},
-               arguments: %{listed: true},
-               sort: [title: :asc]
-             }
+             comments:
+               %Ash.Query{
+                 resource: ^comments,
+                 action: %{name: :visible},
+                 arguments: %{listed: true},
+                 sort: [title: :asc],
+                 aggregates: %{visible_details: %{kind: :count}, all_details: %{kind: :count}}
+               } = comments_query
            ] =
              Ash.Resource.Info.calculation(posts, :visible_titles).load
 
@@ -290,6 +303,9 @@ defmodule Ash.SparkFile.DeclarationsTest do
 
     assert {:error, %Ash.Error.Invalid{}} =
              Ash.create(details, %{title: "X", comment_id: shown.id})
+
+    assert [%{aggregates: %{visible_details: 3, all_details: 4, global_details: 1}}] =
+             Ash.read!(comments_query)
 
     assert %{visible_titles: ["Shown"]} = Ash.get!(posts, post.id, load: [:visible_titles])
 

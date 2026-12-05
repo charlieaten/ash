@@ -1070,7 +1070,7 @@
     },
     "query-call": {
       "name": "meta.call.ash-spark",
-      "begin": "(?<![.\\w:])(Ash\\.Query\\.(?:new|build|for_read|filter|filter_input|sort|sort_input|default_sort|distinct|distinct_sort|limit|offset|load|select|deselect|ensure_selected|calculate|set_context|set_tenant|as_of))[ \\t]*(\\()",
+      "begin": "(?<![.\\w:])(Ash\\.Query\\.(?:new|build|for_read|filter|filter_input|sort|sort_input|default_sort|distinct|distinct_sort|limit|offset|load|select|deselect|ensure_selected|aggregate|calculate|set_context|set_tenant|as_of))[ \\t]*(\\()",
       "end": "\\)",
       "beginCaptures": {
         "1": { "name": "support.function.ash-spark" },
