@@ -833,6 +833,59 @@ defmodule Ash.SparkFile.CompletionTest do
     refute "disabled" in items.("Query.filter(Example.FilterPost, [")
   end
 
+  test "calculation calls in expressions complete unfilled arguments in their resource scope" do
+    source = """
+    spark 1
+    resource Example.CalculationPost do
+      attributes do attribute :body, :string end
+      relationships do
+        belongs_to :author, Example.CalculationAuthor
+        belongs_to :compiled, #{inspect(CompiledCalculation)}
+      end
+      calculations do
+        calculate :render, :string, expr(body) do
+          argument :locale, :string
+          argument :suffix, :string
+        end
+
+        calculate :"display.name", :string, expr(body) do
+          argument :case?, :boolean
+        end
+    """
+
+    sources = fn ->
+      [
+        source <> "end\nend\n",
+        """
+        spark 1
+        resource Example.CalculationAuthor do
+          attributes do attribute :name, :string end
+          calculations do
+            calculate :render, :string, expr(name) do
+              argument :delimiter, :string
+            end
+          end
+        end
+        """
+      ]
+    end
+
+    items = fn value ->
+      Completion.items(source <> "calculate :result, :string, expr(" <> value, [], %{}, sources)
+    end
+
+    assert Enum.map(items.("render("), & &1.label) == ["locale", "suffix"]
+    assert [%{label: "suffix", insertText: "suffix: "}] = items.(~s|render(locale: "en", |)
+    assert [%{label: "suffix"}] = items.(~s|render([locale: "en", |)
+    refute "suffix" in Enum.map(items.(~s|render(%{"locale" => "en", |), & &1.label)
+    assert [%{label: "delimiter"}] = items.("author.render(")
+    assert [%{label: "locale"}] = items.("compiled.label(")
+    assert [%{label: "delimiter"}] = items.("call(:author.render, ")
+    assert [%{label: "case?", insertText: "case?: "}] = items.(~s|call(:"display.name", |)
+    assert "body" in Enum.map(items.("string_trim("), & &1.label)
+    assert "body" in Enum.map(items.("render(suffix: "), & &1.label)
+  end
+
   test "sorts suggest sortable fields and directions in the correct resource" do
     prefix = """
     spark 1

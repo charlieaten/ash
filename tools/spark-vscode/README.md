@@ -226,7 +226,9 @@ directions such as `:asc` and `:desc_nils_last`. Query selection calls suggest
 attributes of the queried resource. Load and unload suggestions follow nested
 relationship lists to their destination and omit entries already in the list.
 Calculation loads suggest the selected calculation's argument names in keyword
-lists and maps, including `args:` for `load_calculation_as`.
+lists and maps, including `args:` for `load_calculation_as`. Expression calls
+also suggest declared argument keys, including related calculations and a
+quoted calculation name passed to `call(...)`.
 Inside an action or calculation, `arg(...)` and `arg.` suggest its declared
 arguments, including declarations below the cursor. `ref(...)` suggests fields
 from the current resource, or from the destination when you supply a

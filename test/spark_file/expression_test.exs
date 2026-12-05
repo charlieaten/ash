@@ -124,6 +124,8 @@ defmodule Ash.SparkFile.ExpressionTest do
                   argument factor, integer
               end
               calculate doubled, integer, expr(call(:range, factor: 2))
+              calculate :explicit_parent_doubled, :integer,
+                expr(call(:parent_score.range, factor: 2))
               calculate :"review-count", integer, expr(points * arg.factor) do
                   argument factor, integer
               end
@@ -213,7 +215,8 @@ defmodule Ash.SparkFile.ExpressionTest do
                :doubled,
                :hyphenated,
                :dotted,
-               :parent_doubled
+               :parent_doubled,
+               :explicit_parent_doubled
              ])
 
     assert Enum.map([high, middle, low], & &1.band) == ["high", "middle", "low"]
@@ -231,6 +234,7 @@ defmodule Ash.SparkFile.ExpressionTest do
     assert middle.hyphenated == 9
     assert middle.dotted == 12
     assert middle.parent_doubled == 20
+    assert middle.explicit_parent_doubled == 20
   end
 
   test "string templates match native Ash interpolation in a stored resource" do

@@ -119,6 +119,19 @@ defmodule Ash.SparkFile.Completion.Fields do
           form
         )
 
+      {{:calculation_call_inputs, name, relationships, selected}, scope} ->
+        calculation_call_items(
+          root,
+          path,
+          scope,
+          sources,
+          registered_extensions,
+          bindings,
+          name,
+          relationships,
+          selected
+        )
+
       {:query_calculations, scope} ->
         scoped_fields(root, path, scope, sources, registered_extensions, bindings, :calculation)
 
@@ -241,7 +254,7 @@ defmodule Ash.SparkFile.Completion.Fields do
         %{section: "calculations", arguments: arguments} ->
           names = if form == :alias, do: arguments, else: ["as" | arguments]
 
-          for key <- Enum.sort(Enum.uniq(names)), key not in selected, do: filter_item(key, 10)
+          calculation_input_items(names, selected)
 
         %{section: "relationships", destination: destination}
         when is_binary(destination) and form == :list ->
@@ -254,6 +267,38 @@ defmodule Ash.SparkFile.Completion.Fields do
     else
       _ -> []
     end
+  end
+
+  defp calculation_call_items(
+         root,
+         path,
+         scope,
+         sources,
+         extensions,
+         bindings,
+         name,
+         relationships,
+         selected
+       ) do
+    with {:ok, module} <- resource_name(root),
+         {:ok, scope} <- expression_scope(path, scope) do
+      {modules, schemas} = field_inventory(root, module, sources, extensions, bindings)
+      fields = fields_at([module], scope ++ relationships, modules, schemas, :expression)
+
+      case Map.get(fields, name) do
+        %{section: "calculations", arguments: arguments} ->
+          calculation_input_items(arguments, selected)
+
+        _ ->
+          expression_field_items(fields_at([module], scope, modules, schemas))
+      end
+    else
+      _ -> []
+    end
+  end
+
+  defp calculation_input_items(arguments, selected) do
+    for key <- Enum.sort(Enum.uniq(arguments)), key not in selected, do: filter_item(key, 10)
   end
 
   defp scoped_read_actions(root, path, scope, sources, extensions, bindings) do
@@ -587,14 +632,16 @@ defmodule Ash.SparkFile.Completion.Fields do
     with {:ok, module} <- resource_name(root),
          {:ok, segments} <- expression_scope(path, segments) do
       {modules, schemas} = field_inventory(root, module, sources, registered_extensions, bindings)
-      fields = fields_at([module], segments, modules, schemas)
-
-      for name <- fields |> Map.keys() |> Enum.sort(),
-          Identifier.field?(name) and name not in @reserved,
-          do: %{label: name, kind: 5, insertText: name}
+      expression_field_items(fields_at([module], segments, modules, schemas))
     else
       _ -> []
     end
+  end
+
+  defp expression_field_items(fields) do
+    for name <- fields |> Map.keys() |> Enum.sort(),
+        Identifier.field?(name) and name not in @reserved,
+        do: %{label: name, kind: 5, insertText: name}
   end
 
   defp sort_items(root, path, scope, sources, registered_extensions, bindings) do

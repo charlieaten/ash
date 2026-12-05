@@ -169,7 +169,7 @@ async function complete(id, params) {
   }
 
   const trigger = params.context?.triggerCharacter;
-  if ((trigger === "(" && !/\b(?:implementation|arg|exists|ref|atomic_ref|filter_input|select|deselect|ensure_selected|load)[ \t]*\($/.test(before)) ||
+  if ((trigger === "(" && !/[\p{L}\p{Nl}_][\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}]*[?!]?[ \t]*\($/u.test(before)) ||
       (trigger === "{" && !before.endsWith("%{")) ||
       (trigger === "." && !/[A-Za-z_][A-Za-z_0-9]*[?!]?\.$/.test(before))) {
     send({id, result: []});

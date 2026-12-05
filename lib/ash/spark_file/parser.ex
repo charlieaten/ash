@@ -1144,6 +1144,24 @@ defmodule Ash.SparkFile.Parser do
       end
   end
 
+  defp field_cursor({:call, "call", [{kind, name} | arguments]})
+       when kind in [:symbol, :quoted_call_target] do
+    if name == @completion_marker do
+      [:query_calculations]
+    else
+      {relationships, name} =
+        if kind == :quoted_call_target and not Identifier.field?(name),
+          do: {[], name},
+          else: call_path(name)
+
+      calculation_call_cursor(name, relationships, arguments) || field_cursor(arguments)
+    end
+  end
+
+  defp field_cursor({:call, "call", [target | _]}) do
+    if cursor_placeholder?(target), do: [:query_calculations]
+  end
+
   defp field_cursor({:call, name, [target | arguments]}) do
     if String.ends_with?(name, ".exists") do
       at_path = name |> String.split(".") |> Enum.drop(-1)
@@ -1339,7 +1357,7 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp ordinary_call_cursor(name, arguments) do
-    if name in [
+    if name not in [
          "actor",
          "arg",
          "context",
@@ -1351,9 +1369,25 @@ defmodule Ash.SparkFile.Parser do
          "parent",
          "source",
          "parent_expr"
-       ] or String.ends_with?(name, ".exists"),
-       do: nil,
-       else: field_cursor(arguments)
+       ] do
+      {relationships, name} = call_path(name)
+      calculation_call_cursor(name, relationships, arguments) || field_cursor(arguments)
+    end
+  end
+
+  defp call_path(name) do
+    {path, [name]} = name |> String.split(".") |> Enum.split(-1)
+    {path, name}
+  end
+
+  defp calculation_call_cursor(name, relationships, [{:list, entries}]),
+    do: calculation_call_cursor(name, relationships, entries)
+
+  defp calculation_call_cursor(name, relationships, arguments) do
+    if Enum.any?(arguments, &cursor_placeholder?/1) and
+         Enum.all?(arguments, &(cursor_placeholder?(&1) or match?({:option, _, _}, &1))) do
+      [{:calculation_call_inputs, name, relationships, selected_query_keys(arguments)}]
+    end
   end
 
   def expression_target({:reference, [<<initial, _::binary>> | _] = path})
