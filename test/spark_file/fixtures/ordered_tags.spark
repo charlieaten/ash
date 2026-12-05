@@ -66,7 +66,7 @@ resource SparkExamples.OrderedTags.Post do
             sort [position]
         end
         has_many :priority_post_tags, SparkExamples.OrderedTags.PostTag do
-            manual {implementation("posts:priority-tags"), [max_position: 1]}
+            manual priority_tags(1)
         end
         has_many :first_two_post_tags, SparkExamples.OrderedTags.PostTag do
             manual implementation("posts:first-two-tags")

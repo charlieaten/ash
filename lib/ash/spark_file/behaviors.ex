@@ -14,7 +14,21 @@ defmodule Ash.SparkFile.Behaviors do
     preparation: {Ash.Resource.Preparation, Ash.Resource.Preparation.Builtins},
     calculation: {Ash.Resource.Calculation, Ash.Resource.Calculation.Builtins},
     action_implementation:
-      {Ash.Resource.Actions.Implementation, Ash.Resource.Actions.Implementation.Builtins}
+      {Ash.Resource.Actions.Implementation, Ash.Resource.Actions.Implementation.Builtins},
+    manual_read: {Ash.Resource.ManualRead, nil},
+    manual_create: {Ash.Resource.ManualCreate, nil},
+    manual_update: {Ash.Resource.ManualUpdate, nil},
+    manual_destroy: {Ash.Resource.ManualDestroy, nil},
+    manual_relationship: {Ash.Resource.ManualRelationship, nil}
+  }
+
+  @manual_kinds %{
+    "read" => :manual_read,
+    "create" => :manual_create,
+    "update" => :manual_update,
+    "destroy" => :manual_destroy,
+    "has_one" => :manual_relationship,
+    "has_many" => :manual_relationship
   }
 
   def position(declaration, position, parent \\ nil)
@@ -45,6 +59,10 @@ defmodule Ash.SparkFile.Behaviors do
       when declaration in ~w(change validate prepare emit pipe_through),
       do: :validation
 
+  def position(declaration, {:option, "manual"}, _parent),
+    do: Map.get(@manual_kinds, declaration)
+
+  def position("manual", {:argument, 0}, parent), do: position(parent, {:option, "manual"})
   def position("where", {:argument, 0}, :unknown_parent), do: :validation
   def position("where", {:argument, 0}, parent), do: position(parent, {:option, "where"})
   def position(_declaration, _position, _parent), do: nil
@@ -60,9 +78,8 @@ defmodule Ash.SparkFile.Behaviors do
 
   def validation_combiner?(_kind, _name), do: false
 
-  def label(:policy_check), do: "policy check"
   def label(:action_implementation), do: "generic action implementation"
-  def label(kind), do: Atom.to_string(kind)
+  def label(kind), do: kind |> Atom.to_string() |> String.replace("_", " ")
 
   def new(registrations) when is_list(registrations) do
     Enum.reduce_while(registrations, {:ok, %{}}, fn
@@ -131,30 +148,27 @@ defmodule Ash.SparkFile.Behaviors do
   def builtin?(kind, name) do
     {_, module} = Map.fetch!(@kinds, kind)
     function = String.replace_prefix(name, inspect(module) <> ".", "")
-
-    Enum.any?(module.__info__(:functions) ++ module.__info__(:macros), fn {export, _arity} ->
-      Atom.to_string(export) == function
-    end)
+    function in builtin_names(module)
   end
 
   def qualified_builtin_namespace?(kind, name) do
     {_, module} = Map.fetch!(@kinds, kind)
-    String.starts_with?(name, inspect(module) <> ".")
+    not is_nil(module) && String.starts_with?(name, inspect(module) <> ".")
   end
 
   def resolve(registry, kind, name), do: get_in(registry, [kind, name])
 
   def names(registry, kind) do
     {_, module} = Map.fetch!(@kinds, kind)
-
-    builtins =
-      Enum.map(
-        module.__info__(:functions) ++ module.__info__(:macros),
-        &Atom.to_string(elem(&1, 0))
-      )
-
     extra = if kind in [:policy_check, :calculation], do: ["expr"], else: []
-    Enum.sort(Enum.uniq(builtins ++ extra ++ Map.keys(Map.get(registry, kind, %{}))))
+    Enum.sort(Enum.uniq(builtin_names(module) ++ extra ++ Map.keys(Map.get(registry, kind, %{}))))
+  end
+
+  defp builtin_names(nil), do: []
+
+  defp builtin_names(module) do
+    for {name, _arity} <- module.__info__(:functions) ++ module.__info__(:macros),
+        do: Atom.to_string(name)
   end
 
   def bind(registration, positional, named) do

@@ -1856,6 +1856,112 @@ defmodule Ash.SparkFile.DeclarationsTest do
     end
   end
 
+  defmodule ConfiguredManualWrites do
+    use Ash.Resource.ManualCreate
+    use Ash.Resource.ManualUpdate
+    use Ash.Resource.ManualDestroy
+
+    @impl Ash.Resource.ManualCreate
+    def create(changeset, opts, _context), do: write_title(changeset, opts)
+
+    @impl Ash.Resource.ManualUpdate
+    def update(changeset, opts, _context), do: write_title(changeset, opts)
+
+    @impl Ash.Resource.ManualDestroy
+    def destroy(changeset, opts, _context),
+      do: {:ok, %{changeset.data | title: Keyword.fetch!(opts, :title)}}
+
+    defp write_title(changeset, opts) do
+      changeset
+      |> Ash.Changeset.force_change_attribute(:title, Keyword.fetch!(opts, :title))
+      |> Ash.Changeset.apply_attributes()
+    end
+  end
+
+  test "registered manual calls bind options using the action's native behavior" do
+    source = """
+    spark 1
+    resource SparkExamples.RegisteredManual.Entry do
+      domain SparkExamples.RegisteredManual
+      storage ets
+      ets do private? true end
+
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string
+      end
+
+      actions do
+        defaults [:read]
+
+        read :fetch do
+          manual configured("Fetched")
+        end
+
+        create :record, manual: configured("Created")
+
+        update :rename do
+          manual configured(title: "Renamed")
+        end
+
+        destroy :remove do
+          manual configured("Removed")
+        end
+      end
+    end
+    """
+
+    registrations =
+      for {kind, implementation} <- [
+            manual_read: ConfiguredManualRead,
+            manual_create: ConfiguredManualWrites,
+            manual_update: ConfiguredManualWrites,
+            manual_destroy: ConfiguredManualWrites
+          ] do
+        {kind,
+         [
+           configured: [
+             implementation: implementation,
+             arguments: [title: [type: :string, required: true]]
+           ]
+         ]}
+      end
+
+    modules =
+      [{"registered_manual.spark", source}]
+      |> Ash.SparkFile.compile!(behaviors: registrations)
+      |> Code.compile_string("generated_registered_manual.ex")
+
+    on_exit(fn ->
+      for {module, _binary} <- modules do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    resource = SparkExamples.RegisteredManual.Entry
+    assert [%{title: "Fetched"}] = Ash.read!(resource, action: :fetch)
+    assert %{title: "Created"} = created = Ash.create!(resource, %{}, action: :record)
+    assert %{title: "Renamed"} = renamed = Ash.update!(created, %{}, action: :rename)
+    assert %{title: "Removed"} = Ash.destroy!(renamed, action: :remove, return_destroyed?: true)
+
+    missing = Keyword.delete(registrations, :manual_read)
+
+    assert [%{message: "unknown manual read 'configured'"}] =
+             Ash.SparkFile.Diagnostics.check([{"registered_manual.spark", source}],
+               behaviors: missing
+             )
+
+    invalid = String.replace(source, ~s|configured("Fetched")|, "configured(:wrong)")
+
+    assert [%{line: 16, column: 13, message: message}] =
+             Ash.SparkFile.Diagnostics.check([{"registered_manual.spark", invalid}],
+               behaviors: registrations
+             )
+
+    assert message =~ "invalid manual read 'configured'"
+  end
+
   test "named implementations run manual CRUD and generic actions through Ash" do
     source = """
     spark 1

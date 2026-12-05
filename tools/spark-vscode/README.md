@@ -205,6 +205,18 @@ Names are scoped to their behavior kind. Registrations that conflict with
 Ash built-ins fail, and the editor suggests names and schema values in the
 corresponding declaration.
 
+Register module implementations for `manual` under `manual_read`, `manual_create`,
+`manual_update`, `manual_destroy`, or `manual_relationship`. The surrounding
+action or relationship determines which kind Spark looks up. For example, register
+a `search_index` implementation under `manual_read` with a string argument, then
+call it from a read action.
+
+```spark
+read :search do
+  manual search_index("posts")
+end
+```
+
 ## Ash examples
 
 For an Ash attribute, either write `attribute :title, :string, public?: true`

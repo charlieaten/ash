@@ -2052,7 +2052,8 @@ defmodule Ash.SparkFile.Parser do
         end
 
       {{value, _, position}, index}, locations ->
-        if Behaviors.position(name, {:argument, index}, :unknown_parent) do
+        if Behaviors.position(name, {:argument, index}, :unknown_parent) ||
+             (name == "manual" && index == 0) do
           behavior_call_tokens(value, at_position(tokens, position), [index], locations)
         else
           locations

@@ -2390,6 +2390,46 @@ resource Example.Post do
              )
   end
 
+  defmodule EmptyManualRelationship do
+    use Ash.Resource.ManualRelationship
+
+    @impl true
+    def load(_records, _opts, _context), do: {:ok, %{}}
+  end
+
+  test "manual calls complete using the behavior expected by their owner" do
+    read_impl = Ash.Resource.ManualRead.Function
+    relationship_impl = EmptyManualRelationship
+
+    registrations = [
+      manual_read: [
+        configured_read: [
+          implementation: read_impl,
+          arguments: [mode: [type: {:in, [:draft, :published]}, required: true]]
+        ]
+      ],
+      manual_relationship: [
+        configured_relationship: [implementation: relationship_impl]
+      ]
+    ]
+
+    bindings = %{"relationship_callback" => &String.trim/2}
+
+    options = fn prefix ->
+      Completion.items(prefix, [], bindings, fn -> [] end, nil, fn -> %{} end, registrations)
+    end
+
+    base = "spark 1\nresource Example.Post do\n"
+    read = base <> "actions do read :list do manual "
+    relation = base <> "relationships do has_many :comments, Example.Comment do manual "
+
+    assert [%{label: "configured_read"}] = options.(read)
+    assert [%{label: "configured_read"}] = options.(base <> "actions do read :list, manual: ")
+    assert ":draft" in Enum.map(options.(read <> "configured_read("), & &1.label)
+    assert [%{label: "configured_relationship"}] = options.(relation)
+    assert [%{label: "relationship_callback"}] = options.(relation <> "implementation(")
+  end
+
   test "action hooks complete only remote bindings with the native callback arity" do
     prefix = """
     spark 1

@@ -1195,9 +1195,9 @@ resource App.Next {}`;
   expect(tags, ":tag", "constant.other.symbol", "meta.list");
   expect(tags, "SparkExamples.OrderedTags.PostTag", "support.type", "meta.block");
   expect(tags, "manual", "variable.parameter.option", "meta.block");
-  expect(tags, "posts:priority-tags", "variable.other.binding", "meta.call.binding");
+  expect(tags, "priority_tags", "support.function", "meta.call");
   expect(tags, "posts:first-two-tags", "variable.other.binding", "meta.call.binding");
-  expect(tags, "max_position", "variable.parameter.option", "meta.list");
+
   expect(tags, ":priority_post_tags", "variable.other.property", "meta.block");
   expect(tags, ":priority_post_tags", "constant.other.symbol", "meta.list");
   expect(tags, "where", "support.function.expression", "meta.call");

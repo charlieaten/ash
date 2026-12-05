@@ -41,9 +41,16 @@ defmodule Ash.SparkFile.RelationshipsTest do
       [{fixture, File.read!(fixture)}]
       |> Ash.SparkFile.compile!(
         bindings: %{
-          "posts:priority-tags" => PriorityPostTags,
           "posts:first-two-tags" => &PriorityPostTags.load_first_two/2
-        }
+        },
+        behaviors: [
+          manual_relationship: [
+            priority_tags: [
+              implementation: PriorityPostTags,
+              arguments: [max_position: [type: :pos_integer, required: true]]
+            ]
+          ]
+        ]
       )
       |> Code.compile_string("generated_ordered_tags.ex")
 
