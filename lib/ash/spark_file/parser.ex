@@ -1420,17 +1420,31 @@ defmodule Ash.SparkFile.Parser do
   defp arguments([], _file, arguments, _name), do: {Enum.reverse(arguments), []}
   defp arguments(tokens, file, arguments, name), do: take_argument(tokens, file, arguments, name)
 
-  # A valid value followed by a comma distinguishes a tuple from a legacy
-  # block, whose first entry is a declaration.
+  # Commas and values that cannot start a declaration distinguish tuples
+  # from legacy blocks. Empty braces and a single declaration stay blocks.
   defp tuple_argument?([], _file), do: false
   defp tuple_argument?([{"}", _} | _], _file), do: false
 
   defp tuple_argument?(tokens, file) do
-    {_first, rest} = value(tokens, file)
-    match?([{",", _} | _], skip_lines(rest))
+    {first, rest} = value(tokens, file)
+
+    case skip_lines(rest) do
+      [{",", _} | _] -> true
+      [{"}", _} | _] -> !legacy_declaration_head?(first)
+      _ -> false
+    end
   rescue
     Error -> false
   end
+
+  defp legacy_declaration_head?(name) when is_binary(name),
+    do: name not in ["true", "false", "nil", "__MODULE__"] and legacy_declaration_name?(name)
+
+  defp legacy_declaration_head?({:call, name, _}), do: legacy_declaration_name?(name)
+  defp legacy_declaration_head?(_value), do: false
+
+  defp legacy_declaration_name?(<<initial, _::binary>>) when initial in ?A..?Z, do: false
+  defp legacy_declaration_name?(name), do: Identifier.name?(name)
 
   defp take_argument([{token, position} | _] = tokens, file, arguments, name) do
     {value, rest} = located_argument_value(tokens, file, name, arguments)

@@ -283,6 +283,75 @@ defmodule Ash.SparkFile.LiteralTest do
     assert error.line == 5
   end
 
+  test "singleton tuple defaults keep their native values in do/end declarations" do
+    source = """
+    spark 1
+    resource SparkExamples.Literals.SingletonDefaults do
+      storage embedded
+
+      actions {}
+      attributes { timestamps() }
+
+      attributes do
+        attribute :status, :term do
+          default {:draft}
+        end
+        attribute :number, :term do
+          default {7}
+        end
+        attribute :tag, :term do
+          default {"sample"}
+        end
+        attribute :missing, :term do
+          default {nil}
+        end
+        attribute :items, :term do
+          default {[1]}
+        end
+        attribute :module, :term do
+          default {__MODULE__}
+        end
+        attribute :amount, :term do
+          default {Decimal.new("1.23")}
+        end
+        attribute :empty, :term do
+          default({})
+        end
+      end
+    end
+    """
+
+    modules =
+      [{"singleton_defaults.spark", source}]
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string("generated_singleton_defaults.ex")
+
+    on_exit(fn ->
+      Enum.each(modules, fn {module, _} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    resource = SparkExamples.Literals.SingletonDefaults
+
+    for {name, value} <- [
+          status: {:draft},
+          number: {7},
+          tag: {"sample"},
+          missing: {nil},
+          items: {[1]},
+          module: {resource},
+          amount: {Decimal.new("1.23")},
+          empty: {}
+        ] do
+      assert Ash.Resource.Info.attribute(resource, name).default == value
+    end
+
+    assert Ash.Resource.Info.attribute(resource, :inserted_at)
+    assert Ash.Resource.Info.attribute(resource, :updated_at)
+  end
+
   test "quoted symbols and keyword keys stay atoms in Ash resources" do
     source = ~S"""
     spark 1

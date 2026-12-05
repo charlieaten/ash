@@ -137,10 +137,9 @@ defmodule Ash.SparkFile do
   can still have a block for additional options.
 
   Use `{:array, :element_type}` or `(array, element_type)` for an array.
-  Tuples can use braces, as in `default: {"draft", 1}` and
-  `change {MyApp.Change, []}`. For a first argument with no comma inside the
-  braces, use a parenthesized call such as `default({})` or `default({value})`
-  to distinguish it from a legacy brace block.
+  Tuples can use braces, as in `default {:draft}`, `default: {"draft", 1}`,
+  and `change {MyApp.Change, []}`. Use `default({})` or `default({value})`
+  when the braces alone would look like a legacy block.
   Tuple values can also use parentheses. In an expression, `(value)` groups
   the value, while `(value,)` and `{value}` are single-element tuples.
   An array of named tuple fields can declare constraints and a literal default.
