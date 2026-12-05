@@ -90,14 +90,14 @@ defmodule Ash.SparkFile.Declarations do
     host = Map.fetch!(@hosts, scope)
     {use_options, sections} = Enum.split_with(declarations, &(&1.name == "use_options"))
 
-    {options, diagnostics} =
+    {options, fragment_sources, diagnostics} =
       use_options
       |> Enum.map(&inline_section_options/1)
-      |> Enum.reduce({options, []}, fn
+      |> Enum.reduce({options, %{}, []}, fn
         %Node{arguments: [], children: children}, state when is_list(children) ->
           Enum.reduce(children, state, &prepare_use_option(&1, &2, host, bindings, check?))
 
-        node, {options, diagnostics} when check? ->
+        node, {options, fragment_sources, diagnostics} when check? ->
           diagnostic = %{
             file: node.file,
             line: node.line,
@@ -107,31 +107,44 @@ defmodule Ash.SparkFile.Declarations do
             message: "expected named use options or a use_options block"
           }
 
-          {options, [diagnostic | diagnostics]}
+          {options, fragment_sources, [diagnostic | diagnostics]}
 
         node, _state ->
           error!(node, "expected named use options or a use_options block")
       end)
 
-    {sections, options, diagnostics}
+    {sections, options, fragment_sources, diagnostics}
   end
 
-  defp prepare_use_option(node, {options, diagnostics}, host, bindings, check?) do
+  defp prepare_use_option(node, {options, fragment_sources, diagnostics}, host, bindings, check?) do
     {key, value} = use_option!(node, host, bindings)
-    {put_option!(options, key, value, host, node), diagnostics}
+    updated = put_option!(options, key, value, host, node)
+
+    if key == :fragments do
+      sources = Enum.reduce(List.wrap(value), fragment_sources, &Map.put_new(&2, &1, node))
+      {updated, sources, diagnostics}
+    else
+      {updated, fragment_sources, diagnostics}
+    end
   rescue
     error in [Parser.Error, CompileError] ->
       if check? do
-        {options, [Ash.SparkFile.compile_error_diagnostic(error, node) | diagnostics]}
+        {options, fragment_sources,
+         [Ash.SparkFile.compile_error_diagnostic(error, node) | diagnostics]}
       else
         reraise error, __STACKTRACE__
       end
   end
 
-  def emit(scope, sections, config, options, emitter_extensions) do
+  def emit(scope, sections, config, options, emitter_extensions, fragment_sources) do
     host = Map.fetch!(@hosts, scope)
     available = available_extensions(scope, config.extensions)
-    fragments = expand_fragments(options[:fragments], scope, config.fragments)
+    attachments = List.wrap(options[:fragments])
+    fragments = expand_fragments(attachments, scope, config.fragments)
+
+    fragment_diagnostics =
+      check_fragment_data_layers(scope, options, attachments, fragments, fragment_sources, config)
+
     options = if fragments == [], do: options, else: Keyword.put(options, :fragments, fragments)
 
     inherited =
@@ -181,7 +194,8 @@ defmodule Ash.SparkFile.Declarations do
 
     diagnostics =
       if config.check_declarations? do
-        extension_diagnostics ++
+        fragment_diagnostics ++
+          extension_diagnostics ++
           syntax_diagnostics ++
           section_diagnostics(host, extensions, sections, config.catalogs)
       else
@@ -1467,6 +1481,57 @@ defmodule Ash.SparkFile.Declarations do
     do: Enum.find_value(modules, &fragment_data_layer(&1, fragments))
 
   defp inherited_data_layer(_scope, _modules, _fragments), do: nil
+
+  defp check_fragment_data_layers(:resource, options, attachments, fragments, sources, config) do
+    layers =
+      for module <- fragments,
+          layer = fragment_data_layer(module, config.fragments),
+          do: {module, layer}
+
+    conflict =
+      case {options[:data_layer], layers} do
+        {layer, [{module, fragment_layer} | _]} when not is_nil(layer) ->
+          {module, "this declaration (#{inspect(layer)})", fragment_layer}
+
+        {nil, [{first, first_layer}, {module, fragment_layer} | _]} ->
+          {module, "#{inspect(first)} (#{inspect(first_layer)})", fragment_layer}
+
+        _ ->
+          nil
+      end
+
+    case conflict do
+      {module, first, layer} ->
+        attachment =
+          Enum.find(attachments, &(module in expand_fragments([&1], :resource, config.fragments)))
+
+        node = Map.fetch!(sources, attachment)
+
+        message =
+          "data_layer is selected by both #{first} and #{inspect(module)} (#{inspect(layer)})"
+
+        if config.check_declarations? do
+          [
+            %{
+              file: node.file,
+              line: node.line,
+              column: node.column,
+              end_column: node.end_column,
+              severity: :error,
+              message: message
+            }
+          ]
+        else
+          Parser.error!(node.file, {node.line, node.column, node.end_column}, message)
+        end
+
+      nil ->
+        []
+    end
+  end
+
+  defp check_fragment_data_layers(_scope, _options, _attachments, _fragments, _sources, _config),
+    do: []
 
   defp with_inherited_data_layer(options, nil), do: options
 

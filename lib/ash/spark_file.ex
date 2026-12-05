@@ -938,7 +938,7 @@ defmodule Ash.SparkFile do
   end
 
   defp emit_fragment(fragment, by_module, config, path) do
-    %{module: module, node: node, sections: {scope, options, _, _, _}} = fragment
+    %{module: module, node: node, sections: {scope, options, _, _, _, _}} = fragment
 
     if module in path do
       cycle = Enum.reverse([module | path]) |> Enum.map_join(" -> ", &inspect/1)
@@ -956,7 +956,7 @@ defmodule Ash.SparkFile do
             nil ->
               config
 
-            %{sections: {^scope, _, _, _, _}} = attached ->
+            %{sections: {^scope, _, _, _, _, _}} = attached ->
               emit_fragment(attached, by_module, config, [module | path])
 
             _ ->
@@ -1364,7 +1364,7 @@ defmodule Ash.SparkFile do
     {custom, declarations} = Enum.split_with(nodes, &is_map_key(sections, {scope, &1.name}))
     reject_duplicates!(custom, & &1.name, "#{scope} section")
 
-    {declarations, options, diagnostics} =
+    {declarations, options, fragment_sources, diagnostics} =
       Declarations.prepare(
         scope,
         declarations,
@@ -1373,7 +1373,7 @@ defmodule Ash.SparkFile do
         config.check_declarations?
       )
 
-    {scope, options, declarations, custom, diagnostics}
+    {scope, options, declarations, custom, fragment_sources, diagnostics}
   end
 
   defp unwrap_dsl!(nodes) do
@@ -1391,7 +1391,10 @@ defmodule Ash.SparkFile do
     end)
   end
 
-  defp emit_prepared_sections({scope, options, declarations, custom, diagnostics}, config) do
+  defp emit_prepared_sections(
+         {scope, options, declarations, custom, fragment_sources, diagnostics},
+         config
+       ) do
     sections = config.sections
 
     {extensions, custom_body} =
@@ -1406,7 +1409,14 @@ defmodule Ash.SparkFile do
     {schema_nodes, quoted_body} = Enum.split_with(custom_body, &match?(%Node{}, &1))
 
     {options, body} =
-      Declarations.emit(scope, declarations ++ schema_nodes, config, options, extensions)
+      Declarations.emit(
+        scope,
+        declarations ++ schema_nodes,
+        config,
+        options,
+        extensions,
+        fragment_sources
+      )
 
     {options, prepend_diagnostics(body ++ quoted_body, diagnostics), extensions}
   end

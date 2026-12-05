@@ -1150,6 +1150,51 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "duplicate data layer ownership points to the conflicting fragment attachment" do
+    sources = """
+    spark 1
+    fragment SparkDiagnostics.LayerOwnership.First for resource do
+      use_options data_layer: Ash.DataLayer.Ets
+    end
+    fragment SparkDiagnostics.LayerOwnership.Nested for resource do
+      use_options fragments: [SparkDiagnostics.LayerOwnership.Second]
+    end
+    fragment SparkDiagnostics.LayerOwnership.Second for resource do
+      use_options data_layer: Ash.DataLayer.Mnesia
+    end
+    """
+
+    for {options, message} <- [
+          {"""
+           storage ets
+           use_options fragments: [SparkDiagnostics.LayerOwnership.First]
+           """,
+           "data_layer is selected by both this declaration (Ash.DataLayer.Ets) and SparkDiagnostics.LayerOwnership.First (Ash.DataLayer.Ets)"},
+          {"""
+           use_options fragments: [SparkDiagnostics.LayerOwnership.First]
+           use_options fragments: [SparkDiagnostics.LayerOwnership.Nested]
+           """,
+           "data_layer is selected by both SparkDiagnostics.LayerOwnership.First (Ash.DataLayer.Ets) and SparkDiagnostics.LayerOwnership.Second (Ash.DataLayer.Mnesia)"}
+        ] do
+      resource =
+        "spark 1\nresource SparkDiagnostics.LayerOwnership.Post do\n  domain SparkDiagnostics.LayerOwnership\n" <>
+          options <> "attributes do\n  foobar :title, :string\nend\nend\n"
+
+      source_files = [{"ownership.spark", resource}, {"fragments.spark", sources}]
+
+      assert [
+               %{file: "ownership.spark", line: 5, column: 12, end_column: 21, message: ^message},
+               %{file: "ownership.spark", line: 7, column: 2, message: unknown}
+             ] = Diagnostics.check(source_files)
+
+      assert unknown == "Unknown declaration 'foobar' in the 'attributes' section"
+
+      assert_raise CompileError, ~r/data_layer is selected by both/, fn ->
+        Ash.SparkFile.compile!(source_files)
+      end
+    end
+  end
+
   test "resource directives use bare syntax and helper calls use parentheses" do
     prefix = "spark 1\nresource SparkDiagnostics.CallStyle do\n"
 
