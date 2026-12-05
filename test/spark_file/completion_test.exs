@@ -26,6 +26,28 @@ defmodule Ash.SparkFile.CompletionTest do
     use Spark.Dsl.Fragment, of: Ash.Resource, extensions: [LocalExtension]
   end
 
+  defmodule CompiledFields do
+    use Spark.Dsl.Fragment, of: Ash.Resource
+
+    attributes do
+      attribute :fragment_title, :string
+      attribute :fragment_hidden, :string, writable?: false, sortable?: false
+    end
+
+    relationships do
+      belongs_to :fragment_org, Ash.Test.Flow.Org, attribute_writable?: true
+    end
+
+    actions do
+      defaults [:read]
+      read :fragment_list
+
+      read :with_required_argument do
+        argument :term, :string, allow_nil?: false
+      end
+    end
+  end
+
   test "completion sees extensions selected by the current declaration" do
     prefix = """
     spark 1
@@ -858,6 +880,70 @@ defmodule Ash.SparkFile.CompletionTest do
              ),
              & &1.label
            )
+  end
+
+  test "completion uses inherited fields and eligible read actions from compiled fragments" do
+    prefix = """
+    spark 1
+    resource Example.Post do
+        use_options fragments: [#{inspect(CompiledFields)}]
+        attributes do attribute :title, :string end
+    """
+
+    labels = fn suffix -> labels(prefix <> suffix) end
+    expression = "    actions do\n      read :list do\n        filter expr("
+
+    assert "fragment_title" in labels.(expression)
+    assert "title" in labels.(expression)
+    assert labels.(expression <> "fragment_org.") == ["id", "name", "users"]
+
+    filter = "    actions do\n      read :list do\n        filter ["
+    assert "fragment_org_id" in labels.(filter)
+
+    accept = "    actions do\n      create :publish, accept: ["
+    assert ":fragment_title" in labels.(accept)
+    assert ":fragment_org_id" in labels.(accept)
+    refute ":fragment_hidden" in labels.(accept)
+
+    sort = "    actions do\n      read :list do\n        prepare build(sort: ["
+    assert "fragment_title" in labels.(sort)
+    refute "fragment_hidden" in labels.(sort)
+
+    aggregate = "    aggregates do\n      count :total, "
+    assert labels.(aggregate <> "Example.Post, read_action: ") == [":fragment_list", ":read"]
+    assert labels.(aggregate <> inspect(CompiledFields) <> ", read_action: ") == []
+  end
+
+  test "live Spark fragment source takes precedence over a compiled fragment" do
+    sources = fn ->
+      [
+        """
+        spark 1
+        fragment #{inspect(CompiledFields)} for resource do
+            attributes do attribute :current_title, :string end
+            actions do read :current_read end
+        end
+        """
+      ]
+    end
+
+    prefix = """
+    spark 1
+    resource Example.Post do
+        use_options fragments: [#{inspect(CompiledFields)}]
+    """
+
+    labels = fn suffix ->
+      Completion.items(prefix <> suffix, [], %{}, sources) |> Enum.map(& &1.label)
+    end
+
+    assert labels.("    actions do\n      read :list do\n        filter expr(") == [
+             "current_title"
+           ]
+
+    assert labels.("    aggregates do\n      count :total, Example.Post, read_action: ") == [
+             ":current_read"
+           ]
   end
 
   test "live Spark source takes precedence over a compiled module of the same name" do

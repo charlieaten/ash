@@ -5,6 +5,8 @@
 defmodule Ash.SparkFile.Completion.Compiled do
   @moduledoc false
 
+  alias Ash.SparkFile.Declarations
+
   @module_alias ~r/\A[A-Z][A-Za-z_0-9]*(?:\.[A-Z][A-Za-z_0-9]*)*\z/
 
   def project_names(apps) do
@@ -23,51 +25,92 @@ defmodule Ash.SparkFile.Completion.Compiled do
     %{domain: Enum.map(domains, &inspect/1), resource: Enum.map(resources, &inspect/1)}
   end
 
-  def fields(name, mode) do
-    case resource(name) do
-      {:ok, resource} ->
-        attributes =
-          for attribute <- Ash.Resource.Info.attributes(resource), into: %{} do
-            {Atom.to_string(attribute.name),
-             %{
-               section: "attributes",
-               writable?: attribute.writable?,
-               sortable?: attribute.sortable?
-             }}
-          end
-
-        if mode in [:expression, :filter, :sort] do
-          fields =
-            [
-              {"relationships", Ash.Resource.Info.relationships(resource)},
-              {"aggregates", Ash.Resource.Info.aggregates(resource)},
-              {"calculations", Ash.Resource.Info.calculations(resource)}
-            ]
-
-          for {section, items} <- fields, field <- items, into: attributes do
-            {Atom.to_string(field.name),
-             %{section: section, sortable?: field.sortable?, destination: destination(field)}}
-          end
-        else
-          attributes
-        end
-
-      :error ->
-        %{}
+  def fragment(name) do
+    with module when is_atom(module) and not is_nil(module) <- module_alias(name),
+         true <- Declarations.loaded_fragment?(module, Ash.Resource),
+         true <- function_exported?(module, :spark_dsl_config, 0) do
+      attachments = Declarations.loaded_fragment_attachments(module, Ash.Resource)
+      {:ok, module.spark_dsl_config(), Enum.map(attachments, &inspect/1)}
+    else
+      _ -> :error
     end
   end
 
+  def fields(name, mode) do
+    case resource(name) do
+      {:ok, resource} -> configured_fields(resource, mode)
+      :error -> %{}
+    end
+  end
+
+  def fragment_fields(config, mode) do
+    fields = configured_fields(config, mode)
+
+    if mode == :expression do
+      fields
+    else
+      config
+      |> Ash.Resource.Info.relationships()
+      |> Enum.reduce(fields, fn
+        %Ash.Resource.Relationships.BelongsTo{
+          define_attribute?: true,
+          source_attribute: source,
+          attribute_writable?: writable?
+        },
+        fields
+        when is_atom(source) and not is_nil(source) ->
+          Map.put_new(fields, Atom.to_string(source), attribute(writable?, true))
+
+        _, fields ->
+          fields
+      end)
+    end
+  end
+
+  defp configured_fields(config, mode) do
+    attributes =
+      for attribute <- Ash.Resource.Info.attributes(config), into: %{} do
+        {Atom.to_string(attribute.name), attribute(attribute.writable?, attribute.sortable?)}
+      end
+
+    if mode in [:expression, :filter, :sort] do
+      fields =
+        [
+          {"relationships", Ash.Resource.Info.relationships(config)},
+          {"aggregates", Ash.Resource.Info.aggregates(config)},
+          {"calculations", Ash.Resource.Info.calculations(config)}
+        ]
+
+      for {section, items} <- fields, field <- items, into: attributes do
+        {Atom.to_string(field.name),
+         %{section: section, sortable?: field.sortable?, destination: destination(field)}}
+      end
+    else
+      attributes
+    end
+  end
+
+  defp attribute(writable?, sortable?),
+    do: %{section: "attributes", writable?: writable?, sortable?: sortable?}
+
   def read_actions(name) do
     case resource(name) do
-      {:ok, resource} ->
-        for %Ash.Resource.Actions.Read{name: name, arguments: arguments} <-
-              Ash.Resource.Info.actions(resource),
-            not Enum.any?(arguments, &(!&1.allow_nil? and is_nil(&1.default))),
-            do: Atom.to_string(name)
-
-      :error ->
-        []
+      {:ok, resource} -> configured_read_actions(resource)
+      :error -> []
     end
+  end
+
+  def fragment_read_actions(config) do
+    defaults = Spark.Dsl.Extension.get_opt(config, [:actions], :defaults, [])
+    default_read = if :read in List.wrap(defaults), do: ["read"], else: []
+    default_read ++ configured_read_actions(config)
+  end
+
+  defp configured_read_actions(config) do
+    for %Ash.Resource.Actions.Read{name: name, arguments: arguments} <-
+          Ash.Resource.Info.actions(config),
+        not Enum.any?(arguments, &(!&1.allow_nil? and is_nil(&1.default))),
+        do: Atom.to_string(name)
   end
 
   defp destination(%{destination: module}) when is_atom(module) and not is_nil(module),
@@ -75,9 +118,8 @@ defmodule Ash.SparkFile.Completion.Compiled do
 
   defp destination(_), do: nil
 
-  defp resource(name) when is_binary(name) do
-    with true <- Regex.match?(@module_alias, name),
-         module when not is_nil(module) <- module_atom(name),
+  defp resource(name) do
+    with module when is_atom(module) and not is_nil(module) <- module_alias(name),
          true <- Ash.Resource.Info.resource?(module) do
       {:ok, module}
     else
@@ -85,7 +127,11 @@ defmodule Ash.SparkFile.Completion.Compiled do
     end
   end
 
-  defp resource(_), do: :error
+  defp module_alias(name) when is_binary(name) do
+    if Regex.match?(@module_alias, name), do: module_atom(name)
+  end
+
+  defp module_alias(_), do: nil
 
   defp module_atom("Elixir." <> _ = name), do: existing_or_compiled_atom(name)
   defp module_atom(name), do: existing_or_compiled_atom("Elixir." <> name)

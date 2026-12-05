@@ -409,7 +409,8 @@ defmodule Ash.SparkFile.Declarations do
     end)
   end
 
-  defp loaded_fragment_attachments(module, host) do
+  @doc false
+  def loaded_fragment_attachments(module, host) do
     if loaded_fragment?(module, host) &&
          function_exported?(module, :__ash_spark_fragment_attachments__, 0) do
       module.__ash_spark_fragment_attachments__()
@@ -716,7 +717,8 @@ defmodule Ash.SparkFile.Declarations do
     end
   end
 
-  defp loaded_fragment?(module, host) do
+  @doc false
+  def loaded_fragment?(module, host) do
     is_atom(module) && Code.ensure_loaded?(module) && function_exported?(module, :extensions, 0) &&
       function_exported?(module, :opts, 0) && module.opts()[:of] == host
   end

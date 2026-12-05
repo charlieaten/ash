@@ -79,8 +79,9 @@ Relationship targets and domain registrations suggest resources from Spark
 sources and from compiled Ash domains configured for the Mix project. Domain
 options include those configured domains and the domains declared or inferred
 from Spark resources. Relationships to compiled resources use Ash metadata
-for field and action suggestions. A resource's Spark source takes precedence
-when available. Expressions suggest declared attributes,
+for field and action suggestions. Attached compiled resource fragments also
+contribute inherited fields and read actions. Live Spark declarations take
+precedence when available. Expressions suggest declared attributes,
 calculations, aggregates, and relationships. After a relationship name
 and a dot, suggestions follow the relationship to its destination resource.
 Inline aggregates such as `count(MyApp.Comment, ...)` suggest relationship

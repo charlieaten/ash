@@ -143,19 +143,33 @@ defmodule Ash.SparkFile.Completion.Fields do
     end
   end
 
-  defp read_actions_for(module, modules, visited) do
-    with false <- MapSet.member?(visited, module),
-         {:ok, %Node{children: children} = declaration} <- Map.fetch(modules, module) do
+  defp read_actions_for(module, modules, visited, kind \\ :resource) do
+    if MapSet.member?(visited, module) do
+      []
+    else
       visited = MapSet.put(visited, module)
 
-      read_actions(children) ++
-        Enum.flat_map(
-          Parser.resource_fragments(declaration),
-          &read_actions_for(&1, modules, visited)
-        )
-    else
-      :error -> Compiled.read_actions(module)
-      _ -> []
+      case Map.fetch(modules, module) do
+        {:ok, %Node{children: children} = declaration} ->
+          read_actions(children) ++
+            Enum.flat_map(
+              Parser.resource_fragments(declaration),
+              &read_actions_for(&1, modules, visited, :fragment)
+            )
+
+        :error when kind == :fragment ->
+          case Compiled.fragment(module) do
+            {:ok, config, attachments} ->
+              Compiled.fragment_read_actions(config) ++
+                Enum.flat_map(attachments, &read_actions_for(&1, modules, visited, :fragment))
+
+            :error ->
+              []
+          end
+
+        :error ->
+          Compiled.read_actions(module)
+      end
     end
   end
 
@@ -576,22 +590,42 @@ defmodule Ash.SparkFile.Completion.Fields do
 
   defp related_module(module, [], _modules, _schemas, _mode), do: module
 
-  defp fields_for(module, modules, schemas, visited, mode) do
-    with false <- MapSet.member?(visited, module),
-         {:ok, %Node{children: children} = node} when is_list(children) <-
-           Map.fetch(modules, module) do
+  defp fields_for(module, modules, schemas, visited, mode, kind \\ :resource) do
+    if MapSet.member?(visited, module) do
+      %{}
+    else
       visited = MapSet.put(visited, module)
 
-      inherited =
-        Enum.reduce(Parser.resource_fragments(node), %{}, fn fragment, fields ->
-          Map.merge(fields, fields_for(fragment, modules, schemas, visited, mode))
-        end)
+      case Map.fetch(modules, module) do
+        {:ok, %Node{children: children} = node} when is_list(children) ->
+          inherited =
+            fragment_fields(Parser.resource_fragments(node), modules, schemas, visited, mode)
 
-      fields_in(children, module, schemas, mode, inherited)
-    else
-      :error -> Compiled.fields(module, mode)
-      _ -> %{}
+          fields_in(children, module, schemas, mode, inherited)
+
+        {:ok, _} ->
+          %{}
+
+        :error when kind == :fragment ->
+          case Compiled.fragment(module) do
+            {:ok, config, attachments} ->
+              inherited = fragment_fields(attachments, modules, schemas, visited, mode)
+              Map.merge(inherited, Compiled.fragment_fields(config, mode))
+
+            :error ->
+              %{}
+          end
+
+        :error ->
+          Compiled.fields(module, mode)
+      end
     end
+  end
+
+  defp fragment_fields(fragments, modules, schemas, visited, mode) do
+    Enum.reduce(fragments, %{}, fn fragment, fields ->
+      Map.merge(fields, fields_for(fragment, modules, schemas, visited, mode, :fragment))
+    end)
   end
 
   defp fields_in(nodes, module, schemas, mode, fields) do
