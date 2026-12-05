@@ -11,6 +11,7 @@ defmodule Ash.SparkFile.WorkflowTest do
     bindings = %{
       "article_origin" => &__MODULE__.article_origin/0,
       "article:preview" => &__MODULE__.preview/2,
+      "article:normalize-title" => &String.trim/1,
       "article:validate-title" => &__MODULE__.validate_title/2,
       "article:publish" => &__MODULE__.publish/2,
       "article:editorial" => &__MODULE__.editorial/2,
@@ -44,10 +45,10 @@ defmodule Ash.SparkFile.WorkflowTest do
 
     result =
       SparkExamples.Workflow.Article
-      |> Ash.Changeset.for_create(:publish, %{title: "Spark"})
+      |> Ash.Changeset.for_create(:publish, %{title: " Spark "})
       |> Ash.create!()
 
-    assert %{state: :published, origin: "editor", id: id} = result
+    assert %{title: "Spark", state: :published, origin: "editor", id: id} = result
     topic = "posts:article:#{id}"
     assert_receive {:broadcast, ^topic, "publish", %{data: %{id: ^id}}}
     all_topic = "posts:all:#{id}"

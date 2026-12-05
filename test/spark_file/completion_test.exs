@@ -2674,6 +2674,15 @@ resource Example.Post do
       "three" => &String.replace/3
     }
 
+    for helper <- ["update_change", "Elixir.Ash.Resource.Change.Builtins.update_change"] do
+      assert [%{label: "one"}] =
+               Completion.items(
+                 prefix <> "update :write do change #{helper}(:title, implementation(",
+                 [],
+                 bindings
+               )
+    end
+
     assert [%{label: "two"}] =
              Completion.items(
                prefix <> "update :write do change before_action(implementation(",

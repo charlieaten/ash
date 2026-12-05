@@ -691,18 +691,16 @@ defmodule Ash.SparkFile.Parser do
   defp array_cursor?(_), do: false
 
   defp expression_or_binding(value, path) do
-    action_hook_binding(value, List.last(path)) || binding_completion(value) ||
+    action_callback_binding(value, List.last(path)) || binding_completion(value) ||
       case expression_completion(value) do
         nil -> nil
         segments -> {{:expression, segments}, path}
       end
   end
 
-  defp action_hook_binding(
-         {:call, name, [{:call, "implementation", _} = callback | _]},
-         %Node{name: kind}
-       ) do
-    with arity when is_integer(arity) <- Declarations.action_hook_arity(kind, name),
+  defp action_callback_binding({:call, name, arguments}, %Node{name: kind}) do
+    with {index, arity} <- Declarations.action_callback(kind, name),
+         {:call, "implementation", _} = callback <- Enum.at(arguments, index),
          {:binding, spelling} <- binding_completion(callback) do
       {:binding, spelling, arity}
     else
@@ -710,7 +708,7 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
-  defp action_hook_binding(_value, _node), do: nil
+  defp action_callback_binding(_value, _node), do: nil
 
   defp expression_completion({:call, "build", options}) do
     Enum.find_value(options, fn

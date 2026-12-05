@@ -20,6 +20,7 @@ resource SparkExamples.Workflow.Article do
     pipelines do
         pipeline :stamp do
             validate present(:title)
+            change update_change(:title, implementation("article:normalize-title"))
             validate implementation("article:validate-title")
             change implementation("article:publish")
         end

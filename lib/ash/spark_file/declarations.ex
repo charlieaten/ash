@@ -33,23 +33,33 @@ defmodule Ash.SparkFile.Declarations do
                      &{inspect(&1), &1}
                    )
 
-  @action_hooks %{
+  @action_callbacks %{
     "change" =>
       {Ash.Resource.Change.Builtins,
        %{
-         "before_action" => 2,
-         "before_transaction" => 2,
-         "after_action" => 3,
-         "after_transaction" => 3
+         "before_action" => {0, 2},
+         "before_transaction" => {0, 2},
+         "after_action" => {0, 3},
+         "after_transaction" => {0, 3},
+         "update_change" => {1, 1}
        }},
-    "prepare" => {Ash.Resource.Preparation.Builtins, %{"before_action" => 2, "after_action" => 3}}
+    "prepare" =>
+      {Ash.Resource.Preparation.Builtins, %{"before_action" => {0, 2}, "after_action" => {0, 3}}}
   }
 
   @doc false
-  def action_hook_arity(kind, name) do
-    case Map.get(@action_hooks, kind) do
-      {module, hooks} -> Map.get(hooks, String.replace_prefix(name, inspect(module) <> ".", ""))
-      nil -> nil
+  def action_callback(kind, name) do
+    case Map.get(@action_callbacks, kind) do
+      {module, callbacks} ->
+        name =
+          name
+          |> String.replace_prefix("Elixir.", "")
+          |> String.replace_prefix(inspect(module) <> ".", "")
+
+        Map.get(callbacks, name)
+
+      nil ->
+        nil
     end
   end
 
@@ -1675,8 +1685,10 @@ defmodule Ash.SparkFile.Declarations do
   end
 
   defp declaration_call!(name, arguments, node) do
-    if arity = action_hook_arity(node.name, name),
-      do: validate_hook_arity!("#{node.name} #{name}", List.first(arguments), arity, node)
+    if callback = action_callback(node.name, name) do
+      {index, arity} = callback
+      validate_hook_arity!("#{node.name} #{name}", Enum.at(arguments, index), arity, node)
+    end
 
     builtin_call(name, arguments, node) || call(identifier!(node, name), arguments)
   end

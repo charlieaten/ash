@@ -117,6 +117,16 @@ block options use bare syntax. Calls used as argument values keep their
 parentheses, as in `validate present(:title)` or `change relate_actor(:user)`.
 A zero-argument helper such as `timestamps()` keeps its parentheses.
 
+Use Ash expressions, changes, validations, preparations, and policy checks to
+describe resource behavior. Keep application logic and programmatic query
+construction in reusable host implementations. For example, an application can
+bind `normalize_title` to `&MyApp.Posts.normalize_title/1` in
+`:spark_file_bindings` and call it through a built-in change:
+
+```spark
+change update_change(:title, implementation(normalize_title))
+```
+
 For an Ash attribute, either write `attribute :title, :string, public?: true`
 or write `attribute :title, :string do` and place the options inside the block.
 Short-form attributes, typed struct fields, and action metadata also use

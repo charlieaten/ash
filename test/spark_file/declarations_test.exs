@@ -1784,6 +1784,27 @@ defmodule Ash.SparkFile.DeclarationsTest do
     end
   end
 
+  test "update_change checks a named callback in its second argument" do
+    source = """
+    spark 1
+    resource Example.ChangeCallback do
+      storage embedded
+      actions do
+        create :write do
+          change update_change(:title, implementation(normalize))
+        end
+      end
+    end
+    """
+
+    assert [%{line: 6, message: message}] =
+             Ash.SparkFile.Diagnostics.check([{"change_callback.spark", source}],
+               bindings: %{"normalize" => &String.trim/2}
+             )
+
+    assert message =~ "update_change expects a remote function of arity 1"
+  end
+
   defmodule ActionImplementations do
     def fetch(query, _data_layer_query, _context) do
       {:ok, [struct(query.resource, %{title: Ash.Query.get_argument(query, :title)})]}
