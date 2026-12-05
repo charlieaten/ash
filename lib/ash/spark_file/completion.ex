@@ -5,7 +5,7 @@
 defmodule Ash.SparkFile.Completion do
   @moduledoc false
 
-  alias Ash.SparkFile.{Declarations, Parser}
+  alias Ash.SparkFile.{Aliases, Declarations, Parser}
   alias Ash.SparkFile.Completion.{Compiled, Fields}
 
   @scopes %{
@@ -119,6 +119,7 @@ defmodule Ash.SparkFile.Completion do
         []
     end
     |> relative_modules(context, relative?)
+    |> alias_modules(context, relative?)
   end
 
   defp dsl_path(path), do: Enum.reject(path, &(&1.name == "dsl"))
@@ -131,6 +132,43 @@ defmodule Ash.SparkFile.Completion do
        do: Fields.attribute_list_mode(path, position) != nil
 
   defp positional_list?(_candidate, _fallback, _path), do: false
+
+  defp alias_modules(items, {_, [_ | _] = path}, false) do
+    case List.last(path) do
+      %Parser.Node{completion_aliases: aliases} when map_size(aliases) > 0 ->
+        items
+        |> Enum.concat(aliased_types(items, aliases))
+        |> Enum.flat_map(&module_spellings(&1, aliases))
+        |> Enum.uniq_by(& &1.label)
+
+      _ ->
+        items
+    end
+  end
+
+  defp alias_modules(items, _context, _relative?), do: items
+
+  defp aliased_types(items, aliases) do
+    if Enum.any?(items, &(&1.kind == @type_kind)) do
+      for target <- aliases |> Map.values() |> Enum.uniq() |> Enum.sort(),
+          Compiled.type_module(target),
+          do: item(target, @type_kind, target)
+    else
+      []
+    end
+  end
+
+  defp module_spellings(%{label: name, insertText: name, kind: kind} = item, aliases)
+       when kind in [9, @type_kind] do
+    if Parser.module_name?(name) do
+      for spelling <- Aliases.completion_names(name, aliases),
+          do: %{item | label: spelling, insertText: spelling}
+    else
+      [item]
+    end
+  end
+
+  defp module_spellings(item, _aliases), do: [item]
 
   defp relative_modules(items, _context, false), do: items
 

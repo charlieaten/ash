@@ -24,7 +24,7 @@ defmodule Ash.SparkFile.Aliases do
 
   defp file_entry(%Node{} = node, aliases, mode) do
     arguments = expand(node.arguments, aliases, mode)
-    node = %{node | arguments: arguments}
+    node = %{node | arguments: arguments} |> record_scope(aliases, mode)
 
     case node do
       %Node{children: children} when is_list(children) ->
@@ -101,6 +101,7 @@ defmodule Ash.SparkFile.Aliases do
       | arguments: expand(node.arguments, aliases, mode),
         children: expand(node.children, aliases, mode)
     }
+    |> record_scope(aliases, mode)
   end
 
   defp expand({kind, _} = value, _aliases, _mode) when kind in [:literal, :string, :symbol],
@@ -150,6 +151,25 @@ defmodule Ash.SparkFile.Aliases do
 
   defp expand(name, aliases, _mode) when is_binary(name), do: replace_prefix(name, aliases)
   defp expand(value, _aliases, _mode), do: value
+
+  def completion_names(module, aliases) do
+    canonical = String.replace_prefix(module, "Elixir.", "")
+
+    resolved = module |> replace_prefix(aliases) |> String.replace_prefix("Elixir.", "")
+    qualified = if resolved == canonical, do: module, else: "Elixir." <> canonical
+
+    shortened =
+      for {name, target} <- Enum.sort(aliases),
+          target = String.replace_prefix(target, "Elixir.", ""),
+          canonical == target or String.starts_with?(canonical, target <> ".") do
+        String.replace_prefix(canonical, target, name)
+      end
+
+    Enum.uniq([qualified | shortened])
+  end
+
+  defp record_scope(node, aliases, :editor), do: %{node | completion_aliases: aliases}
+  defp record_scope(node, _aliases, _mode), do: node
 
   defp replace_prefix("Elixir." <> _ = name, _aliases), do: name
 

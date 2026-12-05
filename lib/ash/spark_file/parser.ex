@@ -27,6 +27,7 @@ defmodule Ash.SparkFile.Parser do
       :end_column,
       inline_option?: false,
       inline_call?: false,
+      completion_aliases: %{},
       option_locations: [],
       trailing_keyword_locations: []
     ]
@@ -1077,10 +1078,12 @@ defmodule Ash.SparkFile.Parser do
 
   def project_names(sources, groups) do
     token_lists = Enum.map(sources, &tokens/1)
-    declarations = Enum.flat_map(token_lists, &type_inventory/1)
+    inventories = Enum.map(token_lists, &type_inventory/1)
+    declarations = List.flatten(inventories)
+    source_inventories = Enum.zip(token_lists, inventories)
 
     Map.new(groups, fn group ->
-      {group, project_names(group, declarations, token_lists)}
+      {group, project_names(group, declarations, source_inventories)}
     end)
   end
 
@@ -1100,8 +1103,18 @@ defmodule Ash.SparkFile.Parser do
   defp project_names(:resource, declarations, _token_lists),
     do: declared_modules(declarations, "resource")
 
-  defp project_names(:type, declarations, token_lists) do
-    names = Enum.flat_map(token_lists, &type_names(&1, []))
+  defp project_names(:type, declarations, source_inventories) do
+    names =
+      Enum.flat_map(source_inventories, fn {tokens, nodes} ->
+        resolved =
+          for %Node{name: kind, arguments: [module | _], line: line, column: column} <- nodes,
+              kind in ["enum", "new_type", "typed_struct"],
+              module_name?(module),
+              into: %{},
+              do: {{line, column}, module}
+
+        type_names(tokens, resolved, [])
+      end)
 
     fragments =
       for %Node{name: "fragment", arguments: [name, "for", "resource"], children: children} <-
@@ -1127,26 +1140,28 @@ defmodule Ash.SparkFile.Parser do
 
   defp type_names(
          [{kind, {line, _}} = heading, {"(", _}, {name, {line, _}} = module | rest],
+         resolved,
          names
        )
        when kind in ["enum", "new_type"] and is_binary(name),
-       do: type_names([heading, module | rest], names)
+       do: type_names([heading, module | rest], resolved, names)
 
   defp type_names(
-         [{kind, {line, _}}, {name, {line, _}} | rest],
+         [{kind, {line, _} = position}, {name, {line, _}} | rest],
+         resolved,
          names
        )
        when kind in ["enum", "new_type", "typed_struct"] and is_binary(name) do
     names =
       if module_name?(name) and root_heading?(kind, rest),
-        do: [name | names],
+        do: [Map.get(resolved, position, name) | names],
         else: names
 
-    type_names(rest, names)
+    type_names(rest, resolved, names)
   end
 
-  defp type_names([_ | rest], names), do: type_names(rest, names)
-  defp type_names([], names), do: names
+  defp type_names([_ | rest], resolved, names), do: type_names(rest, resolved, names)
+  defp type_names([], _resolved, names), do: names
 
   defp type_inventory(tokens) do
     case parse_type_inventory(tokens) do

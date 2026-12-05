@@ -309,6 +309,77 @@ defmodule Ash.SparkFile.CompletionTest do
     refute "__MODULE__" in labels
   end
 
+  test "suggests module aliases in the scope and kind of the completion slot" do
+    sources = fn ->
+      [
+        """
+        spark 1
+        resource Example.Author do
+          domain Example.Blog
+        end
+        alias Example, as: Catalog
+        enum Catalog.Status values: [:draft]
+        """
+      ]
+    end
+
+    declarations = """
+    spark 1
+    alias Example, as: Blog
+
+    resource Example.Post do
+      alias Example.Author, as: Writer
+      alias Example.Blog, as: Publishing
+      alias Example.Status, as: State
+      alias Ash.Type.String, as: Text
+      alias Other.Namespace, as: Example
+
+      relationships do
+    """
+
+    relationship = Completion.items(declarations <> "    belongs_to :author, ", [], %{}, sources)
+
+    assert %{label: "Writer", insertText: "Writer"} =
+             Enum.find(relationship, &(&1.label == "Writer"))
+
+    names = Enum.map(relationship, & &1.label)
+    assert "Blog.Author" in names
+    assert "Elixir.Example.Author" in names
+    refute "Example.Author" in names
+    refute "State" in names
+    refute "Text" in names
+    refute "Publishing" in names
+
+    domain = String.replace(declarations, "relationships do\n", "domain ")
+    domains = Completion.items(domain, [], %{}, sources) |> Enum.map(& &1.label)
+    assert "Publishing" in domains
+    assert "Elixir.Example.Blog" in domains
+    refute "Writer" in domains
+
+    attributes = String.replace(declarations, "relationships do", "attributes do")
+    types = Completion.items(attributes <> "    attribute :state, ", [], %{}, sources)
+    assert %{label: "State", insertText: "State"} = Enum.find(types, &(&1.label == "State"))
+    assert %{label: "Text", insertText: "Text"} = Enum.find(types, &(&1.label == "Text"))
+    refute Enum.any?(types, &(&1.label in ["Writer", "Catalog.Status"]))
+
+    other_resource =
+      declarations <>
+        """
+          end
+        end
+
+        resource Example.Other do
+          relationships do
+            belongs_to :author,
+        """
+
+    names = Completion.items(other_resource, [], %{}, sources) |> Enum.map(& &1.label)
+    assert "Blog.Author" in names
+    assert "Example.Author" in names
+    refute "Writer" in names
+    refute "Elixir.Example.Author" in names
+  end
+
   test "suggests resource fields in expressions across local and fragment declarations" do
     source = """
     spark 1

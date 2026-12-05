@@ -100,6 +100,8 @@ defmodule Ash.SparkFile do
   or `alias MyApp.Blog.{Comment, Post}` to shorten module references. An alias
   at file level applies to subsequent declarations in that file. An alias
   directly inside a module declaration applies to the rest of that declaration.
+  Module completion offers the aliases in scope for the expected resource,
+  domain, or type.
   Aliases also work in expression blocks and pinned helpers. For example,
   after `alias Ash.Expr, as: E`, write `filter E.expr do ... end` and
   `^E.arg(:search)`.
