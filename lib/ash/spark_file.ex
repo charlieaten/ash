@@ -625,7 +625,7 @@ defmodule Ash.SparkFile do
     domain_sources =
       resources
       |> Enum.filter(&match?({_, :generated}, &1.domain))
-      |> Map.new(fn %{node: node, domain: {domain, _}} -> {domain, node} end)
+      |> Map.new(fn %{domain_node: node, domain: {domain, _}} -> {domain, node} end)
 
     domains =
       Enum.map(Enum.sort(domain_names), fn name ->
@@ -726,8 +726,8 @@ defmodule Ash.SparkFile do
         "expected a resource, domain, enum, new_type, typed_struct, signals, reactor, or fragment block"
       )
 
-  defp domain_for!(resource, directives, options, embedded?) do
-    case Enum.find(directives, &(&1.name == "domain")) do
+  defp domain_for!(resource, directive, options, embedded?) do
+    case directive do
       nil ->
         case Keyword.fetch(options, :domain) do
           {:ok, domain} -> {domain, :external}
@@ -1153,11 +1153,18 @@ defmodule Ash.SparkFile do
       |> emit_prepared_sections(config)
 
     embedded? = Declarations.embedded_resource?(options, config.fragments)
-    {domain, _origin} = domain_info = domain_for!(resource, directives, options, embedded?)
+    domain_node = Enum.find(directives, &(&1.name == "domain"))
+    {domain, _origin} = domain_info = domain_for!(resource, domain_node, options, embedded?)
     resource_use = use(Ash.Resource, Keyword.put(options, :domain, domain), extensions)
     form = block(:defmodule, [declaration_module!(resource)], [resource_use | body])
 
-    %{node: resource, form: form, domain: domain_info, embedded?: embedded?}
+    %{
+      node: resource,
+      domain_node: domain_node,
+      form: form,
+      domain: domain_info,
+      embedded?: embedded?
+    }
   end
 
   defp storage_options(directives) do

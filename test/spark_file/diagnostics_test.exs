@@ -544,6 +544,133 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert Enum.any?(diagnostics, &(&1.message =~ "@_spark_dsl_opts"))
   end
 
+  test "domain and resource configuration warnings identify their own Spark declarations" do
+    keys = [:validate_domain_config_inclusion?, :validate_domain_resource_inclusion?]
+    original = Enum.map(keys, &{&1, Application.fetch_env(:ash, &1)})
+
+    on_exit(fn ->
+      Enum.each(original, fn
+        {key, {:ok, value}} -> Application.put_env(:ash, key, value)
+        {key, :error} -> Application.delete_env(:ash, key)
+      end)
+
+      for module <- [
+            SparkDiagnostics.DomainWarnings,
+            SparkDiagnostics.Unregistered,
+            SparkDiagnostics.GeneratedDomain,
+            SparkDiagnostics.Article
+          ] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    Enum.each(keys, &Application.put_env(:ash, &1, true))
+
+    sources = [
+      {"domain.spark",
+       """
+       spark 1
+
+       domain SparkDiagnostics.DomainWarnings do
+       end
+       """},
+      {"resource.spark",
+       """
+       spark 1
+       resource SparkDiagnostics.Unregistered do
+         domain SparkDiagnostics.DomainWarnings external
+         storage ets
+         attributes do uuid_primary_key :id end
+         actions do defaults [:read] end
+       end
+       """},
+      {"generated_domain.spark",
+       """
+       spark 1
+       resource SparkDiagnostics.Article do
+         storage ets
+         domain SparkDiagnostics.GeneratedDomain
+         attributes do uuid_primary_key :id end
+         actions do defaults [:read] end
+       end
+       """}
+    ]
+
+    {diagnostics, _output} =
+      ExUnit.CaptureIO.with_io(:stderr, fn -> Diagnostics.check(sources) end)
+
+    for {file, line, column, end_column, prefix} <- [
+          {"domain.spark", 3, 0, 6, "Domain SparkDiagnostics.DomainWarnings is not present in"},
+          {"resource.spark", 2, 0, 8, "Resource SparkDiagnostics.Unregistered is not present in"},
+          {"generated_domain.spark", 4, 2, 8,
+           "Domain SparkDiagnostics.GeneratedDomain is not present in"}
+        ] do
+      warning = Enum.find(diagnostics, &String.starts_with?(&1.message, prefix))
+
+      assert %{
+               file: ^file,
+               line: ^line,
+               column: ^column,
+               end_column: ^end_column,
+               severity: :warning
+             } = warning
+    end
+
+    assert %{file: "resource.spark", line: 2, severity: :warning} =
+             Enum.find(
+               diagnostics,
+               &String.contains?(&1.message, "domain does not accept this resource")
+             )
+  end
+
+  test "primary read warnings point to the action when annotations are available" do
+    debug_info = Code.get_compiler_option(:debug_info)
+    on_exit(fn -> Code.put_compiler_option(:debug_info, debug_info) end)
+
+    source = """
+    spark 1
+    resource SparkDiagnostics.PrimaryRead do
+      storage embedded
+      attributes do attribute :title, :string end
+      actions do
+        read :list do
+          primary? true
+          argument :match, :string
+          filter expr(title == ^arg(:match))
+        end
+      end
+    end
+    """
+
+    on_exit(fn ->
+      :code.purge(SparkDiagnostics.PrimaryRead)
+      :code.delete(SparkDiagnostics.PrimaryRead)
+    end)
+
+    for {annotated?, line, column, end_column} <- [{true, 6, 4, 8}, {false, 2, 0, 8}] do
+      Code.put_compiler_option(:debug_info, annotated?)
+
+      {diagnostics, _output} =
+        ExUnit.CaptureIO.with_io(:stderr, fn ->
+          Diagnostics.check([{"primary_read.spark", source}])
+        end)
+
+      warnings = Enum.filter(diagnostics, &String.starts_with?(&1.message, "Primary read action"))
+      assert length(warnings) == 2
+
+      for warning <- warnings do
+        assert %{
+                 file: "primary_read.spark",
+                 line: ^line,
+                 column: ^column,
+                 end_column: ^end_column,
+                 severity: :warning
+               } = warning
+      end
+    end
+  end
+
   test "publish Spark verifier warnings even when Elixir supplies no position" do
     source = """
     spark 1

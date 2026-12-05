@@ -19,16 +19,16 @@ defmodule Ash.Resource.Verifiers.VerifyPrimaryReadActionHasNoArguments do
 
         action ->
           if action.arguments != [] do
-            IO.warn(warning(resource, action, "arguments"))
+            warn(resource, action, "arguments")
           end
 
           if action.filter not in [nil, []] do
-            IO.warn(warning(resource, action, "filters"))
+            warn(resource, action, "filters")
           end
 
           if action.preparations != [] &&
                Ash.Resource.Info.data_layer(resource) != Ash.DataLayer.Simple do
-            IO.warn(warning(resource, action, "preparations"))
+            warn(resource, action, "preparations")
           end
 
           :ok
@@ -38,8 +38,8 @@ defmodule Ash.Resource.Verifiers.VerifyPrimaryReadActionHasNoArguments do
     end
   end
 
-  defp warning(resource, action, things) do
-    """
+  defp warn(resource, action, things) do
+    message = """
     Primary read action `#{inspect(resource)}.#{action.name}` has #{things}.
 
     This is often done by mistake, but can also be done intentionally.
@@ -52,5 +52,7 @@ defmodule Ash.Resource.Verifiers.VerifyPrimaryReadActionHasNoArguments do
         use Ash.Resource,
           primary_read_warning?: false
     """
+
+    Spark.Warning.warn(message, Spark.Dsl.Entity.anno(action))
   end
 end

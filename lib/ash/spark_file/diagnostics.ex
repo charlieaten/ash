@@ -5,6 +5,13 @@
 defmodule Ash.SparkFile.Diagnostics do
   @moduledoc false
 
+  @module_diagnostics [
+    ~r/\A\*\* \(Spark\.Error\.DslError\) \[([^\]\r\n]+)\]/,
+    ~r/\A(?:Domain|Resource) ([^\r\n]+?) is not present in\b/,
+    ~r/\AException while verifying `([^:`\r\n]+):?`/,
+    ~r/\APrimary read action `([^`\r\n]+)\.[^.`\r\n]+` has\b/
+  ]
+
   # Run in a short-lived compiler process. Compiling a project can load its
   # modules and run Ash and Spark compile-time hooks.
   def check(sources, opts \\ []) do
@@ -52,14 +59,19 @@ defmodule Ash.SparkFile.Diagnostics do
   defp reported_location(%{file: generated, position: position}, generated, locations),
     do: location_at(locations, line(position))
 
-  # Spark verifiers can emit warnings without an Elixir source location.
-  # Associate those with the module identified by Spark's error message.
+  # Some Ash and Spark warnings identify the module without a source position.
   defp reported_location(%{file: nil, message: message}, _generated, locations) do
-    with [_, module] <- Regex.run(~r/\A\*\* \(Spark\.Error\.DslError\) \[([^\]]+)\]/, message),
-         %{location: location} <- Enum.find(locations, &(&1.module == module)) do
-      location
-    else
-      _ -> nil
+    module =
+      Enum.find_value(@module_diagnostics, fn pattern ->
+        case Regex.run(pattern, message, capture: :all_but_first) do
+          [module] -> module
+          _ -> nil
+        end
+      end)
+
+    case Enum.find(locations, &(&1.module == module)) do
+      %{location: location} -> location
+      nil -> nil
     end
   end
 
