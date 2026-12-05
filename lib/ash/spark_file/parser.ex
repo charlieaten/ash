@@ -520,14 +520,14 @@ defmodule Ash.SparkFile.Parser do
     if cursor_placeholder?(value), do: {:behavior_names, kind}
   end
 
-  defp behavior_argument_cursor({:call, "implementation", _} = value, kind, name, position) do
-    with {:binding, spelling} <- binding_completion(value) do
-      {:behavior_binding, kind, name, position, spelling}
-    end
-  end
-
   defp behavior_argument_cursor(value, kind, name, position) do
-    if cursor_placeholder?(value), do: {:behavior_argument, kind, name, position}
+    case schema_binding_cursor(value) do
+      {spelling, :value, depth} ->
+        {:behavior_binding, kind, name, position, spelling, depth}
+
+      _ ->
+        if cursor_placeholder?(value), do: {:behavior_argument, kind, name, position}
+    end
   end
 
   defp schema_binding_completion(value, position, path) do

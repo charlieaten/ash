@@ -55,7 +55,12 @@ defmodule Ash.SparkFile.BehaviorsTest do
       Ash.Changeset.update_change(
         changeset,
         Keyword.fetch!(opts, :field),
-        Keyword.fetch!(opts, :formatter)
+        fn title ->
+          opts
+          |> Keyword.fetch!(:formatter)
+          |> List.wrap()
+          |> Enum.reduce(title, fn formatter, title -> formatter.(title) end)
+        end
       )
     end
   end
@@ -284,7 +289,7 @@ defmodule Ash.SparkFile.BehaviorsTest do
 
   @bindings %{"actor_is_editor" => &__MODULE__.actor_is_editor/2}
 
-  test "registered changes can take named host callbacks as typed options" do
+  test "registered changes validate and complete named callbacks and callback lists" do
     source = """
     spark 1
     resource SparkExamples.CallbackBehavior.Post do
@@ -299,6 +304,10 @@ defmodule Ash.SparkFile.BehaviorsTest do
           accept [:title]
           change format_title(:title, formatter: implementation(uppercase_title))
         end
+        create :publish_with_formatters do
+          accept [:title]
+          change format_title(:title, formatter: [implementation(trim_title), implementation(uppercase_title)])
+        end
       end
     end
     """
@@ -309,13 +318,19 @@ defmodule Ash.SparkFile.BehaviorsTest do
           implementation: FormatTitle,
           arguments: [
             field: [type: :atom, required: true],
-            formatter: [type: {:fun, 1}, required: true]
+            formatter: [type: {:or, [{:fun, 1}, {:list, {:fun, 1}}]}, required: true]
           ]
         ]
       ]
     ]
 
-    bindings = Map.put(@bindings, "uppercase_title", &String.upcase/1)
+    bindings =
+      Map.merge(@bindings, %{
+        "uppercase_title" => &String.upcase/1,
+        "trim_title" => &String.trim/1,
+        "formatters" => [&String.trim/1]
+      })
+
     resource = SparkExamples.CallbackBehavior.Post
 
     generated =
@@ -333,21 +348,36 @@ defmodule Ash.SparkFile.BehaviorsTest do
 
     assert %{title: "ASH"} = Ash.create!(resource, %{title: "Ash"}, action: :publish)
 
+    assert %{title: "ASH"} =
+             Ash.create!(resource, %{title: " Ash "}, action: :publish_with_formatters)
+
     invalid =
       String.replace(source, "implementation(uppercase_title)", "implementation(actor_is_editor)")
 
-    assert [%{line: 12, column: 13, message: message}] =
+    assert [
+             %{line: 12, column: 13, message: direct_error},
+             %{line: 16, column: 13, message: list_error}
+           ] =
              Diagnostics.check([{"callback_behavior.spark", invalid}],
                behaviors: behaviors,
                bindings: bindings
              )
 
-    assert message =~ "invalid change 'format_title'"
-    assert message =~ "formatter"
+    assert direct_error =~ "invalid change 'format_title'"
+    assert direct_error =~ "expected function of arity 1"
+    assert list_error =~ "invalid change 'format_title'"
+    assert list_error =~ "invalid list in :formatter option"
+    assert list_error =~ "element at position 1"
 
     [prefix, _rest] = String.split(source, "formatter: implementation", parts: 2)
 
-    for argument <- ["implementation(", "formatter: implementation("] do
+    for {argument, expected} <- [
+          {"implementation(", ["formatters", "trim_title", "uppercase_title"]},
+          {"formatter: implementation(", ["formatters", "trim_title", "uppercase_title"]},
+          {"[implementation(", ["trim_title", "uppercase_title"]},
+          {"formatter: [implementation(trim_title), implementation(",
+           ["trim_title", "uppercase_title"]}
+        ] do
       items =
         Completion.items(
           prefix <> argument,
@@ -359,7 +389,7 @@ defmodule Ash.SparkFile.BehaviorsTest do
           behaviors
         )
 
-      assert Enum.map(items, & &1.label) == ["uppercase_title"]
+      assert Enum.map(items, & &1.label) == expected
     end
   end
 

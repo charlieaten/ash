@@ -98,8 +98,16 @@ defmodule Ash.SparkFile.Completion do
       {:behavior_argument, kind, name, position} ->
         registered_behavior_argument_items(registry, kind, name, position)
 
-      {:behavior_binding, kind, name, position, spelling} ->
-        registered_behavior_binding_items(registry, kind, name, position, bindings, spelling)
+      {:behavior_binding, kind, name, position, spelling, depth} ->
+        registered_behavior_binding_items(
+          registry,
+          kind,
+          name,
+          position,
+          bindings,
+          spelling,
+          depth
+        )
 
       {{:constant, names}, []} ->
         names |> Enum.sort() |> Enum.map(&item("@" <> &1, 21, &1))
@@ -153,8 +161,16 @@ defmodule Ash.SparkFile.Completion do
           {:behavior_argument, kind, name, position} ->
             registered_behavior_argument_items(registry, kind, name, position)
 
-          {:behavior_binding, kind, name, position, spelling} ->
-            registered_behavior_binding_items(registry, kind, name, position, bindings, spelling)
+          {:behavior_binding, kind, name, position, spelling, depth} ->
+            registered_behavior_binding_items(
+              registry,
+              kind,
+              name,
+              position,
+              bindings,
+              spelling,
+              depth
+            )
 
           :cast_type ->
             type_items(:symbol)
@@ -362,12 +378,7 @@ defmodule Ash.SparkFile.Completion do
 
       case {Parser.schema_binding_cursor(value), types} do
         {{spelling, form, depth}, [_ | _] = types} ->
-          types =
-            Enum.reduce(List.duplicate(nil, depth), types, fn _, types ->
-              Behaviors.list_binding_types(types)
-            end)
-
-          {:typed_binding, types, spelling, form}
+          {:typed_binding, binding_types_at_depth(types, depth), spelling, form}
 
         _ ->
           behavior_completion(kind, value, position, fallback)
@@ -513,6 +524,11 @@ defmodule Ash.SparkFile.Completion do
     |> Map.new()
     |> binding_items(spelling)
   end
+
+  defp binding_types_at_depth(types, 0), do: types
+
+  defp binding_types_at_depth(types, depth),
+    do: binding_types_at_depth(Behaviors.list_binding_types(types), depth - 1)
 
   defp emittable_binding?(value) do
     Macro.escape(value)
@@ -723,10 +739,21 @@ defmodule Ash.SparkFile.Completion do
     end
   end
 
-  defp registered_behavior_binding_items(registry, kind, name, position, bindings, spelling) do
+  defp registered_behavior_binding_items(
+         registry,
+         kind,
+         name,
+         position,
+         bindings,
+         spelling,
+         depth
+       ) do
     case behavior_argument_definition(registry, kind, name, position) do
       {_key, definition} ->
-        schema_binding_items(bindings, [definition[:type]], spelling, :value)
+        case binding_types_at_depth([definition[:type]], depth) do
+          [] -> []
+          types -> schema_binding_items(bindings, types, spelling, :value)
+        end
 
       nil ->
         []
