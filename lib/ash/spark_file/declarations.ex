@@ -324,14 +324,6 @@ defmodule Ash.SparkFile.Declarations do
       [Kernel, Kernel.SpecialForms, host | Enum.flat_map(extensions, & &1.module_imports())]
       |> imported_names()
 
-    global_imports =
-      Enum.reduce(sections, global_imports, fn section, imports ->
-        names =
-          if section.top_level?, do: Enum.map(section.entities, & &1.name), else: [section.name]
-
-        Enum.reduce(names, imports, &MapSet.put(&2, Atom.to_string(&1)))
-      end)
-
     sections
     |> section_declarations(nodes, [])
     |> Enum.reject(fn
@@ -756,12 +748,21 @@ defmodule Ash.SparkFile.Declarations do
     do: {options, [{node, kind, candidates} | pending]}
 
   defp unresolved_extension!(node, scope, kind, []) do
-    error!(node, "unknown #{scope} #{kind} '#{node.name}'")
+    Parser.error!(
+      node.file,
+      {node.line, node.column, node.end_column},
+      "unknown #{scope} #{kind} '#{node.name}'"
+    )
   end
 
   defp unresolved_extension!(node, scope, kind, candidates) do
     names = Enum.map_join(candidates, ", ", fn {extension, _role} -> inspect(extension) end)
-    error!(node, "ambiguous #{scope} #{kind} '#{node.name}'; enabled by #{names}")
+
+    Parser.error!(
+      node.file,
+      {node.line, node.column, node.end_column},
+      "ambiguous #{scope} #{kind} '#{node.name}'; enabled by #{names}"
+    )
   end
 
   defp extension_kind!(host, extension, node) do

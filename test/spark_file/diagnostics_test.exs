@@ -7,6 +7,12 @@ defmodule Ash.SparkFile.DiagnosticsTest do
 
   alias Ash.SparkFile.Diagnostics
 
+  defmodule CatalogExtension do
+    @queries %Spark.Dsl.Section{name: :queries, schema: [limit: [type: :non_neg_integer]]}
+    @catalog %Spark.Dsl.Section{name: :catalog, sections: [@queries]}
+    use Spark.Dsl.Extension, sections: [@catalog]
+  end
+
   test "syntax errors retain the exact Spark location" do
     assert [
              %{
@@ -466,7 +472,7 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            ] = Diagnostics.check([{"section.spark", source}])
   end
 
-  test "GraphQL declarations preserve diagnostics in other sections of the same resource" do
+  test "a missing GraphQL extension is reported alongside other section errors" do
     source = """
     spark 1
     resource SparkDiagnostics.GraphqlPost do
@@ -479,18 +485,102 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
     """
 
+    expected = [
+      %{
+        line: 6,
+        column: 29,
+        message: "Unknown option 'pubic?' on the 'attribute' declaration"
+      },
+      %{
+        line: 7,
+        column: 31,
+        message: "Unknown option 'requred?' on the 'attribute' declaration"
+      }
+    ]
+
+    expected =
+      if Code.ensure_loaded?(AshGraphql.Resource) do
+        expected
+      else
+        [
+          %{
+            line: 4,
+            column: 2,
+            end_column: 9,
+            severity: :error,
+            message:
+              "unknown resource section 'graphql'; add the ash_graphql dependency to enable it"
+          }
+          | expected
+        ]
+      end
+
+    actual = Diagnostics.check([{"graphql.spark", source}])
+    assert length(actual) == length(expected)
+
+    for {diagnostic, fields} <- Enum.zip(actual, expected) do
+      assert Map.take(diagnostic, Map.keys(fields)) == fields
+    end
+  end
+
+  test "extension diagnostics resolve declarations at their exact schema path" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.Catalog do
+      storage embedded
+      policies do
+        policy always() do
+          authorize_if always()
+        end
+      end
+      catalog do
+        policies do
+        end
+        queries do
+          policy always()
+          limit 2
+        end
+      end
+    end
+    """
+
     assert [
              %{
-               line: 6,
-               column: 29,
-               message: "Unknown option 'pubic?' on the 'attribute' declaration"
+               line: 9,
+               column: 2,
+               end_column: 9,
+               message: "unknown resource section 'catalog'"
+             }
+           ] = Diagnostics.check([{"catalog.spark", source}])
+
+    assert [
+             %{
+               line: 10,
+               column: 4,
+               end_column: 12,
+               message: "Unknown declaration 'policies' in the 'catalog' section"
              },
              %{
-               line: 7,
-               column: 31,
-               message: "Unknown option 'requred?' on the 'attribute' declaration"
+               line: 13,
+               column: 6,
+               end_column: 12,
+               message: "Unknown declaration 'policy' in the 'queries' section"
              }
-           ] = Diagnostics.check([{"graphql.spark", source}])
+           ] =
+             Diagnostics.check([{"catalog.spark", source}],
+               extensions: [resource: [CatalogExtension]]
+             )
+
+    prefix = "spark 1\nresource SparkDiagnostics.Catalog do\n  catalog do\n    queries do\n      "
+
+    labels =
+      prefix
+      |> Ash.SparkFile.Completion.items(resource: [CatalogExtension])
+      |> Enum.map(& &1.label)
+
+    assert "limit" in labels
+    refute "policy" in labels
+    refute "policies" in labels
   end
 
   test "native Ash errors point back to the affected Spark entry" do

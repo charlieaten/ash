@@ -1510,15 +1510,20 @@ defmodule Ash.SparkFile do
         {module, function} = Map.fetch!(sections, {scope, node.name})
 
         if module == Graphql do
-          apply(module, function, [node, config.bindings])
+          apply(module, function, [node, config.bindings, config.check_declarations?])
         else
           apply(module, function, [node])
         end
       end)
       |> Enum.unzip()
 
-    {options, body} = Declarations.emit(scope, declarations, config, options, extensions)
-    {options, body ++ custom_body, Enum.uniq(extensions)}
+    extensions = Enum.uniq(Enum.reject(extensions, &is_nil/1))
+    {schema_nodes, quoted_body} = Enum.split_with(custom_body, &match?(%Node{}, &1))
+
+    {options, body} =
+      Declarations.emit(scope, declarations ++ schema_nodes, config, options, extensions)
+
+    {options, body ++ quoted_body, extensions}
   end
 
   defp use(module, options, []) do
