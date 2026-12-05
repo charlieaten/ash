@@ -65,7 +65,7 @@ contexts:
       scope: constant.other.symbol.ash-spark
     - match: '(?<![.:\w])\bdo{{word_end}}(?![.=])'
       scope: keyword.control.ash-spark
-    - match: '(?:^|(?<=[{;])|(?<=\bdo)|(?<=\bdo:))[ \t]*(change|validate|prepare|run|policy|policy_group|bypass|authorize_if|authorize_unless|forbid_if|forbid_unless)[ \t]+{{bare_helper}}'
+    - match: '(?:^|(?<=[{;])|(?<=\bdo)|(?<=\bdo:))[ \t]*(change|validate|prepare|where|run|policy|policy_group|bypass|authorize_if|authorize_unless|forbid_if|forbid_unless)[ \t]+{{bare_helper}}'
       captures:
         1: entity.name.function.ash-spark
         2: support.function.ash-spark
@@ -77,6 +77,11 @@ contexts:
         4: support.type.ash-spark
         5: punctuation.separator.ash-spark
         6: support.function.ash-spark
+    - match: '(?<![.\w:])(where)(:)[ \t]*{{bare_helper}}'
+      captures:
+        1: variable.parameter.option.ash-spark
+        2: punctuation.separator.ash-spark
+        3: support.function.ash-spark
     - match: '(?<![.\w]){{identifier}}(?=[ \t]*:(?![:=]))'
       scope: variable.parameter.option.ash-spark
     - match: '(?<![.:\w])\b(?:if|cond|else){{word_end}}(?![.:])'

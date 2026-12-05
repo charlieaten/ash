@@ -997,6 +997,24 @@ defmodule Ash.SparkFile.DeclarationsTest do
     assert {:ok, %{status: "published"}} =
              apply(domain, :publish, [%{title: "Native"}, [actor: %{suspended?: false}]])
 
+    publish = Ash.Resource.Info.action(resource, :publish)
+
+    assert %Ash.Resource.Validation{where: [{Ash.Resource.Validation.Present, validation_opts}]} =
+             Enum.find(publish.changes, &match?(%Ash.Resource.Validation{}, &1))
+
+    assert validation_opts[:attributes] == [:title]
+
+    assert Enum.any?(publish.changes, fn
+             %Ash.Resource.Change{
+               change: {Ash.Resource.Change.SetAttribute, opts},
+               where: [{Ash.Resource.Validation.Present, condition_opts}]
+             } ->
+               opts[:attribute] == :status and condition_opts[:attributes] == [:title]
+
+             _ ->
+               false
+           end)
+
     query = Ash.Query.for_read(resource, :list)
 
     assert {:ok, %Ash.Page.Offset{results: []}} =

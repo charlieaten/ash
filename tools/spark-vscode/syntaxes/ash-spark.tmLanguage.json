@@ -136,6 +136,9 @@
           "include": "#block"
         },
         {
+          "include": "#bare-validation-option"
+        },
+        {
           "include": "#binding-call"
         },
         {
@@ -201,6 +204,9 @@
           "include": "#string-and-comment"
         },
         {
+          "include": "#bare-validation-option"
+        },
+        {
           "include": "#binding-call"
         },
         {
@@ -254,11 +260,32 @@
         }
       ]
     },
+    "bare-validation-option": {
+      "name": "meta.call.ash-spark",
+      "begin": "(?<![.\\w:])(where)(:)[ \\t]*((?:[A-Z][A-Za-z_0-9]*\\.)*(?!(?:expr|do|end|true|false|nil)\\b)[\\p{Ll}\\p{Lo}\\p{Lm}\\p{Nl}_][\\p{L}\\p{Nl}\\p{M}\\p{Nd}\\p{Pc}]*[?!]?)(?=[ \\t]+(?!(?:do|end)\\b|:[ \\t])[^ \\t(),;{}#\\]])",
+      "end": "(?=[ \\t]*(?:(?<![:.])\\b(?:do|end)\\b(?![?!:])|[;{}#)]|$))",
+      "beginCaptures": {
+        "1": {
+          "name": "variable.parameter.option.ash-spark"
+        },
+        "2": {
+          "name": "punctuation.separator.ash-spark"
+        },
+        "3": {
+          "name": "support.function.ash-spark"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#expression"
+        }
+      ]
+    },
     "declarations": {
       "patterns": [
         {
           "name": "meta.call.ash-spark",
-          "begin": "(?:^|(?<=[({;}])|(?<=\\bdo)|(?<=\\bdo:)|(?<=\\bend))[ \\t]*(?:(change|validate|prepare|policy|policy_group|bypass|authorize_if|authorize_unless|forbid_if|forbid_unless)|(run))[ \\t]+((?:[A-Z][A-Za-z_0-9]*\\.)*(?!(?:expr|do|end|true|false|nil)\\b)[\\p{Ll}\\p{Lo}\\p{Lm}\\p{Nl}_][\\p{L}\\p{Nl}\\p{M}\\p{Nd}\\p{Pc}]*[?!]?)(?=[ \\t]+(?!(?:do|end)\\b|:[ \\t])[^ \\t(),;{}#\\]])",
+          "begin": "(?:^|(?<=[({;}])|(?<=\\bdo)|(?<=\\bdo:)|(?<=\\bend))[ \\t]*(?:(change|validate|prepare|where|policy|policy_group|bypass|authorize_if|authorize_unless|forbid_if|forbid_unless)|(run))[ \\t]+((?:[A-Z][A-Za-z_0-9]*\\.)*(?!(?:expr|do|end|true|false|nil)\\b)[\\p{Ll}\\p{Lo}\\p{Lm}\\p{Nl}_][\\p{L}\\p{Nl}\\p{M}\\p{Nd}\\p{Pc}]*[?!]?)(?=[ \\t]+(?!(?:do|end)\\b|:[ \\t])[^ \\t(),;{}#\\]])",
           "end": "(?=[ \\t]*(?:(?<![:.])\\b(?:do|end)\\b(?![?!:])|[;{}#)]|$))",
           "beginCaptures": {
             "1": {

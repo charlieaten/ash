@@ -1981,6 +1981,7 @@ defmodule Ash.SparkFile.Parser do
     "run" => 0,
     "calculate" => 2,
     "calculation" => 0,
+    "where" => 0,
     "policy" => 0,
     "policy_group" => 0,
     "bypass" => 0,
