@@ -4,6 +4,12 @@ const comment = /#[^\r\n]*/;
 const blockKeyword = /(?<![\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}.:@])(do|end)(?![\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}.?!:])/;
 const blockTokens = new RegExp([literalStart.source, character.source, comment.source, blockKeyword.source].join("|"), "gu");
 const expressionTokens = new RegExp([literalStart.source, character.source, comment.source, "[\\s\\S]"].join("|"), "yu");
+const templateText = {
+  formatted: /\\[^\r\n]|#\{|[^"\\#\r\n]+|#|"|(?=\r|\n)/y,
+  quoted: /\\[\s\S]|#\{|[^"\\#]+|[\s\S]/y,
+  heredoc: /(^[ \t]*""")|\\[\s\S]|#\{|[^\\#\r\n]+|[\s\S]/my,
+};
+const heredocOpening = /[ \t]*\r?\n/y;
 const sigilClosers = {"(": ")", "[": "]", "{": "}", "<": ">"};
 
 function blockEnd(text, offset, unit, newline) {
@@ -23,11 +29,7 @@ function blockEnd(text, offset, unit, newline) {
   const scan = new RegExp(blockTokens);
   let token;
   while ((token = scan.exec(text))) {
-    if (token[0] === 'f"') {
-      scan.lastIndex = skipTemplate(text, scan.lastIndex);
-    } else {
-      scan.lastIndex = skipLiteral(text, token[0], scan.lastIndex);
-    }
+    scan.lastIndex = skipString(text, token[0], scan.lastIndex);
     if (token.index < openerOffset) continue;
     if (!found) {
       if (token.index !== openerOffset || token[1] !== "do") return;
@@ -53,33 +55,84 @@ function blockEnd(text, offset, unit, newline) {
   return {text: body + newline + indentation + "end", cursor: offset + body.length};
 }
 
-// The quotation marks and braces in interpolated expressions belong to the template.
-function skipTemplate(text, offset) {
-  const parts = /\\[^\r\n]|#\{|[^"\\#\r\n]+|#|"|(?=\r|\n)/y;
+function skipString(text, opener, offset) {
+  if (opener === 'f"') return skipTemplate(text, "formatted", offset).end;
+
+  const fallback = skipLiteral(text, opener, offset);
+  const template = templateOpening(text, opener, offset);
+  if (!template) return fallback;
+
+  if (!text.slice(template.offset, fallback).includes("#{")) return fallback;
+
+  const skipped = skipTemplate(text, template.kind, template.offset);
+  if (skipped.closed) return skipped.end;
+
+  if (startsInExpression(text, offset - opener.length)) return skipped.end;
+  return fallback;
+}
+
+function startsInExpression(text, offset) {
+  const start = lineStart(text, offset);
+  const prefix = text.slice(start, offset);
+  if (/\bexpr(?:[ \t]*(?:\(|do:?)|[ \t]+)[^"']*$/.test(prefix)) return true;
+
+  // The direct argument may start on the line after its expression opener.
+  if (!prefix.trim() && start > 0) {
+    const previousEnd = text[start - 2] === "\r" ? start - 2 : start - 1;
+    const previous = text.slice(lineStart(text, previousEnd), previousEnd);
+    return /\bexpr(?:[ \t]*\(|[ \t]+do:?)[ \t]*$/.test(previous);
+  }
+
+  return false;
+}
+
+function templateOpening(text, opener, offset) {
+  if (opener === 'f"') return {kind: "formatted", offset};
+  if (opener === '"') return {kind: "quoted", offset};
+  if (opener === '"""') {
+    const opening = new RegExp(heredocOpening);
+    opening.lastIndex = offset;
+    if (opening.test(text)) return {kind: "heredoc", offset: opening.lastIndex};
+  }
+}
+
+// Only outer DSL tokens participate in matching a do with its end.
+function skipTemplate(text, kind, offset) {
+  const scanners = Object.fromEntries(Object.entries(templateText).map(([kind, pattern]) =>
+    [kind, new RegExp(pattern)]
+  ));
   const expression = new RegExp(expressionTokens);
-  const stack = ["template"];
+  const stack = [kind];
 
   while (stack.length && offset < text.length) {
-    const withinString = stack.at(-1) === "template";
-    const scanner = withinString ? parts : expression;
+    const state = stack.at(-1);
+    const scanner = state === "brace" ? expression : scanners[state];
     scanner.lastIndex = offset;
     const match = scanner.exec(text);
-    if (!match || match[0] === "") return offset;
+    if (!match || match[0] === "") break;
     const [part] = match;
     offset = scanner.lastIndex;
 
-    if (withinString) {
-      if (part === '"') stack.pop();
-      if (part === "#{") stack.push("brace");
-    } else {
+    if (state === "brace") {
       if (part === "}") stack.pop();
-      if (part === "{") stack.push("brace");
-      if (part === 'f"') stack.push("template");
-      else offset = skipLiteral(text, part, offset);
+      else if (part === "{") stack.push("brace");
+      else {
+        const template = templateOpening(text, part, offset);
+        if (template) {
+          stack.push(template.kind);
+          offset = template.offset;
+        } else {
+          offset = skipLiteral(text, part, offset);
+        }
+      }
+    } else if (part === "#{") {
+      stack.push("brace");
+    } else if (state === "heredoc" ? match[1] : part === '"') {
+      stack.pop();
     }
   }
 
-  return offset;
+  return {end: offset, closed: stack.length === 0};
 }
 
 // Return the next offset after a literal. An unfinished multiline literal runs to EOF.

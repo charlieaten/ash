@@ -330,6 +330,22 @@ resource App.Next do end`;
   assert.equal(blockEnd(afterHeredoc, afterHeredoc.length, "    ", "\n")?.text, "\n    \nend");
   checks += 3;
 
+  const afterInterpolated = interpolatedHeredoc + "\nattributes do";
+  assert.equal(blockEnd(afterInterpolated, afterInterpolated.length, "    ", "\n")?.text,
+    "\n    \nend");
+  const nestedHeredocText = 'expr("""\n  #{string_trim("""\n    inner\n    """)} do';
+  assert.equal(blockEnd(nestedHeredocText + '\n  """)', nestedHeredocText.length, "    ", "\n"),
+    undefined);
+  const unfinishedNative = 'expr("Label #{if true, do: "literal do';
+  assert.equal(blockEnd(unfinishedNative, unfinishedNative.length, "    ", "\n"), undefined);
+  const multilineUnfinished = 'expr(\n  "Label #{if true, do: "literal do';
+  assert.equal(blockEnd(multilineUnfinished, multilineUnfinished.length, "    ", "\n"), undefined);
+  const quotedTriplet = 'expr("""\n  Title #{title} and """\n  literal do';
+  assert.equal(blockEnd(quotedTriplet + '\n  """)', quotedTriplet.length, "    ", "\n"), undefined);
+  const literalMarker = 'description "Literal #{unfinished"\nattributes do';
+  assert.equal(blockEnd(literalMarker, literalMarker.length, "    ", "\n")?.text, "\n    \nend");
+  checks += 6;
+
   const quoted = [
     'resource do',
     String.raw`  description "plain \x41 and \u{1F600}` + "\\",

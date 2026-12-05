@@ -106,6 +106,10 @@ contexts:
         1: support.function.ash-spark
         2: keyword.control.ash-spark
       push: ash-expression-block
+    - match: '(?<![.:\w])((?:[A-Z][A-Za-z_0-9]*\.)*expr)(?=[ \t]+(?:do:[ \t]*|-(?=[0-9])|(?!do{{word_end}})[^ \t(,;)}\]#+*/<>!=&|-]))'
+      captures:
+        1: support.function.ash-spark
+      push: ash-expression-inline
     - match: '(?:^|(?<=\bdo\s)|(?<=;))[ \t]*({{identifier}})(?=[ \t(])'
       captures:
         1: entity.name.function.ash-spark
@@ -209,6 +213,22 @@ contexts:
     - match: '\('
       scope: punctuation.separator.ash-spark
       push: ash-expression
+    - include: native-string-template
+    - include: tokens
+
+  ash-expression-inline:
+    - match: '$|(?=[;)}\]])|(?<![.:\w])(?=end{{word_end}}(?![.:]))'
+      pop: true
+    - match: '\('
+      scope: punctuation.separator.ash-spark
+      push: ash-expression
+    - match: '\{'
+      scope: punctuation.separator.ash-spark
+      push:
+        - match: '\}'
+          scope: punctuation.separator.ash-spark
+          pop: true
+        - include: interpolation-expression
     - include: native-string-template
     - include: tokens
 
