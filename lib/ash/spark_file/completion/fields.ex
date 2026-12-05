@@ -6,6 +6,7 @@ defmodule Ash.SparkFile.Completion.Fields do
   @moduledoc false
 
   alias Ash.SparkFile.{Declarations, Identifier, Parser, Parser.Node, ResourceSyntax}
+  alias Ash.SparkFile.Completion.Compiled
 
   @field_sections ["attributes", "relationships", "calculations", "aggregates"]
   @reserved ~w(actor arg context true false nil if cond not in and or do else end)
@@ -14,7 +15,7 @@ defmodule Ash.SparkFile.Completion.Fields do
 
   @sort_directions ~w(asc desc asc_nils_first asc_nils_last desc_nils_first desc_nils_last)
 
-  def items(root, path, segments, sources, registered_extensions, bindings) do
+  def items(root, path, segments, sources, registered_extensions, bindings, compiled_names) do
     case List.pop_at(segments, -1) do
       {{:argument, spelling}, _scope} ->
         argument_items(root, path, sources, spelling)
@@ -34,7 +35,8 @@ defmodule Ash.SparkFile.Completion.Fields do
           spelling,
           sources,
           registered_extensions,
-          bindings
+          bindings,
+          compiled_names
         )
 
       {{:join_target, name, spelling}, _scope} ->
@@ -71,7 +73,8 @@ defmodule Ash.SparkFile.Completion.Fields do
          spelling,
          sources,
          extensions,
-         bindings
+         bindings,
+         compiled_names
        ) do
     with {:ok, module} <- resource_name(root),
          {:ok, scope} <- expression_scope(path, scope ++ relationships) do
@@ -84,9 +87,14 @@ defmodule Ash.SparkFile.Completion.Fields do
             do: relationship_target(name, spelling)
 
       if relationships == [] and spelling == :bare do
+        spark_resources = for {name, %Node{name: "resource"}} <- modules, do: name
+
         resources =
-          for {name, %Node{name: "resource"}} <- Enum.sort(modules),
-              do: %{label: name, kind: 9, insertText: name}
+          spark_resources
+          |> Enum.concat(Map.get(compiled_names.(), :resource, []))
+          |> Enum.uniq()
+          |> Enum.sort()
+          |> Enum.map(&%{label: &1, kind: 9, insertText: &1})
 
         related ++ resources
       else
@@ -146,6 +154,7 @@ defmodule Ash.SparkFile.Completion.Fields do
           &read_actions_for(&1, modules, visited)
         )
     else
+      :error -> Compiled.read_actions(module)
       _ -> []
     end
   end
@@ -580,6 +589,7 @@ defmodule Ash.SparkFile.Completion.Fields do
 
       fields_in(children, module, schemas, mode, inherited)
     else
+      :error -> Compiled.fields(module, mode)
       _ -> %{}
     end
   end

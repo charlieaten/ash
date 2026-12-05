@@ -6,6 +6,7 @@ defmodule Ash.SparkFile.CompletionTest do
   use ExUnit.Case, async: true
 
   alias Ash.SparkFile.Completion
+  alias Ash.SparkFile.Completion.Compiled
 
   defmodule LocalExtension do
     @section %Spark.Dsl.Section{name: :ranking, schema: [threshold: [type: :integer]]}
@@ -802,6 +803,92 @@ defmodule Ash.SparkFile.CompletionTest do
              ":read",
              ":with_block_default",
              ":with_default"
+           ]
+  end
+
+  test "suggests compiled Ash resources and uses their fields, relationships, and actions" do
+    prefix = """
+    spark 1
+    resource Example.Post do
+        attributes do attribute :title, :string end
+        relationships do
+            belongs_to :author, Ash.Test.Flow.User
+        end
+    """
+
+    labels = fn suffix ->
+      Completion.items(prefix <> suffix, [], %{}, fn -> [] end, nil, fn ->
+        Compiled.project_names([:ash])
+      end)
+      |> Enum.map(& &1.label)
+    end
+
+    expression = "    actions do\n      read list do\n        filter expr("
+    assert "first_name" in labels.(expression <> "author.")
+    assert "org" in labels.(expression <> "author.")
+    assert labels.(expression <> "author.org.") == ["id", "name", "users"]
+
+    assert "first_name" in labels.(
+             "    actions do\n      read list do\n        filter [author: ["
+           )
+
+    assert "first_name" in labels.(
+             "    actions do\n      read list do\n        prepare build(sort: [:author."
+           )
+
+    aggregate = "    aggregates do\n      count :authors, "
+    assert ":first_name" in labels.(aggregate <> "Ash.Test.Flow.User, field: ")
+    assert ":org_id" in labels.(aggregate <> ":author, field: ")
+    assert labels.(aggregate <> ":author, read_action: ") == [":read"]
+    assert labels.(aggregate <> "Ash.Test.Flow.Org, read_action: ") == [":read"]
+
+    assert "Ash.Test.Flow.User" in labels.("    relationships do\n      belongs_to :editor, ")
+    assert "Ash.Test.Flow.User" in labels.(aggregate)
+
+    assert "Ash.Test.Flow.Domain" in Enum.map(
+             Completion.items(
+               "spark 1\nresource Example.New do\n  domain ",
+               [],
+               %{},
+               fn -> [] end,
+               nil,
+               fn ->
+                 Compiled.project_names([:ash])
+               end
+             ),
+             & &1.label
+           )
+  end
+
+  test "live Spark source takes precedence over a compiled module of the same name" do
+    sources = fn ->
+      [
+        """
+        spark 1
+        resource Ash.Test.Flow.User do
+            attributes do attribute :current_name, :string end
+            actions do read :current_read end
+        end
+        """
+      ]
+    end
+
+    prefix = """
+    spark 1
+    resource Example.Post do
+        relationships do belongs_to :author, Ash.Test.Flow.User end
+    """
+
+    labels = fn suffix ->
+      Completion.items(prefix <> suffix, [], %{}, sources) |> Enum.map(& &1.label)
+    end
+
+    assert labels.("    actions do\n      read :list do\n        filter expr(author.") == [
+             "current_name"
+           ]
+
+    assert labels.("    aggregates do\n      count :total, :author, read_action: ") == [
+             ":current_read"
            ]
   end
 

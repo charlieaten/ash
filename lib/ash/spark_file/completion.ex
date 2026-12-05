@@ -20,7 +20,14 @@ defmodule Ash.SparkFile.Completion do
 
   @type_kind 22
 
-  def items(prefix, extensions \\ [], bindings \\ %{}, sources \\ fn -> [] end, document \\ nil) do
+  def items(
+        prefix,
+        extensions \\ [],
+        bindings \\ %{},
+        sources \\ fn -> [] end,
+        document \\ nil,
+        compiled_names \\ fn -> %{} end
+      ) do
     case Parser.completion_context(prefix) do
       {:binding, spelling} ->
         binding_items(bindings, spelling)
@@ -29,7 +36,7 @@ defmodule Ash.SparkFile.Completion do
         Enum.map(Map.keys(@scopes) ++ ~w(spark fragment), &item(&1, 9, &1 <> " "))
 
       {{:expression, segments}, [root | path]} ->
-        Fields.items(root, path, segments, sources, extensions, bindings)
+        Fields.items(root, path, segments, sources, extensions, bindings, compiled_names)
 
       {{:declared_aggregate_target, relationships, spelling}, [root | _path]} ->
         Fields.items(
@@ -38,7 +45,8 @@ defmodule Ash.SparkFile.Completion do
           [{:aggregate_target, relationships, spelling}],
           sources,
           extensions,
-          bindings
+          bindings,
+          compiled_names
         )
 
       {{:filter_keys, selectors}, [root | path]} ->
@@ -56,7 +64,7 @@ defmodule Ash.SparkFile.Completion do
         container
         |> path_items(path, mode)
         |> Enum.concat(root_options(scope, path, mode))
-        |> expand_project_names(prefix, root, sources)
+        |> expand_project_names(prefix, root, sources, compiled_names)
         |> Enum.uniq_by(& &1.label)
         |> Enum.sort_by(& &1.label)
 
@@ -89,15 +97,29 @@ defmodule Ash.SparkFile.Completion do
     Enum.filter(nodes, &(&1.name == root.name and &1.arguments == root.arguments))
   end
 
-  defp expand_project_names(items, prefix, root, sources) do
+  defp expand_project_names(items, prefix, root, sources, compiled_names) do
     {references, items} = Enum.split_with(items, &match?({:modules, _}, &1))
     groups = Enum.map(references, &elem(&1, 1))
     groups = if Enum.any?(items, &(&1.kind == @type_kind)), do: [:type | groups], else: groups
 
     names =
-      if groups == [],
-        do: %{},
-        else: Parser.project_names([prefix | sources.()], Enum.uniq(groups))
+      case groups do
+        [] ->
+          %{}
+
+        groups ->
+          spark = Parser.project_names([prefix | sources.()], Enum.uniq(groups))
+
+          if Enum.any?(groups, &(&1 in [:resource, :domain])) do
+            compiled = Map.take(compiled_names.(), groups)
+
+            Map.merge(spark, compiled, fn _group, source, external ->
+              Enum.uniq(source ++ external)
+            end)
+          else
+            spark
+          end
+      end
 
     items ++
       Enum.flat_map(names, fn

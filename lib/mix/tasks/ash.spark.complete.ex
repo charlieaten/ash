@@ -5,6 +5,8 @@
 defmodule Mix.Tasks.Ash.Spark.Complete do
   use Mix.Task
 
+  alias Ash.SparkFile.Completion.Compiled
+
   @shortdoc "Writes Spark DSL completion suggestions as JSON"
 
   @impl Mix.Task
@@ -36,9 +38,20 @@ defmodule Mix.Tasks.Ash.Spark.Complete do
         config[:extensions],
         config[:bindings],
         project_sources,
-        document
+        document,
+        &compiled_names/0
       )
 
     File.write!(Keyword.fetch!(opts, :output), Jason.encode!(suggestions))
+  end
+
+  defp compiled_names do
+    apps =
+      case Mix.Project.apps_paths() do
+        nil -> List.wrap(Mix.Project.config()[:app])
+        paths -> Map.keys(paths)
+      end
+
+    Compiled.project_names(apps)
   end
 end

@@ -75,9 +75,12 @@ available in the current block, including type names where a type is expected.
 Type suggestions include enums, new types, typed structs, and embedded resources
 from the project's Spark sources and open Spark buffers. The same types are
 available inside array declarations such as `(array, Example.Status)`.
-Relationship targets and domain registrations suggest project resources.
-Domain options suggest domains declared in Spark, including those inferred
-from resource membership. Expressions suggest declared attributes,
+Relationship targets and domain registrations suggest resources from Spark
+sources and from compiled Ash domains configured for the Mix project. Domain
+options include those configured domains and the domains declared or inferred
+from Spark resources. Relationships to compiled resources use Ash metadata
+for field and action suggestions. A resource's Spark source takes precedence
+when available. Expressions suggest declared attributes,
 calculations, aggregates, and relationships. After a relationship name
 and a dot, suggestions follow the relationship to its destination resource.
 Inline aggregates such as `count(MyApp.Comment, ...)` suggest relationship
