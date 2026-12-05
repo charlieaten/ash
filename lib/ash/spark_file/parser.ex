@@ -505,7 +505,13 @@ defmodule Ash.SparkFile.Parser do
 
   defp expression_completion({:call, "arg", [_]} = call), do: field_cursor(call)
 
-  defp expression_completion({:call, "calc", [expression | _]}), do: field_cursor(expression)
+  defp expression_completion({:call, "calc", [expression | options]}) do
+    field_cursor(expression) ||
+      Enum.find_value(options, fn
+        {:option, "type", target} -> cast_type_cursor(target)
+        _ -> nil
+      end)
+  end
 
   defp expression_completion({:call, name, arguments})
        when name in ["expr", "where", "or_where"],
@@ -534,6 +540,12 @@ defmodule Ash.SparkFile.Parser do
       _ -> nil
     end
   end
+
+  defp field_cursor({:operator, :|>, value, {:call, "type", [target | options]}}),
+    do: field_cursor(value) || cast_type_cursor(target) || field_cursor(options)
+
+  defp field_cursor({:call, "type", [value, target | options]}),
+    do: field_cursor(value) || cast_type_cursor(target) || field_cursor(options)
 
   defp field_cursor({:call, "arg", [{:reference, [@completion_marker]}]}),
     do: [{:argument, :symbol}]
@@ -676,6 +688,13 @@ defmodule Ash.SparkFile.Parser do
       {@completion_marker, path} -> [{:aggregate_target, path, spelling}]
       _ -> nil
     end
+  end
+
+  defp cast_type_cursor({:tuple, [{:symbol, "array"}, element]}),
+    do: cast_type_cursor(element)
+
+  defp cast_type_cursor(value) do
+    if aggregate_placeholder?(value), do: [:cast_type]
   end
 
   defp aggregate_placeholder?(value),

@@ -252,6 +252,7 @@ resource App.Next do end`;
   expect("belongs_to :note, __MODULE__.\n    Note", "Note", "support.type", "meta.module.path");
   expect("filter Ash.Expr.expr(points > 10)", "Ash.Expr.expr", "support.function", "meta.call");
   expect("filter expr points > 5", "points", "variable.other.property", "meta.expression");
+  expect("calculate :display, auto, expr(type(points, :string))", "auto", "storage.type");
   expect("filter Ash.Expr.expr do: points > 5", "points", "variable.other.property", "meta.expression");
   expect("calculate(:label, :integer, expr points + 1)", "points", "variable.other.property", "meta.expression");
   expect("filter Ash.Expr.expr(points > 10)", "points", "variable.other.property", "meta.expression");

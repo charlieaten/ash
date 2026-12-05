@@ -72,9 +72,10 @@ and Cursor extension supplies Spark syntax highlighting, completion, and the
 ## Autocomplete
 
 Use **Trigger Suggest** in a Spark file to see the declarations or options
-available in the current block, including type names where a type is expected.
-Type suggestions include enums, new types, typed structs, and embedded resources
-from the project's Spark sources and open Spark buffers. The same types are
+available in the current block, including types in casts such as
+`type(points, :integer)` and `:auto` for inferred calculation types.
+Type suggestions include aliases registered with Ash and enums, new types,
+typed structs, and embedded resources from Spark sources and open buffers. The same types are
 available inside array declarations such as `(array, Example.Status)`.
 Relationship targets and domain registrations suggest resources from Spark
 sources and from compiled Ash domains configured for the Mix project. Domain

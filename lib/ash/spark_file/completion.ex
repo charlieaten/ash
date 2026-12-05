@@ -45,7 +45,15 @@ defmodule Ash.SparkFile.Completion do
         Enum.map(Map.keys(@scopes) ++ ~w(spark fragment), &item(&1, 9, &1 <> " "))
 
       {{:expression, segments}, [root | path]} ->
-        Fields.items(root, path, segments, sources, extensions, bindings, compiled_names)
+        if List.last(segments) == :cast_type do
+          :symbol
+          |> type_items()
+          |> expand_project_names(prefix, root, sources, compiled_names)
+          |> Enum.uniq_by(& &1.label)
+          |> Enum.sort_by(& &1.label)
+        else
+          Fields.items(root, path, segments, sources, extensions, bindings, compiled_names)
+        end
 
       {{:declared_aggregate_target, relationships, spelling}, [root | _path]} ->
         Fields.items(
@@ -376,6 +384,9 @@ defmodule Ash.SparkFile.Completion do
       {:optional, arg} ->
         argument_items(container, arg) ++ container_items(container, :options, nil)
 
+      :type when node.name == "calculate" ->
+        [item("auto", @type_kind, "auto") | type_items()]
+
       name when is_atom(name) and not is_nil(name) ->
         argument_items(container, name)
 
@@ -420,15 +431,31 @@ defmodule Ash.SparkFile.Completion do
     end
   end
 
-  defp type_items do
-    array = item("array", @type_kind, "(array, ${1:string})") |> Map.put(:insertTextFormat, 2)
+  defp type_items(spelling \\ :bare) do
+    {prefix, array} =
+      case spelling do
+        :bare -> {"", "(array, ${1:string})"}
+        :symbol -> {":", "{:array, ${1::string}}"}
+      end
 
     [
-      array
-      | Enum.map(Ash.Type.Registry.builtin_short_names(), fn {name, _module} ->
-          item(Atom.to_string(name), @type_kind, Atom.to_string(name))
+      item(prefix <> "array", @type_kind, array) |> Map.put(:insertTextFormat, 2)
+      | Enum.map(Ash.Type.Registry.short_names(), fn {name, _module} ->
+          text = type_alias_text(Atom.to_string(name), spelling)
+          item(text, @type_kind, text)
         end)
     ]
+  end
+
+  defp type_alias_text(name, :bare) do
+    if Ash.SparkFile.Identifier.field?(name) and
+         name not in ["true", "false", "nil", "do", "end"],
+       do: name,
+       else: type_alias_text(name, :symbol)
+  end
+
+  defp type_alias_text(name, :symbol) do
+    ":" <> if(Ash.SparkFile.Identifier.name?(name), do: name, else: Jason.encode!(name))
   end
 
   defp root_options(:resource, [], :body),

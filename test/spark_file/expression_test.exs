@@ -97,6 +97,8 @@ defmodule Ash.SparkFile.ExpressionTest do
                   f"Score \#{points} (\#{band})"
               end)
               calculate(:bare_points, :integer, Ash.Expr.expr points + 1)
+              calculate :cast_points, :auto, expr(points |> type(:string))
+              calculate :cast_array, {:array, :integer}, expr(type(["1", "2"], {:array, :integer}))
               calculate :bare_if, :integer, expr if points >= 10, do: 1, else: 2
               calculate :qualified_points, :integer, Ash.Expr.expr do
                   ^Ash.Expr.ref(:points) + 1
@@ -244,6 +246,17 @@ defmodule Ash.SparkFile.ExpressionTest do
 
     scores = Ash.read!(SparkExamples.Expression.Score, action: :by_parent)
     assert Enum.map(scores, & &1.id) == [12, 13]
+  end
+
+  test "native cast expressions and inferred calculation types run through Ash" do
+    load_score!()
+    score = save!(%{id: 30, points: 12})
+
+    assert %{type: Ash.Type.String} =
+             Ash.Resource.Info.calculation(SparkExamples.Expression.Score, :cast_points)
+
+    assert %{cast_points: "12", cast_array: [1, 2]} =
+             Ash.load!(score, [:cast_points, :cast_array])
   end
 
   test "bare expression bodies in Ash filters leave following declarations intact" do

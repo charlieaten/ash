@@ -1316,6 +1316,54 @@ defmodule Ash.SparkFile.CompletionTest do
     end
   end
 
+  test "suggests Ash types in cast expressions and auto for inferred calculations" do
+    root = """
+    spark 1
+    resource Example.Post do
+        attributes do attribute :points, :integer end
+    """
+
+    sources = fn -> ["spark 1\nenum Example.Status values: [draft]"] end
+    calculations = root <> "    calculations do\n        "
+    fields = calculations <> "calculate :result, :term, expr("
+
+    for suffix <- [
+          "type(points, ",
+          "type(points, :",
+          "type(points, {:array, :",
+          "points |> type(",
+          "points |> type({:array, {:array, ",
+          "if(points > 0, type(points, "
+        ] do
+      items = Completion.items(fields <> suffix, [], %{}, sources)
+      assert %{kind: 22, insertText: ":integer"} = Enum.find(items, &(&1.label == ":integer"))
+
+      assert %{insertTextFormat: 2, insertText: "{:array, ${1::string}}"} =
+               Enum.find(items, &(&1.label == ":array"))
+
+      assert Enum.any?(
+               items,
+               &(&1.label == "Example.Status" and &1.insertText == "Example.Status")
+             )
+
+      refute Enum.any?(items, &(&1.label in ["points", "integer", ":auto"]))
+    end
+
+    sort =
+      root <>
+        "    actions do\n        read :list do\n" <>
+        "            prepare build(sort: [Ash.Expr.calc(points, type: :"
+
+    assert ":integer" in labels(sort)
+    refute "points" in labels(sort)
+
+    assert "points" in labels(fields <> "type(")
+    assert ":integer" not in labels(fields <> "type(")
+    assert "auto" in labels(calculations <> "calculate :result, ")
+    refute "auto" in labels(calculations <> "calculate :result, (array, ")
+    refute "auto" in labels(root <> "    attributes do\n        attribute :title, ")
+  end
+
   test "suggests types inside array descriptors only when they are used as types" do
     prefix = "spark 1\nresource Example.Post do\n  attributes do\n    "
 
