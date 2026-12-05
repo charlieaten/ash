@@ -1412,6 +1412,8 @@ defmodule Ash.SparkFile.CompletionTest do
   test "completes query-builder options, filters, and sorts using the queried resource" do
     prefix = """
     spark 1
+    alias Example.Comment, as: Message
+    alias Ash.{Expr, Query}
     resource Example.Post do
       attributes do attribute :title, :string end
       calculations do
@@ -1512,6 +1514,11 @@ defmodule Ash.SparkFile.CompletionTest do
       refute "title" in labels.(branch <> "calculations: %{other: calc(")
       assert "body" in labels.(branch <> "calculations: %{other: calc(")
     end
+
+    assert "body" in labels.("Message |> Query.filter(")
+    assert "filter" in labels.("Message |> Query.build(")
+    assert labels.("Message |> Query.filter(author.") == ["name"]
+    assert "body" in labels.("Query.build(Message, filter: Expr.expr(")
 
     assert ":asc" in labels.(query <> " |> Ash.Query.sort(body: ")
 

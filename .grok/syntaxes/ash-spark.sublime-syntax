@@ -29,6 +29,9 @@ contexts:
     - match: '(?<![\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}])\?(?:\\[^\r\n]|[^\r\n])'
       scope: constant.character.ash-spark
     - include: comments
+    - match: '(?:^|(?<=[{;}])|(?<=\bdo))[ \t]*(alias)(?=[ \t]*[ (A-Z_])'
+      captures:
+        1: keyword.declaration.ash-spark
     - match: '%"[^\r\n]*'
       scope: invalid.illegal.struct.ash-spark
     - match: '(:)?("(?:\\.|[^"\\])*"|''(?:\\.|[^''\\])*'')(?=[ \t]*:)'

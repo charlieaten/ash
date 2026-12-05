@@ -1390,6 +1390,118 @@ defmodule Ash.SparkFile.DeclarationsTest do
     assert {:error, %Ash.Error.Invalid{}} = Ash.create(resource, %{title: "A longer title"})
   end
 
+  test "module aliases follow source order through declarations, defaults, and expressions" do
+    source = """
+    spark 1
+    alias SparkExamples.Aliases, as: Demo
+    alias Ash.{UUID, Query}
+
+    resource Demo.Record do
+      domain Demo
+      alias Demo.{Related, Identifier}
+      alias Ash.Expr, as: E
+      @id_type Identifier
+      alias Demo.Related, as: Identifier
+      storage ets
+      ets private?: true
+
+      attributes do
+        uuid_primary_key :id
+        attribute :slug, @id_type, default: "draft"
+        attribute :generated, :uuid, default: &UUID.generate/0
+        attribute :description, :string, default: "Identifier"
+      end
+
+      actions do
+        defaults [:read, create: []]
+      end
+
+      relationships do
+        has_many :related, Related
+      end
+
+      calculations do
+        calculate :has_related, :boolean, E.expr(exists(Related, true))
+        calculate :slug_size, :integer, expr(string_length(slug))
+        calculate :related_names, {:array, :string},
+          {Ash.SparkFile.DeclarationsTest.LoadedTitles, relationship: :related},
+          load: [related: Related |> Query.filter(title == "Shown") |> Query.ensure_selected([:title])]
+      end
+
+      alias Ash, as: Demo
+    end
+
+    resource Demo.Related do
+      domain Demo
+      storage ets
+      ets private?: true
+
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string, public?: true
+      end
+
+      actions do
+        defaults [:read, create: [:title, :record_id]]
+      end
+
+      relationships do
+        belongs_to :record, Demo.Record
+      end
+    end
+
+    new_type Demo.Identifier do
+      subtype_of :string
+      constraints [min_length: 3]
+    end
+    """
+
+    modules =
+      [{"aliases.spark", source}]
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string("generated_aliases.ex")
+
+    on_exit(fn ->
+      Ash.DataLayer.Ets.stop(SparkExamples.Aliases.Record)
+      Ash.DataLayer.Ets.stop(SparkExamples.Aliases.Related)
+
+      Enum.each(modules, fn {module, _} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    resource = SparkExamples.Aliases.Record
+    target = SparkExamples.Aliases.Related
+
+    assert Ash.Resource.Info.attribute(resource, :slug).type == SparkExamples.Aliases.Identifier
+    assert Ash.Resource.Info.relationship(resource, :related).destination == target
+
+    record = Ash.create!(resource)
+    assert record.slug == "draft"
+    assert record.description == "Identifier"
+    assert is_binary(record.generated)
+
+    Ash.create!(target, %{title: "Shown", record_id: record.id})
+    Ash.create!(target, %{title: "Hidden", record_id: record.id})
+
+    assert %{has_related: true, slug_size: 5, related_names: ["Shown"]} =
+             Ash.get!(resource, record.id, load: [:has_related, :slug_size, :related_names])
+  end
+
+  test "alias declarations diagnose an invalid alias name at the Spark source" do
+    source = """
+    spark 1
+    resource Example.Aliases do
+      alias Ash.UUID, as: :short
+      storage embedded
+    end
+    """
+
+    assert [%{line: 3, column: 2, message: "expected alias Module or alias Module, as: Name"}] =
+             Ash.SparkFile.Diagnostics.check([{"bad_alias.spark", source}])
+  end
+
   test "module attributes diagnose missing values and reject function calls" do
     source = """
     spark 1

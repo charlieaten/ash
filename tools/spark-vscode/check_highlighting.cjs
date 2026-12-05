@@ -343,6 +343,11 @@ resource App.Next do end`;
   expect('attribute :title, :string, constraints: @constraints', '@constraints', 'variable.other.constant');
   expect('expr(^@max_length - string_length(title))', '@max_length', 'variable.other.constant');
 
+  expect("alias MyApp.Blog.Comment, as: Entry", "alias", "keyword.declaration");
+  expect("resource Example.Post do\n  alias MyApp.Blog.{Comment, Author}\nend",
+    "alias", "keyword.declaration", "meta.block");
+  expect("alias MyApp.Blog.Comment, as: Entry", "as", "variable.parameter.option");
+
   const insideCharlist = "description 'line\n    do";
   assert.equal(blockEnd(insideCharlist, insideCharlist.length, "    ", "\n"), undefined);
   checks++;

@@ -1090,6 +1090,9 @@ defmodule Ash.SparkFile.Declarations do
     end
   end
 
+  defp value!({:aliased_query_stage, _, _, file, position}, _node, _bindings),
+    do: Parser.error!(file, position, "expected a supported Ash.Query call after '|>'")
+
   defp value!({:call, name, args}, node, bindings) do
     {positional, options} =
       Enum.split_while(args, fn value -> !match?({:option, _, _}, value) end)

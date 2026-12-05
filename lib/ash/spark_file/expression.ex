@@ -87,8 +87,12 @@ defmodule Ash.SparkFile.Expression do
   defp call_name(name), do: String.normalize(name, :nfc)
 
   def parse_call!(name, tokens, file, line) do
-    name = call_name(name)
     {arguments, rest} = arguments(tokens, ")", file, line)
+    {normalize_call(name, arguments), rest}
+  end
+
+  def normalize_call(name, arguments) do
+    name = call_name(name)
 
     arguments =
       case {name, arguments} do
@@ -99,7 +103,7 @@ defmodule Ash.SparkFile.Expression do
         _ -> arguments
       end
 
-    {{:call, name, arguments}, rest}
+    {:call, name, arguments}
   end
 
   defp expr_arguments(options, original) do

@@ -96,6 +96,11 @@ defmodule Ash.SparkFile do
   example `attribute :café, :string` and `filter expr(café == "open")`.
   Unquoted names use Unicode NFC normalization, following Elixir.
 
+  Use `alias MyApp.Blog.Comment`, `alias MyApp.Blog.Comment, as: PostComment`,
+  or `alias MyApp.Blog.{Comment, Post}` to shorten module references. An alias
+  at file level applies to subsequent declarations in that file. An alias
+  directly inside a module declaration applies to the rest of that declaration.
+
   Define a static module attribute directly inside a declaration, such as
   `@limit 10` or `@title_constraints [max_length: @limit]`. Later declarations
   in the same module can use those values, such as

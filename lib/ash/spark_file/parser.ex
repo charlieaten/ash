@@ -32,7 +32,7 @@ defmodule Ash.SparkFile.Parser do
     ]
   end
 
-  alias Ash.SparkFile.{Constants, Expression, Identifier, Literal}
+  alias Ash.SparkFile.{Aliases, Constants, Expression, Identifier, Literal}
   require Literal
 
   @root_declarations ~w(resource domain typed_struct signals reactor enum new_type fragment)
@@ -1191,6 +1191,11 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp resolve_declarations(nodes, tokens, mode) do
+    nodes =
+      if Enum.any?(tokens, &match?({"alias", _}, &1)),
+        do: Aliases.resolve(nodes, mode),
+        else: nodes
+
     nodes = resolve_local_modules(nodes)
 
     if Enum.any?(tokens, &match?({"@", _}, &1)), do: Constants.resolve(nodes, mode), else: nodes
@@ -1280,8 +1285,10 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
-  defp module_name?(name),
+  def module_name?(name) when is_binary(name),
     do: Regex.match?(~r/\A[A-Z][A-Za-z_0-9]*(?:\.[A-Z][A-Za-z_0-9]*)*\z/, name)
+
+  def module_name?(_), do: false
 
   defp resource_options(children, options) do
     Enum.reduce(children, options, fn
@@ -1560,6 +1567,25 @@ defmodule Ash.SparkFile.Parser do
   defp declarations(tokens, file, block, nodes) do
     {node, rest} = declaration(tokens, file)
     declarations(rest, file, block, [node | nodes])
+  end
+
+  defp declaration([{"alias", {line, column}}, {prefix, position}, {"{", opening} | rest], file)
+       when is_binary(prefix) do
+    if not String.ends_with?(prefix, "."),
+      do: error!(file, {prefix, position}, "expected a module prefix before the alias group")
+
+    {members, rest} = values(rest, "}", file, opening)
+    prefix = String.trim_trailing(prefix, ".")
+    prefix = if suffix = local_module_suffix(prefix), do: {:local_module, suffix}, else: prefix
+
+    {%Node{
+       name: "alias",
+       arguments: [{:alias_group, prefix, members}],
+       file: file,
+       line: line,
+       column: column,
+       end_column: column + 5
+     }, rest}
   end
 
   defp declaration([{"@", {line, column} = position} | rest], file) do
@@ -1907,10 +1933,15 @@ defmodule Ash.SparkFile.Parser do
     case skip_lines(tokens) do
       [{"|>", _} = pipe | rest] ->
         with [{name, position}, {"(", _} | call_tokens] <- skip_lines(rest),
-             true <- Expression.query_stage?(name),
+             true <- Expression.query_stage?(name) || aliased_query_stage?(name),
              {{:call, ^name, arguments}, tail} <-
                Expression.parse_call!(name, call_tokens, file, position) do
-          query_pipeline({:call, name, [left | arguments]}, tail, file)
+          query =
+            if Expression.query_stage?(name),
+              do: {:call, name, [left | arguments]},
+              else: {:aliased_query_stage, name, [left | arguments], file, pipe}
+
+          query_pipeline(query, tail, file)
         else
           _ ->
             error!(
@@ -1961,6 +1992,11 @@ defmodule Ash.SparkFile.Parser do
       _ -> error!(file, position, "expected an integer in the range literal")
     end
   end
+
+  defp aliased_query_stage?(<<first, _::binary>> = name) when first in ?A..?Z,
+    do: String.contains?(name, ".")
+
+  defp aliased_query_stage?(_), do: false
 
   defp continued_value(tokens, file, position) do
     case skip_lines(tokens) do

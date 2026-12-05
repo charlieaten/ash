@@ -1,0 +1,160 @@
+# SPDX-FileCopyrightText: 2019 ash contributors <https://github.com/ash-project/ash/graphs/contributors>
+#
+# SPDX-License-Identifier: MIT
+defmodule Ash.SparkFile.Aliases do
+  @moduledoc false
+
+  alias Ash.SparkFile.{Expression, Parser, Parser.Node}
+
+  import Parser, only: [module_name?: 1]
+
+  def resolve([%Node{name: "spark"} = version | nodes], mode),
+    do: [version | resolve_file(nodes, mode)]
+
+  def resolve(nodes, :editor), do: resolve_file(nodes, :editor)
+  def resolve(nodes, :strict), do: nodes
+
+  defp resolve_file(nodes, mode) do
+    {nodes, _aliases} = Enum.map_reduce(nodes, %{}, &file_entry(&1, &2, mode))
+    Enum.reject(nodes, &is_nil/1)
+  end
+
+  defp file_entry(%Node{name: "alias"} = node, aliases, mode),
+    do: {nil, define(node, aliases, nil, mode)}
+
+  defp file_entry(%Node{} = node, aliases, mode) do
+    arguments = expand(node.arguments, aliases, mode)
+    node = %{node | arguments: arguments}
+
+    case node do
+      %Node{children: children} when is_list(children) ->
+        owner = List.first(arguments)
+
+        {children, _aliases} =
+          Enum.map_reduce(children, aliases, fn
+            %Node{name: "alias"} = child, aliases ->
+              {nil, define(child, aliases, owner, mode)}
+
+            child, aliases ->
+              {expand(child, aliases, mode), aliases}
+          end)
+
+        {%{node | children: Enum.reject(children, &is_nil/1)}, aliases}
+
+      _ ->
+        {node, aliases}
+    end
+  end
+
+  defp define(%Node{arguments: arguments, children: nil} = node, aliases, owner, mode) do
+    bindings =
+      case arguments do
+        [{:alias_group, prefix, [_ | _] = members}] ->
+          prefix = alias_target(prefix, aliases, owner)
+
+          if module_name?(prefix) and Enum.all?(members, &module_name?/1) do
+            Enum.map(members, fn member -> {last_segment(member), prefix <> "." <> member} end)
+          end
+
+        [target] ->
+          target = alias_target(target, aliases, owner)
+          if module_name?(target), do: [{last_segment(target), target}]
+
+        [target, {:option, key, name}] when key in ["as", {:string, "as"}, {:symbol, "as"}] ->
+          target = alias_target(target, aliases, owner)
+
+          if module_name?(target) and module_name?(name) and not String.contains?(name, ".") do
+            [{name, target}]
+          end
+
+        _ ->
+          nil
+      end
+
+    if bindings do
+      Map.merge(aliases, Map.new(bindings))
+    else
+      invalid_alias(node, aliases, mode)
+    end
+  end
+
+  defp define(node, aliases, _owner, mode), do: invalid_alias(node, aliases, mode)
+
+  defp invalid_alias(node, _aliases, :strict),
+    do: error!(node, "expected alias Module or alias Module, as: Name")
+
+  defp invalid_alias(_node, aliases, :editor), do: aliases
+
+  defp alias_target("__MODULE__", _aliases, owner), do: owner
+
+  defp alias_target({:local_module, suffix}, _aliases, owner) when is_binary(owner),
+    do: owner <> "." <> suffix
+
+  defp alias_target(target, aliases, _owner), do: expand(target, aliases, :strict)
+
+  defp expand(%Node{name: "alias"} = node, _aliases, :strict),
+    do: error!(node, "aliases belong at file level or directly inside a declaration")
+
+  defp expand(%Node{} = node, aliases, mode) do
+    %{
+      node
+      | arguments: expand(node.arguments, aliases, mode),
+        children: expand(node.children, aliases, mode)
+    }
+  end
+
+  defp expand({kind, _} = value, _aliases, _mode) when kind in [:literal, :string, :symbol],
+    do: value
+
+  defp expand({:option, name, value}, aliases, mode),
+    do: {:option, name, expand(value, aliases, mode)}
+
+  defp expand({:reference, parts}, aliases, _mode) do
+    path = parts |> Enum.join(".") |> replace_prefix(aliases)
+    {:reference, String.split(path, ".")}
+  end
+
+  defp expand({:call, name, arguments}, aliases, mode) do
+    Expression.normalize_call(replace_prefix(name, aliases), expand(arguments, aliases, mode))
+  end
+
+  defp expand({:operator, :|>, source, {:call, name, arguments}}, aliases, mode) do
+    source = expand(source, aliases, mode)
+    {:call, name, arguments} = expand({:call, name, arguments}, aliases, mode)
+
+    if Expression.query_stage?(name),
+      do: {:call, name, [source | arguments]},
+      else: {:operator, :|>, source, {:call, name, arguments}}
+  end
+
+  defp expand({:aliased_query_stage, name, arguments, _file, _position} = stage, aliases, mode) do
+    qualified = replace_prefix(name, aliases)
+
+    if Expression.query_stage?(qualified),
+      do: {:call, qualified, expand(arguments, aliases, mode)},
+      else: stage
+  end
+
+  defp expand(values, aliases, mode) when is_list(values),
+    do: Enum.map(values, &expand(&1, aliases, mode))
+
+  defp expand(tuple, aliases, mode) when is_tuple(tuple),
+    do: tuple |> Tuple.to_list() |> expand(aliases, mode) |> List.to_tuple()
+
+  defp expand(name, aliases, _mode) when is_binary(name), do: replace_prefix(name, aliases)
+  defp expand(value, _aliases, _mode), do: value
+
+  defp replace_prefix("Elixir." <> _ = name, _aliases), do: name
+
+  defp replace_prefix(name, aliases) do
+    case String.split(name, ".", parts: 2) do
+      [first, rest] -> Map.get(aliases, first, first) <> "." <> rest
+      [first] -> Map.get(aliases, first, first)
+    end
+  end
+
+  defp error!(node, message),
+    do: Parser.error!(node.file, {"alias", {node.line, node.column}}, message)
+
+  defp last_segment(name), do: name |> String.split(".") |> List.last()
+end
