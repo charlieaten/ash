@@ -127,6 +127,13 @@ bind `normalize_title` to `&MyApp.Posts.normalize_title/1` in
 change update_change(:title, implementation(normalize_title))
 ```
 
+Ash's built-in `matches` check accepts a named callback with two arguments,
+the actor and the request context.
+
+```spark
+authorize_if matches("actor is an editor", implementation(actor_is_editor))
+```
+
 ## Register application behavior
 
 Register the names that resource authors can call in the host application's

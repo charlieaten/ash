@@ -125,6 +125,11 @@ defmodule Ash.SparkFile.BehaviorsTest do
         prepare with_title("Example")
       end
 
+      action :restricted_greet, :string do
+        argument :name, :string, allow_nil?: false
+        run greeting("Hi ")
+      end
+
       action :greet, :string do
         argument :name, :string, allow_nil?: false
         run greeting("Hi ")
@@ -159,17 +164,25 @@ defmodule Ash.SparkFile.BehaviorsTest do
     end
 
     policies do
-      policy always() do
+      policy [action(:restricted_greet), matches("actor is an editor", implementation(actor_is_editor))] do
+        authorize_if always()
+      end
+
+      policy action([:read, :examples, :greet, :publish, :publish_inline, :publish_block]) do
         authorize_if actor_is_admin()
       end
     end
   end
   """
 
+  def actor_is_editor(actor, _context), do: match?(%{role: :editor}, actor)
+
+  @bindings %{"actor_is_editor" => &__MODULE__.actor_is_editor/2}
+
   test "registered calls run in the native Ash pipeline" do
     modules =
       [{"registered.spark", @source}]
-      |> SparkFile.compile!(behaviors: @behaviors)
+      |> SparkFile.compile!(behaviors: @behaviors, bindings: @bindings)
       |> Code.compile_string("generated_registered_behaviors.ex")
 
     resource = SparkExamples.RegisteredBehavior.Post
@@ -204,6 +217,18 @@ defmodule Ash.SparkFile.BehaviorsTest do
     assert {:ok, "Hi Ada"} =
              resource
              |> Ash.ActionInput.for_action(:greet, %{name: "Ada"}, actor: admin)
+             |> Ash.run_action(authorize?: true)
+
+    assert {:ok, "Hi Ada"} =
+             resource
+             |> Ash.ActionInput.for_action(:restricted_greet, %{name: "Ada"},
+               actor: %{role: :editor}
+             )
+             |> Ash.run_action(authorize?: true)
+
+    assert {:error, %Ash.Error.Forbidden{}} =
+             resource
+             |> Ash.ActionInput.for_action(:restricted_greet, %{name: "Ada"}, actor: admin)
              |> Ash.run_action(authorize?: true)
 
     for action <- [:publish_inline, :publish_block] do
@@ -264,7 +289,10 @@ defmodule Ash.SparkFile.BehaviorsTest do
       {column, _} = :binary.match(line, from)
 
       assert [%{line: ^index, column: ^column, message: actual}] =
-               Diagnostics.check([{"registered.spark", source}], behaviors: @behaviors)
+               Diagnostics.check([{"registered.spark", source}],
+                 behaviors: @behaviors,
+                 bindings: @bindings
+               )
 
       assert actual =~ message
     end
@@ -296,10 +324,41 @@ defmodule Ash.SparkFile.BehaviorsTest do
       end_column = column + String.length(call)
 
       assert [%{line: ^line, column: ^column, end_column: ^end_column, message: actual}] =
-               Diagnostics.check([{"registered.spark", source}], behaviors: @behaviors)
+               Diagnostics.check([{"registered.spark", source}],
+                 behaviors: @behaviors,
+                 bindings: @bindings
+               )
 
       assert actual =~ message
     end
+  end
+
+  test "matches checks callback arity and completes only supported bindings" do
+    [prefix, _rest] = String.split(@source, "implementation(actor_is_editor)", parts: 2)
+    bindings = Map.put(@bindings, "one_argument", &String.trim/1)
+
+    assert [%{label: "actor_is_editor"}] =
+             Completion.items(prefix <> "implementation(", [], bindings)
+
+    source =
+      String.replace(@source, "implementation(actor_is_editor)", "implementation(one_argument)")
+
+    {text, line} =
+      source
+      |> String.split("\n")
+      |> Enum.with_index(1)
+      |> Enum.find(fn {text, _} -> String.contains?(text, "matches(") end)
+
+    {column, length} = :binary.match(text, "matches")
+
+    assert [%{line: ^line, column: ^column, end_column: end_column, message: message}] =
+             Diagnostics.check([{"registered.spark", source}],
+               behaviors: @behaviors,
+               bindings: bindings
+             )
+
+    assert end_column == column + length
+    assert message =~ "matches expects a remote function of arity 2"
   end
 
   test "registrations reject names already used by Ash built-ins" do

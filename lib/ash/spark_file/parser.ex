@@ -460,25 +460,26 @@ defmodule Ash.SparkFile.Parser do
 
   defp behavior_cursor({:call, "implementation", _arguments}, _kind), do: nil
 
-  defp behavior_cursor({:call, "expr", _arguments}, kind)
-       when kind in [:policy_check, :calculation],
-       do: nil
-
   defp behavior_cursor({:call, name, arguments}, kind) do
-    if Behaviors.validation_combiner?(kind, name) do
-      behavior_cursor(arguments, kind)
-    else
-      arguments
-      |> Enum.with_index()
-      |> Enum.find_value(fn
-        {{:option, key, value}, _index} ->
-          if cursor_placeholder?(value),
-            do: {:behavior_argument, kind, name, {:option, option_key(key)}}
+    cond do
+      Behaviors.validation_combiner?(kind, name) ->
+        behavior_cursor(arguments, kind)
 
-        {value, index} ->
-          if cursor_placeholder?(value),
-            do: {:behavior_argument, kind, name, {:argument, index}}
-      end)
+      Behaviors.builtin?(kind, name) || Behaviors.qualified_builtin_namespace?(kind, name) ->
+        nil
+
+      true ->
+        arguments
+        |> Enum.with_index()
+        |> Enum.find_value(fn
+          {{:option, key, value}, _index} ->
+            if cursor_placeholder?(value),
+              do: {:behavior_argument, kind, name, {:option, option_key(key)}}
+
+          {value, index} ->
+            if cursor_placeholder?(value),
+              do: {:behavior_argument, kind, name, {:argument, index}}
+        end)
     end
   end
 
@@ -768,15 +769,21 @@ defmodule Ash.SparkFile.Parser do
   defp array_cursor?(_), do: false
 
   defp expression_or_binding(value, path) do
-    action_callback_binding(value, List.last(path)) || binding_completion(value) ||
+    builtin_callback_binding(value, List.last(path).name) || binding_completion(value) ||
       case expression_completion(value) do
         nil -> nil
         segments -> {{:expression, segments}, path}
       end
   end
 
-  defp action_callback_binding({:call, name, arguments}, %Node{name: kind}) do
-    with {index, arity} <- Declarations.action_callback(kind, name),
+  defp builtin_callback_binding({:list, values}, declaration),
+    do: builtin_callback_binding(values, declaration)
+
+  defp builtin_callback_binding(values, declaration) when is_list(values),
+    do: Enum.find_value(values, &builtin_callback_binding(&1, declaration))
+
+  defp builtin_callback_binding({:call, name, arguments}, declaration) do
+    with {index, arity} <- Declarations.builtin_callback(declaration, name),
          {:call, "implementation", _} = callback <- Enum.at(arguments, index),
          {:binding, spelling} <- binding_completion(callback) do
       {:binding, spelling, arity}
@@ -785,7 +792,7 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
-  defp action_callback_binding(_value, _node), do: nil
+  defp builtin_callback_binding(_value, _declaration), do: nil
 
   defp expression_completion({:call, "build", options}) do
     Enum.find_value(options, fn

@@ -34,8 +34,8 @@ defmodule Ash.SparkFile.Declarations do
                      &{inspect(&1), &1}
                    )
 
-  @action_callbacks %{
-    "change" =>
+  @builtin_callbacks %{
+    :change =>
       {Ash.Resource.Change.Builtins,
        %{
          "before_action" => {0, 2},
@@ -44,13 +44,18 @@ defmodule Ash.SparkFile.Declarations do
          "after_transaction" => {0, 3},
          "update_change" => {1, 1}
        }},
-    "prepare" =>
-      {Ash.Resource.Preparation.Builtins, %{"before_action" => {0, 2}, "after_action" => {0, 3}}}
+    :preparation =>
+      {Ash.Resource.Preparation.Builtins, %{"before_action" => {0, 2}, "after_action" => {0, 3}}},
+    :policy_check => {Ash.Policy.Check.Builtins, %{"matches" => {1, 2}}}
   }
 
   @doc false
-  def action_callback(kind, name) do
-    case Map.get(@action_callbacks, kind) do
+  def builtin_callback(declaration, name) do
+    kind =
+      Behaviors.position(declaration, {:argument, 0}) ||
+        Behaviors.position(declaration, {:argument, 1})
+
+    case Map.get(@builtin_callbacks, kind) do
       {module, callbacks} ->
         name =
           name
@@ -1650,7 +1655,7 @@ defmodule Ash.SparkFile.Declarations do
         declaration_call!(name, [argument], node)
 
       Behaviors.builtin?(kind, name) || Behaviors.qualified_builtin_namespace?(kind, name) ->
-        value!(value, node, bindings)
+        value!(value, behavior_call_node(node, path), bindings)
 
       true ->
         behavior_error!(node, path, "unknown #{Behaviors.label(kind)} '#{name}'")
@@ -1679,6 +1684,16 @@ defmodule Ash.SparkFile.Declarations do
       literal
     else
       behavior_error!(node, path, "expected a static argument for the registered behavior")
+    end
+  end
+
+  defp behavior_call_node(node, path) do
+    case Map.get(node.behavior_call_tokens, path) do
+      {token, {line, column}} ->
+        %{node | line: line, column: column, end_column: column + Parser.utf16_length(token)}
+
+      nil ->
+        node
     end
   end
 
@@ -1809,7 +1824,7 @@ defmodule Ash.SparkFile.Declarations do
   defp value!(name, node, _bindings), do: identifier!(node, name)
 
   defp declaration_call!(name, arguments, node) do
-    if callback = action_callback(node.name, name) do
+    if callback = builtin_callback(node.name, name) do
       {index, arity} = callback
       validate_hook_arity!("#{node.name} #{name}", Enum.at(arguments, index), arity, node)
     end
@@ -1854,7 +1869,12 @@ defmodule Ash.SparkFile.Declarations do
 
   defp validate_hook_arity!(name, callback, arity, node) do
     if not match?({:&, _, [{:/, _, [_, ^arity]}]}, callback),
-      do: error!(node, "#{name} expects a remote function of arity #{arity}")
+      do:
+        Parser.error!(
+          node.file,
+          {node.line, node.column, node.end_column},
+          "#{name} expects a remote function of arity #{arity}"
+        )
   end
 
   @doc false
