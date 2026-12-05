@@ -501,6 +501,70 @@ defmodule Ash.SparkFile.LiteralTest do
     assert Ash.calculate!(resource, :template) == "do end"
   end
 
+  test "ordinary string escapes reach native Ash defaults, names, and map keys" do
+    source = ~S"""
+    spark 1
+    resource SparkExamples.Literals.EscapedStrings do
+      storage embedded
+      attributes do
+        attribute :"r\x65view", :string, "allow_n\u{69}l?": false, default: "draft\sstate"
+        attribute :metadata, :map, default: %{"first\u{2d}key" => "\x41", "second\x2dkey": "\u{1F600}"}
+        attribute :bytes, :binary, default: "\xFF"
+      end
+      calculations do
+        calculate :caption, :string, expr(f"\x41 #{review}")
+        calculate :literal, :string, expr("literal \#{text}")
+      end
+    end
+    """
+
+    modules =
+      [{"escaped_strings.spark", source}]
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string("generated_escaped_strings.ex")
+
+    on_exit(fn ->
+      Enum.each(modules, fn {module, _} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    resource = SparkExamples.Literals.EscapedStrings
+
+    assert %{allow_nil?: false, default: "draft state"} =
+             Ash.Resource.Info.attribute(resource, :review)
+
+    assert %{default: %{"first-key" => "A", "second-key": "😀"}} =
+             Ash.Resource.Info.attribute(resource, :metadata)
+
+    record = Ash.create!(resource)
+    assert record.bytes == <<255>>
+    assert Ash.calculate!(record, :caption) == "A draft state"
+    assert Ash.calculate!(resource, :literal) == ~S|literal #{text}|
+  end
+
+  test "a multiline double-quoted string preserves positions after the closing quote" do
+    source = ~S"""
+    spark 1
+    resource Example.Strings do
+      storage embedded
+      resource do
+        description "first line
+        second line"
+      end
+      attributes do
+        invalid_attribute :name, :string
+      end
+    end
+    """
+
+    assert [%{line: 9, column: 4, message: message}] =
+             Ash.SparkFile.Diagnostics.check([{"positions.spark", source}])
+
+    assert message =~ "invalid_attribute"
+  end
+
   test "native string heredocs report dynamic text and missing closing delimiters" do
     prefix = ~S'''
     spark 1

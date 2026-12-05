@@ -9,6 +9,7 @@ scope: source.ash-spark
 variables:
   identifier: '[\p{L}\p{Nl}_][\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}]*[?!]?'
   atom: '{{identifier}}(?:\.{{identifier}})*'
+  string_escape: '\\(?:x[0-9a-fA-F]{2}|u(?:[0-9a-fA-F]{4}|\{[0-9a-fA-F]+\})|.|$)'
   word_end: '(?![\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}?!])'
   dsl_section: 'actions|aggregates|ash|attributes|authorization|calculations|changes|code_interface|domain|dsl|ets|execution|field_policies|graphql|identities|json_api|middlewares|mnesia|multitenancy|mutations|pagination|pipelines|policies|preparations|pub_sub|queries|reactor|relationships|resource|resources|signals|signals_in|subscriptions|temporal|typed_struct|use_options|validations'
   ash_type: 'array|atom|binary|boolean|ci_string|date|datetime|decimal|duration|duration_name|file|float|function|integer|keyword|map|module|naive_datetime|range|string|struct|term|time|time_usec|tuple|union|url_encoded_binary|utc_datetime|utc_datetime_usec|uuid|uuid_v7|vector'
@@ -28,9 +29,18 @@ contexts:
     - match: '(?<![\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}])\?(?:\\[^\r\n]|[^\r\n])'
       scope: constant.character.ash-spark
     - include: comments
+    - match: '%"[^\r\n]*'
+      scope: invalid.illegal.struct.ash-spark
     - match: '(:)?("(?:\\.|[^"\\])*"|''(?:\\.|[^''\\])*'')(?=[ \t]*:)'
       scope: variable.parameter.option.ash-spark
-    - match: ':"(?:\\.|[^"\\])*"|:''(?:\\.|[^''\\])*'''
+    - match: ':"'
+      push:
+        - meta_scope: constant.other.symbol.ash-spark
+        - match: '{{string_escape}}'
+          scope: constant.character.escape.ash-spark
+        - match: '"'
+          pop: true
+    - match: ':''(?:\\.|[^''\\])*'''
       scope: constant.other.symbol.ash-spark
     - include: strings
     - include: sigils
@@ -86,7 +96,7 @@ contexts:
         - match: '^[ \t]*"""'
           scope: punctuation.definition.string.end.ash-spark
           pop: true
-        - match: '\\(?:x[0-9a-fA-F]{2}|u(?:[0-9a-fA-F]{4}|\{[0-9a-fA-F]+\})|.|$)'
+        - match: '{{string_escape}}'
           scope: constant.character.escape.ash-spark
     - match: '"""'
       scope: punctuation.definition.string.begin.ash-spark
@@ -99,7 +109,7 @@ contexts:
       scope: punctuation.definition.string.begin.ash-spark
       push:
         - meta_scope: string.quoted.double.ash-spark
-        - match: '\\.'
+        - match: '{{string_escape}}'
           scope: constant.character.escape.ash-spark
         - match: '"'
           scope: punctuation.definition.string.end.ash-spark
@@ -123,7 +133,7 @@ contexts:
 
   string-template:
     - meta_scope: string.quoted.double.template.ash-spark
-    - match: '\\.'
+    - match: '{{string_escape}}'
       scope: constant.character.escape.ash-spark
     - match: '#\{'
       scope: punctuation.section.interpolation.begin.ash-spark

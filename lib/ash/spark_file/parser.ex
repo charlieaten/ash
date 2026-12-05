@@ -58,7 +58,7 @@ defmodule Ash.SparkFile.Parser do
         | (?! (?&heredoc_start)) [\s\S]*? """ )
     )
     (?<quoted_chars> (?: \\[^\r\n] | [^"\\\r\n] )*+ )
-    (?<double_quote> "(?!"")(?&quoted_chars)")
+    (?<double_quote> "(?!"")(?: \\[\s\S] | [^"\\] )*+ ")
     (?<single_quote> ' (?! '{2}) (?: \\[\s\S] | [^'\\] )*+ ' )
     (?<charlist>
       '{3} [ \t]* (?:\r\n|\n) [\s\S]*? (?m:^[ \t]*'{3})
@@ -96,8 +96,8 @@ defmodule Ash.SparkFile.Parser do
     (?<![A-Za-z_0-9?!])(?:(?&template)|f")
     | (?&triple_quote)
     | """[\s\S]*\z
-    | (?<!#{@continue}|[?!"']):(?:(?&single_quote)|"(?!"")(?:[^"\\\r\n]|\\[^\r\n])*"|#{@initial}(?:#{@continue}|\.)*[?!]?|\*)
-    | "(?:[^"\\\r\n]|\\[^\r\n])*"
+    | (?<!#{@continue}|[?!"']):(?:(?&single_quote)|(?&double_quote)|#{@initial}(?:#{@continue}|\.)*[?!]?|\*)
+    | (?&double_quote)
     | (?&static_sigil)
     | (?&charlist)
     | '{3} | '
@@ -1280,17 +1280,15 @@ defmodule Ash.SparkFile.Parser do
   defp tokenize([~s|f"| <> _ = text], position),
     do: {[{text, position}], advance(text, position)}
 
-  defp tokenize([~s|"""| <> _ = text], position),
+  defp tokenize([<<delimiter, _::binary>> = text], position) when delimiter in [?", ?'],
     do: {[{text, position}], advance(text, position)}
 
   defp tokenize([<<"~", kind, _::binary>> = text], position) when Literal.is_static_sigil(kind),
     do: {[{text, position}], advance(text, position)}
 
-  defp tokenize(["'" <> _ = text], position),
-    do: {[{text, position}], advance(text, position)}
-
-  defp tokenize([":'" <> _ = text], position),
-    do: {[{text, position}], advance(text, position)}
+  defp tokenize([<<":", delimiter, _::binary>> = text], position)
+       when delimiter in [?", ?'],
+       do: {[{text, position}], advance(text, position)}
 
   defp tokenize(["?" <> _ = text], position),
     do: {[{text, position}], advance(text, position)}
@@ -1372,11 +1370,14 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
-  def string!(token, file, line) do
-    case Jason.decode(token) do
-      {:ok, value} -> value
-      {:error, _} -> error!(file, {token, line}, "invalid string")
-    end
+  def string!(token, file, position), do: Literal.quoted_text!(token, file, position)
+
+  def quoted_key!(token, file, position) do
+    name = string!(token, file, position)
+
+    if String.valid?(name),
+      do: {:string, name},
+      else: error!(file, {token, position}, "quoted option keys require valid UTF-8")
   end
 
   def template_parts!(~s|f"| <> template, file, position) do
@@ -1387,13 +1388,7 @@ defmodule Ash.SparkFile.Parser do
       |> Regex.scan(content, capture: ["code", "text"])
       |> Enum.map_reduce(advance(~s|f"|, position), fn
         ["", text], position ->
-          escaped =
-            Regex.replace(~r/\\(?:\\|#(?=\{))/, text, fn
-              ~S|\#| -> "#"
-              backslashes -> backslashes
-            end)
-
-          {{:text, string!(~s|"#{escaped}"|, file, position)}, advance(text, position)}
+          {{:text, string!(~s|"#{text}"|, file, position)}, advance(text, position)}
 
         [code, ""], position ->
           inner = binary_part(code, 2, byte_size(code) - 3)
@@ -1403,12 +1398,8 @@ defmodule Ash.SparkFile.Parser do
     parts
   end
 
-  def symbol!(":\"" <> _ = token, file, line) do
-    case Jason.decode(binary_part(token, 1, byte_size(token) - 1)) do
-      {:ok, name} -> {:symbol, name}
-      {:error, _} -> error!(file, {token, line}, "invalid quoted symbol")
-    end
-  end
+  def symbol!(":\"" <> _ = token, file, position),
+    do: {:symbol, Literal.quoted_text!(token, file, position)}
 
   def symbol!(":'" <> _ = token, file, line) do
     <<":", key::binary>> = token
@@ -1973,6 +1964,12 @@ defmodule Ash.SparkFile.Parser do
   defp plain_value([{"'" <> _ = token, line}, {":", _} | rest], file) do
     key = symbol_key!(token, file, line)
     {value, rest} = option_value(rest, file, {token, line}, key)
+    {{:option, key, value}, rest}
+  end
+
+  defp plain_value([{<<?", _::binary>> = token, position}, {":", _} | rest], file) do
+    key = quoted_key!(token, file, position)
+    {value, rest} = option_value(rest, file, {token, position}, key)
     {{:option, key, value}, rest}
   end
 

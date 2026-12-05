@@ -97,7 +97,10 @@ defmodule Ash.SparkFile do
   Unquoted names use Unicode NFC normalization, following Elixir.
 
   Values include strings, numbers, booleans, symbols, module references, lists,
-  tuples, and maps. For word lists, `~w(title body)a` gives symbols and
+  tuples, and maps. Double-quoted strings and symbols accept Elixir escapes such
+  as `\\x41`, `\\u{1F600}`, and `\\s`, as well as JSON escape sequences. A string
+  can span lines. A backslash immediately before a line break joins the lines.
+  For word lists, `~w(title body)a` gives symbols and
   `~w[title body]` gives strings. Word lists can span lines and use Elixir's
   sigil delimiters. The optional `s`, `a`, and `c` modifiers produce strings,
   symbols, and lists of character code points. Use `~s` and `~S` for static

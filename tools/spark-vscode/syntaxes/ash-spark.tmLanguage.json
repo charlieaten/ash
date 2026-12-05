@@ -785,7 +785,7 @@
           "contentName": "variable.other.binding.ash-spark",
           "begin": "\"\"\"(?=[ \\t]*$)",
           "end": "^[ \\t]*\"\"\"",
-          "patterns": [{ "include": "#heredoc-escape" }]
+          "patterns": [{ "include": "#string-escape" }]
         },
         {
           "name": "string.quoted.triple.ash-spark",
@@ -797,7 +797,7 @@
           "name": "string.quoted.double.ash-spark",
           "contentName": "variable.other.binding.ash-spark",
           "begin": "\"",
-          "end": "\"|$",
+          "end": "\"",
           "patterns": [{ "include": "#string-escape" }]
         },
         {
@@ -1293,6 +1293,10 @@
     "string-and-comment": {
       "patterns": [
         {
+          "match": "%\"[^\\r\\n]*",
+          "name": "invalid.illegal.struct.ash-spark"
+        },
+        {
           "match": "(?<![\\p{L}\\p{Nl}\\p{M}\\p{Nd}\\p{Pc}])\\?(?:\\\\[^\\r\\n]|[^\\r\\n]|$)",
           "name": "constant.character.ash-spark"
         },
@@ -1334,7 +1338,7 @@
           "name": "string.quoted.double.heredoc.ash-spark",
           "begin": "\"\"\"(?=[ \\t]*$)",
           "end": "^[ \\t]*\"\"\"",
-          "patterns": [{ "include": "#heredoc-escape" }]
+          "patterns": [{ "include": "#string-escape" }]
         },
         {
           "name": "string.quoted.triple.ash-spark",
@@ -1354,7 +1358,7 @@
         {
           "name": "string.quoted.double.ash-spark",
           "begin": "\"",
-          "end": "\"|$",
+          "end": "\"",
           "patterns": [
             {
               "include": "#string-escape"
@@ -1364,7 +1368,7 @@
         {
           "name": "constant.other.symbol.ash-spark",
           "begin": "(?<![\\p{L}\\p{Nl}\\p{M}\\p{Nd}\\p{Pc}?!\"]):\"",
-          "end": "\"|$",
+          "end": "\"",
           "patterns": [
             {
               "include": "#string-escape"
@@ -1377,12 +1381,8 @@
       "match": "\\\\(?:'|x[0-9a-fA-F]{2}|u\\{[0-9a-fA-F]+\\}|.)",
       "name": "constant.character.escape.ash-spark"
     },
-    "heredoc-escape": {
-      "match": "\\\\(?:x[0-9a-fA-F]{2}|u(?:[0-9a-fA-F]{4}|\\{[0-9a-fA-F]+\\})|.|$)",
-      "name": "constant.character.escape.ash-spark"
-    },
     "string-escape": {
-      "match": "\\\\(?:[\"\\\\/bfnrt]|u[0-9a-fA-F]{4})",
+      "match": "\\\\(?:x[0-9a-fA-F]{2}|u(?:[0-9a-fA-F]{4}|\\{[0-9a-fA-F]+\\})|.|$)",
       "name": "constant.character.escape.ash-spark"
     },
     "interface-definition": {

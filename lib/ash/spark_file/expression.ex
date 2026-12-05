@@ -519,9 +519,9 @@ defmodule Ash.SparkFile.Expression do
   end
 
   defp argument([{"\"" <> _ = key, key_line}, {":", _} | rest], file, line) do
-    {{:literal, key}, []} = term([{key, key_line}], file, key_line)
+    key = Parser.quoted_key!(key, file, key_line)
     {value, rest} = expression(rest, file, line, 1)
-    {{:option, {:string, key}, value}, rest}
+    {{:option, key, value}, rest}
   end
 
   defp argument([{"'" <> _ = token, key_line}, {":", _} | rest], file, line) do

@@ -68,6 +68,36 @@ defmodule Ash.SparkFile.Literal do
 
   defguard is_static_sigil(kind) when is_map_key(@sigil_names, kind)
 
+  def quoted_text!(":" <> quoted = token, file, position) do
+    location = {token, position}
+    name = decode_quoted_text!(quoted, file, location, "quoted symbol")
+
+    if String.valid?(name),
+      do: name,
+      else: Ash.SparkFile.Parser.error!(file, location, "quoted symbols require valid UTF-8")
+  end
+
+  def quoted_text!(token, file, position),
+    do: decode_quoted_text!(token, file, {token, position}, "string")
+
+  defp decode_quoted_text!(<<?", body::binary>> = token, file, location, kind) do
+    case Jason.decode(token) do
+      {:ok, value} ->
+        value
+
+      {:error, _} ->
+        if String.ends_with?(body, ~s|"|) do
+          # Unlike parsing Elixir source, unescaping never evaluates or expands interpolation.
+          body |> binary_part(0, byte_size(body) - 1) |> Macro.unescape_string()
+        else
+          Ash.SparkFile.Parser.error!(file, location, "invalid #{kind}")
+        end
+    end
+  rescue
+    error in ArgumentError ->
+      Ash.SparkFile.Parser.error!(file, location, "invalid #{kind}: #{Exception.message(error)}")
+  end
+
   def string_heredoc!(token, file, position) do
     case Code.string_to_quoted(token, emit_warnings: false) do
       {:ok, value} when is_binary(value) ->

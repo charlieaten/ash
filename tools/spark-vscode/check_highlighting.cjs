@@ -306,6 +306,29 @@ resource App.Next do end`;
   assert.equal(blockEnd(afterHeredoc, afterHeredoc.length, "    ", "\n")?.text, "\n    \nend");
   checks += 3;
 
+  const quoted = [
+    'resource do',
+    String.raw`  description "plain \x41 and \u{1F600}` + "\\",
+    '    do',
+    '    still string"',
+    'end',
+  ].join("\n");
+  expect(quoted, String.raw`\x41`, "constant.character.escape", "string.quoted.double");
+  expect(quoted, String.raw`\u{1F600}`, "constant.character.escape", "string.quoted.double");
+  expect(quoted, "    do", "string.quoted.double");
+  expect(quoted, "end", "keyword.control.elixir", "keyword.control.block.end");
+  expect(String.raw`default :"\x41"`, String.raw`\x41`, "constant.character.escape", "constant.other.symbol");
+  expect(String.raw`expr(f"\u{1F600} #{1}")`, String.raw`\u{1F600}`,
+    "constant.character.escape", "string.quoted.double.template");
+
+  const insideQuoted = quoted.indexOf("    do") + "    do".length;
+  assert.equal(blockEnd(quoted, insideQuoted, "    ", "\n"), undefined);
+  const afterQuoted = quoted + "\nattributes do";
+  assert.equal(blockEnd(afterQuoted, afterQuoted.length, "    ", "\n")?.text, "\n    \nend");
+  const afterMalformedStruct = 'expr(%"invalid)\nattributes do';
+  assert.equal(blockEnd(afterMalformedStruct, afterMalformedStruct.length, "    ", "\n")?.text, "\n    \nend");
+  checks += 3;
+
   const insideCharlist = "description 'line\n    do";
   assert.equal(blockEnd(insideCharlist, insideCharlist.length, "    ", "\n"), undefined);
   checks++;

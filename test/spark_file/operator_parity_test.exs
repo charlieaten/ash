@@ -203,6 +203,41 @@ defmodule Ash.SparkFile.OperatorParityTest do
     assert evaluate(emit(source)) == "total: 5"
   end
 
+  test "double-quoted strings and symbols accept native static escapes" do
+    for source <- [
+          ~S|"\a\e\s\0"|,
+          ~S|"\x41\u{1F600}\u00E9"|,
+          ~S|"\xFF"|,
+          ~S|"escaped \#{literal}"|,
+          ~S|:"ready\x2dfor\u{2D}review"|,
+          "\"first\nsecond\"",
+          "\"first\\\nsecond\"",
+          "\"first\\\r\nsecond\""
+        ] do
+      assert evaluate(emit(source)) ==
+               evaluate(Code.string_to_quoted!(source, emit_warnings: false)),
+             source
+    end
+
+    assert evaluate(emit(~S|"\uD83D\uDE00"|)) == "😀"
+    assert evaluate(emit(~S|"\x41 and #{ordinary_text}"|)) == ~S|A and #{ordinary_text}|
+    assert evaluate(emit(~S|f"\u{1F600} #{4}"|)) == "😀 4"
+  end
+
+  test "invalid hexadecimal and Unicode escapes report the Spark literal" do
+    for {source, detail} <- [
+          {~S|"\xG1"|, "invalid hex escape"},
+          {~S|"\u{D800}"|, "invalid or reserved Unicode code point"},
+          {~S|:"\xFF"|, "quoted symbols require valid UTF-8"},
+          {~S|%{"\xFF": true}|, "quoted option keys require valid UTF-8"}
+        ] do
+      error = assert_raise CompileError, fn -> emit(source) end
+      assert error.file == "operators.spark"
+      assert error.line == 1
+      assert error.description =~ detail
+    end
+  end
+
   test "character literals use native Elixir Unicode and escape values" do
     for source <- [
           "?A",
