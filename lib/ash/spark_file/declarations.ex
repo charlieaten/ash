@@ -219,6 +219,7 @@ defmodule Ash.SparkFile.Declarations do
     {:field, Ash.TypedStruct.Field},
     {:field_policy, Ash.Policy.FieldPolicy},
     {:field_policy_bypass, Ash.Policy.FieldPolicy},
+    {:filter, Ash.Resource.Dsl.Filter},
     {:first, Ash.Resource.Aggregate},
     {:forbid_if, Ash.Policy.Check},
     {:forbid_unless, Ash.Policy.Check},
@@ -234,11 +235,14 @@ defmodule Ash.SparkFile.Declarations do
     {:metadata, Ash.Resource.Actions.Metadata},
     {:min, Ash.Resource.Aggregate},
     {:on, Ash.Resource.SignalListener},
+    {:pagination, Ash.Resource.Actions.Read.Pagination},
     {:pipe_through, Ash.Resource.Actions.PipeThrough},
     {:pipeline, Ash.Resource.Pipeline},
     {:policy, Ash.Policy.Policy},
     {:policy_group, Ash.Policy.PolicyGroup},
     {:prepare, Ash.Resource.Preparation},
+    {:publish, Ash.Notifier.PubSub.Publication},
+    {:publish_all, Ash.Notifier.PubSub.Publication},
     {:read, Ash.Resource.Actions.Read},
     {:resource, Ash.Domain.Dsl.ResourceReference},
     {:signal, Ash.Signals.Signal},
@@ -262,9 +266,8 @@ defmodule Ash.SparkFile.Declarations do
     positional_count = min(length(positional), max_positional)
 
     positional_count =
-      if name in [:action, :calculate] && positional_count == max_positional &&
-           is_list(Enum.at(positional, positional_count - 1)) do
-        # Optional return types and calculation implementations cannot be lists.
+      if positional_count == max_positional &&
+           wrapped_optional_options?(name, Enum.at(positional, positional_count - 1)) do
         positional_count - 1
       else
         positional_count
@@ -321,6 +324,16 @@ defmodule Ash.SparkFile.Declarations do
   end
 
   defp validate_entity_syntax!(_node, _entities), do: :ok
+
+  # A publication topic can be a list, but it cannot be a keyword list.
+  defp wrapped_optional_options?(name, [{:option, _, _} | _])
+       when name in [:publish, :publish_all],
+       do: true
+
+  defp wrapped_optional_options?(name, value) when name in [:action, :calculate],
+    do: is_list(value)
+
+  defp wrapped_optional_options?(_name, _value), do: false
 
   # A separate keyword list after all positional arguments belongs to the
   # same options argument as the block. A list in a positional slot can be data.

@@ -388,6 +388,11 @@ defmodule Ash.SparkFile.Completion do
 
     for %{entity: entity} <- containers(container, path),
         Keyword.has_key?(entity.schema, :constraints) do
+      type_key =
+        if entity.target in [Ash.Resource.Actions.Action, Ash.Notifier.PubSub.Publication],
+          do: :returns,
+          else: :type
+
       names = Spark.Dsl.Entity.arg_names(entity)
 
       positional = Enum.take_while(node.arguments, &(!match?({:option, _, _}, &1)))
@@ -396,11 +401,12 @@ defmodule Ash.SparkFile.Completion do
         names
         |> Enum.with_index()
         |> Enum.find_value(fn
-          {:type, index} -> Enum.at(positional, index)
+          {^type_key, index} -> Enum.at(positional, index)
           _ -> nil
         end)
 
-      type || declaration_option(node, "type") || entity.schema[:type][:default]
+      type || declaration_option(node, Atom.to_string(type_key)) ||
+        entity.schema[type_key][:default]
     end
   end
 
@@ -516,10 +522,17 @@ defmodule Ash.SparkFile.Completion do
   defp type_argument?(_container, _index), do: false
 
   defp option_types(containers, key) do
-    for config <- option_definitions(containers, key) do
-      case config[:type] do
-        {:spark_type, Ash.Type, :builtins, _} -> :ash_type
-        type -> type
+    for container <- containers, config <- option_definitions([container], key) do
+      case {container, config[:type], key} do
+        {%{entity: %{target: Ash.Notifier.PubSub.Publication}}, :any, returns}
+        when returns in ["returns", {:symbol, "returns"}, {:string, "returns"}] ->
+          :ash_type
+
+        {_, {:spark_type, Ash.Type, :builtins, _}, _} ->
+          :ash_type
+
+        {_, type, _} ->
+          type
       end
     end
   end

@@ -448,6 +448,7 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
   defp bare_entity?(%{target: target})
        when target in [
               Ash.Domain.Dsl.ResourceReference,
+              Ash.Notifier.PubSub.Publication,
               Ash.Policy.Check,
               Ash.Policy.FieldPolicy,
               Ash.Policy.Policy,
@@ -456,8 +457,10 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
               Ash.Resource.Actions.Metadata,
               Ash.Resource.Attribute,
               Ash.Resource.Actions.PipeThrough,
+              Ash.Resource.Actions.Read.Pagination,
               Ash.Resource.CalculationInterface,
               Ash.Resource.Change,
+              Ash.Resource.Dsl.Filter,
               Ash.Resource.Interface,
               Ash.Resource.Interface.CustomInput,
               Ash.Resource.Interface.CustomInput.Transform,

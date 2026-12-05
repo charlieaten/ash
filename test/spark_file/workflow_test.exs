@@ -13,7 +13,8 @@ defmodule Ash.SparkFile.WorkflowTest do
       "article:preview" => &__MODULE__.preview/2,
       "article:validate-title" => &__MODULE__.validate_title/2,
       "article:publish" => &__MODULE__.publish/2,
-      "article:editorial" => &__MODULE__.editorial/2
+      "article:editorial" => &__MODULE__.editorial/2,
+      "article:headline" => &__MODULE__.headline/1
     }
 
     modules =
@@ -51,6 +52,8 @@ defmodule Ash.SparkFile.WorkflowTest do
     assert_receive {:broadcast, ^topic, "publish", %{data: %{id: ^id}}}
     all_topic = "posts:all:#{id}"
     assert_receive {:broadcast, ^all_topic, "created", %{data: %{id: ^id}}}
+    headline_topic = "posts:headline:#{id}"
+    assert_receive {:broadcast, ^headline_topic, "headline", "Spark"}
 
     assert [%{article_id: ^id, title: "Spark"}] = Ash.read!(SparkExamples.Workflow.Log)
 
@@ -137,6 +140,8 @@ defmodule Ash.SparkFile.WorkflowTest do
       {:error, field: :title, message: "must contain a letter"}
     end
   end
+
+  def headline(notification), do: notification.data.title
 
   def publish(changeset, _context),
     do: Ash.Changeset.change_attribute(changeset, :state, :published)

@@ -45,6 +45,11 @@ resource SparkExamples.Workflow.Article do
         prefix "posts"
         publish publish, ["article", :id]
         publish_all "created", create, ["all", :id]
+        publish "headline", :publish, ["headline", :id] do
+            returns :string
+            constraints [min_length: 1]
+            transform implementation("article:headline")
+        end
     end
 end
 resource SparkExamples.Workflow.Log do

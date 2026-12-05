@@ -314,7 +314,7 @@ defmodule Ash.SparkFile.DiagnosticsTest do
       end
       actions do
         read :titled do
-          filter([title: "hello"])
+          filter [title: "hello"]
         end
       end
     end
@@ -714,6 +714,35 @@ defmodule Ash.SparkFile.DiagnosticsTest do
 
       assert [%{line: ^line, column: ^column, end_column: ^end_column, message: ^message}] =
                Diagnostics.check([{"typed_entry.spark", source}])
+    end
+  end
+
+  test "read and PubSub declarations report their noncanonical syntax at the token" do
+    for {scope, entry, marker, message} <- [
+          {"actions do\n    read :list", "filter([title: \"Hello\"])", "(",
+           "write filter declarations without parentheses"},
+          {"actions do\n    read :list", "pagination(offset?: true)", "(",
+           "write pagination declarations without parentheses"},
+          {"actions do\n    read :list", "pagination keyset?: true do end", "do",
+           "put pagination options inside the 'do' block"},
+          {"pub_sub", "publish(:create, \"created\")", "(",
+           "write publish declarations without parentheses"},
+          {"pub_sub", "publish_all :create, [\"created\", :id], [public?: true]", "[public?",
+           "write publish_all options as comma-separated keywords"}
+        ] do
+      nested? = String.contains?(scope, "\n")
+      line = if(nested?, do: "      ", else: "    ") <> entry
+      {column, _} = :binary.match(line, marker)
+      end_column = column + if(marker == "do", do: 2, else: 1)
+      line_number = if nested?, do: 6, else: 5
+      footer = if nested?, do: "\n    end\n  end\nend\n", else: "\n  end\nend\n"
+
+      source =
+        "spark 1\nresource SparkDiagnostics.Publication do\n  storage embedded\n  " <>
+          scope <> " do\n" <> line <> footer
+
+      assert [%{line: ^line_number, column: ^column, end_column: ^end_column, message: ^message}] =
+               Diagnostics.check([{"publication.spark", source}])
     end
   end
 

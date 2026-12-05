@@ -706,6 +706,8 @@ defmodule Ash.SparkFile.CompletionTest do
     for suffix <- [
           read <> "stable_sort ",
           read <> "stable_sort [",
+          read <> "pagination keyset?: true, stable_sort: [",
+          read <> "pagination do\n          stable_sort [",
           read <> "prepare build(sort: [",
           "    actions do\n      read :list, stable_sort: ["
         ] do
@@ -2150,6 +2152,21 @@ defmodule Ash.SparkFile.CompletionTest do
     refute "strict?" in labels(override)
   end
 
+  test "completes PubSub return types and their constraints" do
+    pub_sub = "spark 1\nresource Example.Post do\n  pub_sub do\n    "
+    assert "string" in labels(pub_sub <> "publish :create, \"created\", returns: ")
+    assert "array" in labels(pub_sub <> "publish_all :create, \"created\" do\n      returns ")
+
+    assert "max_length" in labels(
+             pub_sub <> "publish :create, \"created\", returns: :string, constraints: ["
+           )
+
+    assert "min" in labels(
+             pub_sub <>
+               "publish_all :create, \"created\" do\n      returns :integer\n      constraints ["
+           )
+  end
+
   test "completes constraints for named and positional Ash types" do
     named = "spark 1\nnew_type Example.Title"
     attributes = "spark 1\nresource Example.Post do\n  attributes do\n    "
@@ -2165,7 +2182,8 @@ defmodule Ash.SparkFile.CompletionTest do
           attributes <> "attribute :title, Ash.Type.String, constraints: [",
           typed <> "field :title, :string, constraints: [",
           action <> "argument :title, :string, constraints: [",
-          action <> "metadata :title, :string, constraints: ["
+          action <> "metadata :title, :string, constraints: [",
+          "spark 1\nresource Example.Post do\n  actions do\n    action :render, :string, constraints: ["
         ] do
       assert %{insertText: "max_length: "} =
                Enum.find(Completion.items(prefix), &(&1.label == "max_length"))

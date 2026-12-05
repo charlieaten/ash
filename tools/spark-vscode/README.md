@@ -168,6 +168,11 @@ Pipelines and signals use the same declaration style, for example
 The editor suggests pipeline names from the resource and its attached fragments
 and omits names already in the current list.
 
+Read filters, pagination, and PubSub declarations use bare syntax such as
+`filter expr(title == ^arg(:title))`, `pagination keyset?: true, required?: false`,
+and `publish :create, ["created", :id]`. On a typed publication, the editor
+suggests constraints for the declared `returns` type.
+
 ## Autocomplete
 
 Use **Trigger Suggest** in a Spark file to see the declarations or options
