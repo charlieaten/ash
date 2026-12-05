@@ -14,7 +14,7 @@ resource SparkExamples.Tenants.Comment do
     end
 
     attributes do
-        id uuid primary_key
+        uuid_primary_key :id
         attribute organization_id, integer, public?: true, allow_nil?: false
         attribute body, string, public?: true, allow_nil?: false
     end

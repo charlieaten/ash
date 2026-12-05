@@ -743,13 +743,13 @@ defmodule Ash.SparkFile.DeclarationsTest do
     resource SparkExamples.Declarations.Featured do
         domain SparkExamples.Declarations.ExtensionDomain
         storage ets
-        attributes do id uuid primary_key end
+        attributes do uuid_primary_key :id end
         ranking do threshold 12 end
         actions do defaults [read] end
     end
     resource SparkExamples.Declarations.Unranked do
         domain SparkExamples.Declarations.ExtensionDomain
-        attributes do id uuid primary_key end
+        attributes do uuid_primary_key :id end
         actions do defaults [read] end
     end
     """
@@ -1347,7 +1347,7 @@ defmodule Ash.SparkFile.DeclarationsTest do
         description "Block description"
         short_name inline_section
       end
-      attributes do id uuid primary_key end
+      attributes do uuid_primary_key :id end
       actions do defaults [read] end
     end
     """

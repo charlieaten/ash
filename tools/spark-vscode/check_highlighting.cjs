@@ -145,7 +145,7 @@ do
   attributes
   # start the section below
   do
-    title string
+    attribute :title, :string, public?: true
   end
   calculations do
     calculate label, string, expr(if(title == "end")
@@ -539,7 +539,7 @@ resource App.Next do end`;
   expect('actions { create :"publish-item" {} }', ':"publish-item"', "entity.name.function");
   expect('attributes { uuid_v7_primary_key :id; create_timestamp inserted_at }', ":id", "variable.other.property");
   expect('attributes { uuid_v7_primary_key :id; create_timestamp inserted_at }', "inserted_at", "variable.other.property");
-  expect('attributes { id uuid primary_key }', "id", "variable.other.property");
+  expect('attributes { uuid_primary_key :id }', ":id", "variable.other.property");
   for (const source of ["expr(count + first)", "defaults [read, create: [title]]", "accept [first, count]"]) {
     assert(!tokenize(source).tokens.some(token =>
       token.scopes.includes("keyword.declaration.ash-spark")
@@ -556,8 +556,7 @@ resource App.Next do end`;
   expect(inlineUseOptions, "domain", "variable.parameter.option");
   expect(inlineUseOptions, "primary_read_warning?", "variable.parameter.option");
   expect("    domain MyApp.Blog external", "external", "keyword.control");
-  expect("attributes\n{\n    id uuid primary_key\n}", "id", "variable.other.property");
-  expect("attributes { subtype_of string }", "subtype_of", "variable.other.property", "meta.block");
+  expect("attributes\n{\n    uuid_primary_key :id\n}", ":id", "variable.other.property");
   expect("attributes { attribute title, string { description string } }", "description",
     "variable.parameter.option", "meta.block");
   expect("attribute amount, decimal, default:decimal(\"10.10\")", "decimal", "support.function.type");

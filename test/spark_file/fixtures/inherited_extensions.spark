@@ -10,7 +10,7 @@ resource SparkExamples.FragmentInheritance.LocalPost do
     storage ets
     use_options do fragments [SparkExamples.FragmentInheritance.Ranking] end
     ranking_labels do featured "Local feature" end
-    attributes do id uuid primary_key end
+    attributes do uuid_primary_key :id end
     actions do defaults [read] end
 end
 
@@ -19,7 +19,7 @@ resource SparkExamples.FragmentInheritance.ExternalPost do
     storage ets
     use_options do fragments [SparkExamples.FragmentInheritance.ExternalRanking] end
     ranking_labels do featured "External feature" end
-    attributes do id uuid primary_key end
+    attributes do uuid_primary_key :id end
     actions do defaults [read] end
 end
 

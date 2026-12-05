@@ -38,7 +38,7 @@ resource SparkExamples.Temporal.Comment do
     end
 
     attributes do
-        id uuid primary_key
+        uuid_primary_key :id
         attribute body, string, allow_nil?: false
         create_timestamp inserted_at
     end

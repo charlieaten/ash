@@ -9,7 +9,7 @@ resource SparkExamples.Interface.Post do
     storage ets
 
     attributes do
-        id uuid primary_key
+        uuid_primary_key :id
         attribute title, string, allow_nil?: false, public?: true
     end
     actions do
@@ -30,7 +30,7 @@ end
 resource SparkExamples.Interface.Draft do
     domain SparkExamples.Interface
     storage ets
-    attributes do id uuid primary_key end
+    attributes do uuid_primary_key :id end
 end
 
 fragment SparkExamples.Interface.Blog for domain do

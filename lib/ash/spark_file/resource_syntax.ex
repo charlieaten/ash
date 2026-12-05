@@ -5,36 +5,43 @@
 defmodule Ash.SparkFile.ResourceSyntax do
   @moduledoc false
 
-  alias Ash.SparkFile.Parser.Node
+  alias Ash.SparkFile.{Parser, Parser.Node}
 
-  @short_types ~w(uuid string integer boolean atom)
-  def normalize(%Node{name: "attributes", children: children} = node, attribute_names)
-      when is_list(children) do
-    %{
-      node
-      | children:
-          Enum.map(children, fn child ->
-            if MapSet.member?(attribute_names, child.name), do: child, else: attribute(child)
-          end)
-    }
+  @legacy_attribute_types ~w(uuid string integer boolean atom)
+
+  def normalize(%Node{name: "calculations", children: children} = node)
+      when is_list(children),
+      do: %{node | children: Enum.map(children, &calculation/1)}
+
+  def normalize(node), do: node
+
+  def reject_attribute_shorthand!(%Node{children: nil, name: name} = node)
+      when name != "timestamps" do
+    replacement =
+      case node.arguments do
+        ["uuid", "primary_key"] ->
+          "uuid_primary_key :#{name}"
+
+        [type] when type in @legacy_attribute_types ->
+          "attribute :#{name}, :#{type}, public?: true"
+
+        [type, "required"] when type in @legacy_attribute_types ->
+          "attribute :#{name}, :#{type}, public?: true, allow_nil?: false"
+
+        _ ->
+          nil
+      end
+
+    if replacement do
+      Parser.error!(
+        node.file,
+        {node.line, node.column, node.end_column},
+        "write an explicit Ash attribute declaration: #{replacement}"
+      )
+    end
   end
 
-  def normalize(%Node{name: "calculations", children: children} = node, _) when is_list(children),
-    do: %{node | children: Enum.map(children, &calculation/1)}
-
-  def normalize(node, _attribute_names), do: node
-
-  defp attribute(%Node{name: name, arguments: ["uuid", "primary_key"], children: nil} = node),
-    do: %{node | name: "uuid_primary_key", arguments: [name]}
-
-  defp attribute(%Node{name: name, arguments: [type | flags], children: nil} = node)
-       when type in @short_types and flags in [[], ["required"]] do
-    options = [{:option, "public?", "true"}]
-    options = if flags == [], do: options, else: options ++ [{:option, "allow_nil?", "false"}]
-    %{node | name: "attribute", arguments: [name, type | options]}
-  end
-
-  defp attribute(node), do: node
+  def reject_attribute_shorthand!(_node), do: :ok
 
   defp calculation(%Node{name: "calculate", arguments: arguments, children: children} = node) do
     arguments =

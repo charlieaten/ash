@@ -523,7 +523,7 @@ defmodule Ash.SparkFile.CompletionTest do
             fragments [Example.Summary]
         end
         attributes do
-            title string required
+            attribute :title, :string, public?: true, allow_nil?: false
             timestamps()
         end
         relationships do
@@ -1058,7 +1058,7 @@ defmodule Ash.SparkFile.CompletionTest do
     spark 1
     resource Example.Post do
         attributes do
-            title string
+            attribute :title, :string, public?: true
         end
         relationships do
             has_many :comments, Example.Comment do

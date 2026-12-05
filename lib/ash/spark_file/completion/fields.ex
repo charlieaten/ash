@@ -934,8 +934,7 @@ defmodule Ash.SparkFile.Completion.Fields do
       %Node{name: section, children: children} = node, fields
       when section in @field_sections and is_list(children) ->
         schema = Map.fetch!(schemas, section)
-        names = MapSet.put(MapSet.new(Map.keys(schema)), "timestamps")
-        node = ResourceSyntax.normalize(node, names)
+        node = ResourceSyntax.normalize(node)
 
         Enum.reduce(node.children, fields, fn
           %Node{name: "timestamps"} = node, fields when section == "attributes" ->

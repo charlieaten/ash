@@ -15,7 +15,7 @@ resource SparkExamples.Types.RecursiveRecord do
     domain SparkExamples.Types.Recursive
     storage ets
     attributes do
-        id uuid primary_key
+        uuid_primary_key :id
         attribute payload, SparkExamples.Types.Tree, allow_nil?: false
     end
     actions do defaults [read, create: [payload]] end

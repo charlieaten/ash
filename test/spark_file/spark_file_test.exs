@@ -50,8 +50,8 @@ defmodule Ash.SparkFileTest do
       storage ets
 
       attributes do
-          id uuid primary_key
-          title string required
+          uuid_primary_key :id
+          attribute :title, :string, public?: true, allow_nil?: false
       end
 
       actions do
@@ -415,7 +415,7 @@ defmodule Ash.SparkFileTest do
         end
         attributes do
             create_timestamp string
-            title string required
+            attribute :title, :string, public?: true, allow_nil?: false
         end
         relationships do
             belongs_to :parent, __MODULE__, destination_attribute: :uuid
@@ -598,7 +598,7 @@ defmodule Ash.SparkFileTest do
     spark 1
     resource Ash.SparkFileTest.Blog.Author do
         domain Ash.SparkFileTest.Blog
-        attributes do id uuid primary_key end
+        attributes do uuid_primary_key :id end
         actions do read list end
         graphql do type Author; queries do list authors, list end end
     end
@@ -763,7 +763,7 @@ defmodule Ash.SparkFileTest do
         storage ets
         search do index title end
         attributes do
-            id uuid primary_key
+            uuid_primary_key :id
             attribute title, string, default: implementation(:post_title), allow_nil?: false
         end
         actions do defaults [read, create] end

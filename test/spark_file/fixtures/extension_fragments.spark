@@ -13,7 +13,7 @@ resource SparkExamples. # Keep the declaration name together.
     storage ets
     use_options do fragments [SparkExamples.FragmentRanking. # Attach the resource fragment.
         ResourceSettings] end
-    attributes do id uuid primary_key end
+    attributes do uuid_primary_key :id end
     actions do defaults [read] end
 end
 

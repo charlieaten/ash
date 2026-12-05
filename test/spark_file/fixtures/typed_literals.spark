@@ -17,7 +17,7 @@ do
     @adjustment 0.20
     attributes
     do
-        id uuid primary_key
+        uuid_primary_key :id
         attribute expires, date, default: Day.new!(2026, 12, 4)
         attribute imported_date, :date, default: Day.from_iso8601!("2026-12-06", Calendar.ISO)
         attribute valid_dates, range, constraints: [inner_type: date],

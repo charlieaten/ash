@@ -1171,6 +1171,38 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            ] = Diagnostics.check([{"workflow.spark", source}])
   end
 
+  test "legacy attribute shorthands report equivalent native Ash declarations" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.LegacyFields do
+      storage embedded
+      attributes do
+        id uuid primary_key
+        title string required
+        published boolean
+      end
+    end
+    """
+
+    assert [
+             %{line: 5, column: 4, end_column: 6, message: primary_key},
+             %{line: 6, column: 4, end_column: 9, message: required},
+             %{line: 7, column: 4, end_column: 13, message: optional}
+           ] = Diagnostics.check([{"legacy_fields.spark", source}])
+
+    assert primary_key == "write an explicit Ash attribute declaration: uuid_primary_key :id"
+
+    assert required ==
+             "write an explicit Ash attribute declaration: attribute :title, :string, public?: true, allow_nil?: false"
+
+    assert optional ==
+             "write an explicit Ash attribute declaration: attribute :published, :boolean, public?: true"
+
+    assert_raise CompileError, ~r/write an explicit Ash attribute declaration/, fn ->
+      Ash.SparkFile.compile!([{"legacy_fields.spark", source}])
+    end
+  end
+
   test "typed fields, metadata, and short-form attributes use bare declarations" do
     for {source, line, marker, message} <- [
           {"typed_struct Example.Payload do\n  typed_struct do\n    field(:label, :string)\n  end\nend",

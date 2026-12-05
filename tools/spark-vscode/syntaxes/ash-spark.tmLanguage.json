@@ -747,14 +747,6 @@
     "attributes-body": {
       "patterns": [
         {
-          "match": "(?:^|(?<=[({;}])|(?<=\\bdo)|(?<=\\bdo:)|(?<=\\bend))[ \\t]*(?!(?:attribute|uuid_primary_key|uuid_v7_primary_key|integer_primary_key|create_timestamp|update_timestamp|timestamps)\\b)([\\p{Ll}\\p{Lo}\\p{Lm}\\p{Nl}_][\\p{L}\\p{Nl}\\p{M}\\p{Nd}\\p{Pc}]*)(?=[ \\t]+(?:uuid|integer|boolean|string|atom)(?:[ \\t]+(?:required|primary_key))?[ \\t]*(?:$|[;}#]|(?<![\\p{L}\\p{Nl}\\p{M}\\p{Nd}\\p{Pc}.:])end(?![\\p{L}\\p{Nl}\\p{M}\\p{Nd}\\p{Pc}.?!:])))",
-          "captures": {
-            "1": {
-              "name": "variable.other.property.ash-spark"
-            }
-          }
-        },
-        {
           "match": "(?:^|(?<=[({;}])|(?<=\\bdo)|(?<=\\bdo:)|(?<=\\bend))[ \\t]*([\\p{Ll}\\p{Lo}\\p{Lm}\\p{Nl}_][\\p{L}\\p{Nl}\\p{M}\\p{Nd}\\p{Pc}]*)([ \\t]+)((?::\"(?:[^\"\\\\]|\\\\.)*\"|(?::[\\p{L}\\p{Nl}_][\\p{L}\\p{Nl}\\p{M}\\p{Nd}\\p{Pc}.]*|[\\p{L}\\p{Nl}_][\\p{L}\\p{Nl}\\p{M}\\p{Nd}\\p{Pc}]*)[?!]?))(?=[ \\t]*,)",
           "captures": {
             "1": {

@@ -5,7 +5,7 @@ resource SparkExamples.OrderedTags.Post do
     storage ets
     ets do private? true end
 
-    attributes do id uuid primary_key end
+    attributes do uuid_primary_key :id end
     actions do
         defaults [read, create: []]
         update replace_tags do
@@ -102,8 +102,8 @@ resource SparkExamples.OrderedTags.Tag do
     ets do private? true end
 
     attributes do
-        id uuid primary_key
-        label string required
+        uuid_primary_key :id
+        attribute :label, :string, public?: true, allow_nil?: false
     end
     identities do
         identity unique_label, [label] do

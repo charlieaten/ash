@@ -3,7 +3,7 @@ resource SparkExamples.Declarations.External.Post do
     domain SparkExamples.Declarations.External external
     storage ets
     attributes do
-        id uuid primary_key
+        uuid_primary_key :id
         attribute title, string, allow_nil?: false
     end
     actions do defaults [read, create: [title]] end
@@ -13,7 +13,7 @@ resource SparkExamples.Declarations.External.Draft do
     use_options do domain SparkExamples.Declarations.External end
     storage ets
     attributes do
-        id uuid primary_key
+        uuid_primary_key :id
         attribute title, string, allow_nil?: false
     end
     actions do defaults [read, create: [title]] end
@@ -22,5 +22,5 @@ end
 resource SparkExamples.Declarations.External.Note do
     use_options do domain nil end
     storage ets
-    attributes do id uuid primary_key end
+    attributes do uuid_primary_key :id end
 end

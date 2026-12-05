@@ -10,7 +10,7 @@ resource SparkExamples.Composed.Article do
     domain SparkExamples.Composed
     storage ets
     attributes do
-        id uuid primary_key
+        uuid_primary_key :id
         attribute wrapper, SparkExamples.Composed.Wrapper, allow_nil?: false
     end
     actions do

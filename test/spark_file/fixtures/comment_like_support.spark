@@ -13,7 +13,7 @@ end
 resource SparkExamples.Groups.Group do
     domain SparkExamples.Groups
     storage mnesia
-    attributes do id uuid primary_key end
+    attributes do uuid_primary_key :id end
     relationships do
         has_many :memberships, SparkExamples.Groups.Membership do
             destination_attribute group_id
@@ -26,9 +26,9 @@ resource SparkExamples.Groups.Membership do
     domain SparkExamples.Groups
     storage mnesia
     attributes do
-        id uuid primary_key
-        status atom required
-        label string
+        uuid_primary_key :id
+        attribute :status, :atom, public?: true, allow_nil?: false
+        attribute :label, :string, public?: true
     end
     relationships do
         belongs_to :user, SparkExamples.Accounts.User, allow_nil?: false
@@ -40,7 +40,7 @@ end
 resource SparkExamples.Groups.Bite do
     domain SparkExamples.Groups
     storage mnesia
-    attributes do id uuid primary_key end
+    attributes do uuid_primary_key :id end
     relationships do belongs_to :group, SparkExamples.Groups.Group, allow_nil?: false end
     actions do defaults [read]; create :create, accept: [group_id] end
 end
@@ -48,7 +48,7 @@ end
 resource SparkExamples.Reviews.Comment do
     domain SparkExamples.Reviews
     storage mnesia
-    attributes do id uuid primary_key end
+    attributes do uuid_primary_key :id end
     relationships do belongs_to :bite, SparkExamples.Groups.Bite end
     actions do defaults [read]; create :create, accept: [bite_id] end
 end

@@ -164,7 +164,7 @@ defmodule Ash.SparkFile.Declarations do
     sections =
       sections
       |> Graphql.normalize_sections(scope, extensions)
-      |> then(&normalize_resource(scope, &1, extensions))
+      |> then(&normalize_resource(scope, &1))
 
     diagnostics =
       if config.check_declarations? do
@@ -181,19 +181,10 @@ defmodule Ash.SparkFile.Declarations do
     {options, body}
   end
 
-  defp normalize_resource(:resource, sections, extensions) do
-    attribute_names =
-      for extension <- extensions,
-          %{name: :attributes} = section <- extension.sections(),
-          entity <- section_entities(section, [:attributes], extensions),
-          into: MapSet.new(),
-          do: Atom.to_string(entity.name)
+  defp normalize_resource(:resource, sections),
+    do: Enum.map(sections, &ResourceSyntax.normalize/1)
 
-    attribute_names = MapSet.put(attribute_names, "timestamps")
-    Enum.map(sections, &ResourceSyntax.normalize(&1, attribute_names))
-  end
-
-  defp normalize_resource(_scope, sections, _extensions), do: sections
+  defp normalize_resource(_scope, sections), do: sections
 
   defp normalize_dsl_options(nodes, sections, entities, schema, extensions, path, check?) do
     recursive = recursive_entities(entities)
@@ -202,7 +193,7 @@ defmodule Ash.SparkFile.Declarations do
       {nodes, errors} =
         case Enum.filter(sections, &(Atom.to_string(&1.name) == node.name)) do
           [] ->
-            normalize_entity(node, entities, recursive, check?, schema)
+            normalize_entity(node, entities, recursive, check?, schema, path)
 
           matching ->
             normalize_section(node, matching, extensions, path, check?)
@@ -250,11 +241,22 @@ defmodule Ash.SparkFile.Declarations do
       end
   end
 
-  defp normalize_entity(%Node{children: children} = node, entities, recursive, check?, schema) do
+  defp normalize_entity(
+         %Node{children: children} = node,
+         entities,
+         recursive,
+         check?,
+         schema,
+         path \\ []
+       ) do
     matching = Enum.filter(entities, &(Atom.to_string(&1.name) == node.name))
 
     if matching == [] do
       validate_setter_syntax!(node, schema)
+
+      if path == [:attributes] and !schema_member?(schema, node.name) do
+        ResourceSyntax.reject_attribute_shorthand!(node)
+      end
     else
       validate_entity_syntax!(node, matching)
       validate_entity_paths!(node, matching)

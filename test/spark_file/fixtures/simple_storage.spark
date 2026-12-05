@@ -5,7 +5,7 @@ resource SparkExamples.SimpleStorage.Entry do
     storage simple
 
     attributes do
-        id uuid primary_key
+        uuid_primary_key :id
         attribute title, string, public?: true
     end
 
@@ -22,6 +22,6 @@ resource SparkExamples.SimpleStorage.BoundEntry do
     domain SparkExamples.SimpleStorage
 
     use_options do data_layer implementation("example-data-layer") end
-    attributes do id uuid primary_key end
+    attributes do uuid_primary_key :id end
     actions do defaults [read] end
 end
