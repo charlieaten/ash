@@ -389,6 +389,73 @@ defmodule Ash.SparkFile.Completion.Fields do
     end
   end
 
+  def pipeline_items(root, project, selected) do
+    fragments =
+      for %Node{name: "fragment", arguments: [name, "for", "resource"]} = fragment <- project,
+          into: %{},
+          do: {canonical_module_name(name), fragment}
+
+    roots =
+      [root | Enum.filter(project, &(&1.arguments == root.arguments && &1.name == root.name))]
+
+    inherited =
+      roots
+      |> Enum.flat_map(&Parser.resource_fragments/1)
+      |> Enum.flat_map(&fragment_pipeline_names(&1, fragments, MapSet.new()))
+
+    names = Enum.flat_map(roots, &pipeline_names(&1.children)) ++ inherited
+    selected = MapSet.new(selected, &field_name/1)
+
+    names
+    |> Enum.uniq()
+    |> Enum.sort()
+    |> Enum.reject(&MapSet.member?(selected, &1))
+    |> Enum.map(&symbol_item/1)
+  end
+
+  defp fragment_pipeline_names(name, fragments, seen) do
+    name = canonical_module_name(name)
+
+    if MapSet.member?(seen, name) do
+      []
+    else
+      seen = MapSet.put(seen, name)
+
+      {names, attachments} =
+        case Map.fetch(fragments, name) do
+          {:ok, fragment} ->
+            {pipeline_names(fragment.children), Parser.resource_fragments(fragment)}
+
+          :error ->
+            case Compiled.fragment(name) do
+              {:ok, config, attachments} ->
+                {Enum.map(Ash.Resource.Info.pipelines(config), &Atom.to_string(&1.name)),
+                 attachments}
+
+              :error ->
+                {[], []}
+            end
+        end
+
+      names ++ Enum.flat_map(attachments, &fragment_pipeline_names(&1, fragments, seen))
+    end
+  end
+
+  defp pipeline_names(nodes) do
+    Enum.flat_map(nodes || [], fn
+      %Node{name: "dsl", children: children} ->
+        pipeline_names(children)
+
+      %Node{name: "pipelines", children: pipelines} ->
+        for %Node{name: "pipeline", arguments: [name | _]} <- pipelines || [],
+            name = field_name(name),
+            do: name
+
+      _ ->
+        []
+    end)
+  end
+
   defp symbol_item(name) do
     symbol = if Identifier.field?(name), do: ":" <> name, else: ":" <> Jason.encode!(name)
     %{label: symbol, kind: 5, insertText: symbol}

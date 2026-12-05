@@ -1,10 +1,10 @@
 spark 1
 signals SparkExamples.Workflow.Events do
     signals do
-        signal published do
-            phase after_action
-            argument article_id, uuid, allow_nil?: false
-            argument title, string, allow_nil?: false
+        signal :published do
+            phase :after_action
+            argument :article_id, :uuid, allow_nil?: false
+            argument :title, :string, allow_nil?: false
         end
     end
 end
@@ -18,8 +18,8 @@ resource SparkExamples.Workflow.Article do
         attribute origin, string, default: implementation(article_origin)
     end
     pipelines do
-        pipeline stamp do
-            validate present(title)
+        pipeline :stamp do
+            validate present(:title)
             validate implementation("article:validate-title")
             change implementation("article:publish")
         end
@@ -30,14 +30,14 @@ resource SparkExamples.Workflow.Article do
             prepare implementation("article:editorial")
         end
         action preview, string do
-            argument title, string, allow_nil?: false
+            argument :title, :string, allow_nil?: false
             run implementation("article:preview")
         end
         create publish do
             accept :*
-            pipe_through [stamp]
+            pipe_through [:stamp]
             emit SparkExamples.Workflow.Events, # Emit the public signal.
-                published, fields: [article_id: id, title: title]
+                :published, fields: [article_id: :id, title: :title]
         end
     end
     pub_sub do
@@ -57,8 +57,8 @@ resource SparkExamples.Workflow.Log do
     end
     signals_in do
         from SparkExamples.Workflow.Events do
-            on published, # Store the published article.
-                record
+            on :published, # Store the published article.
+                :record
         end
     end
     actions do

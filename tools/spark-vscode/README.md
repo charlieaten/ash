@@ -159,6 +159,12 @@ aggregates do
 end
 ```
 
+Pipelines and signals use the same declaration style, for example
+`pipeline :stamp do`, `pipe_through [:stamp]`, and
+`emit MyApp.Events, :published, fields: [article_id: :id]`.
+The editor suggests pipeline names from the resource and its attached fragments
+and omits names already in the current list.
+
 ## Autocomplete
 
 Use **Trigger Suggest** in a Spark file to see the declarations or options

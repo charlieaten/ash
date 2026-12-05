@@ -661,6 +661,42 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            ] = Diagnostics.check([{"interface.spark", source}])
   end
 
+  test "signals and pipelines diagnose declarations at their native nesting level" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.Workflow do
+      storage embedded
+      pipelines do
+        pipeline(:stamp) do validate present(:title) end
+      end
+    end
+    """
+
+    assert [%{line: 5, column: 12, message: "write pipeline declarations without parentheses"}] =
+             Diagnostics.check([{"workflow.spark", source}])
+
+    source = """
+    spark 1
+    resource SparkDiagnostics.Workflow do
+      storage embedded
+      signals_in do
+        from SparkDiagnostics.Events do
+          on :published, :record, batchy?: true
+        end
+      end
+    end
+    """
+
+    assert [
+             %{
+               line: 6,
+               column: 30,
+               end_column: 37,
+               message: "Unknown option 'batchy?' on the 'on' declaration"
+             }
+           ] = Diagnostics.check([{"workflow.spark", source}])
+  end
+
   test "unknown inline options on sections retain the key ranges" do
     source = """
     spark 1

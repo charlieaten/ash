@@ -193,9 +193,9 @@ defmodule Ash.SparkFile.FragmentTest do
 
     fragment SparkExamples.Fragment.SharedEvents for signals {
         signals {
-            signal published {
+            signal published do
                 argument title, string, allow_nil?: false
-            }
+            end
         }
     }
 

@@ -281,7 +281,8 @@ defmodule Ash.SparkFile.Parser do
   defp completion_at(%Node{arguments: [@completion_marker]} = node, :cursor, [_ | _] = parents) do
     path = Enum.reverse([node | parents])
 
-    declared_aggregate_completion(@completion_marker, {:argument, 0}, path) ||
+    pipeline_completion(@completion_marker, {:argument, 0}, path) ||
+      declared_aggregate_completion(@completion_marker, {:argument, 0}, path) ||
       {{:block_value, node.name}, Enum.reverse([%{node | arguments: []} | parents])}
   end
 
@@ -363,6 +364,9 @@ defmodule Ash.SparkFile.Parser do
       schema_binding = schema_binding_completion(value, position, path) ->
         schema_binding
 
+      pipelines = pipeline_completion(value, position, path) ->
+        pipelines
+
       aggregate = declared_aggregate_completion(value, position, path) ->
         aggregate
 
@@ -414,6 +418,20 @@ defmodule Ash.SparkFile.Parser do
 
   defp binding_schema_option(_position, _path), do: nil
 
+  defp pipeline_completion(value, {:argument, 0}, path) do
+    case Enum.reject(path, &(&1.name == "dsl")) do
+      [_root, %Node{name: "actions"}, %Node{name: action}, %Node{name: "pipe_through"}]
+      when action in ["action", "create", "read", "update", "destroy"] ->
+        {cursor, selected} = Enum.split_with(List.wrap(value), &cursor_placeholder?/1)
+        if cursor != [], do: {{:pipelines, selected}, path}
+
+      _ ->
+        nil
+    end
+  end
+
+  defp pipeline_completion(_value, _position, _path), do: nil
+
   @declared_aggregates Enum.map(Ash.Expr.aggregate_kinds(), &Atom.to_string/1)
   @positional_aggregate_fields ~w(first sum list max min avg)
 
@@ -440,7 +458,7 @@ defmodule Ash.SparkFile.Parser do
 
   defp declared_aggregate_slot(value, {:argument, 2}, %Node{name: kind}, [], path)
        when kind in @positional_aggregate_fields do
-    if aggregate_placeholder?(value), do: {{:expression, [:aggregate_field]}, path}
+    if cursor_placeholder?(value), do: {{:expression, [:aggregate_field]}, path}
   end
 
   defp declared_aggregate_slot(value, {:option, key}, aggregate, [], path),
@@ -469,11 +487,11 @@ defmodule Ash.SparkFile.Parser do
   defp declared_aggregate_slot(_value, _position, _aggregate, _tail, _path), do: nil
 
   defp declared_aggregate_option(value, "field", %Node{name: kind}, path) when kind != "exists" do
-    if aggregate_placeholder?(value), do: {{:expression, [:aggregate_field]}, path}
+    if cursor_placeholder?(value), do: {{:expression, [:aggregate_field]}, path}
   end
 
   defp declared_aggregate_option(value, "read_action", _aggregate, path) do
-    if aggregate_placeholder?(value), do: {{:expression, [:aggregate_read_action]}, path}
+    if cursor_placeholder?(value), do: {{:expression, [:aggregate_read_action]}, path}
   end
 
   defp declared_aggregate_option(_value, _key, _aggregate, _path), do: nil
@@ -729,7 +747,7 @@ defmodule Ash.SparkFile.Parser do
   defp query_modifier_cursor("Ash.Query.filter", _), do: nil
 
   defp query_modifier_cursor("Ash.Query.load_through", [kind | _]) do
-    if aggregate_placeholder?(kind), do: [:load_through_kind]
+    if cursor_placeholder?(kind), do: [:load_through_kind]
   end
 
   defp query_modifier_cursor("Ash.Query.load_through", []), do: nil
@@ -738,7 +756,7 @@ defmodule Ash.SparkFile.Parser do
     do: query_options_cursor(arguments, :query_page_options)
 
   defp query_modifier_cursor("Ash.Query.set_domain", [domain]) do
-    if aggregate_placeholder?(domain), do: [:query_domain]
+    if cursor_placeholder?(domain), do: [:query_domain]
   end
 
   defp query_modifier_cursor("Ash.Query.set_domain", _), do: nil
@@ -782,7 +800,7 @@ defmodule Ash.SparkFile.Parser do
   defp combination_cursor(_), do: nil
 
   defp named_read_cursor([action | arguments]) do
-    if aggregate_placeholder?(action) do
+    if cursor_placeholder?(action) do
       :query_read_actions
     else
       case action do
@@ -818,7 +836,7 @@ defmodule Ash.SparkFile.Parser do
         _ -> arguments
       end
 
-    if Enum.any?(options, &aggregate_placeholder?/1) do
+    if Enum.any?(options, &cursor_placeholder?/1) do
       [{marker, named_option_keys(options)}]
     else
       Enum.find_value(options, &build_query_option_cursor/1)
@@ -893,7 +911,7 @@ defmodule Ash.SparkFile.Parser do
 
   defp field_cursor({:call, name, [target | options]}) when name in @inline_aggregates do
     aggregate_target_cursor(target) ||
-      if expression_target(target) && Enum.any?(options, &aggregate_placeholder?/1) do
+      if expression_target(target) && Enum.any?(options, &cursor_placeholder?/1) do
         [{:aggregate_options, name, named_option_keys(options)}]
       else
         aggregate_value_cursor(target, options)
@@ -970,7 +988,7 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp aggregate_option_cursor({:option, "query", {:list, options}}) do
-    if Enum.any?(options, &aggregate_placeholder?/1),
+    if Enum.any?(options, &cursor_placeholder?/1),
       do: [{:query_build_options, named_option_keys(options)}],
       else: Enum.find_value(options, &aggregate_option_cursor/1)
   end
@@ -982,11 +1000,11 @@ defmodule Ash.SparkFile.Parser do
     do: expression_completion(value) || field_cursor(value)
 
   defp aggregate_option_cursor({:option, "field", value}) do
-    if aggregate_placeholder?(value), do: [:aggregate_field]
+    if cursor_placeholder?(value), do: [:aggregate_field]
   end
 
   defp aggregate_option_cursor({:option, "read_action", value}) do
-    if aggregate_placeholder?(value), do: [:aggregate_read_action]
+    if cursor_placeholder?(value), do: [:aggregate_read_action]
   end
 
   defp aggregate_option_cursor({:option, key, value})
@@ -998,11 +1016,11 @@ defmodule Ash.SparkFile.Parser do
               "sensitive?",
               "authorize?"
             ] do
-    if aggregate_placeholder?(value), do: [{:aggregate_values, ["false", "true"]}]
+    if cursor_placeholder?(value), do: [{:aggregate_values, ["false", "true"]}]
   end
 
   defp aggregate_option_cursor({:option, "multitenancy", value}) do
-    if aggregate_placeholder?(value), do: [{:aggregate_values, [":bypass"]}]
+    if cursor_placeholder?(value), do: [{:aggregate_values, [":bypass"]}]
   end
 
   defp aggregate_option_cursor(_), do: nil
@@ -1018,7 +1036,7 @@ defmodule Ash.SparkFile.Parser do
 
   defp aggregate_target_cursor(values) when is_list(values) do
     with {cursor, prefix} <- List.pop_at(values, -1),
-         true <- aggregate_placeholder?(cursor) do
+         true <- cursor_placeholder?(cursor) do
       case prefix do
         [] ->
           [{:aggregate_target, [], :list}]
@@ -1052,10 +1070,10 @@ defmodule Ash.SparkFile.Parser do
        do: cast_type_cursor(element)
 
   defp cast_type_cursor(value) do
-    if aggregate_placeholder?(value), do: [:cast_type]
+    if cursor_placeholder?(value), do: [:cast_type]
   end
 
-  defp aggregate_placeholder?(value),
+  defp cursor_placeholder?(value),
     do:
       value in [
         @completion_marker,

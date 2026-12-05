@@ -41,6 +41,12 @@ defmodule Ash.SparkFile.CompletionTest do
       belongs_to :fragment_org, Ash.Test.Flow.Org, attribute_writable?: true
     end
 
+    pipelines do
+      pipeline :compiled do
+        validate present(:fragment_title)
+      end
+    end
+
     actions do
       defaults [:read]
       read :fragment_list
@@ -274,6 +280,64 @@ defmodule Ash.SparkFile.CompletionTest do
     assert "authorize_if" in labels(policy)
     assert "forbid_unless" in labels(policy)
     refute "field_policy" in labels(policy)
+  end
+
+  test "pipe_through completes pipelines from the resource and its attached fragments" do
+    prefix = """
+    spark 1
+    resource Example.Post do
+      use_options fragments: [Example.First, #{inspect(CompiledFields)}]
+      actions do
+        create :publish do
+    """
+
+    suffix = """
+        end
+      end
+      pipelines do
+        pipeline :local do
+          change set_attribute(:status, :published)
+        end
+      end
+    end
+    """
+
+    sources = fn ->
+      [
+        """
+        spark 1
+        fragment Example.First for resource do
+          use_options fragments: [Example.Second]
+        end
+
+        fragment Example.Second for resource do
+          pipelines do
+            pipeline :inherited do
+              validate present(:title)
+            end
+          end
+        end
+
+        resource Example.Other do
+          pipelines do
+            pipeline :unrelated do
+              validate present(:title)
+            end
+          end
+        end
+        """
+      ]
+    end
+
+    names = fn value ->
+      source = prefix <> "      pipe_through " <> value
+      Completion.items(source, [], %{}, sources, source <> "\n" <> suffix) |> Enum.map(& &1.label)
+    end
+
+    assert names.("") == [":compiled", ":inherited", ":local"]
+    assert names.(":") == [":compiled", ":inherited", ":local"]
+    assert names.("[") == [":compiled", ":inherited", ":local"]
+    assert names.("[:local, ") == [":compiled", ":inherited"]
   end
 
   test "suggests project resources in relationship and domain-registration slots" do

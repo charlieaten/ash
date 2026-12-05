@@ -422,7 +422,12 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
   defp arguments(entity, :required), do: Enum.filter(entity.args, &is_atom/1)
 
   defp bare_entity?(%{name: :argument, target: target}),
-    do: target in [Ash.Resource.Actions.Argument, Ash.Resource.Calculation.Argument]
+    do:
+      target in [
+        Ash.Resource.Actions.Argument,
+        Ash.Resource.Calculation.Argument,
+        Ash.Signals.Field
+      ]
 
   defp bare_entity?(%{name: name, target: target})
        when name in [:create, :read, :update, :destroy, :action],
@@ -447,12 +452,18 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
               Ash.Policy.FieldPolicy,
               Ash.Policy.Policy,
               Ash.Policy.PolicyGroup,
+              Ash.Resource.Actions.Emit,
+              Ash.Resource.Actions.PipeThrough,
               Ash.Resource.CalculationInterface,
               Ash.Resource.Change,
               Ash.Resource.Interface,
               Ash.Resource.Interface.CustomInput,
               Ash.Resource.Interface.CustomInput.Transform,
+              Ash.Resource.Pipeline,
               Ash.Resource.Preparation,
+              Ash.Resource.SignalListener,
+              Ash.Resource.SignalSource,
+              Ash.Signals.Signal,
               Ash.Resource.Validation
             ],
        do: true

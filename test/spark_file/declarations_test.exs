@@ -1516,9 +1516,9 @@ defmodule Ash.SparkFile.DeclarationsTest do
     }
     signals SparkExamples.Declarations.Events {
         signals {
-            signal liked {
+            signal liked do
                 argument comment_id, uuid, allow_nil?: false
-            }
+            end
         }
     }
     resource SparkExamples.Declarations.Embed {
