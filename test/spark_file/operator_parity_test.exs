@@ -26,6 +26,27 @@ defmodule Ash.SparkFile.OperatorParityTest do
     end
   end
 
+  test "integer range operators group and render like native syntax" do
+    for source <- [
+          "a in b..c",
+          "a + 1..b",
+          "a <> b..c",
+          "a..b <> c",
+          "a..b..c",
+          "a..b//c..d",
+          "a..b..c//d",
+          "a..b//c in d",
+          "a..b//c <> d",
+          "^1..5",
+          "a + 1..b//c * d"
+        ] do
+      assert_rendered_parity(source)
+    end
+
+    assert evaluate(emit("3 in ^(1..9//2)")) == true
+    assert evaluate(emit("4 in ^(1..9//2)")) == false
+  end
+
   test "pairs of infix operators preserve native precedence after rendering" do
     operators =
       Enum.map(Ash.Expr.operator_symbols(), &Atom.to_string/1) ++ ["not in", "and", "or"]

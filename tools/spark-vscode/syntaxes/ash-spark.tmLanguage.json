@@ -1681,7 +1681,7 @@
           "name": "constant.numeric.ash-spark"
         },
         {
-          "match": "\\b(?:and|or|not|in)\\b|&&|\\|\\||\\|>|=>|->|==|!=|>=|<=|\\^|\\+|-|\\*|/|<>|>|<",
+          "match": "\\b(?:and|or|not|in)\\b|&&|\\|\\||\\|>|=>|->|==|!=|>=|<=|\\^|\\+|-|\\*|//|/|\\.\\.|<>|>|<",
           "name": "keyword.operator.ash-spark"
         },
         {

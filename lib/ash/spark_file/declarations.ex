@@ -835,6 +835,9 @@ defmodule Ash.SparkFile.Declarations do
   defp value!({:regex_sigil, _, _, _} = sigil, _node, _bindings),
     do: Literal.emit_regex_sigil(sigil)
 
+  defp value!({:integer_range, parts}, node, _bindings),
+    do: Literal.emit_integer_range!(parts, node)
+
   defp value!({:literal, value}, _node, _bindings), do: Macro.escape(value)
   defp value!({:string, value}, _node, _bindings), do: value
   defp value!({:symbol, name}, _node, _bindings), do: String.to_atom(name)

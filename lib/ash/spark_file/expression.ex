@@ -10,6 +10,7 @@ defmodule Ash.SparkFile.Expression do
   require Literal
 
   @membership_precedence 6
+  @range_precedence 7
   @operators %{
     "or" => {1, :or},
     "||" => {1, :||},
@@ -23,7 +24,7 @@ defmodule Ash.SparkFile.Expression do
     "<=" => {4, :<=},
     "|>" => {5, :|>},
     "in" => {@membership_precedence, :in},
-    "<>" => {7, :<>},
+    "<>" => {@range_precedence, :<>},
     "+" => {8, :+},
     "-" => {8, :-},
     "*" => {9, :*},
@@ -113,6 +114,12 @@ defmodule Ash.SparkFile.Expression do
     # Macro.to_string/1 otherwise renders this as `not left in right`.
     call(:in, [{:__block__, [], [emit(left, context)]}, emit(right, context)])
   end
+
+  defp emit({:integer_range, [first, last]}, context),
+    do: call(:.., [emit(first, context), emit(last, context)])
+
+  defp emit({:integer_range, [first, last, step]}, context),
+    do: call(:..//, [emit(first, context), emit(last, context), emit(step, context)])
 
   defp emit({:operator, operator, left, right}, context) do
     call(operator, [emit(left, context), emit(right, context)])
@@ -470,6 +477,23 @@ defmodule Ash.SparkFile.Expression do
     end
   end
 
+  defp operators(first, [{"..", _} | rest], file, line, minimum)
+       when minimum <= @range_precedence do
+    {last, rest} = expression(rest, file, line, @range_precedence)
+
+    {parts, rest} =
+      case rest do
+        [{"//", _} | rest] ->
+          {step, rest} = expression(rest, file, line, @range_precedence)
+          {[first, last, step], rest}
+
+        _ ->
+          {[first, last], rest}
+      end
+
+    operators({:integer_range, parts}, rest, file, line, minimum)
+  end
+
   defp operators(left, [{operator, _} | rest] = tokens, file, line, minimum) do
     case @operators[operator] do
       {precedence, operator} when precedence >= minimum ->
@@ -710,6 +734,9 @@ defmodule Ash.SparkFile.Expression do
 
   defp static_pin_value?({kind, values}) when kind in [:list, :tuple, :map],
     do: Enum.all?(values, &static_pin_value?/1)
+
+  defp static_pin_value?({:integer_range, parts}),
+    do: Enum.all?(parts, &match?({:literal, value} when is_integer(value), &1))
 
   defp static_pin_value?({:option, _key, value}), do: static_pin_value?(value)
 

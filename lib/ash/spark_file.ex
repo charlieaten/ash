@@ -186,6 +186,9 @@ defmodule Ash.SparkFile do
   be literal numbers, strings, or nested bitstrings. Character literals such as
   `?A`, `?名`, and `?\\n` evaluate to integer Unicode code points. They can
   be used in defaults, expressions, and segments such as `<<?A, ?名::utf8>>`.
+  Integer ranges use `1..5` or `1..9//2`. A descending range such as `3..1`
+  defaults to a step of -1. Inside an Ash expression, pin a
+  range used as a value, for example `expr(points in ^(1..9//2))`.
   `range(date("2026-12-01"), date("2026-12-04"), bounds: "[]")` gives an
   inclusive date range. Ranges default to `"[)"` bounds, accept `nil` for an
   unbounded endpoint, and use `range(:empty)` for an empty range.

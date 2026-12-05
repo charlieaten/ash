@@ -93,10 +93,10 @@ defmodule Ash.SparkFile.Parser do
     | ~[irwWsScCDTNU](?:"{3}|'{3}|[\/"'|(\[{<])
     | \#[^\r\n]*
     | [ \t]+
-    | #{@initial}(?:#{@continue}|\.)*(?:[?!](?!=))?
+    | #{@initial}(?:#{@continue}|\.(?!\.))*(?:[?!](?!=))?
     | #{@unsigned_number}(?![A-Za-z_0-9]|\.[0-9])
     | [0-9][A-Za-z_0-9]*(?:\.[0-9][A-Za-z_0-9]*)?
-    | =>|->|==|!=|>=|<=|<>|<<|>>|\|\||\|>|&&
+    | =>|->|==|!=|>=|<=|<>|<<|>>|\|\||\|>|&&|\.\.|\/\/
     | \r\n|\n|\r
     | .
   /ux
@@ -1319,6 +1319,7 @@ defmodule Ash.SparkFile.Parser do
 
   defp value(tokens, file) do
     {left, rest} = plain_value(tokens, file)
+    {left, rest} = integer_range(left, rest, file)
 
     case rest do
       [{"=>", position} | rest] ->
@@ -1327,6 +1328,43 @@ defmodule Ash.SparkFile.Parser do
 
       _ ->
         {left, rest}
+    end
+  end
+
+  defp integer_range(first, [{"..", _} = operator | rest], file) do
+    first = range_integer!(first, file, operator)
+    {last, rest} = range_endpoint(rest, file, operator)
+
+    case rest do
+      [{"//", _} = operator | rest] ->
+        {step, rest} = range_endpoint(rest, file, operator)
+        {{:integer_range, [first, last, step]}, rest}
+
+      _ ->
+        {{:integer_range, [first, last]}, rest}
+    end
+  end
+
+  defp integer_range(value, tokens, _file), do: {value, tokens}
+
+  defp range_endpoint(tokens, file, operator) do
+    case skip_lines(tokens) do
+      [token | _] = tokens ->
+        {value, rest} = plain_value(tokens, file)
+        {range_integer!(value, file, token), rest}
+
+      [] ->
+        error!(file, operator, "expected an integer in the range literal")
+    end
+  end
+
+  defp range_integer!({:literal, number}, _file, _position) when is_integer(number),
+    do: {:literal, number}
+
+  defp range_integer!(value, file, position) do
+    case is_binary(value) && number(value) do
+      {:ok, number} when is_integer(number) -> {:literal, number}
+      _ -> error!(file, position, "expected an integer in the range literal")
     end
   end
 

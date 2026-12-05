@@ -257,6 +257,10 @@ resource App.Next do end`;
   expect("filter Ash.Expr.where(points >= ^Ash.Expr.arg(:minimum), true)", "arg", "support.function.expression", "meta.expression");
   expect("prepare build(sort: [{Ash.Expr.calc(points, type: :integer), :desc}])",
     "Ash.Expr.calc", "support.function.expression", "meta.call");
+  expect("default -3..5//2", "..", "keyword.operator");
+  expect("default -3..5//2", "//", "keyword.operator");
+  expect("expr(rank in ^(1..9//2))", "..", "keyword.operator", "meta.expression");
+  expect("expr(rank in ^(1..9//2))", "2", "constant.numeric", "meta.expression");
   expect("expr(^__MODULE__.Note)", "Note", "support.type", "meta.module.path");
   expect('expr(%__MODULE__.Note{title: "Draft"})', "__MODULE__.Note", "support.type", "meta.struct");
 

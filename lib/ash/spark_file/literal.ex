@@ -199,6 +199,17 @@ defmodule Ash.SparkFile.Literal do
   defp emit_bitstring_specifier({name, args}), do: {name, [], args}
   defp emit_bitstring_specifier(size), do: size
 
+  def emit_integer_range!([{:literal, first}, {:literal, last}], _node) do
+    step = if first <= last, do: 1, else: -1
+    Macro.escape(Range.new(first, last, step))
+  end
+
+  def emit_integer_range!([{:literal, _}, {:literal, _}, {:literal, 0}], node),
+    do: error!(node, "a range step cannot be zero")
+
+  def emit_integer_range!([{:literal, first}, {:literal, last}, {:literal, step}], _node),
+    do: Macro.escape(Range.new(first, last, step))
+
   def emit_regex_sigil({:regex_sigil, delimiter, pattern, flags}) do
     {:sigil_r, [delimiter: delimiter], [{:<<>>, [], [pattern]}, flags]}
   end

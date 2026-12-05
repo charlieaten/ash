@@ -283,6 +283,75 @@ defmodule Ash.SparkFile.LiteralTest do
     assert error.line == 5
   end
 
+  test "integer range defaults and pinned filters preserve native Ash behavior" do
+    source = """
+    spark 1
+    resource SparkExamples.Literals.IntegerRanges do
+        storage ets
+        domain SparkExamples.Literals.RangeBlog
+        attributes do
+            uuid_primary_key :id
+            attribute :rank, :integer
+            attribute :ranks, :term, default: -0x3..5//2
+            attribute :countdown, :term, default: 3..1
+        end
+        calculations do
+            calculate :total, :integer, expr(lazy({Enum, :sum, [1..9//2]}))
+        end
+        actions do
+            defaults [:read, create: [:rank]]
+            read :eligible do
+                filter expr(rank in ^(
+                    1..9//2
+                ))
+            end
+        end
+    end
+    """
+
+    modules =
+      [{"integer_ranges.spark", source}]
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string("generated_integer_ranges.ex")
+
+    on_exit(fn ->
+      Enum.each(modules, fn {module, _binary} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    resource = SparkExamples.Literals.IntegerRanges
+    first = Ash.create!(resource, %{rank: 3})
+    Ash.create!(resource, %{rank: 4})
+
+    assert first.ranks == -3..5//2
+    assert first.countdown == Range.new(3, 1, -1)
+    assert Ash.calculate!(resource, :total) == 25
+    assert Enum.map(Ash.read!(resource, action: :eligible), & &1.id) == [first.id]
+  end
+
+  test "invalid integer ranges report the Spark declaration" do
+    for {literal, description} <- [
+          {"1..5//0", "a range step cannot be zero"},
+          {"1.5..5", "expected an integer in the range literal"},
+          {"1..5//word", "expected an integer in the range literal"}
+        ] do
+      source = """
+      spark 1
+      resource Example.Ranges do
+          storage embedded
+          attributes do
+              attribute :ranks, :term, default: #{literal}
+          end
+      end
+      """
+
+      assert [%{line: 5, severity: :error, message: ^description}] =
+               Ash.SparkFile.Diagnostics.check([{"invalid_range.spark", source}])
+    end
+  end
+
   test "native temporal delimiters survive defaults and Ash expression evaluation" do
     literals = [
       {~S|~D"2026-12-04"|, ~D[2026-12-04]},
