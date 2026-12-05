@@ -76,25 +76,7 @@ defmodule Ash.SparkFile.Completion do
 
     case context do
       {:behavior_names, kind} ->
-        registry = behavior_registry(behavior_registrations)
-
-        for name <- Behaviors.names(registry, kind) do
-          case Behaviors.resolve(registry, kind, name) do
-            nil ->
-              item(name, 3, name)
-
-            %{arguments: arguments} ->
-              placeholders =
-                arguments
-                |> Enum.filter(fn {_name, definition} -> definition[:required] end)
-                |> Enum.with_index(1)
-                |> Enum.map_join(", ", fn {{argument, _}, index} ->
-                  "$" <> "{#{index}:#{argument}}"
-                end)
-
-              item(name, 3, name <> "(" <> placeholders <> ")") |> Map.put(:insertTextFormat, 2)
-          end
-        end
+        behavior_name_items(behavior_registrations, kind)
 
       {:behavior_argument, kind, name, position} ->
         case Behaviors.resolve(behavior_registry(behavior_registrations), kind, name) do
@@ -220,9 +202,19 @@ defmodule Ash.SparkFile.Completion do
           keyword_container ||
             declaration_container(scope, root, path, extensions, bindings, sources, document)
 
+        {mode, behavior_items} =
+          case mode do
+            {:behavior_or_options, kind} ->
+              {:options, behavior_name_items(behavior_registrations, kind)}
+
+            mode ->
+              {mode, []}
+          end
+
         container
         |> scoped_items(root, path, mode, fn -> sources.() ++ [document || prefix] end)
         |> Enum.concat(root_options(scope, path, mode))
+        |> Enum.concat(behavior_items)
         |> expand_project_names(prefix, root, sources, compiled_names)
         |> Enum.uniq_by(& &1.label)
         |> Enum.sort_by(& &1.label)
@@ -569,6 +561,28 @@ defmodule Ash.SparkFile.Completion do
     case Behaviors.new(registrations) do
       {:ok, registry} -> registry
       {:error, _} -> %{}
+    end
+  end
+
+  defp behavior_name_items(registrations, kind) do
+    registry = behavior_registry(registrations)
+
+    for name <- Behaviors.names(registry, kind) do
+      case Behaviors.resolve(registry, kind, name) do
+        nil ->
+          item(name, 3, name)
+
+        %{arguments: arguments} ->
+          placeholders =
+            arguments
+            |> Enum.filter(fn {_name, definition} -> definition[:required] end)
+            |> Enum.with_index(1)
+            |> Enum.map_join(", ", fn {{argument, _}, index} ->
+              "$" <> "{#{index}:#{argument}}"
+            end)
+
+          item(name, 3, name <> "(" <> placeholders <> ")") |> Map.put(:insertTextFormat, 2)
+      end
     end
   end
 

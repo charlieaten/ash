@@ -11,7 +11,10 @@ defmodule Ash.SparkFile.Behaviors do
     policy_check: {Ash.Policy.Check, Ash.Policy.Check.Builtins},
     validation: {Ash.Resource.Validation, Ash.Resource.Validation.Builtins},
     change: {Ash.Resource.Change, Ash.Resource.Change.Builtins},
-    preparation: {Ash.Resource.Preparation, Ash.Resource.Preparation.Builtins}
+    preparation: {Ash.Resource.Preparation, Ash.Resource.Preparation.Builtins},
+    calculation: {Ash.Resource.Calculation, Ash.Resource.Calculation.Builtins},
+    action_implementation:
+      {Ash.Resource.Actions.Implementation, Ash.Resource.Actions.Implementation.Builtins}
   }
 
   def position(declaration, position, parent \\ nil)
@@ -28,10 +31,21 @@ defmodule Ash.SparkFile.Behaviors do
   def position("change", {:argument, 0}, _parent), do: :change
   def position("prepare", {:argument, 0}, _parent), do: :preparation
 
+  def position("calculate", {:argument, 2}, _parent), do: :calculation
+  def position("calculate", {:option, "calculation"}, _parent), do: :calculation
+
+  def position("calculation", {:argument, 0}, parent)
+      when parent in ["calculate", :unknown_parent],
+      do: :calculation
+
+  def position("run", {:argument, 0}, parent) when parent in ["action", :unknown_parent],
+    do: :action_implementation
+
   def position(declaration, {:option, "where"}, _parent)
       when declaration in ~w(change validate prepare),
       do: :validation
 
+  def position("where", {:argument, 0}, :unknown_parent), do: :validation
   def position("where", {:argument, 0}, parent), do: position(parent, {:option, "where"})
   def position(_declaration, _position, _parent), do: nil
 
@@ -47,6 +61,7 @@ defmodule Ash.SparkFile.Behaviors do
   def validation_combiner?(_kind, _name), do: false
 
   def label(:policy_check), do: "policy check"
+  def label(:action_implementation), do: "generic action implementation"
   def label(kind), do: Atom.to_string(kind)
 
   def new(registrations) when is_list(registrations) do
@@ -111,7 +126,7 @@ defmodule Ash.SparkFile.Behaviors do
        "invalid arguments for Spark #{label(kind)} '#{name}': #{Exception.message(error)}"}
   end
 
-  def builtin?(:policy_check, "expr"), do: true
+  def builtin?(kind, "expr") when kind in [:policy_check, :calculation], do: true
 
   def builtin?(kind, name) do
     {_, module} = Map.fetch!(@kinds, kind)
@@ -138,7 +153,7 @@ defmodule Ash.SparkFile.Behaviors do
         &Atom.to_string(elem(&1, 0))
       )
 
-    extra = if kind == :policy_check, do: ["expr"], else: []
+    extra = if kind in [:policy_check, :calculation], do: ["expr"], else: []
     Enum.sort(Enum.uniq(builtins ++ extra ++ Map.keys(Map.get(registry, kind, %{}))))
   end
 

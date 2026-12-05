@@ -156,6 +156,18 @@ config :ash, :spark_file_behaviors,
       implementation: MyApp.Preparations.WithTitle,
       arguments: [title: [type: :string, required: true]]
     ]
+  ],
+  calculation: [
+    display_label: [
+      implementation: MyApp.Calculations.DisplayLabel,
+      arguments: [text: [type: :string, required: true]]
+    ]
+  ],
+  action_implementation: [
+    greeting: [
+      implementation: MyApp.Actions.Greeting,
+      arguments: [prefix: [type: :string, required: true]]
+    ]
   ]
 ```
 
@@ -171,6 +183,13 @@ end
 
 read :examples do
   prepare with_title("Example")
+end
+
+calculate :label, :string, display_label("Post")
+
+action :greet, :string do
+  argument :name, :string, allow_nil?: false
+  run greeting("Hi ")
 end
 ```
 

@@ -53,6 +53,24 @@ defmodule Ash.SparkFile.BehaviorsTest do
     end
   end
 
+  defmodule DisplayLabel do
+    use Ash.Resource.Calculation
+
+    @impl true
+    def calculate(records, opts, _context) do
+      Enum.map(records, fn _ -> Keyword.fetch!(opts, :text) end)
+    end
+  end
+
+  defmodule Greeting do
+    use Ash.Resource.Actions.Implementation
+
+    @impl true
+    def run(input, opts, _context) do
+      {:ok, Keyword.fetch!(opts, :prefix) <> Ash.ActionInput.get_argument(input, :name)}
+    end
+  end
+
   @behaviors [
     policy_check: [actor_is_admin: [implementation: ActorIsAdmin, arguments: []]],
     validation: [
@@ -71,6 +89,18 @@ defmodule Ash.SparkFile.BehaviorsTest do
       with_title: [
         implementation: WithTitle,
         arguments: [title: [type: {:in, ["Example", "Other"]}, required: true]]
+      ]
+    ],
+    calculation: [
+      display_label: [
+        implementation: DisplayLabel,
+        arguments: [text: [type: {:in, ["Post", "Blog"]}, required: true]]
+      ]
+    ],
+    action_implementation: [
+      greeting: [
+        implementation: Greeting,
+        arguments: [prefix: [type: {:in, ["Hi ", "Hello "]}, required: true]]
       ]
     ]
   ]
@@ -95,6 +125,11 @@ defmodule Ash.SparkFile.BehaviorsTest do
         prepare with_title("Example")
       end
 
+      action :greet, :string do
+        argument :name, :string, allow_nil?: false
+        run greeting("Hi ")
+      end
+
       create :publish do
         accept [:title, :tax_id]
         validate valid_tax_id(:tax_id)
@@ -114,6 +149,15 @@ defmodule Ash.SparkFile.BehaviorsTest do
       end
     end
 
+    calculations do
+      calculate :label, :string, display_label("Post")
+      calculate :inline_label, :string, calculation: display_label("Blog")
+
+      calculate :block_label, :string do
+        calculation display_label(text: "Post")
+      end
+    end
+
     policies do
       policy always() do
         authorize_if actor_is_admin()
@@ -122,7 +166,7 @@ defmodule Ash.SparkFile.BehaviorsTest do
   end
   """
 
-  test "registered calls run as native Ash checks, validations, changes and preparations" do
+  test "registered calls run in the native Ash pipeline" do
     modules =
       [{"registered.spark", @source}]
       |> SparkFile.compile!(behaviors: @behaviors)
@@ -152,8 +196,15 @@ defmodule Ash.SparkFile.BehaviorsTest do
                authorize?: true
              )
 
-    assert {:ok, [%{id: ^example_id}]} =
-             Ash.read(resource, action: :examples, actor: admin, authorize?: true)
+    assert {:ok, [%{id: ^example_id, label: "Post", inline_label: "Blog", block_label: "Post"}]} =
+             resource
+             |> Ash.Query.load([:label, :inline_label, :block_label])
+             |> Ash.read(action: :examples, actor: admin, authorize?: true)
+
+    assert {:ok, "Hi Ada"} =
+             resource
+             |> Ash.ActionInput.for_action(:greet, %{name: "Ada"}, actor: admin)
+             |> Ash.run_action(authorize?: true)
 
     for action <- [:publish_inline, :publish_block] do
       assert {:ok, %{title: "Example"}} =
@@ -196,7 +247,11 @@ defmodule Ash.SparkFile.BehaviorsTest do
           {~s|with_title("Example")|, ~s|with_title("Missing")|,
            "invalid preparation 'with_title'"},
           {~s|with_title("Example")|, "valid_tax_id(:tax_id)",
-           "unknown preparation 'valid_tax_id'"}
+           "unknown preparation 'valid_tax_id'"},
+          {~s|display_label("Post")|, ~s|display_label("Unknown")|,
+           "invalid calculation 'display_label'"},
+          {~s|greeting("Hi ")|, ~s|display_label("Post")|,
+           "unknown generic action implementation 'display_label'"}
         ] do
       source = String.replace(@source, from, to, global: false)
 
@@ -252,7 +307,11 @@ defmodule Ash.SparkFile.BehaviorsTest do
           {[policy_check: [always: [implementation: ActorIsAdmin]]],
            ~r/Spark policy check 'always' conflicts with an Ash built-in/},
           {[preparation: [build: [implementation: WithTitle]]],
-           ~r/Spark preparation 'build' conflicts with an Ash built-in/}
+           ~r/Spark preparation 'build' conflicts with an Ash built-in/},
+          {[calculation: [expr: [implementation: DisplayLabel]]],
+           ~r/Spark calculation 'expr' conflicts with an Ash built-in/},
+          {[action_implementation: [reactor: [implementation: Greeting]]],
+           ~r/Spark generic action implementation 'reactor' conflicts with an Ash built-in/}
         ] do
       assert_raise CompileError, message, fn ->
         SparkFile.compile!([{"registered.spark", @source}], behaviors: registrations)
@@ -298,6 +357,18 @@ defmodule Ash.SparkFile.BehaviorsTest do
     refute "valid_tax_id" in preparation_labels
     refute "normalize_title" in preparation_labels
     assert ~s|"Example"| in Enum.map(options.(preparation <> "with_title("), & &1.label)
+
+    for {call, registered, builtin, value} <- [
+          {~s|display_label("Post")|, "display_label", "expr", ~s|"Post"|},
+          {~s|greeting("Hi ")|, "greeting", "reactor", ~s|"Hi "|}
+        ] do
+      [prefix, _rest] = String.split(@source, call, parts: 2)
+      labels = Enum.map(options.(prefix), & &1.label)
+      assert registered in labels
+      assert builtin in labels
+      refute "valid_tax_id" in labels
+      assert value in Enum.map(options.(prefix <> registered <> "("), & &1.label)
+    end
 
     [change, _rest] = String.split(@source, "normalize_title(field: :title)", parts: 2)
     assert [%{label: "field", insertText: "field: "}] = options.(change <> "normalize_title(")

@@ -312,6 +312,15 @@ defmodule Ash.SparkFile.Parser do
       {{:block_value, node.name}, Enum.reverse([%{node | arguments: []} | parents])}
   end
 
+  defp completion_at(
+         %Node{name: "calculate", arguments: [name, type, @completion_marker]} = node,
+         :cursor,
+         parents
+       ) do
+    path = Enum.reverse([%{node | arguments: [name, type]} | parents])
+    {{:behavior_or_options, :calculation}, path}
+  end
+
   defp completion_at(node, :cursor, parents), do: find_value_completion(node, parents)
 
   defp completion_at(node, :options, parents) do
@@ -450,6 +459,10 @@ defmodule Ash.SparkFile.Parser do
     do: Enum.find_value(list, &behavior_cursor(&1, kind))
 
   defp behavior_cursor({:call, "implementation", _arguments}, _kind), do: nil
+
+  defp behavior_cursor({:call, "expr", _arguments}, kind)
+       when kind in [:policy_check, :calculation],
+       do: nil
 
   defp behavior_cursor({:call, name, arguments}, kind) do
     if Behaviors.validation_combiner?(kind, name) do
@@ -2024,7 +2037,7 @@ defmodule Ash.SparkFile.Parser do
         end
 
       {{value, _, position}, index}, locations ->
-        if Behaviors.position(name, {:argument, index}) || (name == "where" && index == 0) do
+        if Behaviors.position(name, {:argument, index}, :unknown_parent) do
           behavior_call_tokens(value, at_position(tokens, position), [index], locations)
         else
           locations
