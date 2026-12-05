@@ -1249,6 +1249,9 @@ defmodule Ash.SparkFile.Parser do
 
   defp declaration_arguments([{"(", position} | rest], file, position, name) do
     case located_values(rest, ")", file, position, [], name) do
+      {:grouped_block, arguments, children, rest} ->
+        {arguments, children, rest}
+
       {arguments, [{"do", position}, {":", _} | rest]} ->
         {children, rest} = inline_block(rest, file, position)
 
@@ -1669,21 +1672,59 @@ defmodule Ash.SparkFile.Parser do
       [{"do", _}, {":", _} | _] = tokens when is_binary(name) ->
         {Enum.reverse(values), tokens}
 
-      [{token, position} | _] = tokens ->
-        {value, rest} = declaration_value(tokens, file, name, values)
-        values = [{value, token, position} | values]
+      [{"[", opening} | rest] = tokens when close == ")" and is_binary(name) ->
+        case grouped_keyword_block(rest, file, opening) do
+          {:ok, options, children, rest} ->
+            {:grouped_block, Enum.reverse(values, options), children, rest}
 
-        case skip_lines(rest) do
-          [{^close, _} | rest] -> {Enum.reverse(values), rest}
-          [{",", _} | rest] -> located_values(rest, close, file, line, values, name)
-          [unexpected | _] -> error!(file, unexpected, "expected ',' or '#{close}'")
-          [] -> error!(file, line, "expected ',' or '#{close}'")
+          :none ->
+            located_value(tokens, close, file, line, values, name)
         end
+
+      [_ | _] = tokens ->
+        located_value(tokens, close, file, line, values, name)
 
       [] ->
         error!(file, line, "expected '#{close}'")
     end
   end
+
+  defp located_value([{token, position} | _] = tokens, close, file, line, values, name) do
+    {value, rest} = declaration_value(tokens, file, name, values)
+    values = [{value, token, position} | values]
+
+    case skip_lines(rest) do
+      [{^close, _} | rest] -> {Enum.reverse(values), rest}
+      [{",", _} | rest] -> located_values(rest, close, file, line, values, name)
+      [unexpected | _] -> error!(file, unexpected, "expected ',' or '#{close}'")
+      [] -> error!(file, line, "expected ',' or '#{close}'")
+    end
+  end
+
+  # The final keyword argument can contain the declaration block itself.
+  # Other lists keep their original value representation.
+  defp grouped_keyword_block(tokens, file, opening) do
+    with {options, [{"do", position}, {":", _} | body]} <-
+           located_values(tokens, "]", file, opening, [], ""),
+         true <- Enum.all?(options, &match?({{:option, _, _}, _, _}, &1)),
+         [{"(", _} | entries] <- skip_lines(body),
+         true <- grouped_declarations?(skip_lines(entries)),
+         {children, rest} <- inline_block(body, file, position),
+         [{"]", _} | rest] <- skip_lines(rest),
+         [{")", _} | rest] <- skip_lines(rest) do
+      {:ok, options, children, rest}
+    else
+      _ -> :none
+    end
+  end
+
+  defp grouped_declarations?([{")", _} | _]), do: true
+
+  defp grouped_declarations?([{name, _}, {next, _} | _])
+       when is_binary(name) and name not in ["true", "false", "nil"] and next not in [",", ")"],
+       do: Regex.match?(@word, name)
+
+  defp grouped_declarations?(_), do: false
 
   defp skip_lines([{:end_line, _} | rest]), do: skip_lines(rest)
   defp skip_lines(tokens), do: tokens

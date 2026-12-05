@@ -1194,6 +1194,7 @@
         }
       },
       "patterns": [
+        { "include": "#inline-dsl-group" },
         {
           "include": "#expression"
         }

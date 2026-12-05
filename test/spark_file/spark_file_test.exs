@@ -144,6 +144,38 @@ defmodule Ash.SparkFileTest do
     end
   end
 
+  test "explicit keyword lists can contain grouped blocks without changing list values" do
+    source = """
+    spark 1
+    resource SparkExamples.ExplicitDo.Post do
+        storage embedded
+        attributes([do: (
+            uuid_primary_key(:id)
+            attribute(:title, :string, [public?: true, do: (description("The title"))])
+            attribute :metadata, :term do
+                default([do: (item, :other)])
+            end
+        )])
+    end
+    """
+
+    modules = Code.compile_string(SparkFile.compile!([{"explicit_do.spark", source}]))
+
+    on_exit(fn ->
+      Enum.each(modules, fn {module, _} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    resource = SparkExamples.ExplicitDo.Post
+
+    assert %{description: "The title", public?: true} =
+             Ash.Resource.Info.attribute(resource, :title)
+
+    assert Ash.Resource.Info.attribute(resource, :metadata).default == [do: {:item, :other}]
+  end
+
   test "inline DSL blocks are equivalent to do and end blocks" do
     source = """
     spark 1
