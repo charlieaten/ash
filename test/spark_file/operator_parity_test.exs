@@ -312,6 +312,26 @@ defmodule Ash.SparkFile.OperatorParityTest do
                  end
   end
 
+  test "actor and context templates accept the same static map keys as native Ash" do
+    context = %{99 => 1, scores: %{42 => %{{:kind, "public"} => 9}}}
+    actor = %{65 => %{66 => 2}}
+
+    for source <- [
+          ~s|^context([:scores, 42, {:kind, "public"}])|,
+          "^context(99)",
+          "^actor(~c|AB|)"
+        ] do
+      native = Code.string_to_quoted!(source)
+
+      assert fill_template(emit(source), context, actor) ==
+               fill_template(native, context, actor)
+    end
+
+    assert_raise CompileError, ~r/invalid key or path for template 'context'/, fn ->
+      emit("^context([:scores, choose_key()])")
+    end
+  end
+
   test "static pins retain their Ash meaning for scalars and nested literals" do
     for source <- [
           "^1 + ^2",
@@ -387,6 +407,18 @@ defmodule Ash.SparkFile.OperatorParityTest do
       {name, metadata, args} when is_list(metadata) -> {name, [], args}
       node -> node
     end)
+  end
+
+  defp fill_template(ast, context, actor) do
+    {template, _} =
+      Code.eval_quoted(
+        quote do
+          import Ash.Expr
+          expr(unquote(ast))
+        end
+      )
+
+    Ash.Expr.fill_template(template, context: context, actor: actor)
   end
 
   defp evaluate(ast) do

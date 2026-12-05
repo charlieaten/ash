@@ -250,8 +250,9 @@ defmodule Ash.SparkFile do
   The caret is optional for Ash template calls such as `ref(:field)`,
   `^actor(:id)`, and `^arg(:name)`. Use `upsert_conflict(:title)` to read the
   incoming value during an upsert. Use `actor("state")` for a string key, or
-  mix symbols and strings in a path
-  such as `context([:visibility, "preferred-title"])`.
+  use paths such as `context([:visibility, "preferred-title"])`. Actor and
+  context paths accept static map keys such as the integer in
+  `context([:scores, 42])`.
   Use `arg("name")` in an action filter or policy to read an action argument.
   In a calculation, `arg("name")` reads a calculation argument. A resource
   `base_filter` applies before a read action is selected.

@@ -689,7 +689,10 @@ defmodule Ash.SparkFile.DeclarationsTest do
         dsl {
             resource do
                 base_filter [status: [not_eq: "draft"]]
-                default_context %{visibility: %{source: :generated, "preferred-title": "Spark"}}
+                default_context %{
+                    visibility: %{42 => %{{:locale, "en"} => "Spark"},
+                        source: :generated, "preferred-title": "Spark"}
+                }
             end
             attributes {
                 uuid_primary_key id
@@ -702,6 +705,12 @@ defmodule Ash.SparkFile.DeclarationsTest do
                 defaults [read]
                 read matching_title do
                     filter expr(title == context([:visibility, "preferred-title"]))
+                end
+                read :by_context_key do
+                    filter expr(title == ^Ash.Expr.context([:visibility, 42, {:locale, "en"}]))
+                end
+                read :by_actor_key do
+                    filter expr(id == ^actor([:accounts, 42, {:scope, :team}]))
                 end
                 read by_title_arg do
                     argument lookup, string, allow_nil?: false
@@ -783,6 +792,14 @@ defmodule Ash.SparkFile.DeclarationsTest do
              Ash.Query.new(resource).context
 
     assert [%{id: ^id}] = resource |> Ash.Query.for_read(:matching_title) |> Ash.read!()
+    assert [%{id: ^id}] = resource |> Ash.Query.for_read(:by_context_key) |> Ash.read!()
+
+    assert [%{id: ^id}] =
+             resource
+             |> Ash.Query.for_read(:by_actor_key, %{},
+               actor: %{accounts: %{42 => %{{:scope, :team} => id}}}
+             )
+             |> Ash.read!()
 
     assert [%{id: ^id}] =
              resource |> Ash.Query.for_read(:by_title_arg, %{lookup: "Spark"}) |> Ash.read!()

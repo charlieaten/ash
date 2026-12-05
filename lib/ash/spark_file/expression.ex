@@ -320,8 +320,15 @@ defmodule Ash.SparkFile.Expression do
        when is_binary(key) and function in [:actor, :context, :arg],
        do: key
 
+  defp template_value!({:list, values}, function, context) when function in [:actor, :context],
+    do: Enum.map(values, &template_path_key!(&1, function, context))
+
   defp template_value!({:list, values}, function, context),
     do: Enum.map(values, &template_value!(&1, function, context))
+
+  defp template_value!({:literal, values}, function, _context)
+       when is_list(values) and function in [:actor, :context],
+       do: Macro.escape(values)
 
   defp template_value!({:literal, values}, function, context) when is_list(values) do
     Enum.map(values, fn
@@ -333,8 +340,22 @@ defmodule Ash.SparkFile.Expression do
   defp template_value!({:call, "implementation", [argument]}, _function, {node, bindings}),
     do: binding!(argument, node, bindings)
 
+  defp template_value!(value, :context, context),
+    do: template_path_key!(value, :context, context)
+
   defp template_value!(_, function, {node, _}),
     do: error!(node, "invalid key or path for template '#{function}'")
+
+  defp template_path_key!({:call, "implementation", [_]} = value, function, context),
+    do: template_value!(value, function, context)
+
+  defp template_path_key!(value, function, {node, _} = context) do
+    cond do
+      static_pin_value?(value) -> Declarations.emit_static_value(value, node)
+      match?({:list, _}, value) -> template_value!(value, function, context)
+      true -> error!(node, "invalid key or path for template '#{function}'")
+    end
+  end
 
   defp emit_arguments(arguments, {node, _} = context) do
     {positional, options} =
