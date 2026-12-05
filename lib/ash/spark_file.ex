@@ -167,7 +167,8 @@ defmodule Ash.SparkFile do
   `load: [comments: Ash.Query.for_read(MyApp.Comment, :visible, %{listed: true})]`.
   The query is prepared during compilation using Ash's read action. The
   referenced resource and its domain are compiled before the caller when
-  they are declared in the same batch.
+  they are declared in the same batch. Calculation and domain fragments
+  participate in that ordering.
 
   Typed literals are available in options and expressions. For example:
 
@@ -623,7 +624,7 @@ defmodule Ash.SparkFile do
         Enum.map(domain_fragments, &{&1.node, &1.form}) ++
         domains
 
-    order_read_query_modules(modules, ordered_early, resources) ++
+    order_read_query_modules(modules, ordered_early, resources, config.fragments) ++
       order_modules(reactor_modules, &reactor_dependencies/3, :reactors)
   end
 
@@ -860,7 +861,7 @@ defmodule Ash.SparkFile do
 
   # A read query in the DSL is prepared while its owning module compiles.
   # Both the queried resource and its domain need to be available at that point.
-  defp order_read_query_modules(modules, early_modules, resources) do
+  defp order_read_query_modules(modules, early_modules, resources, fragments) do
     queries =
       Map.new(modules, fn {_node, {:defmodule, _, [name, [do: body]]}} ->
         {name, read_query_targets(body, name)}
@@ -879,10 +880,14 @@ defmodule Ash.SparkFile do
       order_modules(
         modules,
         fn name, body, names ->
+          attachments = module_fragments(body)
+          interfaces = domain_interface_dependencies(body, attachments, fragments)
+          dependencies = referenced_modules(attachments ++ interfaces, names)
+
           dependencies =
             if MapSet.member?(early, name),
-              do: compile_dependencies(name, body, early),
-              else: domain_compile_dependencies(body, names)
+              do: MapSet.union(dependencies, compile_dependencies(name, body, early)),
+              else: dependencies
 
           Enum.reduce(queries[name], dependencies, fn {resource, domain}, dependencies ->
             for module <- [resource, domain || domains[resource]],
@@ -897,25 +902,50 @@ defmodule Ash.SparkFile do
     end
   end
 
-  defp domain_compile_dependencies(
-         {:__block__, _, [{:use, _, [Ash.Domain, options]} | body]},
-         names
-       ) do
-    # Registrations can refer forward to resources. Defining code interfaces
-    # needs the referenced resource's compiled actions and calculations.
-    resources =
-      for {:resources, _, args} <- body,
-          {:resource, _, [resource | args]} <- block_entries(args),
-          Enum.any?(
-            block_entries(args),
-            &match?({kind, _, _} when kind in [:define, :define_calculation], &1)
-          ),
-          do: resource
+  defp module_fragments({:__block__, _, [{:use, _, [_host, options]} | _]})
+       when is_list(options),
+       do: List.wrap(options[:fragments])
 
-    referenced_modules(resources ++ List.wrap(options[:fragments]), names)
+  defp module_fragments(_body), do: []
+
+  defp domain_interface_dependencies(
+         {:__block__, _, [{:use, _, [Ash.Domain | _]} | body]},
+         attachments,
+         fragments
+       ) do
+    domain_interface_resources(body) ++
+      Enum.flat_map(attachments, &fragment_interface_resources(&1, fragments))
   end
 
-  defp domain_compile_dependencies(_body, _names), do: MapSet.new()
+  defp domain_interface_dependencies(_body, _attachments, _fragments), do: []
+
+  # Registrations can refer forward to resources. Defining code interfaces
+  # needs the referenced resource's compiled actions and calculations.
+  defp domain_interface_resources(body) do
+    for {:resources, _, args} <- body,
+        {:resource, _, [resource | args]} <- block_entries(args),
+        Enum.any?(
+          block_entries(args),
+          &match?({kind, _, _} when kind in [:define, :define_calculation], &1)
+        ),
+        do: resource
+  end
+
+  defp fragment_interface_resources(module, fragments) do
+    case fragments do
+      %{^module => %{form: {:defmodule, _, [_, [do: {:__block__, _, body}]]}}} ->
+        domain_interface_resources(body)
+
+      _ ->
+        if Declarations.loaded_fragment?(module, Ash.Domain) do
+          for %{resource: resource, definitions: [_ | _]} <-
+                Ash.Domain.Info.resource_references(module.spark_dsl_config()),
+              do: resource
+        else
+          []
+        end
+    end
+  end
 
   defp read_query_targets(body, owner) do
     {_body, targets} =

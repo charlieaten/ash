@@ -16,8 +16,11 @@ defmodule Ash.SparkFile.DeclarationsTest do
   defmodule LoadedTitles do
     use Ash.Resource.Calculation
 
-    def calculate(records, _opts, _context) do
-      {:ok, Enum.map(records, fn record -> Enum.map(record.comments, & &1.title) end)}
+    def calculate(records, opts, _context) do
+      relationship = Keyword.get(opts, :relationship, :comments)
+
+      {:ok,
+       Enum.map(records, fn record -> Enum.map(Map.fetch!(record, relationship), & &1.title) end)}
     end
   end
 
@@ -88,12 +91,13 @@ defmodule Ash.SparkFile.DeclarationsTest do
     end
   end
 
-  test "a calculation can load a named read query from a resource declared later" do
+  test "read queries can load resources whose interfaces come from nested domain fragments" do
     source = ~S"""
     spark 1
     resource SparkExamples.ReadQuery.Post do
       domain SparkExamples.ReadQuery
       storage ets
+      use_options fragments: [SparkExamples.ReadQuery.Calculations]
       ets private?: true
       actions do
         defaults [:read, create: [:name]]
@@ -105,6 +109,9 @@ defmodule Ash.SparkFile.DeclarationsTest do
       relationships do
         has_many :comments, SparkExamples.ReadQuery.Comment
       end
+    end
+
+    fragment SparkExamples.ReadQuery.Calculations for resource do
       calculations do
         calculate :visible_titles, {:array, :string}, Ash.SparkFile.DeclarationsTest.LoadedTitles,
           load: [
@@ -135,12 +142,49 @@ defmodule Ash.SparkFile.DeclarationsTest do
         attribute :title, :string, public?: true
         attribute :listed?, :boolean
       end
+      calculations do
+        calculate :detail_titles, {:array, :string},
+          {Ash.SparkFile.DeclarationsTest.LoadedTitles, relationship: :details},
+          load: [details: Ash.Query.for_read(SparkExamples.ReadQuery.Detail, :read, %{}, load: [:title])]
+      end
       relationships do
         belongs_to :post, SparkExamples.ReadQuery.Post
+        has_many :details, SparkExamples.ReadQuery.Detail
+      end
+    end
+
+    resource SparkExamples.ReadQuery.Detail do
+      domain SparkExamples.ReadQuery.Details
+      storage ets
+      ets private?: true
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string, public?: true
+      end
+      actions do defaults [:read, create: [:title, :comment_id]] end
+      relationships do
+        belongs_to :comment, SparkExamples.ReadQuery.Comment
+      end
+    end
+
+    domain SparkExamples.ReadQuery.Details do
+      use_options validate_config_inclusion?: false
+      resources do
+        resource SparkExamples.ReadQuery.Detail do
+          define :list_details, action: :read
+        end
       end
     end
 
     domain SparkExamples.ReadQuery do
+      use_options fragments: [SparkExamples.ReadQuery.Interface]
+    end
+
+    fragment SparkExamples.ReadQuery.Interface for domain do
+      use_options fragments: [SparkExamples.ReadQuery.CommentInterface]
+    end
+
+    fragment SparkExamples.ReadQuery.CommentInterface for domain do
       resources do
         resource SparkExamples.ReadQuery.Comment do
           define :list_comments, action: :read
@@ -156,10 +200,12 @@ defmodule Ash.SparkFile.DeclarationsTest do
 
     posts = SparkExamples.ReadQuery.Post
     comments = SparkExamples.ReadQuery.Comment
+    details = SparkExamples.ReadQuery.Detail
 
     on_exit(fn ->
       Ash.DataLayer.Ets.stop(posts)
       Ash.DataLayer.Ets.stop(comments)
+      Ash.DataLayer.Ets.stop(details)
 
       Enum.each(modules, fn {module, _} ->
         :code.purge(module)
@@ -177,10 +223,15 @@ defmodule Ash.SparkFile.DeclarationsTest do
              Ash.Resource.Info.calculation(posts, :visible_titles).load
 
     post = Ash.create!(posts, %{name: "Sample"})
-    Ash.create!(comments, %{title: "Shown", listed?: true, post_id: post.id})
+    shown = Ash.create!(comments, %{title: "Shown", listed?: true, post_id: post.id})
     Ash.create!(comments, %{title: "Hidden", listed?: false, post_id: post.id})
+    Ash.create!(details, %{title: "Extra context", comment_id: shown.id})
 
     assert %{visible_titles: ["Shown"]} = Ash.get!(posts, post.id, load: [:visible_titles])
+
+    assert %{detail_titles: ["Extra context"]} =
+             Ash.get!(comments, shown.id, load: [:detail_titles])
+
     domain = Ash.Resource.Info.domain(posts)
     assert length(domain.list_comments!()) == 2
   end
