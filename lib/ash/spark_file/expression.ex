@@ -327,6 +327,10 @@ defmodule Ash.SparkFile.Expression do
     do: call(:^, [Literal.emit_bitstring(bitstring)])
 
   defp emit({:regex_sigil, _, _, _} = sigil, _context), do: Literal.emit_regex_sigil(sigil)
+
+  defp emit({:capture, _, _, _} = capture, {node, _bindings}),
+    do: Literal.emit_capture(capture, node)
+
   defp emit({:literal, value}, _), do: Macro.escape(value)
   defp emit({:symbol, name}, _), do: String.to_atom(name)
 
@@ -661,6 +665,7 @@ defmodule Ash.SparkFile.Expression do
        do: {Literal.static_sigil!(token, file, position), rest}
 
   defp term([{"<<", position} | rest], file, _), do: Parser.bitstring!(rest, file, position)
+  defp term([{"&", position} | rest], file, _), do: Parser.capture!(rest, file, position)
 
   defp term([{"[", line} | rest], file, _) do
     {values, rest} = arguments(rest, "]", file, line)
@@ -870,6 +875,7 @@ defmodule Ash.SparkFile.Expression do
 
   defp static_pin_value?({kind, _value}) when kind in [:literal, :symbol, :bitstring], do: true
   defp static_pin_value?({:regex_sigil, _, _, _}), do: true
+  defp static_pin_value?({:capture, _, _, _}), do: true
   defp static_pin_value?({:reference, ["__MODULE__"]}), do: true
   defp static_pin_value?({:local_module_reference, _name}), do: true
 

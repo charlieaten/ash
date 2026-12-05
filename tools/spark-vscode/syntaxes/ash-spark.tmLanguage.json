@@ -1719,6 +1719,18 @@
     "tokens": {
       "patterns": [
         {
+          "match": "(?<!&)(&)(?!&)[ \\t]*((?:__MODULE__(?:\\.[A-Z][A-Za-z_0-9]*)*|[A-Z][A-Za-z_0-9]*(?:\\.[A-Z][A-Za-z_0-9]*)*|:[\\p{L}\\p{Nl}_][\\p{L}\\p{Nl}\\p{M}\\p{Nd}\\p{Pc}]*))(\\.)([\\p{Ll}\\p{Lo}\\p{Lm}\\p{Nl}_][\\p{L}\\p{Nl}\\p{M}\\p{Nd}\\p{Pc}]*[?!]?)[ \\t]*(/)[ \\t]*((?:0x[\\da-fA-F_]+|0b[01_]+|0o[0-7_]+|\\d[\\d_]*))(?![\\w.])",
+          "name": "meta.function.reference.ash-spark",
+          "captures": {
+            "1": { "name": "keyword.operator.ash-spark" },
+            "2": { "name": "support.type.ash-spark" },
+            "3": { "name": "punctuation.separator.ash-spark" },
+            "4": { "name": "support.function.ash-spark" },
+            "5": { "name": "keyword.operator.ash-spark" },
+            "6": { "name": "constant.numeric.ash-spark" }
+          }
+        },
+        {
           "include": "#bitstring"
         },
         {

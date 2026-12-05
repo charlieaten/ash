@@ -350,6 +350,12 @@ defmodule Ash.SparkFile do
   Ash expression and cast its result to a string. Use `\\\#{` for a literal
   opening delimiter inside a template. Ordinary strings preserve the delimiter
   as text. The equivalent form is `expr("Score " <> type(points, :string))`.
+  A named host function can be referenced directly as `&Module.function/arity`.
+  For example, use `default &Ash.UUID.generate/0` or
+  `expr(fragment(&MyApp.Format.label/1, title))`. The module may be
+  `__MODULE__`, a relative module such as `__MODULE__.Hooks`, or an
+  Erlang module such as `:erlang`.
+
   A backend can bind named code for a lazy value or a fragment through
   `lazy(implementation(clock))` and `fragment(implementation(format), title)`.
 
@@ -1240,6 +1246,7 @@ defmodule Ash.SparkFile do
 
   # Module names can be stored as data in defaults. Struct construction and
   # other calls can still need a compiled module while expanding the DSL.
+  defp default_references({:&, _, _}), do: []
   defp default_references({:%, _, [module, fields]}), do: [module | default_references(fields)]
 
   defp default_references({kind, _, entries}) when kind in [:{}, :%{}],

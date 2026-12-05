@@ -43,6 +43,15 @@ contexts:
     - match: ':''(?:\\.|[^''\\])*'''
       scope: constant.other.symbol.ash-spark
     - include: strings
+    - match: '(?<!&)(&)(?!&)[ \t]*((?:__MODULE__(?:\.[A-Z][A-Za-z_0-9]*)*|[A-Z][A-Za-z_0-9]*(?:\.[A-Z][A-Za-z_0-9]*)*|:[\p{L}\p{Nl}_][\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}]*))(\.)([\p{Ll}\p{Lo}\p{Lm}\p{Nl}_][\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}]*[?!]?)[ \t]*(/)[ \t]*((?:0x[\da-fA-F_]+|0b[01_]+|0o[0-7_]+|\d[\d_]*))(?![\w.])'
+      scope: meta.function.reference.ash-spark
+      captures:
+        1: keyword.operator.ash-spark
+        2: support.type.ash-spark
+        3: punctuation.separator.ash-spark
+        4: support.function.ash-spark
+        5: keyword.operator.ash-spark
+        6: constant.numeric.ash-spark
     - include: sigils
     - match: '(?<![:\w]):timer\.(?:seconds|minutes|hours|hms)(?=[ \t]*\()'
       scope: support.function.ash-spark

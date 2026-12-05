@@ -1259,6 +1259,85 @@ defmodule Ash.SparkFile.DeclarationsTest do
              SparkExamples.Declarations.Label
   end
 
+  defmodule Elixir.SparkExamples.RemoteCallbacks.Entry.Functions do
+    def draft, do: "Draft"
+    def updated, do: "Updated"
+    def uppercase(title), do: String.upcase(title)
+
+    def stamp(changeset, _context) do
+      Ash.Changeset.force_change_attribute(changeset, :status, "Published")
+    end
+  end
+
+  test "remote function references work in native defaults, changes, and fragments" do
+    source = """
+    spark 1
+    resource SparkExamples.RemoteCallbacks.Entry do
+      storage embedded
+      attributes do
+        attribute :uuid, :uuid, default: &Ash.UUID.generate/0
+        attribute :title, :string do
+          default &__MODULE__.Functions.draft/0
+          update_default &__MODULE__.Functions.updated/0
+        end
+        attribute :status, :string
+      end
+      actions do
+        defaults [:read, create: []]
+        update :publish do
+          accept []
+          change before_action(&__MODULE__.Functions.stamp/2)
+        end
+      end
+      calculations do
+        calculate :heading, :string, expr(fragment(&__MODULE__.Functions.uppercase/1, title))
+        calculate :absolute, :integer, expr(fragment(&:erlang.abs/1, -3))
+      end
+    end
+    """
+
+    modules =
+      [{"remote_callbacks.spark", source}]
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string("generated_remote_callbacks.ex")
+
+    on_exit(fn ->
+      Enum.each(modules, fn {module, _} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    resource = SparkExamples.RemoteCallbacks.Entry
+    entry = Ash.create!(resource)
+    assert is_binary(entry.uuid)
+    assert {:ok, _} = Ash.Type.cast_input(:uuid, entry.uuid)
+    refute Ash.create!(resource).uuid == entry.uuid
+    assert entry.title == "Draft"
+    assert Ash.calculate!(entry, :heading) == "DRAFT"
+    assert Ash.calculate!(entry, :absolute) == 3
+    assert %{status: "Published", title: "Updated"} = Ash.update!(entry, %{}, action: :publish)
+  end
+
+  test "unsupported capture syntax reports the position of the reference" do
+    for reference <- ["&local/0", "&(&1 + 1)", "&Ash.UUID.generate/-1", "&Ash.UUID.generate/256"] do
+      source = """
+      spark 1
+      resource Example.Callback do
+        storage embedded
+        attributes do
+          attribute :id, :uuid, default: #{reference}
+        end
+      end
+      """
+
+      assert [%{line: 5, column: 35, message: message}] =
+               Ash.SparkFile.Diagnostics.check([{"capture.spark", source}])
+
+      assert message =~ "expected a remote function reference"
+    end
+  end
+
   test "an unbound implementation reports its Spark source" do
     source = """
     spark 1

@@ -68,6 +68,18 @@ defmodule Ash.SparkFile.Literal do
 
   defguard is_static_sigil(kind) when is_map_key(@sigil_names, kind)
 
+  def emit_capture({:capture, module, function, arity}, node) do
+    receiver =
+      case module do
+        "__MODULE__" -> {:__MODULE__, [], nil}
+        {:symbol, name} -> String.to_atom(name)
+        name -> module!(node, name)
+      end
+
+    target = {{:., [], [receiver, String.to_atom(function)]}, [], []}
+    {:&, [], [{:/, [], [target, arity]}]}
+  end
+
   def quoted_text!(":" <> quoted = token, file, position) do
     location = {token, position}
     name = decode_quoted_text!(quoted, file, location, "quoted symbol")
