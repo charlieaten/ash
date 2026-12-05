@@ -74,9 +74,15 @@ defmodule Ash.SparkFile.Declarations do
     options = resolve_extensions!(scope, host, options, available, inherited, sections)
     extensions = enabled_extensions(scope, host, options, inherited)
 
-    section_schemas = extensions |> Enum.flat_map(& &1.sections()) |> Enum.reject(& &1.top_level?)
+    {top_level_schemas, section_schemas} =
+      extensions |> Enum.flat_map(& &1.sections()) |> Enum.split_with(& &1.top_level?)
 
-    sections = normalize_section_options(sections, section_schemas)
+    top_level_entities =
+      Enum.flat_map(top_level_schemas, &section_entities(&1, [&1.name], extensions))
+
+    sections =
+      normalize_dsl_options(sections, section_schemas, top_level_entities, extensions, [])
+
     sections = normalize_resource(scope, sections, extensions)
 
     body = Enum.map(sections, &emit_node(&1, config.bindings))
@@ -109,25 +115,80 @@ defmodule Ash.SparkFile.Declarations do
 
   defp normalize_resource(_scope, sections, _extensions), do: sections
 
-  # Spark section macros receive a block. Emit their inline options as the
-  # same setters as block options while keeping the original key locations.
-  defp normalize_section_options(nodes, schemas) do
+  defp normalize_dsl_options(nodes, sections, entities, extensions, path) do
     Enum.map(nodes, fn node ->
-      case Enum.filter(schemas, &(Atom.to_string(&1.name) == node.name)) do
+      case Enum.filter(sections, &(Atom.to_string(&1.name) == node.name)) do
         [] ->
-          node
+          normalize_entity(node, entities, [])
 
         matching ->
           node = inline_section_options(node)
-          nested = Enum.flat_map(matching, & &1.sections)
 
-          if is_list(node.children) && nested != [],
-            do: %{node | children: normalize_section_options(node.children, nested)},
-            else: node
+          if is_list(node.children) do
+            section_path = path ++ [hd(matching).name]
+            nested_sections = Enum.flat_map(matching, & &1.sections)
+
+            nested_entities =
+              Enum.flat_map(matching, &section_entities(&1, section_path, extensions))
+
+            children =
+              normalize_dsl_options(
+                node.children,
+                nested_sections,
+                nested_entities,
+                extensions,
+                section_path
+              )
+
+            %{node | children: children}
+          else
+            node
+          end
       end
     end)
   end
 
+  defp normalize_entity(%Node{children: children} = node, entities, recursive)
+       when is_list(children) do
+    case Enum.filter(entities, &(Atom.to_string(&1.name) == node.name)) do
+      [] ->
+        node
+
+      matching ->
+        node = merge_entity_block_options(node, matching)
+        {nested, recursive} = nested_entities(matching, recursive)
+        %{node | children: Enum.map(children, &normalize_entity(&1, nested, recursive))}
+    end
+  end
+
+  defp normalize_entity(node, _entities, _recursive), do: node
+
+  # A separate keyword list after all positional arguments belongs to the
+  # same options argument as the block. A list in a positional slot can be data.
+  defp merge_entity_block_options(%Node{option_locations: []} = node, entities) do
+    {options, positional} = List.pop_at(node.arguments, -1)
+    count = length(positional)
+
+    if is_list(options) &&
+         Enum.all?(entities, &(length(Spark.Dsl.Entity.arg_names(&1)) == count)) &&
+         Enum.all?(options, fn
+           {:option, key, _} -> option_key(key) != "do"
+           _ -> false
+         end) do
+      %{
+        node
+        | arguments: positional ++ options,
+          option_locations: node.trailing_keyword_locations,
+          trailing_keyword_locations: []
+      }
+    else
+      node
+    end
+  end
+
+  defp merge_entity_block_options(node, _entities), do: node
+
+  # Section macros receive a block of setters, including for inline options.
   def inline_section_options(%Node{arguments: []} = node), do: node
 
   def inline_section_options(
@@ -314,8 +375,7 @@ defmodule Ash.SparkFile.Declarations do
         MapSet.union(imports, imported_names(entity.imports))
       end)
 
-    recursive = Enum.filter(entities, & &1.recursive_as) ++ recursive
-    nested = Enum.flat_map(entities, &Enum.concat(Keyword.values(&1.entities))) ++ recursive
+    {nested, recursive} = nested_entities(entities, recursive)
 
     Enum.flat_map(children, fn child ->
       case Enum.filter(nested, &(Atom.to_string(&1.name) == child.name)) do
@@ -334,6 +394,11 @@ defmodule Ash.SparkFile.Declarations do
   end
 
   defp entity_block_diagnostics(_node, _entities, _imports, _recursive), do: []
+
+  defp nested_entities(entities, recursive) do
+    recursive = Enum.filter(entities, & &1.recursive_as) ++ recursive
+    {Enum.flat_map(entities, &Enum.concat(Keyword.values(&1.entities))) ++ recursive, recursive}
+  end
 
   defp unknown_declaration(node, name, kind) do
     message =

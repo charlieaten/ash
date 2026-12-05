@@ -25,14 +25,16 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
   for {scope, extension} <- @schemas,
       form <- [:block, :inline, :mixed],
       calls <- [:bare, :parenthesized],
-      blocks <- [:do_end, :grouped_do, :keyword_do, :keyword_do_first] do
+      blocks <- [:do_end, :grouped_do, :keyword_do, :keyword_do_first, :keyword_then_block] do
+    argument_forms = if blocks == :keyword_then_block, do: [:all], else: [:all, :required]
+
     test "#{inspect(extension)} lowers at #{scope} scope with #{form} options, #{calls} calls, and #{blocks} blocks" do
       extension = unquote(extension)
       form = unquote(form)
       calls = unquote(calls)
       blocks = unquote(blocks)
 
-      for argument_form <- [:all, :required] do
+      for argument_form <- unquote(argument_forms) do
         declarations =
           Enum.flat_map(extension.sections(), fn section ->
             if section.top_level?,
@@ -446,7 +448,10 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
       {nil, _} ->
         render_header(name, args, call_form)
 
-      {children, :do_end} ->
+      {children, :keyword_then_block} when options != [] ->
+        "#{render_keyword_list(name, positional, options, call_form)} do\n#{render(children, form)}\nend"
+
+      {children, format} when format in [:do_end, :keyword_then_block] ->
         "#{render_header(name, args, call_form)} do\n#{render(children, form)}\nend"
 
       {children, format} when format in [:keyword_do, :keyword_do_first] ->

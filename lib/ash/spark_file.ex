@@ -167,6 +167,10 @@ defmodule Ash.SparkFile do
   have a `do … end` body.
   Ash receives the same section option declarations as it does from a block.
 
+  An entity can also put a keyword list before its block once all positional
+  arguments are present, as in `attribute(:title, :string, [public?: true]) do`.
+  Keyword lists in positional slots keep their ordinary value semantics.
+
   A relationship load for a module-backed calculation can use a named
   Ash read query, such as
   `load: [comments: Ash.Query.for_read(MyApp.Comment, :visible, %{listed: true})]`.

@@ -24,6 +24,26 @@ defmodule Ash.SparkFile.DeclarationsTest do
     end
   end
 
+  defmodule Payload do
+    defstruct [:name, :data, :label, :enabled?, __spark_metadata__: nil]
+  end
+
+  defmodule PayloadExtension do
+    @payload %Spark.Dsl.Entity{
+      name: :payload,
+      target: Payload,
+      args: [:name, :data],
+      schema: [
+        name: [type: :atom, required: true],
+        data: [type: :keyword_list, required: true],
+        label: [type: :string],
+        enabled?: [type: :boolean]
+      ]
+    }
+
+    use Spark.Dsl.Extension, sections: [%Spark.Dsl.Section{name: :payloads, entities: [@payload]}]
+  end
+
   defmodule RankingOptions do
     @ranking %Spark.Dsl.Section{
       name: :ranking,
@@ -252,6 +272,66 @@ defmodule Ash.SparkFile.DeclarationsTest do
     assert_raise CompileError,
                  ~r/cannot order resources with compile-time read queries: SparkExamples.ReadQuery.Recursive/,
                  fn -> Ash.SparkFile.compile!([{"cyclic_read_query.spark", source}]) end
+  end
+
+  test "entity blocks merge trailing keyword options and preserve positional keyword data" do
+    source = """
+    spark 1
+    resource SparkExamples.EntityBlock.Options do
+      storage embedded
+      use_options extensions: [Ash.SparkFile.DeclarationsTest.PayloadExtension]
+
+      attributes do
+        attribute(:title, :string, [public?: true]) do
+          description "Title"
+        end
+        attribute :note, :string, [] do
+          description "Note"
+        end
+      end
+
+      actions do
+        read(:search, [public?: true]) do
+          argument(:topic, :string, [allow_nil?: false]) do
+            description "Search topic"
+          end
+        end
+      end
+
+      payloads do
+        payload :first, [key: :data] do
+          label "Data"
+        end
+        payload(:second, [key: :data], [label: "Options"]) do
+          enabled? true
+        end
+      end
+    end
+    """
+
+    modules =
+      [{"entity_block_options.spark", source}]
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string("generated_entity_block_options.ex")
+
+    on_exit(fn ->
+      Enum.each(modules, fn {module, _} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    resource = SparkExamples.EntityBlock.Options
+    assert %{public?: true, description: "Title"} = Ash.Resource.Info.attribute(resource, :title)
+    assert %{description: "Note"} = Ash.Resource.Info.attribute(resource, :note)
+
+    assert %{arguments: [%{allow_nil?: false, description: "Search topic"}]} =
+             Ash.Resource.Info.action(resource, :search)
+
+    assert [
+             %Payload{data: [key: :data], label: "Data"},
+             %Payload{data: [key: :data], label: "Options", enabled?: true}
+           ] = Spark.Dsl.Extension.get_entities(resource, [:payloads])
   end
 
   test "schema discovery uses explicitly selected extensions before lowering any sections" do

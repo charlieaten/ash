@@ -413,6 +413,29 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            ] = Diagnostics.check([{"section_list.spark", source}])
   end
 
+  test "an invalid entity option before a block highlights the original key" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.EntityBlockOptions do
+      storage embedded
+      attributes do
+        attribute(:title, :string, [pubic?: true]) do
+          description "Title"
+        end
+      end
+    end
+    """
+
+    assert [
+             %{
+               line: 5,
+               column: 32,
+               end_column: 38,
+               message: "Unknown option 'pubic?' on the 'attribute' declaration"
+             }
+           ] = Diagnostics.check([{"entity_block_options.spark", source}])
+  end
+
   test "unknown inline options on sections retain the key ranges" do
     source = """
     spark 1
