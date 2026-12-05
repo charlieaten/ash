@@ -201,6 +201,9 @@
           "include": "#string-template"
         },
         {
+          "include": "#native-heredoc-template"
+        },
+        {
           "include": "#native-string-template"
         },
         {
@@ -1355,6 +1358,19 @@
     "expression-field": {
       "match": "\\b(?!f\"|if[ \\t]+[A-Za-z_0-9:\"%(\\[-])(?!(?:and|or|not|in|true|false|nil|do|else|end)(?![A-Za-z_0-9]|[?!](?!=))|cond[ \\t]*(?:do(?![\\p{L}\\p{Nl}\\p{M}\\p{Nd}\\p{Pc}.?!:])|#|$))(?>[\\p{Ll}\\p{Lo}\\p{Lm}\\p{Nl}_][\\p{L}\\p{Nl}\\p{M}\\p{Nd}\\p{Pc}]*(?:[?!](?!=))?)(?!\\.|:|[ \\t]*(?:\\(|:(?![A-Za-z_*\\\"])))",
       "name": "variable.other.property.ash-spark"
+    },
+    "native-heredoc-template": {
+      "name": "string.quoted.double.heredoc.ash-spark",
+      "begin": "\"\"\"(?=[ \\t]*$)",
+      "end": "^[ \\t]*\"\"\"",
+      "patterns": [
+        {
+          "include": "#template-interpolation"
+        },
+        {
+          "include": "#string-escape"
+        }
+      ]
     },
     "native-string-template": {
       "name": "string.quoted.double.ash-spark",

@@ -135,10 +135,13 @@ defmodule Ash.SparkFile.Literal do
       Ash.SparkFile.Parser.error!(file, location, "invalid #{kind}: #{Exception.message(error)}")
   end
 
-  def string_heredoc!(token, file, position) do
+  def string_heredoc!(token, file, position, mode \\ :static) do
     case Code.string_to_quoted(token, emit_warnings: false) do
       {:ok, value} when is_binary(value) ->
         value
+
+      {:ok, {:<<>>, _metadata, parts}} when mode == :template ->
+        parts
 
       {:ok, _} ->
         Ash.SparkFile.Parser.error!(

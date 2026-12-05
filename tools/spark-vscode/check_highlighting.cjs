@@ -308,6 +308,21 @@ resource App.Next do end`;
   expect(heredoc, "    do", "string.quoted.double.heredoc");
   expect(heredoc, "end", "keyword.control.elixir", "keyword.control.block.end");
 
+  const interpolatedHeredoc = [
+    'expr("""',
+    '  Title: #{title}',
+    '  Nested: #{string_trim("""',
+    '    #{status}',
+    '    """)}',
+    String.raw`  Literal \#{text}`,
+    '  """)',
+  ].join("\n");
+  expect(interpolatedHeredoc, "  Title: ", "string.quoted.double.heredoc", "meta.expression");
+  expect(interpolatedHeredoc, "#{", "punctuation.section.interpolation.begin");
+  expect(interpolatedHeredoc, "title", "variable.other.property", "meta.interpolation");
+  expect(interpolatedHeredoc, "status", "variable.other.property", "meta.interpolation");
+  expect(interpolatedHeredoc, "\\#", "constant.character.escape", "string.quoted.double.heredoc");
+
   const insideHeredoc = heredoc.indexOf("    do") + "    do".length;
   assert.equal(blockEnd(heredoc, insideHeredoc, "    ", "\n"), undefined);
   assert.equal(blockEnd(heredoc.slice(0, insideHeredoc), insideHeredoc, "    ", "\n"), undefined);

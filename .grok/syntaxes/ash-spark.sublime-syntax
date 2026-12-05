@@ -226,6 +226,16 @@ contexts:
     - include: tokens
 
   native-string-template:
+    - match: '"""(?=[ \t]*$)'
+      scope: punctuation.definition.string.begin.ash-spark
+      push:
+        - meta_scope: string.quoted.double.heredoc.ash-spark
+        - match: '^[ \t]*"""'
+          scope: punctuation.definition.string.end.ash-spark
+          pop: true
+        - match: '{{string_escape}}'
+          scope: constant.character.escape.ash-spark
+        - include: template-interpolation
     - match: '(?<![:%])"(?!"")(?=(?:[^"\\]|\\.)*?#\{)'
       scope: punctuation.definition.string.begin.ash-spark
       push:

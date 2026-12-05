@@ -836,8 +836,13 @@ defmodule Ash.SparkFile.Expression do
     {{:template, parts}, rest}
   end
 
-  defp term([{~s|"""| <> _ = string, line} | rest], file, _),
-    do: {{:literal, Parser.string!(string, file, line)}, rest}
+  defp term([{~s|"""| <> _ = string, line} | rest], file, _) do
+    if parts = Parser.heredoc_template_parts!(string, file, line) do
+      {{:template, template_expressions!(parts, file)}, rest}
+    else
+      {{:literal, Parser.string!(string, file, line)}, rest}
+    end
+  end
 
   defp term([{~s|"| <> _ = string, line} | rest], file, _) do
     literal = {:literal, Parser.string!(string, file, line)}

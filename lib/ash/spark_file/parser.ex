@@ -55,7 +55,10 @@ defmodule Ash.SparkFile.Parser do
   (?(DEFINE)
     (?<heredoc_start> [ \t]* (?:\r\n|\n) )
     (?<triple_quote> """
-      (?: (?&heredoc_start) [\s\S]*? (?m: ^[ \t]* """)
+      (?: (?&heredoc_start)
+          (?:(?&interpolation)|\\[\s\S]|\#(?!\{)|(?:(?! (?m: ^[ \t]* """) )[^\\#])++)*+
+          (?m: ^[ \t]* """)
+        | (?&heredoc_start) [\s\S]*? (?m: ^[ \t]* """)
         | (?! (?&heredoc_start)) [\s\S]*? """ )
     )
     (?<quoted_chars> (?: \\[^\r\n] | [^"\\\r\n] )*+ )
@@ -90,7 +93,7 @@ defmodule Ash.SparkFile.Parser do
   '''
   @template_parts Regex.compile!(
                     @template_patterns <>
-                      ~S'\G(?:(?<code>(?&interpolation))|(?<text>(?:\\[\s\S]|[^"\\#]|\#(?!\{))+))',
+                      ~S'\G(?:(?<code>(?&interpolation))|(?<text>(?:\\[\s\S]|[^\\#]|\#(?!\{))+))',
                     "ux"
                   )
   @token ~r/
@@ -1588,12 +1591,53 @@ defmodule Ash.SparkFile.Parser do
   defp split_template!(template, file, position) do
     content = binary_part(template, 0, byte_size(template) - 1)
 
+    if parts = template_segments(content, position) do
+      Enum.map(parts, fn
+        {:text, text, position} -> {:text, string!(~s|"#{text}"|, file, position)}
+        code -> code
+      end)
+    end
+  end
+
+  def heredoc_template_parts!(token, file, position) do
+    with true <- String.contains?(token, ~S|#{|),
+         [opening] <- Regex.run(~r/\A"""[ \t]*(?:\r\n|\n)/, token),
+         true <- String.ends_with?(token, ~s|"""|),
+         content =
+           binary_part(token, byte_size(opening), byte_size(token) - byte_size(opening) - 3),
+         parts when is_list(parts) <- template_segments(content, advance(opening, position)),
+         [_ | _] = code <- Enum.filter(parts, &match?({:code, _, _}, &1)) do
+      # Keep the original interpolation positions and let Elixir decode only the
+      # surrounding text, using inert markers to preserve heredoc indentation.
+      masked =
+        Enum.map(parts, fn
+          {:text, text, _} -> text
+          {:code, _, _} -> ~S|#{0}|
+        end)
+
+      token = IO.iodata_to_binary([opening, masked, ~s|"""|])
+
+      {decoded, []} =
+        token
+        |> Literal.string_heredoc!(file, position, :template)
+        |> Enum.map_reduce(code, fn
+          text, remaining when is_binary(text) -> {{:text, text}, remaining}
+          _marker, [part | remaining] -> {part, remaining}
+        end)
+
+      decoded
+    else
+      _ -> nil
+    end
+  end
+
+  defp template_segments(content, position) do
     {parts, ending} =
       @template_parts
       |> Regex.scan(content, capture: ["code", "text"])
       |> Enum.map_reduce(position, fn
         ["", text], position ->
-          {{:text, string!(~s|"#{text}"|, file, position)}, advance(text, position)}
+          {{:text, text, position}, advance(text, position)}
 
         [code, ""], position ->
           inner = binary_part(code, 2, byte_size(code) - 3)

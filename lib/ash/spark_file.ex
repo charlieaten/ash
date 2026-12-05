@@ -399,9 +399,10 @@ defmodule Ash.SparkFile do
   `count(MyApp.Comment, query: [filter: expr do visible? end])`.
   Inside an Ash expression, use an interpolated string such as
   `expr("Score \#{points}")`. Spark also accepts `expr(f"Score \#{points}")`.
-  Both forms cast the expression result to a string and concatenate it with
-  the surrounding text. Use `\\\#{` for a literal opening delimiter inside an
-  expression. Plain DSL strings such as descriptions preserve the delimiter
+  Double-quoted heredocs also support interpolation and trim indentation
+  relative to the closing delimiter. All three forms cast expression results
+  to strings and concatenate them with the surrounding text. Use `\\\#{` for a literal opening delimiter inside an
+  expression. Ordinary quoted strings in DSL descriptions preserve the delimiter
   as text.
   A named host function can be referenced directly as `&Module.function/arity`.
   For example, use `default &Ash.UUID.generate/0` or

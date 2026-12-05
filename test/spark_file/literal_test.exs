@@ -479,6 +479,13 @@ defmodule Ash.SparkFile.LiteralTest do
         calculate :label, :string, expr("""
             Field with é
             """)
+        calculate :native_template, :string, expr("""
+            Start #{1 + 1}
+              detail #{string_trim("""
+                  nested #{3}
+                  """)}
+            Literal \#{placeholder}.
+            """)
         calculate :template, :string, expr(f"#{string_trim("""
             do end
             """)}")
@@ -508,6 +515,9 @@ defmodule Ash.SparkFile.LiteralTest do
 
     assert Ash.calculate!(resource, :label) == "Field with é\n"
     assert Ash.calculate!(resource, :template) == "do end"
+
+    assert Ash.calculate!(resource, :native_template) ==
+             "Start 2\n  detail nested 3\nLiteral \#{placeholder}.\n"
   end
 
   test "ordinary string escapes reach native Ash defaults, names, and map keys" do
