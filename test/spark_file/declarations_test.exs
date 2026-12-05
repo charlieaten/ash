@@ -1971,8 +1971,8 @@ defmodule Ash.SparkFile.DeclarationsTest do
       @lookup_key "lookup"
       @context_path [:search, 42]
       @pattern "^[a-z]+$"
-      @regex_options [:caseless, newline: :anycrlf]
-      @seconds 2
+      @regex_options "i"
+      @milliseconds 2000
       storage embedded
 
       attributes do
@@ -1993,12 +1993,12 @@ defmodule Ash.SparkFile.DeclarationsTest do
 
         create :validated do
           accept @fields
-          validate match(:title, Regex.compile!(@pattern, @regex_options))
+          validate match(:title, regex(@pattern, @regex_options))
         end
       end
 
       calculations do
-        calculate :delay, :integer, expr(^:timer.seconds(@seconds))
+        calculate :delay, :integer, expr(^@milliseconds)
         calculate :remaining, :integer, expr(@max_length - string_length(title))
         calculate :label, :string, expr(if(title == ^@start_title, "first", else: "edited"))
       end
@@ -2060,8 +2060,7 @@ defmodule Ash.SparkFile.DeclarationsTest do
       alias Demo.{Related, Identifier}
       alias Elixir.Ash.Expr, as: E
       alias URI, as: Ash
-      alias Decimal, as: Number
-      @id_type Identifier
+        @id_type Identifier
       alias Demo.Related, as: Identifier
       storage ets
       ets do private? true end
@@ -2095,10 +2094,10 @@ defmodule Ash.SparkFile.DeclarationsTest do
             string_downcase("TITLE: " <> slug)
           end
         )
-        calculate :rank, :decimal, expr(^Elixir.Decimal.new("1.25") + ^Number.new("0"))
+        calculate :rank, :decimal, expr(^decimal("1.25") + ^decimal("0"))
         calculate :pinned_values, :term, expr(^[
-          Elixir.Ash.Range.empty(),
-          Number.new("1.25")
+          range(:empty),
+          decimal("1.25")
         ])
         calculate :related_names, {:array, :string},
           {Elixir.Ash.SparkFile.DeclarationsTest.LoadedTitles, relationship: :related,

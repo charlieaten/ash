@@ -88,7 +88,7 @@ defmodule Ash.SparkFile.TemporalTest do
             inner_type: :datetime,
             lower: [inclusive?: true],
             upper: [inclusive?: false],
-            resolution: Duration.new!(minute: 5)
+            resolution: duration(minute: 5)
           ]
       end
     end

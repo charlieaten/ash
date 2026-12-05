@@ -1,6 +1,4 @@
 spark 1
-alias Ash.CiString
-alias Elixir.Date, as: Day
 
 typed_struct SparkExamples.Literals.Tag do
     typed_struct do
@@ -14,34 +12,34 @@ resource SparkExamples.Literals.Entry
 do
     domain SparkExamples.Literals
     storage ets
-    @adjustment 0.20
+    @adjustment decimal("0.20")
     attributes
     do
         uuid_primary_key :id
-        attribute expires, date, default: Day.new!(2026, 12, 4)
-        attribute imported_date, :date, default: Day.from_iso8601!("2026-12-06", Calendar.ISO)
+        attribute expires, date, default: ~D[2026-12-04]
+        attribute imported_date, :date, default: date("2026-12-06")
         attribute valid_dates, range, constraints: [inner_type: date],
-            default: range(Day.new!(2026, 12, 1), Date.from_iso8601!("2026-12-04"), bounds: "[]")
+            default: range(~D[2026-12-01], date("2026-12-04"), bounds: "[]")
         attribute limited_window, range,
             constraints: [inner_type: integer, lower: [limit: 10], upper: [limit: 20]],
             default: range(:start, :end)
         attribute empty_window, range, constraints: [inner_type: integer, allow_empty?: true],
-            default: Ash.Range.empty()
+            default: range(:empty)
         attribute opens_at, time, default: ~T[08:30:00]
         attribute closes_at, naive_datetime, default: ~N[2026-12-04 17:30:00]
         attribute stamped_at, utc_datetime_usec, default: utc_datetime("2026-12-04T14:05:09.123456+03:00")
         attribute published_at, utc_datetime, default: ~U[2026-12-04 08:30:00Z]
-        attribute assembled_at, utc_datetime, default: DateTime.new!(~D[2026-12-04], Time.new!(8, 30, 0))
+        attribute assembled_at, utc_datetime, default: ~U[2026-12-04 08:30:00Z]
         attribute balance,
             decimal, # Keep the decimal type on its own line.
             constraints: [
-                min: Decimal.from_float(-0.99)
+                min: decimal("-0.99")
             ],
-            default: Decimal.new("10.10")
+            default: decimal("10.10")
         attribute title, ci_string, default: ~i|Føø|u
-        attribute native_title, ci_string, default: CiString.new("Føø", :upper)
+        attribute native_title, ci_string, default: ci_string("Føø", :upper)
         attribute path, string, default: "/root/42"
-        attribute delay, duration, default: Duration.new!([day: 1, microsecond: {1000, 6}])
+        attribute delay, duration, default: duration(day: 1, microsecond: {1000, 6})
         attribute tag, SparkExamples.Literals.Tag, default: %SparkExamples.Literals.Tag{name: "base"}
         attribute notes, string, constraints: [trim?: false], default: """Draft # content
 Path C:\scratch and "quotes".
@@ -107,7 +105,7 @@ Path C:\scratch and "quotes".
             """)
         calculate alternate_words, term, expr(~w"ready pending"a)
         calculate nested_text, string, expr(f"#{~S|keep # this} and "quotes"|}")
-        calculate total, decimal, expr(balance + ^Elixir.Decimal.from_float(@adjustment))
+        calculate total, decimal, expr(balance + ^@adjustment)
         calculate on_time, boolean, expr(if(expires >= ~D[2026-12-01]) # Continue below.
         do
             true
@@ -186,7 +184,7 @@ Second line""")
         calculate tomorrow, date, expr(expires + duration(day: 1))
         calculate ci_lower, term, expr(~i"Føø"l)
         calculate ci_constructor, term, expr(ci_string("Føø", :upper))
-        calculate ci_native, term, expr(^CiString.new(~i"Føø", :upper))
+        calculate ci_native, term, expr(^ci_string("Føø", :upper))
         calculate empty_native, boolean, expr(empty_window == range(:empty))
         calculate ci_raw, term, expr(~i"a\nb\"c")
         calculate ci_paired, term, expr(~i{é\}cho}l)

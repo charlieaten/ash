@@ -14,41 +14,40 @@ defmodule Ash.SparkFile.Literal do
     "naive_datetime" => {NaiveDateTime, :from_iso8601},
     "utc_datetime" => {DateTime, :from_iso8601}
   }
-  @native_temporal %{
-    "Date.new!" => {Date, :new!, [3, 4]},
-    "Date.from_iso8601!" => {Date, :from_iso8601!, [1, 2]},
-    "Time.new!" => {Time, :new!, [3, 4, 5]},
-    "Time.from_iso8601!" => {Time, :from_iso8601!, [1, 2]},
-    "NaiveDateTime.new!" => {NaiveDateTime, :new!, [2, 6, 7, 8]},
-    "NaiveDateTime.from_iso8601!" => {NaiveDateTime, :from_iso8601!, [1, 2]},
-    "DateTime.new!" => {DateTime, :new!, [2, 3, 4]},
-    "DateTime.from_naive!" => {DateTime, :from_naive!, [2, 3]},
-    "DateTime.from_unix!" => {DateTime, :from_unix!, [1, 2, 3]}
+  @legacy_constructors %{
+    "Date.new!" => "a date literal such as ~D[2026-12-04]",
+    "Date.from_iso8601!" => "date(...)",
+    "Time.new!" => "a time literal such as ~T[08:30:00]",
+    "Time.from_iso8601!" => "time(...)",
+    "NaiveDateTime.new!" => "a naive datetime literal such as ~N[2026-12-04 08:30:00]",
+    "NaiveDateTime.from_iso8601!" => "naive_datetime(...)",
+    "DateTime.new!" => "utc_datetime(...)",
+    "DateTime.from_naive!" => "utc_datetime(...)",
+    "DateTime.from_unix!" => "utc_datetime(...)",
+    "Duration.new!" => "duration(...)",
+    "Decimal.new" => "decimal(...)",
+    "Decimal.from_float" => "decimal(...) with a string",
+    "Ash.CiString.new" => "ci_string(...)",
+    "Ash.Range.empty" => "range(:empty)",
+    "Regex.compile!" => "regex(...)",
+    ":timer.seconds" => "an integer number of milliseconds",
+    ":timer.minutes" => "an integer number of milliseconds",
+    ":timer.hours" => "an integer number of milliseconds",
+    ":timer.hms" => "an integer number of milliseconds"
   }
-  @temporal_units ~w(second millisecond microsecond nanosecond native seconds milliseconds microseconds nanoseconds)
-  @duration_constructors ["duration", "Duration.new!"]
-  @timer_constructors %{
-    ":timer.seconds" => {:seconds, 1},
-    ":timer.minutes" => {:minutes, 1},
-    ":timer.hours" => {:hours, 1},
-    ":timer.hms" => {:hms, 3}
-  }
+
+  @legacy_constructors Enum.reduce(@legacy_constructors, @legacy_constructors, fn
+                         {":" <> _, _}, constructors ->
+                           constructors
+
+                         {name, replacement}, constructors ->
+                           Map.put(constructors, "Elixir." <> name, replacement)
+                       end)
+
+  # Recognize retired spellings so the compiler can point to their replacements.
   @constructors Map.keys(@formats) ++
-                  Map.keys(@native_temporal) ++
-                  Map.keys(@timer_constructors) ++
-                  @duration_constructors ++
-                  [
-                    "decimal",
-                    "Decimal.new",
-                    "Decimal.from_float",
-                    "ci_string",
-                    "Ash.CiString.new",
-                    "Ash.Range.empty",
-                    "regex",
-                    "Regex.compile!",
-                    "bytes",
-                    "range"
-                  ]
+                  Map.keys(@legacy_constructors) ++
+                  ~w(decimal ci_string duration regex bytes range)
 
   @temporal_sigils %{?D => "date", ?T => "time", ?N => "naive_datetime", ?U => "utc_datetime"}
 
@@ -352,6 +351,10 @@ defmodule Ash.SparkFile.Literal do
 
   def argument_value(value), do: value
 
+  def emit!(name, _arguments, node) when is_map_key(@legacy_constructors, name) do
+    error!(node, "replace #{name} with #{@legacy_constructors[name]} or a named host value")
+  end
+
   def emit!(name, arguments, node) do
     case parse_literal(name, Enum.map(arguments, &argument_value/1)) do
       {:ok, value} -> Macro.escape(value)
@@ -374,34 +377,6 @@ defmodule Ash.SparkFile.Literal do
     end
   end
 
-  defp parse_literal(name, arguments) when is_map_key(@native_temporal, name) do
-    {module, function, arities} = Map.fetch!(@native_temporal, name)
-
-    with true <- length(arguments) in arities,
-         {:ok, values} <- temporal_values(arguments) do
-      {:ok, apply(module, function, values)}
-    else
-      false -> {:error, "expected #{Enum.join(arities, " or ")} arguments"}
-      :error -> {:error, "expected static temporal arguments"}
-      {:error, _} = error -> error
-    end
-  rescue
-    error in [ArgumentError, FunctionClauseError] -> {:error, Exception.message(error)}
-  end
-
-  defp parse_literal(name, arguments) when is_map_key(@timer_constructors, name) do
-    {function, arity} = Map.fetch!(@timer_constructors, name)
-
-    if length(arguments) == arity &&
-         Enum.all?(arguments, &match?({:literal, value} when is_number(value), &1)) do
-      {:ok, apply(:timer, function, Enum.map(arguments, &elem(&1, 1)))}
-    else
-      {:error, "expected #{arity} numeric literal argument(s)"}
-    end
-  rescue
-    error in ArithmeticError -> {:error, Exception.message(error)}
-  end
-
   defp parse_literal("decimal", [{:literal, value}]) when is_binary(value) do
     case Decimal.parse(value) do
       {decimal, ""} -> {:ok, decimal}
@@ -412,44 +387,12 @@ defmodule Ash.SparkFile.Literal do
   defp parse_literal("decimal", [{:literal, value}]) when is_integer(value),
     do: {:ok, Decimal.new(value)}
 
-  defp parse_literal("Decimal.new", [
-         {:literal, sign},
-         coefficient,
-         {:literal, exponent}
-       ])
-       when sign in [-1, 1] and is_integer(exponent) do
-    case coefficient do
-      {:literal, value} when is_integer(value) and value >= 0 ->
-        {:ok, Decimal.new(sign, value, exponent)}
-
-      {:symbol, "NaN"} ->
-        {:ok, Decimal.new(sign, :NaN, exponent)}
-
-      {:symbol, "inf"} ->
-        {:ok, Decimal.new(sign, :inf, exponent)}
-
-      _ ->
-        {:error, "expected a non-negative integer, :NaN, or :inf coefficient"}
-    end
-  end
-
-  defp parse_literal("Decimal.new", [{:literal, text}, {:list, limits}]) when is_binary(text),
+  defp parse_literal("decimal", [{:literal, text}, {:list, limits}]) when is_binary(text),
     do: parse_decimal_with_limits(text, limits)
 
-  defp parse_literal("Decimal.new", [{:literal, text} | [{:option, _, _} | _] = limits])
+  defp parse_literal("decimal", [{:literal, text} | [{:option, _, _} | _] = limits])
        when is_binary(text),
        do: parse_decimal_with_limits(text, limits)
-
-  defp parse_literal("Decimal.new", [{:call, name, arguments}])
-       when name in ["Decimal.new", "Decimal.from_float", "decimal"],
-       do: parse_literal(name, arguments)
-
-  defp parse_literal("Decimal.new", arguments), do: parse_literal("decimal", arguments)
-
-  defp parse_literal("Decimal.from_float", [{:literal, value}]) when is_float(value),
-    do: {:ok, Decimal.from_float(value)}
-
-  defp parse_literal("Decimal.from_float", _), do: {:error, "expected one static float"}
 
   defp parse_literal("bytes", arguments) do
     if Enum.all?(
@@ -461,9 +404,6 @@ defmodule Ash.SparkFile.Literal do
       {:error, "expected integer bytes from 0 to 255"}
     end
   end
-
-  defp parse_literal("Ash.Range.empty", []), do: {:ok, Ash.Range.empty()}
-  defp parse_literal("Ash.Range.empty", _), do: {:error, "expected no arguments"}
 
   defp parse_literal("range", [{:symbol, "empty"}]), do: {:ok, Ash.Range.empty()}
 
@@ -488,22 +428,7 @@ defmodule Ash.SparkFile.Literal do
   defp parse_literal("ci_string", _),
     do: {:error, "expected a string and optional :lower or :upper casing"}
 
-  defp parse_literal("Ash.CiString.new", [value]),
-    do: parse_literal("Ash.CiString.new", [value, {:literal, nil}])
-
-  defp parse_literal("Ash.CiString.new", [value, casing]) do
-    with {:ok, value} <- ci_string_input(value),
-         {:ok, casing} <- ci_string_casing(casing) do
-      {:ok, Ash.CiString.new(value, casing)}
-    end
-  end
-
-  defp parse_literal("Ash.CiString.new", _),
-    do: {:error, "expected a string, case-insensitive string, or nil and optional casing"}
-
-  defp parse_literal("Duration.new!", []), do: {:error, "expected one list or map of parts"}
-
-  defp parse_literal(name, arguments) when name in @duration_constructors do
+  defp parse_literal("duration", arguments) do
     case arguments |> duration_entries() |> duration_parts() do
       {:ok, parts} ->
         {:ok, Duration.new!(parts)}
@@ -515,24 +440,12 @@ defmodule Ash.SparkFile.Literal do
     error in ArgumentError -> {:error, Exception.message(error)}
   end
 
-  defp parse_literal(name, [{:literal, pattern}])
-       when name in ["regex", "Regex.compile!"] and is_binary(pattern),
-       do: compile_regex(pattern, "")
+  defp parse_literal("regex", [{:literal, pattern}]) when is_binary(pattern),
+    do: compile_regex(pattern, "")
 
-  defp parse_literal(name, [{:literal, pattern}, {:literal, flags}])
-       when name in ["regex", "Regex.compile!"] and is_binary(pattern) and is_binary(flags),
+  defp parse_literal("regex", [{:literal, pattern}, {:literal, flags}])
+       when is_binary(pattern) and is_binary(flags),
        do: compile_regex(pattern, flags)
-
-  defp parse_literal("Regex.compile!", [{:literal, pattern}, {:list, entries}])
-       when is_binary(pattern),
-       do: compile_regex_options(pattern, entries)
-
-  defp parse_literal("Regex.compile!", [{:literal, pattern} | [{:option, _, _} | _] = entries])
-       when is_binary(pattern),
-       do: compile_regex_options(pattern, entries)
-
-  defp parse_literal("Regex.compile!", _),
-    do: {:error, "expected a static pattern and optional flags or a static options list"}
 
   defp parse_literal("regex", _), do: {:error, "expected a pattern and optional flags as strings"}
   defp parse_literal(_name, _), do: {:error, "expected one literal value"}
@@ -572,60 +485,6 @@ defmodule Ash.SparkFile.Literal do
   defp decimal_limit({:symbol, "infinity"}), do: :infinity
   defp decimal_limit(_), do: nil
 
-  defp temporal_values([]), do: {:ok, []}
-
-  defp temporal_values([first | rest]) do
-    with {:ok, first} <- temporal_value(first),
-         {:ok, rest} <- temporal_values(rest) do
-      {:ok, [first | rest]}
-    end
-  end
-
-  defp temporal_value({:literal, value}), do: {:ok, value}
-
-  defp temporal_value({:symbol, name}) when name in @temporal_units,
-    do: {:ok, String.to_atom(name)}
-
-  defp temporal_value({:symbol, "Elixir." <> name}), do: temporal_module(name)
-
-  defp temporal_value({:tuple, values}) do
-    with {:ok, values} <- temporal_values(values), do: {:ok, List.to_tuple(values)}
-  end
-
-  defp temporal_value({:reference, parts}) do
-    parts |> Enum.join(".") |> String.replace_prefix("Elixir.", "") |> temporal_module()
-  end
-
-  defp temporal_value({:call, name, arguments})
-       when is_map_key(@native_temporal, name) or is_map_key(@formats, name),
-       do: parse_literal(name, arguments)
-
-  defp temporal_value(_), do: :error
-
-  defp temporal_module(name) do
-    modules = [Calendar.ISO, Calendar.UTCOnlyTimeZoneDatabase, Calendar.get_time_zone_database()]
-
-    case Enum.find(modules, &(inspect(&1) == name)) do
-      nil -> :error
-      module -> {:ok, module}
-    end
-  end
-
-  defp ci_string_input({:literal, value})
-       when is_binary(value) or is_struct(value, Ash.CiString) or is_nil(value),
-       do: {:ok, value}
-
-  defp ci_string_input({:call, name, arguments}) when name in ["Ash.CiString.new", "ci_string"],
-    do: parse_literal(name, arguments)
-
-  defp ci_string_input(_),
-    do: {:error, "expected a static string, case-insensitive string, or nil"}
-
-  defp ci_string_casing({:literal, nil}), do: {:ok, nil}
-  defp ci_string_casing({:symbol, "lower"}), do: {:ok, :lower}
-  defp ci_string_casing({:symbol, "upper"}), do: {:ok, :upper}
-  defp ci_string_casing(_), do: {:error, "expected :lower, :upper, or nil casing"}
-
   defp range_bound({:symbol, "start"}, :lower), do: {:ok, :start}
   defp range_bound({:symbol, "end"}, :upper), do: {:ok, :end}
 
@@ -641,8 +500,7 @@ defmodule Ash.SparkFile.Literal do
        do: {:ok, value}
 
   defp range_bound({:call, name, arguments}, bound)
-       when is_map_key(@native_temporal, name) or
-              name in ["date", "naive_datetime", "utc_datetime"] do
+       when name in ["date", "naive_datetime", "utc_datetime"] do
     with {:ok, value} <- parse_literal(name, arguments), do: range_bound({:literal, value}, bound)
   end
 
@@ -716,42 +574,6 @@ defmodule Ash.SparkFile.Literal do
     {module, function} = Map.fetch!(@formats, name)
     apply(module, function, [value])
   end
-
-  defp compile_regex_options(pattern, entries) do
-    case regex_options(entries) do
-      {:ok, options} -> compile_regex(pattern, options)
-      :error -> {:error, "expected a static list of regex options"}
-    end
-  end
-
-  defp regex_options(entries) do
-    result =
-      Enum.reduce_while(entries, [], fn entry, options ->
-        case regex_option(entry) do
-          {:ok, option} -> {:cont, [option | options]}
-          :error -> {:halt, :error}
-        end
-      end)
-
-    if is_list(result), do: {:ok, Enum.reverse(result)}, else: :error
-  end
-
-  defp regex_option({:literal, value}), do: {:ok, value}
-  defp regex_option({:symbol, name}), do: {:ok, String.to_atom(name)}
-  defp regex_option({:list, entries}), do: regex_options(entries)
-
-  defp regex_option({:tuple, entries}) do
-    with {:ok, elements} <- regex_options(entries), do: {:ok, List.to_tuple(elements)}
-  end
-
-  defp regex_option({:option, {kind, name}, value}) when kind in [:symbol, :string],
-    do: regex_option({:option, name, value})
-
-  defp regex_option({:option, name, value}) do
-    with {:ok, value} <- regex_option(value), do: {:ok, {String.to_atom(name), value}}
-  end
-
-  defp regex_option(_), do: :error
 
   defp compile_regex(pattern, options) do
     case Regex.compile(pattern, options) do

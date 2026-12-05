@@ -50,8 +50,6 @@ contexts:
     - include: sigils
     - match: '@{{identifier}}'
       scope: variable.other.constant.ash-spark
-    - match: '(?<![:\w]):timer\.(?:seconds|minutes|hours|hms)(?=[ \t]*\()'
-      scope: support.function.ash-spark
     - match: '(?<![:\w]):(?:{{atom}}|[*+\-/<>=]+)'
       scope: constant.other.symbol.ash-spark
     - match: '(?<![.:\w])\bdo{{word_end}}(?![.=])'
@@ -104,7 +102,7 @@ contexts:
     - match: '(?:^|(?<=\bdo\s)|(?<=;))[ \t]*({{identifier}})(?=[ \t(])'
       captures:
         1: entity.name.function.ash-spark
-    - match: '\b(?:(?:Elixir\.)?(?:Ash\.(?:CiString\.new|Range\.empty)|Decimal\.(?:new|from_float)|Duration\.new!|(?:Date|Time|NaiveDateTime)\.(?:new!|from_iso8601!)|DateTime\.(?:new!|from_naive!|from_unix!)|Regex\.compile!)|bytes|ci_string|date|decimal|duration|naive_datetime|range|regex|struct|time|utc_datetime)(?=[ \t]*\()'
+    - match: '\b(?:bytes|ci_string|date|decimal|duration|naive_datetime|range|regex|struct|time|utc_datetime)(?=[ \t]*\()'
       scope: support.function.ash-spark
     - match: '(?<![.:\w])(?:[A-Z][A-Za-z_0-9]*\.)+expr(?=[ \t(]|$)'
       scope: support.function.ash-spark

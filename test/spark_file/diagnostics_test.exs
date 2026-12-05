@@ -228,7 +228,8 @@ defmodule Ash.SparkFile.DiagnosticsTest do
                line: 11,
                column: 4,
                end_column: 13,
-               message: "invalid Decimal.from_float literal: expected one static float"
+               message:
+                 "replace Decimal.from_float with decimal(...) with a string or a named host value"
              }
            ] = Diagnostics.check([{"independent.spark", source}])
 

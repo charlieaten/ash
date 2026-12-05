@@ -23,7 +23,7 @@ defmodule Ash.SparkFile.ExpressionTest do
               attribute id, integer, primary_key?: true, allow_nil?: false
               attribute points, integer, allow_nil?: false
               attribute :metadata, :map
-              attribute :settled_on, :date, default: Date.new!(implementation("scores:year"), 12, 4)
+              attribute :settled_on, :date, default: date(implementation("scores:settled_on"))
           end
           actions do
               defaults [read]
@@ -120,7 +120,7 @@ defmodule Ash.SparkFile.ExpressionTest do
                 implementation("scores:key") => {implementation("scores:offset"), [:local]}
               })
               calculate :constant_offset, :integer, expr(@score_defaults[:offset])
-              calculate :fraction, :decimal, expr(^Decimal.from_float(@fraction))
+              calculate :fraction, :decimal, expr(^@fraction)
               calculate :next_date, :date, expr(
                 lazy({Date, :add, [~D[2026-12-04], implementation("scores:offset")]})
               )
@@ -415,8 +415,8 @@ defmodule Ash.SparkFile.ExpressionTest do
       "scores:threshold" => &__MODULE__.threshold/0,
       "scores:offset" => 4,
       "scores:key" => :offset,
-      "scores:year" => 2026,
-      "scores:fraction" => 0.25
+      "scores:settled_on" => "2026-12-04",
+      "scores:fraction" => Decimal.from_float(0.25)
     }
 
     modules =

@@ -2030,8 +2030,7 @@ defmodule Ash.SparkFile.CompletionTest do
     items = Completion.items(section <> "timeout ")
     assert %{insertText: ":infinity"} = Enum.find(items, &(&1.label == ":infinity"))
 
-    assert %{insertText: ":timer.seconds(${1:30})", insertTextFormat: 2} =
-             Enum.find(items, &(&1.label == ":timer.seconds"))
+    refute Enum.any?(items, &(&1.label == ":timer.seconds"))
 
     assert [] == labels(domain <> "  execution ")
     assert [] == labels(domain <> "  execution([")

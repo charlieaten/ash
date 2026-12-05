@@ -325,12 +325,12 @@ defmodule Ash.SparkFileTest do
     assert generated =~ "change({Example.Change, enabled?: true})"
   end
 
-  test "domain execution timeouts accept native static timer calls" do
+  test "domain execution timeouts accept milliseconds" do
     source = """
     spark 1
     domain SparkExamples.ExecutionTimeout do
       execution do
-        timeout :timer.seconds(30)
+        timeout 30000
       end
     end
     """
@@ -346,15 +346,15 @@ defmodule Ash.SparkFileTest do
       :code.delete(domain)
     end)
 
-    assert Ash.Domain.Info.timeout(domain) == :timer.seconds(30)
+    assert Ash.Domain.Info.timeout(domain) == 30_000
 
-    for {invalid, count} <- [{":timer.seconds(:bad)", 1}, {":timer.hms(1, 2)", 3}] do
-      assert_raise CompileError, ~r/expected #{count} numeric literal/, fn ->
-        SparkFile.compile!([
-          {"timeout.spark", String.replace(source, ":timer.seconds(30)", invalid)}
-        ])
-      end
-    end
+    assert_raise CompileError,
+                 ~r/replace :timer.seconds with an integer number of milliseconds/,
+                 fn ->
+                   SparkFile.compile!([
+                     {"timeout.spark", String.replace(source, "30000", ":timer.seconds(30)")}
+                   ])
+                 end
   end
 
   test "section options run through the native Ash block" do

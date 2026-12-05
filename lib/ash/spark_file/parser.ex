@@ -2176,6 +2176,7 @@ defmodule Ash.SparkFile.Parser do
   defp legacy_declaration_head?(name) when is_binary(name),
     do: name not in ["true", "false", "nil", "__MODULE__"] and legacy_declaration_name?(name)
 
+  defp legacy_declaration_head?({:call, name, _}) when Literal.is_constructor(name), do: false
   defp legacy_declaration_head?({:call, name, _}), do: legacy_declaration_name?(name)
   defp legacy_declaration_head?(_value), do: false
 

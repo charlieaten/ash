@@ -228,23 +228,16 @@ defmodule Ash.SparkFile do
   Typed literals are available in options and expressions. For example:
 
       attribute amount, decimal, default: decimal("10.10")
-      calculate adjusted_amount, decimal, expr(amount + ^Decimal.new("0.0816"))
+      calculate adjusted_amount, decimal, expr(amount + ^decimal("0.0816"))
       attribute expires, date, default: date("2026-12-04")
-      attribute delay, duration, default: Duration.new!(day: 1, microsecond: {1000, 6})
+      attribute delay, duration, default: duration(day: 1, microsecond: {1000, 6})
       calculate tomorrow, date, expr(expires + duration(day: 1))
 
-  Use `Decimal.from_float(0.25)` to convert a floating-point literal.
-  When supported by the installed Decimal version, `Decimal.new("10.10", max_digits: 4)`
-  applies explicit limits to a decimal string.
-
-  Native temporal constructors also accept static arguments, for example
-  `Date.new!(2026, 12, 4)`, `Time.from_iso8601!("08:30:00")`, and
-  `DateTime.from_unix!(5_000, :millisecond)`. These use `Calendar.ISO` and
-  the configured time-zone database when a time zone is needed.
-
-  Use static timer conversions such as `timeout :timer.seconds(30)` for
-  settings that take milliseconds. `:timer.minutes`, `:timer.hours`, and
-  `:timer.hms` also accept numeric literals.
+  Write decimals with exact strings, such as `decimal("0.25")`. When the
+  host supports decimal parse limits, `decimal("10.10", max_digits: 4)`
+  applies an explicit limit. Use integer milliseconds for timeouts, for
+  example `timeout 30000`. Computed values can come from named host
+  implementations.
 
   The sigils `~D[2026-12-04]`, `~T[08:30:00]`,
   `~N[2026-12-04 08:30:00]`, and `~U[2026-12-04 08:30:00Z]` use the ISO
@@ -262,8 +255,7 @@ defmodule Ash.SparkFile do
   `~r/^draft/i` and `~r"^/posts/[^/]+$"`. Escape the closing delimiter
   or choose a delimiter that does not appear in the pattern.
   The raw `~R` form preserves backslashes and interpolation markers as pattern
-  text. `Regex.compile!("^draft$", [:caseless])` also accepts a static pattern
-  with either a flags string or a list of regex options.
+  text. Use `regex("^draft$", "i")` for a portable pattern and flags string.
   Write a struct literal as
   `%MyApp.Tag{name: "featured"}` or `struct(MyApp.Tag, %{name: "featured"})`.
   Underscores can separate digits in numeric literals, as in `1_000_000`.

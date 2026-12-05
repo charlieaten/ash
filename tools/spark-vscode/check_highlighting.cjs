@@ -555,17 +555,13 @@ resource App.Next do end`;
   expect("attributes { attribute title, string { description string } }", "description",
     "variable.parameter.option", "meta.block");
   expect("attribute amount, decimal, default:decimal(\"10.10\")", "decimal", "support.function.type");
-  expect('expr(balance + ^Decimal.new("0.0816"))', "Decimal.new", "support.function.type");
-  expect('expr(balance + ^Elixir.Decimal.from_float(0.0816))',
-    "Elixir.Decimal.from_float", "support.function.type");
-  expect('expr(balance + ^Elixir.Decimal.new("0.0816"))',
-    "Elixir.Decimal.new", "support.function.type");
-  expect('attribute label, :ci_string, default: Ash.CiString.new("Draft", :upper)',
-    "Ash.CiString.new", "support.function.type");
-  expect('argument window, :range, default: Ash.Range.empty()',
-    "Ash.Range.empty", "support.function.type");
-  expect("attribute delay, duration, default: Duration.new!([minute: 5])",
-    "Duration.new!", "support.function.type");
+  expect('expr(balance + ^decimal("0.0816"))', "decimal", "support.function.type");
+  expect('attribute label, :ci_string, default: ci_string("Draft", :upper)',
+    "ci_string", "support.function.type");
+  expect('argument window, :range, default: range(:empty)',
+    "range", "support.function.type");
+  expect("attribute delay, duration, default: duration(minute: 5)",
+    "duration", "support.function.type");
   expect("prepare implementation(visible_comments)",
     "visible_comments", "variable.other.binding", "meta.call.binding");
   expect("change Ash.Resource.Change.Builtins.before_transaction(implementation(run_hook))",
@@ -580,7 +576,7 @@ resource App.Next do end`;
     "Elixir.Ash.Resource.Actions.Implementation.Builtins.reactor", "support.function", "meta.call");
   expect("calculate :label, :string, Ash.Resource.Calculation.Builtins.concat([:title])",
     "Ash.Resource.Calculation.Builtins.concat", "support.function", "meta.call");
-  expect("execution do timeout :timer.seconds(30) end", ":timer.seconds", "support.function.type");
+  expect("execution do timeout 30000 end", "30000", "constant.numeric");
   expect("default :timer.seconds", ":timer.seconds", "constant.other.symbol");
   expect("attribute due, date, allow_nil?:false", "false", "constant.language");
   expect("attribute tags, :array", ":array", "constant.other.symbol");
@@ -791,8 +787,8 @@ resource App.Next do end`;
   expect("validate match(:path, ~r/root/i) # note", "/i", "string.regexp", "meta.call");
   expect("validate match(:path, ~R/^#{tag}$/i) # note", "^#{tag}$", "string.regexp", "meta.call");
   expect("validate match(:path, ~R/^#{tag}$/i) # note", "# note", "comment.line.number-sign");
-  expect('validate match(:path, Regex.compile!("draft", [:caseless]))',
-    "Regex.compile!", "support.function.type", "meta.call");
+  expect('validate match(:path, regex("draft", "i"))',
+    "regex", "support.function.type", "meta.call");
   expect("validate match(:path, ~r/root/i) # note", "# note", "comment.line.number-sign");
   const alternateRegexes = [
     '~r"^/path/#tag$"i', "~r'^/path/#tag$'i", "~r|^/path/#tag$|i",
@@ -829,10 +825,8 @@ resource App.Next do end`;
   expect(literals, "~D[2026-12-04]", "constant.other.temporal", "meta.block");
   expect(literals, "~T[08:30:00]", "constant.other.temporal", "meta.block");
   expect(literals, "~N[2026-12-04 17:30:00]", "constant.other.temporal", "meta.block");
-  for (const method of ["Date.new!", "Date.from_iso8601!", "Time.new!", "Time.from_iso8601!",
-    "NaiveDateTime.new!", "NaiveDateTime.from_iso8601!", "DateTime.new!", "DateTime.from_naive!",
-    "Elixir.DateTime.from_unix!"]) {
-    expect(`attribute stamp, :term, default: ${method}(42)`, method, "support.function.type", "meta.call");
+  for (const method of ["date", "time", "naive_datetime", "utc_datetime"]) {
+    expect(`attribute stamp, :term, default: ${method}("example")`, method, "support.function.type", "meta.call");
   }
   expect(literals, "~U[2026-12-04 08:30:00Z]", "constant.other.temporal", "meta.block");
   expect("expr(~D[2026-12-01])", "~D[2026-12-01]", "constant.other.temporal", "meta.expression");

@@ -473,37 +473,9 @@ defmodule Ash.SparkFile.OperatorParityTest do
           "^%URI{scheme: \"https\"}",
           "^URI",
           "^~D[2026-12-01]",
-          ~s|^Decimal.new("0.0816")|,
-          "^Decimal.new(-1, 816, -4)",
-          "^Decimal.new(-12)",
-          "^Decimal.from_float(-0.0816)",
-          "^Decimal.new(Decimal.from_float(1.25))",
-          "^Date.new!(2026, 12, 4, Calendar.ISO)",
-          ~s|^Date.from_iso8601!("2026-12-04")|,
-          "^Time.new!(8, 30, 0, {123_000, 3}, Calendar.ISO)",
-          ~s|^Time.from_iso8601!("08:30:00.123", Calendar.ISO)|,
-          "^NaiveDateTime.new!(2026, 12, 4, 8, 30, 0, {123_000, 3})",
-          "^NaiveDateTime.new!(Date.new!(2026, 12, 4), Time.new!(8, 30, 0))",
-          ~s|^NaiveDateTime.from_iso8601!("2026-12-04T08:30:00", Calendar.ISO)|,
-          "^DateTime.from_unix!(5_000, :millisecond, Calendar.ISO)",
-          ~s|^DateTime.from_naive!(~N[2026-12-04 08:30:00], "Etc/UTC", Calendar.UTCOnlyTimeZoneDatabase)|,
-          ~s|^DateTime.new!(~D[2026-07-04], ~T[08:30:00], "Europe/London", Tz.TimeZoneDatabase)|,
-          ~s|^Ash.CiString.new("Draft")|,
-          ~s|^Ash.CiString.new("Draft", :lower)|,
-          ~s|^Ash.CiString.new("Draft", nil)|,
-          ~s|^Ash.CiString.new(Ash.CiString.new("Draft"), :upper)|,
-          "^Ash.CiString.new(nil)",
-          "^Ash.Range.empty()",
-          "^Decimal.new(1, :inf, 0)",
-          "^Decimal.new(1, :NaN, 0)",
-          "^Duration.new!(minute: 5)",
-          "^:timer.seconds(1.25)",
-          "^:timer.minutes(2)",
-          "^:timer.hours(3)",
-          "^:timer.hms(1, 2, 3)",
-          "^Duration.new!([])",
-          "^Duration.new!([day: 1, microsecond: {1000, 6}])",
-          "^Duration.new!(%{:week => 1, :minute => -1})",
+          "^~T[08:30:00.123]",
+          "^~N[2026-12-04 08:30:00]",
+          "^~U[2026-12-04 08:30:00Z]",
           "^<<?A, ?B>>",
           "(^%{foo: :bar})[:foo]",
           ~s|^%{"external-id" => "string", "external-id": 42}|,
@@ -515,14 +487,14 @@ defmodule Ash.SparkFile.OperatorParityTest do
 
     assert evaluate(emit(~s|^decimal("10.25")|)) == Decimal.new("10.25")
     assert evaluate(emit(~s|^{"external-id": 42}|)) == {["external-id": 42]}
-    assert evaluate(emit(~s|^Duration.new!(["day": 1])|)) == Duration.new!(day: 1)
+    assert evaluate(emit(~s|^duration(["day": 1])|)) == Duration.new!(day: 1)
     assert evaluate(emit(~S/^~i|Draft|u/)) == Ash.CiString.new("Draft", :upper)
     regex = evaluate(emit("^~r/^foo/i"))
     assert Regex.source(regex) == "^foo"
     assert Regex.match?(regex, "FOO")
     refute Regex.match?(regex, "seafood")
 
-    regex = evaluate(emit(~S|^Regex.compile!("^draft$", [:caseless])|))
+    regex = evaluate(emit(~S|^regex("^draft$", "i")|))
     assert Regex.match?(regex, "DRAFT")
     refute Regex.match?(regex, "republished draft")
 
@@ -531,43 +503,52 @@ defmodule Ash.SparkFile.OperatorParityTest do
     refute Regex.match?(regex, "tag")
   end
 
-  test "native temporal constructors diagnose invalid static inputs" do
-    for {source, message} <- [
-          {"Date.new!(2025, 2, 29)", "invalid Date.new! literal"},
-          {"Time.new!(8, 30)", "expected 3 or 4 or 5 arguments"},
-          {"Date.new!(current_year(), 12, 4)", "expected static temporal arguments"},
-          {"Date.new!(2026, 12, 4, Example.Calendar)", "expected static temporal arguments"},
-          {~s|Date.new!(2026, 12, 4, :"Elixir.Example.Calendar")|,
-           "expected static temporal arguments"}
+  test "qualified literal constructors point to portable replacements" do
+    for {source, replacement} <- [
+          {"Date.new!(2026, 12, 4)", "a date literal"},
+          {"^Time.new!(8, 30, 0)", "a time literal"},
+          {~s|^Elixir.Decimal.new("1.50")|, "decimal(...)"},
+          {"^Decimal.from_float(1.25)", "decimal(...) with a string"},
+          {"Ash.Range.empty()", "range(:empty)"},
+          {"Duration.new!(minute: 5)", "duration(...)"},
+          {~s|Ash.CiString.new("draft", :upper)|, "ci_string(...)"},
+          {~s|Regex.compile!("^draft$")|, "regex(...)"},
+          {":timer.seconds(30)", "an integer number of milliseconds"}
         ] do
-      assert Exception.message(assert_raise(CompileError, fn -> emit(source) end)) =~ message
+      assert Exception.message(assert_raise(CompileError, fn -> emit(source) end)) =~ replacement
     end
+
+    assert evaluate(emit(~s|^date("2026-12-04")|)) == ~D[2026-12-04]
+
+    assert evaluate(emit(~s|^utc_datetime("2026-07-04T08:30:00+01:00")|)) ==
+             ~U[2026-07-04 07:30:00Z]
+
+    assert evaluate(emit(~s|^decimal("-0.0816")|)) == Decimal.new("-0.0816")
+    assert evaluate(emit("^range(:empty)")) == Ash.Range.empty()
   end
 
   if Code.ensure_loaded?(Decimal) and function_exported?(Decimal, :parse, 2) do
-    test "native decimal keyword limits use Decimal's parsing behavior" do
+    test "portable decimal keyword limits use Decimal's parsing behavior" do
       for source <- [
-            ~s|^Decimal.new("1.300", max_digits: 4)|,
-            ~s|^Decimal.new("1.300", ["max_digits": 4, max_exponent: :infinity])|
+            ~s|^decimal("1.300", max_digits: 4)|,
+            ~s|^decimal("1.300", ["max_digits": 4, max_exponent: :infinity])|
           ] do
         assert evaluate(emit(source)) ==
-                 evaluate(Code.string_to_quoted!(source, emit_warnings: false))
+                 Decimal.new("1.300")
       end
 
       assert_raise CompileError, ~r/within the specified limits/, fn ->
-        emit(~s|^Decimal.new("1.300", max_digits: 2)|)
+        emit(~s|^decimal("1.300", max_digits: 2)|)
       end
     end
   end
 
-  test "native Ash value constructors report invalid static arguments" do
+  test "portable literal constructors report invalid arguments" do
     for {source, message} <- [
-          {~s|Ash.CiString.new("draft", :mixed)|, "expected :lower, :upper, or nil casing"},
-          {"Ash.CiString.new(choose_label())", "expected a static string"},
-          {"Ash.Range.empty(:integer)", "expected no arguments"},
-          {"Decimal.from_float(1)", "expected one static float"},
-          {"Decimal.from_float(read_value())", "expected one static float"},
-          {~s|Decimal.new("1.5", max_digts: 4)|, "expected max_digits or max_exponent"}
+          {~s|ci_string("draft", :mixed)|,
+           "expected a string and optional :lower or :upper casing"},
+          {"range(:integer)", "expected a lower and upper bound or :empty"},
+          {~s|decimal("1.5", max_digts: 4)|, "expected max_digits or max_exponent"}
         ] do
       assert Exception.message(assert_raise(CompileError, fn -> emit(source) end)) =~ message
     end
@@ -585,7 +566,7 @@ defmodule Ash.SparkFile.OperatorParityTest do
           "^Date.utc_today()",
           "^Duration.new!(minute: value())",
           "^:timer.seconds(fetch())",
-          "^Decimal.new(fetch())",
+          "^decimal(fetch())",
           "^(1 + 2)",
           "^map[:key]",
           "^[1, field]",
