@@ -111,6 +111,8 @@ or write `attribute :title, :string do` and place the options inside the block.
 Relationships and arguments use the same forms, for example
 `belongs_to :author, MyApp.User, allow_nil?: false` and
 `argument :limit, :integer, default: 10`.
+Action declarations follow the same rule, as in
+`action :preview, :string, public?: false`.
 
 ## Autocomplete
 
@@ -153,8 +155,14 @@ fragments. `accept` suggests writable attributes.
 Options with a fixed set of values also offer those values, such as `true`,
 `false`, and `:by_default` for `countable`. Inside `implementation(...)`, the
 editor suggests names from the project's `:spark_file_bindings` configuration.
-The language server reads core schemas, extensions registered by the Mix
-project, and extensions selected by the current declaration or its fragments.
+The language server reads Spark DSL schemas from the project’s library, its
+registered extensions, and extensions selected by the current declaration or
+its fragments. The schema for each section and declaration governs its own
+children and options. For example, an Ash resource without AshGraphql reports
+an unknown `graphql` section. With AshGraphql available, a `policy` inside
+`graphql` → `queries` is flagged on the `policy` name and omitted from suggestions
+there. Ash’s `policies` section still offers `policy` at its proper location.
+
 Selections later in the current buffer are available to completion. It uses the live editor buffer,
 so suggestions work while you are typing inside an unfinished block. If
 an earlier declaration has a syntax error, completion can resume at the next

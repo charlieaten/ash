@@ -24,9 +24,6 @@ defmodule Ash.SparkFile.ResourceSyntax do
       when is_list(children),
       do: %{node | children: Enum.map(children, &relationship/1)}
 
-  def normalize(%Node{name: "actions", children: children} = node, _) when is_list(children),
-    do: %{node | children: Enum.map(children, &action/1)}
-
   def normalize(%Node{name: "aggregates", children: children} = node, _) when is_list(children),
     do: %{node | children: Enum.map(children, &aggregate/1)}
 
@@ -122,19 +119,4 @@ defmodule Ash.SparkFile.ResourceSyntax do
     do: {:tuple, ["Ash.Resource.Calculation.Expression", [{:option, "expr", expression}]]}
 
   defp expression_calculation(value), do: value
-
-  defp action(
-         %Node{name: "create", arguments: [name, "accepts", fields], children: children} = node
-       )
-       when is_list(fields) do
-    accept = %{node | name: "accept", arguments: [fields], children: nil}
-    %{node | arguments: [name], children: [accept | Enum.map(children || [], &action_option/1)]}
-  end
-
-  defp action(node), do: node
-
-  defp action_option(%Node{name: "primary", arguments: [], children: nil} = node),
-    do: %{node | name: "primary?", arguments: ["true"]}
-
-  defp action_option(node), do: node
 end

@@ -424,6 +424,17 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
   defp bare_entity?(%{name: :argument, target: target}),
     do: target in [Ash.Resource.Actions.Argument, Ash.Resource.Calculation.Argument]
 
+  defp bare_entity?(%{name: name, target: target})
+       when name in [:create, :read, :update, :destroy, :action],
+       do:
+         target in [
+           Ash.Resource.Actions.Action,
+           Ash.Resource.Actions.Create,
+           Ash.Resource.Actions.Destroy,
+           Ash.Resource.Actions.Read,
+           Ash.Resource.Actions.Update
+         ]
+
   defp bare_entity?(%{name: name}),
     do: name in [:attribute, :belongs_to, :has_one, :has_many, :many_to_many]
 

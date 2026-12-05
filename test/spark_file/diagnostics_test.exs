@@ -344,7 +344,7 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     resource SparkDiagnostics.OptionalArgument do
       storage embedded
       actions do
-        action(:greet, [descripton: "hello"])
+        action :greet, descripton: "hello"
       end
     end
     """
@@ -352,41 +352,43 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert [
              %{
                line: 5,
-               column: 20,
-               end_column: 30,
+               column: 19,
+               end_column: 29,
                message: "Unknown option 'descripton' on the 'action' declaration"
              }
            ] = Diagnostics.check([{"optional_argument.spark", source}])
   end
 
-  test "an unknown declaration in a single-declaration keyword block highlights its name" do
+  test "an unknown declaration in an action block highlights its name" do
     source = """
     spark 1
     resource SparkDiagnostics.KeywordBlock do
       storage embedded
       actions do
-        action :greet, [do: descripton "hello"]
+        action :greet do
+          descripton "hello"
+        end
       end
     end
     """
 
     assert [
              %{
-               line: 5,
-               column: 24,
-               end_column: 34,
+               line: 6,
+               column: 6,
+               end_column: 16,
                message: "Unknown declaration 'descripton' in the 'action' block"
              }
            ] = Diagnostics.check([{"keyword_block.spark", source}])
   end
 
-  test "an option after an inline do block retains its key range" do
+  test "an invalid inline option after an action return type retains its key range" do
     source = """
     spark 1
     resource SparkDiagnostics.KeywordBlockSuffix do
       storage embedded
       actions do
-        action(:title, :string, [do: (description "Title"), pubic?: true])
+        action :title, :string, pubic?: true
       end
     end
     """
@@ -394,8 +396,8 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert [
              %{
                line: 5,
-               column: 56,
-               end_column: 62,
+               column: 28,
+               end_column: 34,
                message: "Unknown option 'pubic?' on the 'action' declaration"
              }
            ] = Diagnostics.check([{"keyword_suffix.spark", source}])
@@ -505,6 +507,43 @@ defmodule Ash.SparkFile.DiagnosticsTest do
       assert [%{line: 6, column: ^column, end_column: ^end_column, message: ^message}] =
                Diagnostics.check([{"argument_style.spark", source}])
     end
+  end
+
+  test "native Ash actions require bare declarations and do blocks" do
+    prefix = """
+    spark 1
+    resource SparkDiagnostics.ActionStyle do
+      storage embedded
+      actions do
+    """
+
+    for name <- ~w(action read create update destroy),
+        {entry, marker, message} <- [
+          {"#{name}(:run)", "(", "write #{name} declarations without parentheses"},
+          {"#{name} :run, [description: \"Run\"]", "[",
+           "write #{name} options as comma-separated keywords"},
+          {"#{name} :run, description: \"Run\" do end", "do",
+           "put #{name} options inside the 'do' block"}
+        ] do
+      line = "    " <> entry
+      {column, size} = :binary.match(line, marker)
+      end_column = column + size
+      source = prefix <> line <> "\n  end\nend\n"
+
+      assert [%{line: 5, column: ^column, end_column: ^end_column, message: ^message}] =
+               Diagnostics.check([{"action_style.spark", source}])
+    end
+
+    source = prefix <> "    create :publish accepts [:title]\n  end\nend\n"
+
+    assert [
+             %{
+               line: 5,
+               column: 20,
+               end_column: 27,
+               message: "write create options as comma-separated keywords"
+             }
+           ] = Diagnostics.check([{"action_style.spark", source}])
   end
 
   test "unknown inline options on sections retain the key ranges" do
@@ -642,6 +681,33 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert "limit" in labels
     refute "policy" in labels
     refute "policies" in labels
+  end
+
+  test "top-level library entities validate their own options and nested declarations" do
+    source = """
+    spark 1
+    reactor SparkDiagnostics.Step do
+      step :find, asyncs?: true
+      step :save do
+        accept [:title]
+      end
+    end
+    """
+
+    assert [
+             %{
+               line: 3,
+               column: 14,
+               end_column: 21,
+               message: "Unknown option 'asyncs?' on the 'step' declaration"
+             },
+             %{
+               line: 5,
+               column: 4,
+               end_column: 10,
+               message: "Unknown declaration 'accept' in the 'step' block"
+             }
+           ] = Diagnostics.check([{"step.spark", source}])
   end
 
   test "native Ash errors point back to the affected Spark entry" do

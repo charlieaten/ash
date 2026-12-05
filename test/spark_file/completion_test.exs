@@ -239,27 +239,14 @@ defmodule Ash.SparkFile.CompletionTest do
     end
   end
 
-  test "completes keys and values in explicit entity keyword lists" do
+  test "completes options around an optional action return type" do
     actions = "spark 1\nresource Example.Post do\n  actions do\n    "
 
-    assert "description" in labels(actions <> "action(:greet, [")
-    assert "returns" in labels(actions <> "action(:greet, [")
-    assert "string" in labels(actions <> "action(:greet, [returns: ")
-    assert ["false", "true"] == labels(actions <> ~s|action(:greet, ["public?": |)
-  end
-
-  test "completes keyword options after an inline do body" do
-    actions = "spark 1\nresource Example.Post do\n  actions do\n    "
-
-    for prefix <- [
-          ~s|action(:greet, :string, do: (description "Title"), |,
-          ~s|action(:greet, :string, [do: (description "Title"), |,
-          ~s|action(:greet, :string, ["do": (description "Title"), |,
-          ~s|action :greet, :string, do: (description "Title"), |
-        ] do
-      assert "public?" in labels(actions <> prefix)
-      assert ["false", "true"] == labels(actions <> prefix <> "public?: ")
-    end
+    assert "description" in labels(actions <> "action :greet, ")
+    assert "returns" in labels(actions <> "action :greet, ")
+    assert "string" in labels(actions <> "action :greet, returns: ")
+    assert ["false", "true"] == labels(actions <> ~s|action :greet, "public?": |)
+    assert "public?" in labels(actions <> "action :greet, :string do\n      ")
   end
 
   test "suggests project resources in relationship and domain-registration slots" do
@@ -509,7 +496,7 @@ defmodule Ash.SparkFile.CompletionTest do
     assert candidates.("actions do\n    create :publish, accept: [") ==
              [":author_id", ":last_editor", ":status", ":title"]
 
-    assert candidates.("actions do\n    create(:publish, [accept: [:title, ") ==
+    assert candidates.("actions do\n    create :publish, accept: [:title, ") ==
              [":author_id", ":last_editor", ":status"]
 
     assert ":title" in candidates.("identities do\n    identity(:unique, [")

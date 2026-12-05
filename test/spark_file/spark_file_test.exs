@@ -56,7 +56,7 @@ defmodule Ash.SparkFileTest do
 
       actions do
           read list
-          create publish accepts [title]
+          create :publish, accept: [:title]
       end
   end
   """
@@ -72,9 +72,9 @@ defmodule Ash.SparkFileTest do
             timestamps()
         end
         actions do
-            read(:list)
-            create(:publish) do
-                accept([:title])
+            read :list
+            create :publish do
+                accept [:title]
             end
         end
     end
@@ -109,11 +109,14 @@ defmodule Ash.SparkFileTest do
         storage embedded
         attributes(do: (uuid_primary_key :id; attribute :title, :string))
         actions do: (
-            read(:list, do: (
+            read :list do
                 description "List posts"
                 filter expr(true)
-            ))
-            create :publish, do: (description "Publish a post"; accept [:title])
+            end
+            create :publish do
+                description "Publish a post"
+                accept [:title]
+            end
         )
     end
     """
@@ -176,8 +179,8 @@ defmodule Ash.SparkFileTest do
             end
         )])
         actions do
-            action :greet, [do: description "A greeting"]
-            action(:bye, [description: "A farewell"])
+            action :greet do description "A greeting" end
+            action :bye, description: "A farewell"
         end
     end
     """
@@ -264,8 +267,8 @@ defmodule Ash.SparkFileTest do
         mnesia(do: table(:posts))
         attributes do: uuid_primary_key :id
         actions do
-            read :list, do: filter expr(true)
-            create(:publish, do: accept([]))
+            read :list do filter expr(true) end
+            create :publish do accept [] end
         end
     end
     """
@@ -277,11 +280,6 @@ defmodule Ash.SparkFileTest do
         "attributes do: uuid_primary_key :id",
         "attributes do uuid_primary_key :id end"
       )
-      |> String.replace(
-        "read :list, do: filter expr(true)",
-        "read :list do filter expr(true) end"
-      )
-      |> String.replace("create(:publish, do: accept([]))", "create(:publish) do accept([]) end")
 
     assert SparkFile.compile!([{"inline.spark", source}]) ==
              SparkFile.compile!([{"expanded.spark", expanded}])
@@ -575,7 +573,7 @@ defmodule Ash.SparkFileTest do
       attributes {
         attribute metadata, map, default: %{marker: :end, message: "do end"}
       }
-      actions { read list {} }
+      actions { read list do end }
     }
     """
 

@@ -6,7 +6,7 @@ resource SparkExamples.Accounts.User do
     attributes do: uuid_primary_key :id
     actions do
         defaults [read]
-        create :create, do: accept []
+        create :create, accept: []
     end
 end
 
@@ -19,7 +19,7 @@ resource SparkExamples.Groups.Group do
             destination_attribute group_id
         end
     end
-    actions do defaults [read]; create create accepts [] end
+    actions do defaults [read]; create :create, accept: [] end
 end
 
 resource SparkExamples.Groups.Membership do
@@ -34,7 +34,7 @@ resource SparkExamples.Groups.Membership do
         belongs_to :user, SparkExamples.Accounts.User, allow_nil?: false
         belongs_to :group, SparkExamples.Groups.Group, allow_nil?: false
     end
-    actions do defaults [read, destroy]; create create accepts [user_id, group_id, status, label] end
+    actions do defaults [read, destroy]; create :create, accept: [user_id, group_id, status, label] end
 end
 
 resource SparkExamples.Groups.Bite do
@@ -42,7 +42,7 @@ resource SparkExamples.Groups.Bite do
     storage mnesia
     attributes do id uuid primary_key end
     relationships do belongs_to :group, SparkExamples.Groups.Group, allow_nil?: false end
-    actions do defaults [read]; create create accepts [group_id] end
+    actions do defaults [read]; create :create, accept: [group_id] end
 end
 
 resource SparkExamples.Reviews.Comment do
@@ -50,5 +50,5 @@ resource SparkExamples.Reviews.Comment do
     storage mnesia
     attributes do id uuid primary_key end
     relationships do belongs_to :bite, SparkExamples.Groups.Bite end
-    actions do defaults [read]; create create accepts [bite_id] end
+    actions do defaults [read]; create :create, accept: [bite_id] end
 end

@@ -650,7 +650,8 @@ defmodule Ash.SparkFile.DeclarationsTest do
       end
 
       actions do
-        read(:search, [public?: true]) do
+        read :search do
+          public? true
           argument :topic, :string do
             allow_nil? false
             description "Search topic"
@@ -1404,11 +1405,11 @@ defmodule Ash.SparkFile.DeclarationsTest do
                     filter %{"title" => [eq: arg(:lookup)]}
                 end
                 create draft do accept [title] end
-                create publish {
+                create :publish do
                     accept [title]
                     validate present([title, status], at_least: 1)
                     change implementation(stamp)
-                }
+                end
             }
             calculations {
                 calculate published, boolean, expr(status != "draft")
@@ -2090,7 +2091,7 @@ defmodule Ash.SparkFile.DeclarationsTest do
       domain Blog
       dsl {
         actions {
-          create publish { change implementation(stamp) }
+          create :publish do change implementation(stamp) end
         }
       }
     }

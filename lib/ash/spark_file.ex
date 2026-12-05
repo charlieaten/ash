@@ -76,6 +76,11 @@ defmodule Ash.SparkFile do
           calculate :published, :boolean, expr(status == :published)
       end
 
+  Action declarations use the same bare layout. A generic action can spell
+  its optional return type before the options, as in
+  `action :preview, :string, public?: false`. Keep options such as
+  `accept [:title]` and `primary? true` within a block when there is one.
+
   Write attributes with comma-separated options on the declaration or put
   the options inside its block.
 

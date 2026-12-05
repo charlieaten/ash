@@ -24,12 +24,12 @@ defmodule Ash.SparkFile.ExpressionTest do
           }
           actions {
               defaults [read]
-              read by_parent {
+              read :by_parent do
                   filter expr do
                       not is_nil(parent_score_id)
                   end
                   prepare build(sort: [{Elixir.Ash.Sort.expr_sort(parent_score.points, {:integer, [min: 0]}), :desc}])
-              }
+              end
               read :by_parent_inferred do
                   filter expr(not is_nil(parent_score_id))
                   prepare build(sort: [{Ash.Sort.expr_sort(parent_score.points), :desc}])
@@ -71,12 +71,12 @@ defmodule Ash.SparkFile.ExpressionTest do
                   change atomic_update(points, expr do: points + ^arg("increment"))
                   change atomic_update(points, expr(^atomic_ref(:points) * 2))
               end
-              create save {
+              create :save do
                   accept [id, points, parent_score_id, metadata]
                   upsert? true
                   upsert_fields [points]
                   upsert_condition expr(points!=upsert_conflict(:points))
-              }
+              end
           }
           calculations {
               calculate band, string, expr(cond([do: (

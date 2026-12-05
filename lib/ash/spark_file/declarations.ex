@@ -194,19 +194,39 @@ defmodule Ash.SparkFile.Declarations do
   end
 
   @bare_entities [
+    {:action, Ash.Resource.Actions.Action},
     {:argument, Ash.Resource.Actions.Argument},
     {:argument, Ash.Resource.Calculation.Argument},
     {:attribute, Ash.Resource.Attribute},
     {:belongs_to, Ash.Resource.Relationships.BelongsTo},
+    {:create, Ash.Resource.Actions.Create},
+    {:destroy, Ash.Resource.Actions.Destroy},
     {:has_one, Ash.Resource.Relationships.HasOne},
     {:has_many, Ash.Resource.Relationships.HasMany},
-    {:many_to_many, Ash.Resource.Relationships.ManyToMany}
+    {:many_to_many, Ash.Resource.Relationships.ManyToMany},
+    {:read, Ash.Resource.Actions.Read},
+    {:update, Ash.Resource.Actions.Update}
   ]
 
   defp validate_entity_syntax!(node, [%{name: name, target: target} = entity | _])
        when {name, target} in @bare_entities do
-    positional = length(Spark.Dsl.Entity.arg_names(entity))
-    options = Enum.drop(node.arguments, positional)
+    max_positional = length(Spark.Dsl.Entity.arg_names(entity))
+
+    {positional, options} =
+      node.arguments
+      |> Enum.split_while(&(not match?({:option, _, _}, &1)))
+
+    positional_count = min(length(positional), max_positional)
+
+    positional_count =
+      if name == :action && positional_count == 2 && is_list(Enum.at(positional, 1)) do
+        # The optional return type is an Ash type. A list here spells wrapped options.
+        1
+      else
+        positional_count
+      end
+
+    options = Enum.drop(positional, positional_count) ++ options
 
     cond do
       node.call_opener ->
@@ -229,7 +249,7 @@ defmodule Ash.SparkFile.Declarations do
       invalid = Enum.find_index(options, &(not match?({:option, _, _}, &1))) ->
         Parser.error!(
           node.file,
-          Enum.at(node.argument_tokens, positional + invalid),
+          Enum.at(node.argument_tokens, positional_count + invalid),
           "write #{name} options as comma-separated keywords"
         )
 
@@ -362,43 +382,71 @@ defmodule Ash.SparkFile.Declarations do
       [Kernel, Kernel.SpecialForms, host | Enum.flat_map(extensions, & &1.module_imports())]
       |> imported_names()
 
-    sections
-    |> section_declarations(nodes, [])
-    |> Enum.reject(fn
-      {%{top_level?: true}, [_], ^nodes} -> true
-      _ -> false
-    end)
-    |> Enum.group_by(fn {_section, path, children} -> {path, children} end, &elem(&1, 0))
-    |> Enum.flat_map(fn {{path, children}, candidates} ->
-      imports = section_imports(sections, path, global_imports)
-
-      entities =
-        Enum.flat_map(candidates, fn section ->
-          section_entities(section, path, extensions)
-        end)
-
-      Enum.flat_map(children, fn
-        %Node{inline_option?: true} = option ->
-          if Enum.any?(candidates, &schema_member?(&1.schema, option.name)),
-            do: [],
-            else: [unknown_declaration(option, List.last(path), "section")]
-
-        node ->
-          case Enum.filter(entities, &(Atom.to_string(&1.name) == node.name)) do
-            [] ->
-              if MapSet.member?(imports, node.name) ||
-                   Enum.any?(candidates, &section_member?(&1, node.name)) do
-                []
-              else
-                [unknown_declaration(node, List.last(path), "section")]
-              end
-
-            matching ->
-              entity_diagnostics(node, matching, imports, [])
-          end
+    {top_level, blocks} =
+      sections
+      |> section_declarations(nodes, [])
+      |> Enum.split_with(fn
+        {%{top_level?: true}, [_], ^nodes} -> true
+        _ -> false
       end)
+
+    top_level = top_level_diagnostics(nodes, top_level, extensions, global_imports)
+
+    nested =
+      blocks
+      |> Enum.group_by(fn {_section, path, children} -> {path, children} end, &elem(&1, 0))
+      |> Enum.flat_map(fn {{path, children}, candidates} ->
+        imports = section_imports(sections, path, global_imports)
+
+        entities =
+          Enum.flat_map(candidates, fn section ->
+            section_entities(section, path, extensions)
+          end)
+
+        Enum.flat_map(children, fn
+          %Node{inline_option?: true} = option ->
+            if Enum.any?(candidates, &schema_member?(&1.schema, option.name)),
+              do: [],
+              else: [unknown_declaration(option, List.last(path), "section")]
+
+          node ->
+            case Enum.filter(entities, &(Atom.to_string(&1.name) == node.name)) do
+              [] ->
+                if MapSet.member?(imports, node.name) ||
+                     Enum.any?(candidates, &section_member?(&1, node.name)) do
+                  []
+                else
+                  [unknown_declaration(node, List.last(path), "section")]
+                end
+
+              matching ->
+                entity_diagnostics(node, matching, imports, [])
+            end
+        end)
+      end)
+
+    Enum.uniq(top_level ++ nested)
+  end
+
+  defp top_level_diagnostics(nodes, sections, extensions, global_imports) do
+    entries =
+      Enum.flat_map(sections, fn {section, path, _} ->
+        imports = MapSet.union(global_imports, imported_names(section.imports))
+        Enum.map(section_entities(section, path, extensions), &{&1, imports})
+      end)
+      |> Enum.group_by(fn {entity, _imports} -> Atom.to_string(entity.name) end)
+
+    Enum.flat_map(nodes, fn node ->
+      case Map.get(entries, node.name) do
+        nil ->
+          []
+
+        matches ->
+          {entities, imports} = Enum.unzip(matches)
+          imports = Enum.reduce(imports, global_imports, &MapSet.union/2)
+          entity_diagnostics(node, entities, imports, [])
+      end
     end)
-    |> Enum.uniq()
   end
 
   defp entity_diagnostics(node, entities, imports, recursive) do

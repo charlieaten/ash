@@ -15,7 +15,7 @@ defmodule Ash.SparkFile.FragmentTest do
         dsl {
             use_options { fragments [SparkExamples.Fragment.Fields, SparkExamples.Fragment.Fields] }
             actions {
-                create publish { accept [title] }
+                create :publish do accept [:title] end
             }
         }
     }

@@ -29,8 +29,9 @@ resource SparkExamples.Declarations.Native.Post do
         attribute secret, string, public?: true, default: "internal"
     end
     actions do
-        create publish accepts [title] do
-            primary
+        create :publish do
+            accept [:title]
+            primary? true
             validate(Validate.present(:title), where: Validate.present :title)
             change Change.set_new_attribute :status, "draft" do
                 where Validate.present :title
