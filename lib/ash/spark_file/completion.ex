@@ -681,12 +681,15 @@ defmodule Ash.SparkFile.Completion do
           item(name, 3, name)
 
         %{arguments: arguments} ->
+          required = Enum.filter(arguments, fn {_name, definition} -> definition[:required] end)
+          named? = Enum.take(arguments, length(required)) != required
+
           placeholders =
-            arguments
-            |> Enum.filter(fn {_name, definition} -> definition[:required] end)
+            required
             |> Enum.with_index(1)
             |> Enum.map_join(", ", fn {{argument, _}, index} ->
-              "$" <> "{#{index}:#{argument}}"
+              placeholder = "$" <> "{#{index}:#{argument}}"
+              if named?, do: "#{argument}: #{placeholder}", else: placeholder
             end)
 
           item(name, 3, name <> "(" <> placeholders <> ")") |> Map.put(:insertTextFormat, 2)
@@ -694,21 +697,29 @@ defmodule Ash.SparkFile.Completion do
     end
   end
 
-  defp registered_behavior_argument_items(registry, kind, name, position) do
-    case behavior_argument_definition(registry, kind, name, position) do
-      {key, definition} ->
-        values = value_items([definition[:type]])
+  defp registered_behavior_argument_items(registry, kind, name, {:remaining, positional, named}) do
+    if registration = Behaviors.resolve(registry, kind, name) do
+      remaining = Enum.drop(registration.arguments, positional)
 
-        case position do
-          {:argument, _index} ->
-            [item(Atom.to_string(key), 10, "#{key}: ", definition[:doc]) | values]
-
-          {:option, _name} ->
-            values
+      keys =
+        for {key, definition} <- remaining, Atom.to_string(key) not in named do
+          text = Atom.to_string(key)
+          item(text, 10, text <> ": ", definition[:doc])
         end
 
-      nil ->
-        []
+      case {named, remaining} do
+        {[], [{_key, definition} | _]} -> keys ++ value_items([definition[:type]])
+        _ -> keys
+      end
+    else
+      []
+    end
+  end
+
+  defp registered_behavior_argument_items(registry, kind, name, position) do
+    case behavior_argument_definition(registry, kind, name, position) do
+      {_key, definition} -> value_items([definition[:type]])
+      nil -> []
     end
   end
 

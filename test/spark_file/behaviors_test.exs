@@ -914,6 +914,78 @@ defmodule Ash.SparkFile.BehaviorsTest do
     end
   end
 
+  test "completion preserves defaulted arguments before required arguments" do
+    prefix =
+      """
+      spark 1
+      resource SparkExamples.SparseBehavior.Post do
+        storage embedded
+        attributes do
+          attribute :title, :string, public?: true
+        end
+        actions do
+          create :publish do
+            accept [:title]
+      """ <> "      change "
+
+    behaviors = [
+      change: [
+        tidy: [
+          implementation: NormalizeTitle,
+          arguments: [
+            mode: [type: {:in, [:quiet, :loud]}, default: :quiet],
+            field: [type: {:in, [:title]}, required: true],
+            label: [type: :string, required: true]
+          ]
+        ]
+      ]
+    ]
+
+    items = fn suffix ->
+      Completion.items(prefix <> suffix, [], %{}, fn -> [] end, nil, fn -> %{} end, behaviors)
+    end
+
+    assert %{insertTextFormat: 2, insertText: snippet} =
+             Enum.find(items.(""), &(&1.label == "tidy"))
+
+    assert snippet == "tidy(field: ${1:field}, label: ${2:label})"
+
+    assert [":loud", ":quiet", "field", "label", "mode"] ==
+             items.("tidy(") |> Enum.map(& &1.label) |> Enum.sort()
+
+    assert ["label", "mode"] ==
+             items.("tidy(field: :title, ") |> Enum.map(& &1.label) |> Enum.sort()
+
+    assert [":title", "field", "label"] ==
+             items.("tidy(:quiet, ") |> Enum.map(& &1.label) |> Enum.sort()
+
+    source =
+      prefix <>
+        String.replace(snippet, ["${1:field}", "${2:label}"], fn
+          "${1:field}" -> ":title"
+          "${2:label}" -> ~s("Display")
+        end) <> "\n    end\n  end\nend\n"
+
+    module = SparkExamples.SparseBehavior.Post
+
+    Code.compile_string(
+      SparkFile.compile!([{"sparse_behavior.spark", source}], behaviors: behaviors)
+    )
+
+    on_exit(fn ->
+      :code.purge(module)
+      :code.delete(module)
+    end)
+
+    assert [%{change: {NormalizeTitle, options}}] =
+             Ash.Resource.Info.action(module, :publish).changes
+
+    assert options[:mode] == :quiet
+    assert options[:field] == :title
+    assert options[:label] == "Display"
+    assert %{title: "Trimmed"} = Ash.create!(module, %{title: " Trimmed "}, action: :publish)
+  end
+
   test "completion provides behavior names and arguments for the current kind" do
     options = fn prefix ->
       Completion.items(prefix, [], %{}, fn -> [] end, nil, fn -> %{} end, @behaviors)

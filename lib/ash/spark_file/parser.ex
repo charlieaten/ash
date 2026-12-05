@@ -505,7 +505,13 @@ defmodule Ash.SparkFile.Parser do
             behavior_argument_cursor(value, kind, name, {:option, option_key(key)})
 
           {value, index} ->
-            behavior_argument_cursor(value, kind, name, {:argument, index})
+            if cursor_placeholder?(value) do
+              supplied = Enum.take(arguments, index)
+              named = for {:option, key, _value} <- supplied, do: option_key(key)
+              {:behavior_argument, kind, name, {:remaining, index - length(named), named}}
+            else
+              behavior_argument_cursor(value, kind, name, {:argument, index})
+            end
         end)
     end
   end
