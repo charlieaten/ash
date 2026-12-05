@@ -1027,12 +1027,16 @@ defmodule Ash.SparkFile.Parser do
     end)
   end
 
-  defp resource_option({:option, {:symbol, key}, value}, options),
+  defp resource_option({:option, {kind, key}, value}, options) when kind in [:string, :symbol],
     do: resource_option({:option, key, value}, options)
 
-  defp resource_option({:option, key, value}, options)
-       when key in ["data_layer", "domain", "fragments"],
-       do: Map.put(options, key, value)
+  defp resource_option({:option, "fragments", value}, options) do
+    fragments = List.wrap(value)
+    Map.update(options, "fragments", fragments, &Enum.uniq(&1 ++ fragments))
+  end
+
+  defp resource_option({:option, key, value}, options) when key in ["data_layer", "domain"],
+    do: Map.put(options, key, value)
 
   defp resource_option(%Node{name: name, arguments: [value]}, options),
     do: resource_option({:option, name, value}, options)

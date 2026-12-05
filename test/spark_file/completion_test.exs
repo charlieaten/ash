@@ -313,7 +313,10 @@ defmodule Ash.SparkFile.CompletionTest do
     spark 1
     resource Example.Post do
         domain Example
-        use_options fragments: [Example.Fields]
+        use_options(["fragments": [Example.Fields]])
+        use_options do
+            fragments [Example.Summary]
+        end
         attributes do
             title string required
             timestamps()
@@ -330,6 +333,9 @@ defmodule Ash.SparkFile.CompletionTest do
     end
     fragment Example.Fields for resource do
         attributes do attribute :published?, :boolean end
+    end
+    fragment Example.Summary for resource do
+        attributes do attribute :summary, :string end
     end
     resource Example.Author do
         domain Example
@@ -352,6 +358,7 @@ defmodule Ash.SparkFile.CompletionTest do
              "display",
              "inserted_at",
              "published?",
+             "summary",
              "title",
              "updated_at"
            ]

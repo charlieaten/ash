@@ -11,8 +11,9 @@ defmodule Ash.SparkFile.FragmentTest do
     resource SparkExamples.Fragment.Post {
         domain SparkExamples.Fragment
         storage ets
+        use_options fragments: [SparkExamples.Fragment.State]
         dsl {
-            use_options { fragments [SparkExamples.Fragment.Fields] }
+            use_options { fragments [SparkExamples.Fragment.Fields, SparkExamples.Fragment.Fields] }
             actions {
                 create publish { accept [title] }
             }
@@ -44,9 +45,12 @@ defmodule Ash.SparkFile.FragmentTest do
         attributes {
             uuid_primary_key id
             attribute title, string, allow_nil?: false
-            attribute status, atom, default: draft
         }
         actions { defaults [read] }
+    }
+
+    fragment SparkExamples.Fragment.State for resource {
+        attributes { attribute status, atom, default: draft }
     }
     """
 

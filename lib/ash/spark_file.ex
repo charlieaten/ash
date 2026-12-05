@@ -237,9 +237,10 @@ defmodule Ash.SparkFile do
   Share declarations through a Spark fragment. Attach the fragment under
   `use_options do fragments [MyApp.SharedFields] end` in a resource. Attached
   fragments also make their extensions available to the host's sections.
-  A Spark fragment can attach fragments of the same kind. The generator
-  includes each attachment once, following the declared order and expanding
-  nested attachments as it encounters them. Fragments from a separate
+  You can attach fragments across multiple `fragments` options. A fragment can
+  also attach fragments of the same kind. The generator includes each
+  attachment once in declaration order and expands nested attachments as it
+  encounters them. Fragments from a separate
   generation batch and Elixir-authored fragments must be compiled before
   generating their consumers.
 

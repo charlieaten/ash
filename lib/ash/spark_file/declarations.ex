@@ -626,7 +626,7 @@ defmodule Ash.SparkFile.Declarations do
       error!(node, "conflicting #{key} options")
     end
 
-    if key in [:extensions | host.many_extension_kinds()] do
+    if key in [:extensions, :fragments | host.many_extension_kinds()] do
       Keyword.update(options, key, value, &Enum.uniq(List.wrap(&1) ++ List.wrap(value)))
     else
       Keyword.put(options, key, value)
