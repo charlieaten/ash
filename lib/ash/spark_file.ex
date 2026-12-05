@@ -162,6 +162,13 @@ defmodule Ash.SparkFile do
   `ets private?: true`. An inline section can also have a `do … end` body.
   Ash receives the same section option declarations as it does from a block.
 
+  A relationship load for a module-backed calculation can use a named
+  Ash read query, such as
+  `load: [comments: Ash.Query.for_read(MyApp.Comment, :visible, %{listed: true})]`.
+  The query is prepared during compilation using Ash's read action. The
+  referenced resource and its domain are compiled before the caller when
+  they are declared in the same batch.
+
   Typed literals are available in options and expressions. For example:
 
       attribute amount, decimal, default: decimal("10.10")
@@ -594,7 +601,8 @@ defmodule Ash.SparkFile do
 
     reactor_modules = Enum.map(reactors, &{&1, emit_other(&1, config)})
 
-    ordered_early = order_modules(early_modules, &compile_dependencies/2, :types)
+    ordered_early = order_modules(early_modules, &compile_dependencies/3, :types)
+
     validate_subtype_hierarchy!(early_modules)
 
     domain_sources =
@@ -609,10 +617,14 @@ defmodule Ash.SparkFile do
         {node, emit_domain(name, declaration, Map.get(memberships, name, []), config)}
       end)
 
-    ordered_early ++
-      Enum.map(persisted, &{&1.node, &1.form}) ++
-      Enum.map(domain_fragments, &{&1.node, &1.form}) ++
-      domains ++ order_modules(reactor_modules, &reactor_dependencies/2, :reactors)
+    modules =
+      ordered_early ++
+        Enum.map(persisted, &{&1.node, &1.form}) ++
+        Enum.map(domain_fragments, &{&1.node, &1.form}) ++
+        domains
+
+    order_read_query_modules(modules, ordered_early, resources) ++
+      order_modules(reactor_modules, &reactor_dependencies/3, :reactors)
   end
 
   @doc false
@@ -805,11 +817,11 @@ defmodule Ash.SparkFile do
   defp emit_named_type(node, config), do: emit_type(node, config.bindings)
 
   defp order_modules(modules, dependencies_for, kind) do
-    names = MapSet.new(modules, fn {node, _form} -> declaration_module!(node) end)
+    names = MapSet.new(modules, fn {_node, {:defmodule, _, [name, _]}} -> name end)
 
     dependencies =
       Enum.map(modules, fn {node, {:defmodule, _, [name, [do: body]]} = form} ->
-        {node, form, name, dependencies_for.(body, names)}
+        {node, form, name, dependencies_for.(name, body, names)}
       end)
 
     emit_in_dependency_order(dependencies, MapSet.new(), kind)
@@ -819,25 +831,109 @@ defmodule Ash.SparkFile do
   # still needs to reach an underlying type.
   defp validate_subtype_hierarchy!(modules) do
     new_types = Enum.filter(modules, fn {node, _form} -> node.name == "new_type" end)
-    order_modules(new_types, &subtype_dependencies/2, :subtypes)
+
+    order_modules(new_types, &subtype_dependencies/3, :subtypes)
   end
 
-  defp subtype_dependencies({:__block__, _, [{:use, _, [Ash.Type.NewType, options]}]}, names),
-    do: referenced_modules(options[:subtype_of], names)
+  defp subtype_dependencies(
+         _name,
+         {:__block__, _, [{:use, _, [Ash.Type.NewType, options]}]},
+         names
+       ),
+       do: referenced_modules(options[:subtype_of], names)
 
   # Enum values are data, including atoms whose names happen to match modules.
-  defp compile_dependencies({:__block__, _, [{:use, _, [Ash.Type.Enum, _]}]}, _names),
+  defp compile_dependencies(_name, {:__block__, _, [{:use, _, [Ash.Type.Enum, _]}]}, _names),
     do: MapSet.new()
 
-  defp compile_dependencies({:__block__, _, [{:use, _, [Ash.Type.NewType, options]}]}, names) do
+  defp compile_dependencies(
+         _name,
+         {:__block__, _, [{:use, _, [Ash.Type.NewType, options]}]},
+         names
+       ) do
     if options[:lazy_init?] == true,
       do: MapSet.new(),
       else: referenced_modules(options, names)
   end
 
-  defp compile_dependencies(body, names), do: referenced_modules(body, names)
+  defp compile_dependencies(_name, body, names), do: referenced_modules(body, names)
 
-  defp reactor_dependencies(body, names) do
+  # A read query in the DSL is prepared while its owning module compiles.
+  # Both the queried resource and its domain need to be available at that point.
+  defp order_read_query_modules(modules, early_modules, resources) do
+    queries =
+      Map.new(modules, fn {_node, {:defmodule, _, [name, [do: body]]}} ->
+        {name, read_query_targets(body, name)}
+      end)
+
+    if Enum.all?(queries, fn {_name, targets} -> targets == [] end) do
+      modules
+    else
+      early = MapSet.new(early_modules, fn {_node, {:defmodule, _, [name, _]}} -> name end)
+
+      domains =
+        Map.new(resources, fn %{node: node, domain: {domain, _}} ->
+          {declaration_module!(node), domain}
+        end)
+
+      order_modules(
+        modules,
+        fn name, body, names ->
+          dependencies =
+            if MapSet.member?(early, name),
+              do: compile_dependencies(name, body, early),
+              else: domain_compile_dependencies(body, names)
+
+          Enum.reduce(queries[name], dependencies, fn {resource, domain}, dependencies ->
+            for module <- [resource, domain || domains[resource]],
+                MapSet.member?(names, module),
+                reduce: dependencies do
+              dependencies -> MapSet.put(dependencies, module)
+            end
+          end)
+        end,
+        :read_queries
+      )
+    end
+  end
+
+  defp domain_compile_dependencies(
+         {:__block__, _, [{:use, _, [Ash.Domain, options]} | body]},
+         names
+       ) do
+    # Registrations can refer forward to resources. Defining code interfaces
+    # needs the referenced resource's compiled actions and calculations.
+    resources =
+      for {:resources, _, args} <- body,
+          {:resource, _, [resource | args]} <- block_entries(args),
+          Enum.any?(
+            block_entries(args),
+            &match?({kind, _, _} when kind in [:define, :define_calculation], &1)
+          ),
+          do: resource
+
+    referenced_modules(resources ++ List.wrap(options[:fragments]), names)
+  end
+
+  defp domain_compile_dependencies(_body, _names), do: MapSet.new()
+
+  defp read_query_targets(body, owner) do
+    {_body, targets} =
+      Macro.prewalk(body, [], fn
+        {{:., _, [Ash.Query, :for_read]}, _, [resource, _action | rest]} = node, targets ->
+          resource = if match?({:__MODULE__, _, _}, resource), do: owner, else: resource
+          options = Enum.at(rest, 1, [])
+          domain = if is_list(options) and Keyword.keyword?(options), do: options[:domain]
+          {node, [{resource, domain} | targets]}
+
+        node, targets ->
+          {node, targets}
+      end)
+
+    targets
+  end
+
+  defp reactor_dependencies(_name, body, names) do
     {_body, dependencies} =
       Macro.prewalk(body, MapSet.new(), fn
         {step, _, [_, target | _]} = node, dependencies when step in [:compose, :recurse] ->
@@ -927,6 +1023,9 @@ defmodule Ash.SparkFile do
 
   defp dependency_error(:subtypes, pending),
     do: "cyclic new-type subtypes: #{pending}. Subtype chains must reach an underlying type"
+
+  defp dependency_error(:read_queries, cycle),
+    do: "cannot order resources with compile-time read queries: #{cycle}"
 
   defp dependency_error(:reactors, cycle),
     do: "cannot order dependent Reactors: #{cycle}; check compose and recurse references"

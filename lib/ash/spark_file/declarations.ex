@@ -943,10 +943,8 @@ defmodule Ash.SparkFile.Declarations do
         _ -> error!(node, "expected an option after a named argument")
       end)
 
-    call(
-      identifier!(node, name),
-      if(options == [], do: positional, else: positional ++ [options])
-    )
+    arguments = if options == [], do: positional, else: positional ++ [options]
+    declaration_call!(name, arguments, node)
   end
 
   defp value!({:list, values}, node, bindings), do: value!(values, node, bindings)
@@ -967,6 +965,19 @@ defmodule Ash.SparkFile.Declarations do
 
   defp value!("__MODULE__", _node, _bindings), do: {:__MODULE__, [], nil}
   defp value!(name, node, _bindings), do: identifier!(node, name)
+
+  defp declaration_call!("Ash.Query.for_read", arguments, _node)
+       when length(arguments) in 2..4,
+       do: {{:., [], [Ash.Query, :for_read]}, [], arguments}
+
+  defp declaration_call!("Ash.Query.for_read", _arguments, node),
+    do:
+      error!(
+        node,
+        "expected Ash.Query.for_read(resource, action, optional_inputs, optional_options)"
+      )
+
+  defp declaration_call!(name, arguments, node), do: call(identifier!(node, name), arguments)
 
   @doc false
   def emit_static_value(value, node), do: call_arg!(value, node, %{})

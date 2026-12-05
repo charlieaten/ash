@@ -13,6 +13,14 @@ defmodule Ash.SparkFile.DeclarationsTest do
     end
   end
 
+  defmodule LoadedTitles do
+    use Ash.Resource.Calculation
+
+    def calculate(records, _opts, _context) do
+      {:ok, Enum.map(records, fn record -> Enum.map(record.comments, & &1.title) end)}
+    end
+  end
+
   defmodule RankingOptions do
     @ranking %Spark.Dsl.Section{
       name: :ranking,
@@ -78,6 +86,121 @@ defmodule Ash.SparkFile.DeclarationsTest do
     ranking do
       threshold(20)
     end
+  end
+
+  test "a calculation can load a named read query from a resource declared later" do
+    source = ~S"""
+    spark 1
+    resource SparkExamples.ReadQuery.Post do
+      domain SparkExamples.ReadQuery
+      storage ets
+      ets private?: true
+      actions do
+        defaults [:read, create: [:name]]
+      end
+      attributes do
+        uuid_primary_key :id
+        attribute :name, :string
+      end
+      relationships do
+        has_many :comments, SparkExamples.ReadQuery.Comment
+      end
+      calculations do
+        calculate :visible_titles, {:array, :string}, Ash.SparkFile.DeclarationsTest.LoadedTitles,
+          load: [
+            comments: Ash.Query.for_read(
+              SparkExamples.ReadQuery.Comment,
+              :visible,
+              %{listed: true},
+              authorize?: false,
+              load: [:title]
+            )
+          ]
+      end
+    end
+
+    resource SparkExamples.ReadQuery.Comment do
+      domain SparkExamples.ReadQuery
+      storage ets
+      ets private?: true
+      actions do
+        defaults [:read, create: [:title, :listed?, :post_id]]
+        read :visible do
+          argument :listed, :boolean, allow_nil?: false
+          filter expr(listed? == ^arg(:listed))
+        end
+      end
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string, public?: true
+        attribute :listed?, :boolean
+      end
+      relationships do
+        belongs_to :post, SparkExamples.ReadQuery.Post
+      end
+    end
+
+    domain SparkExamples.ReadQuery do
+      resources do
+        resource SparkExamples.ReadQuery.Comment do
+          define :list_comments, action: :read
+        end
+      end
+    end
+    """
+
+    modules =
+      [{"read_query.spark", source}]
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string("generated_read_query.ex")
+
+    posts = SparkExamples.ReadQuery.Post
+    comments = SparkExamples.ReadQuery.Comment
+
+    on_exit(fn ->
+      Ash.DataLayer.Ets.stop(posts)
+      Ash.DataLayer.Ets.stop(comments)
+
+      Enum.each(modules, fn {module, _} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    assert [
+             comments: %Ash.Query{
+               resource: ^comments,
+               action: %{name: :visible},
+               arguments: %{listed: true}
+             }
+           ] =
+             Ash.Resource.Info.calculation(posts, :visible_titles).load
+
+    post = Ash.create!(posts, %{name: "Sample"})
+    Ash.create!(comments, %{title: "Shown", listed?: true, post_id: post.id})
+    Ash.create!(comments, %{title: "Hidden", listed?: false, post_id: post.id})
+
+    assert %{visible_titles: ["Shown"]} = Ash.get!(posts, post.id, load: [:visible_titles])
+    domain = Ash.Resource.Info.domain(posts)
+    assert length(domain.list_comments!()) == 2
+  end
+
+  test "a compile-time read query reports a resource dependency cycle" do
+    source = """
+    spark 1
+    resource SparkExamples.ReadQuery.Recursive do
+      storage embedded
+      actions do defaults [:read] end
+      calculations do
+        calculate :titles, {:array, :string}, Ash.SparkFile.DeclarationsTest.LoadedTitles,
+          load: [comments: Ash.Query.for_read(__MODULE__, :read)]
+      end
+    end
+    """
+
+    assert_raise CompileError,
+                 ~r/cannot order resources with compile-time read queries: SparkExamples.ReadQuery.Recursive/,
+                 fn -> Ash.SparkFile.compile!([{"cyclic_read_query.spark", source}]) end
   end
 
   test "schema discovery uses explicitly selected extensions before lowering any sections" do
