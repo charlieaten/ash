@@ -1,5 +1,32 @@
 spark 1
 
+resource SparkExamples.Temporal.Post do
+    domain SparkExamples.Temporal
+    storage ets
+    ets private?: true
+
+    attributes do
+        uuid_primary_key :id
+    end
+
+    actions do
+        defaults [:read, create: []]
+    end
+
+    relationships do
+        has_many :comments, SparkExamples.Temporal.Comment, temporal_keys: {nil, :effective_at}
+    end
+
+    calculations do
+        calculate :original_bodies, {:array, :string}, Ash.SparkFile.TemporalTest.LoadedBodies,
+          load: [
+            comments: SparkExamples.Temporal.Comment
+              |> Ash.Query.as_of(~U[2020-01-01 00:00:00.000000Z])
+              |> Ash.Query.ensure_selected([:body])
+          ]
+    end
+end
+
 resource SparkExamples.Temporal.Comment do
     domain SparkExamples.Temporal
     storage ets
@@ -21,11 +48,15 @@ resource SparkExamples.Temporal.Comment do
     end
 
     actions do
-        defaults [read, create: [body]]
+        defaults [read, create: [body, post_id]]
         update edit do
             primary? true
             accept [body]
         end
+    end
+
+    relationships do
+        belongs_to :post, SparkExamples.Temporal.Post, temporal_keys: {:effective_at, nil}
     end
 
     calculations do

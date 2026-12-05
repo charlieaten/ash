@@ -170,15 +170,22 @@ defmodule Ash.SparkFile.DeclarationsTest do
               SparkExamples.ReadQuery.Detail
               |> Ash.Query.new()
               |> Ash.Query.filter(title != "Hidden detail")
-              |> Ash.Query.sort(title: :asc)
+              |> Ash.Query.filter_input(%{"title" => %{"not_eq" => "Filtered detail"}})
+              |> Ash.Query.sort_input("title")
+              |> Ash.Query.calculate(:display_title, :string, expr(title <> "!"))
+              |> Ash.Query.set_context(%{spark_fixture: true})
               |> Ash.Query.offset(1)
               |> Ash.Query.limit(1)
               |> Ash.Query.load([:title])
-              |> Ash.Query.select([:title]),
+              |> Ash.Query.deselect([:title])
+              |> Ash.Query.ensure_selected([:title]),
               SparkExamples.ReadQuery.Details,
               []
             )
           ]
+        calculate :unique_detail_titles, {:array, :string},
+          {Ash.SparkFile.DeclarationsTest.LoadedTitles, relationship: :details},
+          load: [details: SparkExamples.ReadQuery.Detail |> Ash.Query.distinct(:title)]
       end
       relationships do
         belongs_to :post, SparkExamples.ReadQuery.Post
@@ -274,6 +281,12 @@ defmodule Ash.SparkFile.DeclarationsTest do
     Ash.create!(details, %{title: "Extra context", comment_id: shown.id})
     Ash.create!(details, %{title: "Drop first", comment_id: shown.id})
     Ash.create!(details, %{title: "Hidden detail", comment_id: shown.id})
+    Ash.create!(details, %{title: "Filtered detail", comment_id: shown.id})
+
+    assert [details: %Ash.Query{context: %{spark_fixture: true}} = details_query] =
+             Ash.Resource.Info.calculation(comments, :detail_titles).load
+
+    assert [%{calculations: %{display_title: "Extra context!"}}] = Ash.read!(details_query)
 
     assert {:error, %Ash.Error.Invalid{}} =
              Ash.create(details, %{title: "X", comment_id: shown.id})
@@ -282,6 +295,14 @@ defmodule Ash.SparkFile.DeclarationsTest do
 
     assert %{detail_titles: ["Extra context"]} =
              Ash.get!(comments, shown.id, load: [:detail_titles])
+
+    Ash.create!(details, %{title: "Drop first", comment_id: shown.id})
+
+    assert [details: %Ash.Query{distinct: [title: :asc]} = distinct_query] =
+             Ash.Resource.Info.calculation(comments, :unique_detail_titles).load
+
+    assert Enum.map(Ash.read!(distinct_query), & &1.title) |> Enum.count(&(&1 == "Drop first")) ==
+             1
 
     domain = Ash.Resource.Info.domain(posts)
     assert length(domain.list_comments!()) == 3

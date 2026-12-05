@@ -181,8 +181,11 @@ defmodule Ash.SparkFile do
   referenced resource and any domain needed to prepare the read are
   compiled before the caller when declared in the same batch. Calculation
   and domain fragments participate in that ordering. Query stages compose
-  with `|>`, including `new`, `for_read`, `build`, `filter`, `sort`,
-  `default_sort`, `distinct_sort`, `limit`, `offset`, `load`, and `select`.
+  with `|>`. Use `filter`, `filter_input`, `sort`, `sort_input`, `default_sort`,
+  `distinct`, `distinct_sort`, `limit`, `offset`, `load`, `select`, `deselect`,
+  and `ensure_selected` to shape the query. Use `calculate` with an `expr(...)`
+  or a calculation module, `set_context` and `set_tenant` for context and tenancy,
+  and `as_of` with a UTC datetime for historical reads.
 
       load: [
         comments: MyApp.Comment

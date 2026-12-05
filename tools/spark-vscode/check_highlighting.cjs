@@ -468,8 +468,9 @@ resource App.Next do end`;
     "Ash.Query.new", "support.function", "meta.call");
   expect("load [comments: Ash.Query.for_read(Ash.Query.new(Example.Comment), :read)]",
     "Ash.Query.for_read", "support.function", "meta.call");
-  for (const stage of ["filter", "sort", "default_sort", "distinct_sort", "limit",
-    "offset", "load", "select"]) {
+  for (const stage of ["filter", "filter_input", "sort", "sort_input", "default_sort",
+    "distinct", "distinct_sort", "limit", "offset", "load", "select", "deselect",
+    "ensure_selected", "calculate", "set_context", "set_tenant", "as_of"]) {
     const name = `Ash.Query.${stage}`;
     expect(`load [comments: Example.Comment |> ${name}(:title)]`,
       name, "support.function", "meta.call");

@@ -603,6 +603,8 @@ defmodule Ash.SparkFile.Parser do
 
   defp expression_completion({:call, name, [source | arguments]})
        when name in [
+              "Ash.Query.calculate",
+              "Ash.Query.distinct",
               "Ash.Query.filter",
               "Ash.Query.sort",
               "Ash.Query.default_sort",
@@ -656,6 +658,12 @@ defmodule Ash.SparkFile.Parser do
     do: build_query_option_cursor({:option, "filter", filter}) || field_cursor(filter)
 
   defp query_modifier_cursor("Ash.Query.filter", _), do: nil
+
+  defp query_modifier_cursor("Ash.Query.calculate", [_name, type | arguments]) do
+    cast_type_cursor(type) || expression_completion(arguments)
+  end
+
+  defp query_modifier_cursor("Ash.Query.calculate", _), do: nil
 
   defp query_modifier_cursor(_sort, [{:option, _, _} | _] = arguments),
     do: sort_completion_segments(arguments)
@@ -717,7 +725,7 @@ defmodule Ash.SparkFile.Parser do
           selectors -> [{:filter_keys, selectors}]
         end
 
-      key when key in ["sort", "default_sort", "distinct_sort"] ->
+      key when key in ["sort", "default_sort", "distinct", "distinct_sort"] ->
         sort_completion_segments(value) || expression_completion(value)
 
       _ ->

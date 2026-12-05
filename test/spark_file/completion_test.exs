@@ -1441,13 +1441,26 @@ defmodule Ash.SparkFile.CompletionTest do
 
     query = "Example.Comment |> Ash.Query.new() |> Ash.Query.limit(10)"
 
-    for stage <- ["filter(", "filter([", "sort([", "default_sort([", "distinct_sort(["] do
+    for stage <- [
+          "filter(",
+          "filter([",
+          "sort([",
+          "default_sort([",
+          "distinct([",
+          "distinct_sort([",
+          "calculate(:display_body, :string, expr("
+        ] do
       suggestions = labels.(query <> " |> Ash.Query." <> stage)
       assert "body" in suggestions, inspect({stage, suggestions})
       refute "title" in suggestions
     end
 
     assert labels.(query <> " |> Ash.Query.filter(author.") == ["name"]
+
+    assert labels.(query <> " |> Ash.Query.calculate(:author_name, :string, expr(author.") == [
+             "name"
+           ]
+
     assert ":asc" in labels.(query <> " |> Ash.Query.sort(body: ")
 
     assert "body" in labels.(~s|Ash.Query.build(Example.Comment, ["filter": expr(|)

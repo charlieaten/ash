@@ -48,13 +48,24 @@ defmodule Ash.SparkFile.Expression do
     "for_read" =>
       {:for_read, 2..4, "resource_or_query, action, optional_inputs, optional_options"},
     "filter" => {:filter, 2..2, "resource_or_query, filter"},
+    "filter_input" => {:filter_input, 2..3, "resource_or_query, filter, optional_options"},
     "sort" => {:sort, 2..3, "resource_or_query, sort, optional_options"},
+    "sort_input" => {:sort_input, 2..3, "resource_or_query, sort, optional_options"},
+    "distinct" => {:distinct, 2..2, "resource_or_query, fields"},
     "default_sort" => {:default_sort, 2..3, "resource_or_query, sort, optional_options"},
     "distinct_sort" => {:distinct_sort, 2..3, "resource_or_query, sort, optional_options"},
     "limit" => {:limit, 2..2, "resource_or_query, limit"},
     "offset" => {:offset, 2..2, "resource_or_query, offset"},
     "load" => {:load, 2..3, "resource_or_query, loads, optional_options"},
-    "select" => {:select, 2..3, "resource_or_query, fields, optional_options"}
+    "select" => {:select, 2..3, "resource_or_query, fields, optional_options"},
+    "deselect" => {:deselect, 2..2, "resource_or_query, fields"},
+    "ensure_selected" => {:ensure_selected, 2..2, "resource_or_query, fields"},
+    "calculate" =>
+      {:calculate, 4..8,
+       "resource_or_query, name, type, calculation, optional_arguments, optional_constraints, optional_context, optional_options"},
+    "set_context" => {:set_context, 2..2, "resource_or_query, context"},
+    "set_tenant" => {:set_tenant, 2..2, "resource_or_query, tenant"},
+    "as_of" => {:as_of, 2..2, "resource_or_query, time"}
   }
   @query_stages Enum.map(Map.keys(@query_calls), &("Ash.Query." <> &1))
   @query_functions Enum.map(Map.values(@query_calls), &elem(&1, 0))
