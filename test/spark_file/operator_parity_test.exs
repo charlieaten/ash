@@ -440,6 +440,12 @@ defmodule Ash.SparkFile.OperatorParityTest do
           ~s|^Decimal.new("0.0816")|,
           "^Decimal.new(-1, 816, -4)",
           "^Decimal.new(-12)",
+          ~s|^Ash.CiString.new("Draft")|,
+          ~s|^Ash.CiString.new("Draft", :lower)|,
+          ~s|^Ash.CiString.new("Draft", nil)|,
+          ~s|^Ash.CiString.new(Ash.CiString.new("Draft"), :upper)|,
+          "^Ash.CiString.new(nil)",
+          "^Ash.Range.empty()",
           "^Decimal.new(1, :inf, 0)",
           "^Decimal.new(1, :NaN, 0)",
           "^Duration.new!(minute: 5)",
@@ -475,6 +481,16 @@ defmodule Ash.SparkFile.OperatorParityTest do
     regex = evaluate(emit(~S|^~R/^#{tag}$/|))
     assert Regex.match?(regex, ~S|#{tag}|)
     refute Regex.match?(regex, "tag")
+  end
+
+  test "native Ash value constructors report invalid static arguments" do
+    for {source, message} <- [
+          {~s|Ash.CiString.new("draft", :mixed)|, "expected :lower, :upper, or nil casing"},
+          {"Ash.CiString.new(choose_label())", "expected a static string"},
+          {"Ash.Range.empty(:integer)", "expected no arguments"}
+        ] do
+      assert Exception.message(assert_raise(CompileError, fn -> emit(source) end)) =~ message
+    end
   end
 
   test "tuple keyword options must follow every positional element" do

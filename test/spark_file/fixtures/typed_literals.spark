@@ -1,4 +1,6 @@
 spark 1
+alias Ash.CiString
+
 typed_struct SparkExamples.Literals.Tag do
     typed_struct do
         field name, string do
@@ -21,7 +23,7 @@ do
             constraints: [inner_type: integer, lower: [limit: 10], upper: [limit: 20]],
             default: range(:start, :end)
         attribute empty_window, range, constraints: [inner_type: integer, allow_empty?: true],
-            default: range(:empty)
+            default: Ash.Range.empty()
         attribute opens_at, time, default: ~T[08:30:00]
         attribute closes_at, naive_datetime, default: ~N[2026-12-04 17:30:00]
         attribute stamped_at, utc_datetime_usec, default: utc_datetime("2026-12-04T14:05:09.123456+03:00")
@@ -33,6 +35,7 @@ do
             ],
             default: Decimal.new("10.10")
         attribute title, ci_string, default: ~i|Føø|u
+        attribute native_title, ci_string, default: CiString.new("Føø", :upper)
         attribute path, string, default: "/root/42"
         attribute delay, duration, default: Duration.new!([day: 1, microsecond: {1000, 6}])
         attribute tag, SparkExamples.Literals.Tag, default: %SparkExamples.Literals.Tag{name: "base"}
@@ -178,6 +181,8 @@ Second line""")
         calculate tomorrow, date, expr(expires + duration(day: 1))
         calculate ci_lower, term, expr(~i"Føø"l)
         calculate ci_constructor, term, expr(ci_string("Føø", :upper))
+        calculate ci_native, term, expr(^CiString.new(~i"Føø", :upper))
+        calculate empty_native, boolean, expr(empty_window == range(:empty))
         calculate ci_raw, term, expr(~i"a\nb\"c")
         calculate ci_paired, term, expr(~i{é\}cho}l)
         calculate ci_escape, term, expr(~i|MiXeD\n|u)

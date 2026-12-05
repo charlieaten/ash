@@ -85,6 +85,8 @@ defmodule Ash.SparkFile.LiteralTest do
         :word_chars,
         :ci_lower,
         :ci_constructor,
+        :ci_native,
+        :empty_native,
         :ci_raw,
         :ci_label,
         :ci_paired,
@@ -101,8 +103,11 @@ defmodule Ash.SparkFile.LiteralTest do
     assert record.stamped_at == ~U[2026-12-04 11:05:09.123456Z]
     assert record.published_at == ~U[2026-12-04 08:30:00Z]
     assert Ash.CiString.value(record.title) == "FØØ"
+    assert record.native_title == record.title
     assert record.ci_lower == expr(~i"Føø"l)
     assert record.ci_constructor == expr(~i"Føø"u)
+    assert record.ci_native == Ash.CiString.new("Føø", :upper)
+    assert record.empty_native
     assert record.ci_raw == expr(~i"a\nb\"c")
     assert record.ci_paired == expr(~i{é\}cho}l)
     assert record.ci_escape == expr(~i/MiXeD\n/u)

@@ -27,6 +27,8 @@ defmodule Ash.SparkFile.Literal do
                     "decimal",
                     "Decimal.new",
                     "ci_string",
+                    "Ash.CiString.new",
+                    "Ash.Range.empty",
                     "regex",
                     "Regex.compile!",
                     "bytes",
@@ -383,6 +385,9 @@ defmodule Ash.SparkFile.Literal do
     end
   end
 
+  defp parse_literal("Ash.Range.empty", []), do: {:ok, Ash.Range.empty()}
+  defp parse_literal("Ash.Range.empty", _), do: {:error, "expected no arguments"}
+
   defp parse_literal("range", [{:symbol, "empty"}]), do: {:ok, Ash.Range.empty()}
 
   defp parse_literal("range", [lower, upper | options]) do
@@ -405,6 +410,19 @@ defmodule Ash.SparkFile.Literal do
 
   defp parse_literal("ci_string", _),
     do: {:error, "expected a string and optional :lower or :upper casing"}
+
+  defp parse_literal("Ash.CiString.new", [value]),
+    do: parse_literal("Ash.CiString.new", [value, {:literal, nil}])
+
+  defp parse_literal("Ash.CiString.new", [value, casing]) do
+    with {:ok, value} <- ci_string_input(value),
+         {:ok, casing} <- ci_string_casing(casing) do
+      {:ok, Ash.CiString.new(value, casing)}
+    end
+  end
+
+  defp parse_literal("Ash.CiString.new", _),
+    do: {:error, "expected a string, case-insensitive string, or nil and optional casing"}
 
   defp parse_literal("Duration.new!", []), do: {:error, "expected one list or map of parts"}
 
@@ -441,6 +459,21 @@ defmodule Ash.SparkFile.Literal do
 
   defp parse_literal("regex", _), do: {:error, "expected a pattern and optional flags as strings"}
   defp parse_literal(_name, _), do: {:error, "expected one literal value"}
+
+  defp ci_string_input({:literal, value})
+       when is_binary(value) or is_struct(value, Ash.CiString) or is_nil(value),
+       do: {:ok, value}
+
+  defp ci_string_input({:call, name, arguments}) when name in ["Ash.CiString.new", "ci_string"],
+    do: parse_literal(name, arguments)
+
+  defp ci_string_input(_),
+    do: {:error, "expected a static string, case-insensitive string, or nil"}
+
+  defp ci_string_casing({:literal, nil}), do: {:ok, nil}
+  defp ci_string_casing({:symbol, "lower"}), do: {:ok, :lower}
+  defp ci_string_casing({:symbol, "upper"}), do: {:ok, :upper}
+  defp ci_string_casing(_), do: {:error, "expected :lower, :upper, or nil casing"}
 
   defp range_bound({:symbol, "start"}, :lower), do: {:ok, :start}
   defp range_bound({:symbol, "end"}, :upper), do: {:ok, :end}
