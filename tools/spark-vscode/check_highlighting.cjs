@@ -458,6 +458,12 @@ resource App.Next do end`;
   expect('expr(balance + ^Decimal.new("0.0816"))', "Decimal.new", "support.function.type");
   expect("attribute delay, duration, default: Duration.new!([minute: 5])",
     "Duration.new!", "support.function.type");
+  expect("load [comments: Ash.Query.build(Example.Comment, sort: [title: :asc])]",
+    "Ash.Query.build", "support.function", "meta.call");
+  expect("load [comments: Ash.Query.for_read(Ash.Query.new(Example.Comment), :read)]",
+    "Ash.Query.new", "support.function", "meta.call");
+  expect("load [comments: Ash.Query.for_read(Ash.Query.new(Example.Comment), :read)]",
+    "Ash.Query.for_read", "support.function", "meta.call");
   expect("execution do timeout :timer.seconds(30) end", ":timer.seconds", "support.function.type");
   expect("default :timer.seconds", ":timer.seconds", "constant.other.symbol");
   expect("attribute due, date, allow_nil?:false", "false", "constant.language");

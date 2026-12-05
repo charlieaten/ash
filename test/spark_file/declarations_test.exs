@@ -135,12 +135,15 @@ defmodule Ash.SparkFile.DeclarationsTest do
       calculations do
         calculate :visible_titles, {:array, :string}, Ash.SparkFile.DeclarationsTest.LoadedTitles,
           load: [
-            comments: Ash.Query.for_read(
-              SparkExamples.ReadQuery.Comment,
-              :visible,
-              %{listed: true},
-              authorize?: false,
-              load: [:title]
+            comments: Ash.Query.build(
+              Ash.Query.for_read(
+                Ash.Query.new(SparkExamples.ReadQuery.Comment, domain: SparkExamples.ReadQuery),
+                :visible,
+                %{listed: true},
+                authorize?: false,
+                load: [:title]
+              ),
+              sort: [title: :asc]
             )
           ]
       end
@@ -165,7 +168,14 @@ defmodule Ash.SparkFile.DeclarationsTest do
       calculations do
         calculate :detail_titles, {:array, :string},
           {Ash.SparkFile.DeclarationsTest.LoadedTitles, relationship: :details},
-          load: [details: Ash.Query.for_read(SparkExamples.ReadQuery.Detail, :read, %{}, load: [:title])]
+          load: [
+            details: Ash.Query.build(
+              SparkExamples.ReadQuery.Detail,
+              SparkExamples.ReadQuery.Details,
+              filter: expr(title != "Hidden detail"),
+              load: [:title]
+            )
+          ]
       end
       relationships do
         belongs_to :post, SparkExamples.ReadQuery.Post
@@ -248,7 +258,8 @@ defmodule Ash.SparkFile.DeclarationsTest do
              comments: %Ash.Query{
                resource: ^comments,
                action: %{name: :visible},
-               arguments: %{listed: true}
+               arguments: %{listed: true},
+               sort: [title: :asc]
              }
            ] =
              Ash.Resource.Info.calculation(posts, :visible_titles).load
@@ -257,6 +268,7 @@ defmodule Ash.SparkFile.DeclarationsTest do
     shown = Ash.create!(comments, %{title: "Shown", listed?: true, post_id: post.id})
     Ash.create!(comments, %{title: "Hidden", listed?: false, post_id: post.id})
     Ash.create!(details, %{title: "Extra context", comment_id: shown.id})
+    Ash.create!(details, %{title: "Hidden detail", comment_id: shown.id})
 
     assert {:error, %Ash.Error.Invalid{}} =
              Ash.create(details, %{title: "X", comment_id: shown.id})

@@ -174,10 +174,13 @@ defmodule Ash.SparkFile do
   A relationship load for a module-backed calculation can use a named
   Ash read query, such as
   `load: [comments: Ash.Query.for_read(MyApp.Comment, :visible, %{listed: true})]`.
-  The query is prepared during compilation using Ash's read action. The
-  referenced resource and its domain are compiled before the caller when
-  they are declared in the same batch. Calculation and domain fragments
-  participate in that ordering.
+  Use `Ash.Query.build(MyApp.Comment, filter: expr(published?), sort: [title: :asc])`
+  for a query without a named action. Native `Ash.Query.build` options apply
+  in order. Pass a resource, an `Ash.Query.new` call, or a named read query
+  to `Ash.Query.build`. A named read is prepared during compilation. The
+  referenced resource and any domain needed to prepare the read are
+  compiled before the caller when declared in the same batch. Calculation
+  and domain fragments participate in that ordering.
 
   Typed literals are available in options and expressions. For example:
 
@@ -922,11 +925,12 @@ defmodule Ash.SparkFile do
               do: MapSet.union(dependencies, compile_dependencies(name, body, early)),
               else: dependencies
 
-          Enum.reduce(queries[name], dependencies, fn {resource, domain}, dependencies ->
-            for module <- [resource, domain || domains[resource]],
-                MapSet.member?(names, module),
-                reduce: dependencies do
-              dependencies -> MapSet.put(dependencies, module)
+          Enum.reduce(queries[name], dependencies, fn {resource, domain, for_read?},
+                                                      dependencies ->
+            targets = if for_read?, do: [resource, domain || domains[resource]], else: [resource]
+
+            for target <- targets, MapSet.member?(names, target), reduce: dependencies do
+              dependencies -> MapSet.put(dependencies, target)
             end
           end)
         end,
@@ -983,11 +987,10 @@ defmodule Ash.SparkFile do
   defp read_query_targets(body, owner) do
     {_body, targets} =
       Macro.prewalk(body, [], fn
-        {{:., _, [Ash.Query, :for_read]}, _, [resource, _action | rest]} = node, targets ->
-          resource = if match?({:__MODULE__, _, _}, resource), do: owner, else: resource
-          options = Enum.at(rest, 1, [])
-          domain = if is_list(options) and Keyword.keyword?(options), do: options[:domain]
-          {node, [{resource, domain} | targets]}
+        {{:., _, [Ash.Query, function]}, _, [_ | _]} = node, targets
+        when function in [:new, :build, :for_read] ->
+          {resource, domain} = read_query_source(node, owner)
+          {node, [{resource, domain, function == :for_read} | targets]}
 
         node, targets ->
           {node, targets}
@@ -995,6 +998,30 @@ defmodule Ash.SparkFile do
 
     targets
   end
+
+  defp read_query_source({{:., _, [Ash.Query, function]}, _, [source | arguments]}, owner)
+       when function in [:new, :build, :for_read] do
+    {resource, domain} = read_query_source(source, owner)
+
+    domain =
+      case {function, arguments} do
+        {:build, [explicit_domain, _options]} -> explicit_domain || domain
+        {:new, [options]} -> domain || read_query_domain(options)
+        {:for_read, [_action, _inputs, options]} -> domain || read_query_domain(options)
+        _ -> domain
+      end
+
+    {resource, domain}
+  end
+
+  defp read_query_source({:__MODULE__, _, _}, owner), do: {owner, nil}
+  defp read_query_source(resource, _owner), do: {resource, nil}
+
+  defp read_query_domain(options) when is_list(options) do
+    if Keyword.keyword?(options), do: options[:domain]
+  end
+
+  defp read_query_domain(_options), do: nil
 
   defp reactor_dependencies(_name, body, names) do
     {_body, dependencies} =

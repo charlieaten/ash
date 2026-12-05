@@ -1089,16 +1089,22 @@ defmodule Ash.SparkFile.Declarations do
   defp value!("__MODULE__", _node, _bindings), do: {:__MODULE__, [], nil}
   defp value!(name, node, _bindings), do: identifier!(node, name)
 
-  defp declaration_call!("Ash.Query.for_read", arguments, _node)
-       when length(arguments) in 2..4,
-       do: {{:., [], [Ash.Query, :for_read]}, [], arguments}
+  @query_calls %{
+    "new" => {:new, 1..2, "resource_or_query, optional_options"},
+    "build" => {:build, 2..3, "resource_or_query, optional_domain, options"},
+    "for_read" =>
+      {:for_read, 2..4, "resource_or_query, action, optional_inputs, optional_options"}
+  }
 
-  defp declaration_call!("Ash.Query.for_read", _arguments, node),
-    do:
-      error!(
-        node,
-        "expected Ash.Query.for_read(resource, action, optional_inputs, optional_options)"
-      )
+  defp declaration_call!("Ash.Query." <> name, arguments, node)
+       when is_map_key(@query_calls, name) do
+    {function, arities, signature} = Map.fetch!(@query_calls, name)
+
+    if length(arguments) not in arities,
+      do: error!(node, "expected Ash.Query.#{name}(#{signature})")
+
+    {{:., [], [Ash.Query, function]}, [], arguments}
+  end
 
   defp declaration_call!(name, arguments, node), do: call(identifier!(node, name), arguments)
 

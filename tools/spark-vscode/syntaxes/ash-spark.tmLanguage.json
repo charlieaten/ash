@@ -155,6 +155,9 @@
           "include": "#expression-helper-call"
         },
         {
+          "include": "#query-call"
+        },
+        {
           "include": "#call"
         },
         {
@@ -215,6 +218,9 @@
         },
         {
           "include": "#expression-helper-call"
+        },
+        {
+          "include": "#query-call"
         },
         {
           "include": "#call"
@@ -1060,6 +1066,21 @@
         {
           "include": "#expression"
         }
+      ]
+    },
+    "query-call": {
+      "name": "meta.call.ash-spark",
+      "begin": "(?<![.\\w:])(Ash\\.Query\\.(?:new|build|for_read))[ \\t]*(\\()",
+      "end": "\\)",
+      "beginCaptures": {
+        "1": { "name": "support.function.ash-spark" },
+        "2": { "name": "punctuation.section.call.begin.ash-spark" }
+      },
+      "endCaptures": {
+        "0": { "name": "punctuation.section.call.end.ash-spark" }
+      },
+      "patterns": [
+        { "include": "#expression" }
       ]
     },
     "call": {
