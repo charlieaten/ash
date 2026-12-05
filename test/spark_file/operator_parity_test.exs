@@ -590,7 +590,8 @@ defmodule Ash.SparkFile.OperatorParityTest do
           "^map[:key]",
           "^[1, field]",
           "^%{field => value}",
-          "^%URI{scheme: fetch()}"
+          "^%URI{scheme: fetch()}",
+          "^%{allowed: implementation(bound), blocked: choose()}"
         ] do
       assert_raise CompileError,
                    ~r/expected a static literal, Ash template call, named implementation/,

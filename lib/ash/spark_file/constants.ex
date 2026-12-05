@@ -45,7 +45,10 @@ defmodule Ash.SparkFile.Constants do
       )
     end
 
-    cursor_node = if mode == :editor && cursor(value), do: %{node | arguments: [name, value]}
+    cursor_node =
+      if mode == :editor && (cursor(value) || Parser.binding_completion(value)),
+        do: %{node | arguments: [name, value]}
+
     {cursor_node, Map.put(constants, name, value)}
   end
 
@@ -114,6 +117,7 @@ defmodule Ash.SparkFile.Constants do
   defp static?({kind, key, value}) when kind in [:map_entry, :entry],
     do: static?(key) and static?(value)
 
+  defp static?({:call, "implementation", [_]}), do: true
   defp static?({:call, name, args}) when Literal.is_constructor(name), do: static?(args)
   defp static?(values) when is_list(values), do: Enum.all?(values, &static?/1)
   defp static?(value), do: is_binary(value)

@@ -12,6 +12,8 @@ defmodule Ash.SparkFile.ExpressionTest do
   resource SparkExamples.Expression.Score do
       domain SparkExamples.Expression
       storage ets
+      @score_defaults %{offset: implementation("scores:offset")}
+      @fraction implementation("scores:fraction")
       ets do private? true end
       dsl do
           relationships do
@@ -21,6 +23,7 @@ defmodule Ash.SparkFile.ExpressionTest do
               attribute id, integer, primary_key?: true, allow_nil?: false
               attribute points, integer, allow_nil?: false
               attribute :metadata, :map
+              attribute :settled_on, :date, default: Date.new!(implementation("scores:year"), 12, 4)
           end
           actions do
               defaults [read]
@@ -113,6 +116,14 @@ defmodule Ash.SparkFile.ExpressionTest do
               calculate adjusted, integer, expr(fragment(implementation("scores:increment"), points))
               calculate boosted, integer, expr(fragment(implementation("scores:boost"), points))
               calculate threshold, integer, expr(lazy(implementation(:"scores:threshold")))
+              calculate :bound_literal, :map, expr(^%{
+                implementation("scores:key") => {implementation("scores:offset"), [:local]}
+              })
+              calculate :constant_offset, :integer, expr(@score_defaults[:offset])
+              calculate :fraction, :decimal, expr(^Decimal.from_float(@fraction))
+              calculate :next_date, :date, expr(
+                lazy({Date, :add, [~D[2026-12-04], implementation("scores:offset")]})
+              )
               calculate value_map, map, expr(%{"score" => points, "score": points + 1, label: band})
               calculate score_from_map, integer, expr(value_map["score"])
               calculate :account_id, :integer, expr(metadata[:account]["id"])
@@ -205,6 +216,10 @@ defmodule Ash.SparkFile.ExpressionTest do
                :show_summary,
                :adjusted,
                :threshold,
+               :bound_literal,
+               :constant_offset,
+               :fraction,
+               :next_date,
                :boosted,
                :value_map,
                :score_from_map,
@@ -223,6 +238,11 @@ defmodule Ash.SparkFile.ExpressionTest do
     assert Enum.map([high, middle, low], & &1.show_summary) == [false, true, false]
     assert high.adjusted == 11
     assert high.threshold == 10
+    assert high.bound_literal == %{offset: {4, [:local]}}
+    assert high.constant_offset == 4
+    assert Decimal.eq?(high.fraction, Decimal.new("0.25"))
+    assert high.settled_on == ~D[2026-12-04]
+    assert high.next_date == ~D[2026-12-08]
     assert high.boosted == 15
     assert high.value_map == %{"score" => 10, score: 11, label: "high"}
     assert high.score_from_map == 10
@@ -368,7 +388,10 @@ defmodule Ash.SparkFile.ExpressionTest do
       "scores:increment" => &__MODULE__.increment/1,
       "scores:boost" => {__MODULE__, :boost, [5]},
       "scores:threshold" => &__MODULE__.threshold/0,
-      "scores:offset" => 4
+      "scores:offset" => 4,
+      "scores:key" => :offset,
+      "scores:year" => 2026,
+      "scores:fraction" => 0.25
     }
 
     modules =

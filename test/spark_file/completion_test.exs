@@ -2696,6 +2696,20 @@ resource Example.Post do
              )
   end
 
+  test "named host values complete inside module attributes and pinned collections" do
+    prefix = "spark 1\nresource Example.Post do\n"
+    bindings = %{"limits:search" => 10}
+
+    for suffix <- [
+          "@limit implementation(",
+          "@settings %{limit: implementation(",
+          "calculations do\n  calculate :limit, :term, expr(^%{limit: implementation("
+        ] do
+      assert [%{label: "limits:search", insertText: ~s|"limits:search"|}] =
+               Completion.items(prefix <> suffix, [], bindings)
+    end
+  end
+
   test "lazy and fragment expressions complete bindings compatible with the helper" do
     prefix = """
     spark 1

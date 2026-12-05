@@ -1470,8 +1470,8 @@ defmodule Ash.SparkFile.Declarations do
     ])
   end
 
-  defp value!({:call, name, arguments}, node, _bindings) when Literal.is_constructor(name),
-    do: Literal.emit!(name, arguments, node)
+  defp value!({:call, name, arguments}, node, bindings) when Literal.is_constructor(name),
+    do: Expression.emit_literal!(name, arguments, node, bindings)
 
   defp value!({:call, "struct", [{:reference, name}, {:map, _} = fields]}, node, bindings),
     do: Literal.struct!(Enum.join(name, "."), call_arg!(fields, node, bindings), node)

@@ -285,14 +285,14 @@ defmodule Ash.SparkFile.Expression do
     end)
   end
 
-  defp emit({:constant_expression, value}, {node, _bindings}),
-    do: call(:^, [Declarations.emit_static_value(value, node)])
+  defp emit({:constant_expression, value}, {node, bindings}),
+    do: call(:^, [Declarations.emit_static_value(value, node, bindings)])
 
   defp emit({:unresolved_pin, _value, file, {line, _column}}, _context),
     do: raise(CompileError, file: file, line: line, description: @invalid_pin)
 
-  defp emit({:pin, value}, {node, _bindings}) do
-    call(:^, [Declarations.emit_static_value(value, node)])
+  defp emit({:pin, value}, {node, bindings}) do
+    call(:^, [Declarations.emit_static_value(value, node, bindings)])
   end
 
   defp emit({:query_pin, query}, {node, bindings}) do
@@ -373,8 +373,8 @@ defmodule Ash.SparkFile.Expression do
   defp emit({:call, "implementation", _}, {node, _}),
     do: error!(node, "expected implementation(name) with one binding name")
 
-  defp emit({:call, name, arguments}, {node, _}) when Literal.is_constructor(name),
-    do: call(:^, [Literal.emit!(name, arguments, node)])
+  defp emit({:call, name, arguments}, {node, bindings}) when Literal.is_constructor(name),
+    do: call(:^, [emit_literal!(name, arguments, node, bindings)])
 
   defp emit({:call, name, args}, context) when is_map_key(@template_calls, name),
     do: call(:^, [template_call!(name, args, context)])
@@ -401,6 +401,14 @@ defmodule Ash.SparkFile.Expression do
       end
 
     call(:lazy, [escape_binding!(mfa, name, node)])
+  end
+
+  defp emit({:call, "lazy", [{:tuple, [_, _, _]} = mfa]}, {node, bindings}) do
+    if !static_pin_value?(mfa) do
+      error!(node, "lazy requires a static MFA; use implementation(name) for host values")
+    end
+
+    call(:lazy, [Declarations.emit_static_value(mfa, node, bindings)])
   end
 
   defp emit(
@@ -618,6 +626,26 @@ defmodule Ash.SparkFile.Expression do
       positional ++ [options]
     end
   end
+
+  @doc false
+  def emit_literal!(name, arguments, node, bindings) do
+    Literal.emit!(name, literal_binding_values(arguments, node, bindings), node)
+  end
+
+  defp literal_binding_values({:call, "implementation", [argument]}, node, bindings) do
+    {_name, value} = resolve_binding!(argument, node, bindings)
+    {:literal, value}
+  end
+
+  defp literal_binding_values({:literal, _} = value, _node, _bindings), do: value
+
+  defp literal_binding_values(values, node, bindings) when is_list(values),
+    do: Enum.map(values, &literal_binding_values(&1, node, bindings))
+
+  defp literal_binding_values(tuple, node, bindings) when is_tuple(tuple),
+    do: tuple |> Tuple.to_list() |> literal_binding_values(node, bindings) |> List.to_tuple()
+
+  defp literal_binding_values(value, _node, _bindings), do: value
 
   @doc false
   def expression_binding?(:fragment, value) when is_binary(value), do: true
@@ -1104,6 +1132,8 @@ defmodule Ash.SparkFile.Expression do
 
   defp static_pin_value?({:entry, key, value}),
     do: static_pin_value?(key) and static_pin_value?(value)
+
+  defp static_pin_value?({:call, "implementation", [_]}), do: true
 
   defp static_pin_value?({:call, "struct", [module, {:map, _} = fields]}),
     do: static_pin_value?(module) and static_pin_value?(fields)

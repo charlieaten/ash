@@ -1421,15 +1421,16 @@ defmodule Ash.SparkFile.Parser do
   def expression_target(name) when is_binary(name), do: {:path, String.split(name, ".")}
   def expression_target(_), do: nil
 
-  defp binding_completion({:call, "implementation", [{:reference, [@completion_marker]} | _]}),
+  @doc false
+  def binding_completion({:call, "implementation", [{:reference, [@completion_marker]} | _]}),
     do: {:binding, :bare}
 
-  defp binding_completion({:call, "implementation", [{kind, @completion_marker} | _]})
-       when kind in [:literal, :symbol],
-       do: {:binding, :quoted}
+  def binding_completion({:call, "implementation", [{kind, @completion_marker} | _]})
+      when kind in [:literal, :symbol],
+      do: {:binding, :quoted}
 
-  defp binding_completion({:call, name, [{:call, "implementation", _} = binding | arguments]})
-       when name in ["lazy", "fragment"] do
+  def binding_completion({:call, name, [{:call, "implementation", _} = binding | arguments]})
+      when name in ["lazy", "fragment"] do
     case binding_completion(binding) do
       {:binding, spelling} ->
         kind = if name == "lazy", do: :lazy, else: :fragment
@@ -1440,7 +1441,7 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
-  defp binding_completion({:call, "Ash.Query." <> name, [source, callback | options]}) do
+  def binding_completion({:call, "Ash.Query." <> name, [source, callback | options]}) do
     binding_completion(source) ||
       with {:call, "implementation", _} <- callback,
            {:binding, spelling} <- binding_completion(callback),
@@ -1452,13 +1453,13 @@ defmodule Ash.SparkFile.Parser do
       end
   end
 
-  defp binding_completion(values) when is_list(values),
+  def binding_completion(values) when is_list(values),
     do: Enum.find_value(values, &binding_completion/1)
 
-  defp binding_completion(value) when is_tuple(value),
+  def binding_completion(value) when is_tuple(value),
     do: value |> Tuple.to_list() |> binding_completion()
 
-  defp binding_completion(_), do: nil
+  def binding_completion(_), do: nil
 
   @closers %{"(" => ")", "[" => "]", "{" => "}", "do" => "end"}
   defp completion_closers([], stack), do: {:ok, stack}

@@ -423,6 +423,11 @@ defmodule Ash.SparkFile do
 
   A backend can bind named code for a lazy value or a fragment through
   `lazy(implementation(clock))` and `fragment(implementation(format), title)`.
+  A resolved binding can also supply a value inside a pinned collection or
+  module attribute, such as `^%{limit: implementation(search_limit)}`. Literal
+  constructors also accept resolved scalar bindings of the expected type.
+  Use binding values as arguments in a native lazy MFA, for example
+  `lazy({Date, :add, [~D[2026-12-04], implementation(grace_days)]})`.
 
   Bind an implementation name to a module or a named callable in the Elixir
   application with `config :ash, :spark_file_bindings, %{"stamp_post" => MyApp.StampPost}`.
