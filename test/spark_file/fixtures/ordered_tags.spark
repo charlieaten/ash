@@ -56,6 +56,13 @@ resource SparkExamples.OrderedTags.Post do
                 |> Elixir.Ash.Query.filter(position <= 1)
             ))
         )
+        calculate :twice_positions, :integer, expr(
+            sum(post_tags, expr: expr(position * 2), expr_type: {:integer, [min: 0]})
+        )
+        calculate :first_priority_label, :string, expr(
+            first([:post_tags, :tag], field: :label,
+                join_filters: %{[:post_tags] => expr(position <= 1)})
+        )
         calculate :zebra_count, :integer, expr(
             count([:post_tags, :tag], filter: [label: "Zebra"])
         )

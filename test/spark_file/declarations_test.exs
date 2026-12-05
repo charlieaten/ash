@@ -219,7 +219,13 @@ defmodule Ash.SparkFile.DeclarationsTest do
           ]
         calculate :unique_detail_titles, {:array, :string},
           {Ash.SparkFile.DeclarationsTest.LoadedTitles, relationship: :details},
-          load: [details: SparkExamples.ReadQuery.Detail |> Ash.Query.distinct(:title)]
+          load: [
+            details: SparkExamples.ReadQuery.Detail
+              |> Ash.Query.limit(1)
+              |> Ash.Query.offset(20)
+              |> Ash.Query.unset([:limit, :offset])
+              |> Ash.Query.distinct(:title)
+          ]
       end
       use_options fragments: [SparkExamples.ReadQuery.CommentRelationships]
       relationships do
@@ -356,7 +362,7 @@ defmodule Ash.SparkFile.DeclarationsTest do
 
     Ash.create!(details, %{title: "Drop first", comment_id: shown.id})
 
-    assert [details: %Ash.Query{distinct: [title: :asc]} = distinct_query] =
+    assert [details: %Ash.Query{distinct: [title: :asc], limit: nil, offset: 0} = distinct_query] =
              Ash.Resource.Info.calculation(comments, :unique_detail_titles).load
 
     assert Enum.map(Ash.read!(distinct_query), & &1.title) |> Enum.count(&(&1 == "Drop first")) ==

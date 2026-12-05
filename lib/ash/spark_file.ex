@@ -209,10 +209,13 @@ defmodule Ash.SparkFile do
   and domain fragments participate in that ordering. Query stages compose
   with `|>`. Use `filter`, `filter_input`, `sort`, `sort_input`, `default_sort`,
   `distinct`, `distinct_sort`, `limit`, `offset`, `load`, `select`, `deselect`,
-  and `ensure_selected` to shape the query. Use `calculate` with an `expr(...)`
+  and `ensure_selected` to shape the query. Use `Ash.Query.unset([:limit, :offset])`
+  in a pipeline to reset query clauses. Use `calculate` with an `expr(...)`
   or a calculation module. Use `Ash.Query.aggregate(:comment_count, :count, :comments)`
   to add an aggregate to the query. An aggregate can take a relationship path,
   an unrelated resource, and native aggregate options such as `query: [filter: expr(visible?)]`.
+  Aggregate a computed value with `expr: expr(amount * quantity), expr_type: :decimal`.
+  Use `join_filters: %{[:comments] => expr(visible?)}` to filter a specific join.
   Use `set_context` and `set_tenant` for context and tenancy,
   and `as_of` with a UTC datetime for historical reads.
 

@@ -59,6 +59,7 @@ defmodule Ash.SparkFile.Expression do
     "distinct_sort" => {:distinct_sort, 2..3, "resource_or_query, sort, optional_options"},
     "limit" => {:limit, 2..2, "resource_or_query, limit"},
     "offset" => {:offset, 2..2, "resource_or_query, offset"},
+    "unset" => {:unset, 2..2, "resource_or_query, key_or_keys"},
     "load" => {:load, 2..3, "resource_or_query, loads, optional_options"},
     "select" => {:select, 2..3, "resource_or_query, fields, optional_options"},
     "deselect" => {:deselect, 2..2, "resource_or_query, fields"},

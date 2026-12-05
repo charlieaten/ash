@@ -679,13 +679,7 @@ defmodule Ash.SparkFile.Parser do
     do: query_modifier_cursor("Ash.Query.aggregate", [name, kind, target | options])
 
   defp query_modifier_cursor("Ash.Query.aggregate", [_name, _kind, target | options]) do
-    aggregate_target_cursor(target) ||
-      with scope when not is_nil(scope) <- expression_target(target),
-           segments when is_list(segments) <- Enum.find_value(options, &aggregate_option_cursor/1) do
-        [{:enter, scope} | segments]
-      else
-        _ -> nil
-      end
+    aggregate_target_cursor(target) || aggregate_value_cursor(target, options)
   end
 
   defp query_modifier_cursor("Ash.Query.aggregate", _), do: nil
@@ -831,19 +825,10 @@ defmodule Ash.SparkFile.Parser do
 
   defp field_cursor({:call, name, [target | options]}) when name in @inline_aggregates do
     aggregate_target_cursor(target) ||
-      case expression_target(target) do
-        nil ->
-          nil
-
-        target ->
-          if Enum.any?(options, &aggregate_placeholder?/1) do
-            [{:aggregate_options, name, named_option_keys(options)}]
-          else
-            case Enum.find_value(options, &aggregate_option_cursor/1) do
-              nil -> nil
-              segments -> [{:enter, target} | segments]
-            end
-          end
+      if expression_target(target) && Enum.any?(options, &aggregate_placeholder?/1) do
+        [{:aggregate_options, name, named_option_keys(options)}]
+      else
+        aggregate_value_cursor(target, options)
       end
   end
 
@@ -873,6 +858,41 @@ defmodule Ash.SparkFile.Parser do
   defp field_cursor(value) when is_tuple(value), do: value |> Tuple.to_list() |> field_cursor()
 
   defp field_cursor(_), do: nil
+
+  defp aggregate_value_cursor(target, options) do
+    Enum.find_value(options, &aggregate_join_filters_cursor/1) ||
+      with scope when not is_nil(scope) <- expression_target(target),
+           segments when is_list(segments) <- Enum.find_value(options, &aggregate_option_cursor/1) do
+        [{:enter, scope} | segments]
+      else
+        _ -> nil
+      end
+  end
+
+  defp aggregate_join_filters_cursor({:option, "join_filters", {:map, filters}}) do
+    Enum.find_value(filters, fn
+      {kind, path, filter} when kind in [:entry, :map_entry] ->
+        aggregate_join_filter_cursor(path, filter)
+
+      {:option, key, filter} ->
+        aggregate_join_filter_cursor({:symbol, option_key(key)}, filter)
+    end)
+  end
+
+  defp aggregate_join_filters_cursor(_), do: nil
+
+  defp aggregate_join_filter_cursor(path, filter) do
+    with {:path, relationships} <- expression_target(path),
+         segments when is_list(segments) <- aggregate_option_cursor({:option, "filter", filter}) do
+      # Enter each join so parent expressions see the preceding resource.
+      Enum.map(relationships, &{:enter, {:path, [&1]}}) ++ segments
+    else
+      _ -> nil
+    end
+  end
+
+  defp aggregate_option_cursor({:option, "expr", expression}), do: field_cursor(expression)
+  defp aggregate_option_cursor({:option, "expr_type", type}), do: sort_type_cursor(type)
 
   defp aggregate_option_cursor({:option, "filter", filter}) do
     case filter_key_cursor(filter, []) do

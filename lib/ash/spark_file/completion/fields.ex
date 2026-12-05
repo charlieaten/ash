@@ -251,7 +251,9 @@ defmodule Ash.SparkFile.Completion.Fields do
 
     mutually_exclusive = [
       {"field", "expr"},
+      {"field", "expr_type"},
       {"expr", "field"},
+      {"expr_type", "field"},
       {"query", "filter"},
       {"filter", "query"}
     ]

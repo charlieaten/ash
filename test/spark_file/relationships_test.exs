@@ -91,6 +91,8 @@ defmodule Ash.SparkFile.RelationshipsTest do
                declared_latest_position: 2,
                queried_latest_position: 2,
                queried_priority_count: 1,
+               twice_positions: 6,
+               first_priority_label: "Zebra",
                zebra_count: 1
              },
              %{
@@ -102,6 +104,8 @@ defmodule Ash.SparkFile.RelationshipsTest do
                declared_latest_position: 4,
                queried_latest_position: 4,
                queried_priority_count: 0,
+               twice_positions: 14,
+               first_priority_label: nil,
                zebra_count: 1
              }
            ] =
@@ -114,6 +118,8 @@ defmodule Ash.SparkFile.RelationshipsTest do
                :declared_latest_position,
                :queried_latest_position,
                :queried_priority_count,
+               :twice_positions,
+               :first_priority_label,
                :zebra_count
              ])
 

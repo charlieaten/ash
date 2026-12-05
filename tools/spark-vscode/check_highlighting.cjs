@@ -543,7 +543,7 @@ resource App.Next do end`;
   expect("load [comments: Ash.Query.for_read(Ash.Query.new(Example.Comment), :read)]",
     "Ash.Query.for_read", "support.function", "meta.call");
   for (const stage of ["filter", "filter_input", "sort", "sort_input", "default_sort",
-    "distinct", "distinct_sort", "limit", "offset", "load", "select", "deselect",
+    "distinct", "distinct_sort", "limit", "offset", "unset", "load", "select", "deselect",
     "ensure_selected", "aggregate", "calculate", "set_context", "set_tenant", "as_of",
     "combination_of", "Combination.base", "Combination.union", "Combination.union_all",
     "Combination.except", "Combination.intersect"]) {

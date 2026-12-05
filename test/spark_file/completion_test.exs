@@ -1324,6 +1324,27 @@ defmodule Ash.SparkFile.CompletionTest do
     refute "implementation" in options
     assert "implementation" in labels.("custom_aggregate(comments, ")
     refute "expr" in labels.("count(comments, field: :body, ")
+    refute "expr_type" in labels.("count(comments, field: :body, ")
+    assert "expr_type" in labels.("sum(comments, expr: expr(body), ")
+
+    for type <- ["", "{:", "{:array, :"] do
+      assert ":integer" in labels.("sum(comments, expr_type: " <> type)
+    end
+
+    assert labels.("first([:comments, :author], join_filters: %{[:comments] => expr(") ==
+             ["author", "body"]
+
+    assert labels.("first([:comments, :author], join_filters: %{comments: expr(") ==
+             ["author", "body"]
+
+    assert labels.("first([:comments, :author], join_filters: %{[:comments, :author] => expr(") ==
+             ["name"]
+
+    assert labels.(
+             "first([:comments, :author], join_filters: %{[:comments, :author] => expr(parent("
+           ) ==
+             ["author", "body"]
+
     refute "filter" in labels.("count(comments, query: [], ")
 
     query_options = items.("count(comments, query: [limit: 1, ")
@@ -1344,7 +1365,7 @@ defmodule Ash.SparkFile.CompletionTest do
     assert labels.("count(comments, multitenancy: ") == [":bypass"]
   end
 
-  test "inline aggregate filters complete in the target resource and its parent" do
+  test "inline aggregate filters and expressions complete in the target resource and its parent" do
     prefix = """
     spark 1
     resource Example.Post do
@@ -1368,7 +1389,12 @@ defmodule Ash.SparkFile.CompletionTest do
     end
 
     for {target, expected} <- [{"comments", "body"}, {"Example.Author", "name"}],
-        filter <- ["filter: expr(", "query: [filter: expr(", "query: [filter: expr do\n"] do
+        filter <- [
+          "expr: expr(",
+          "filter: expr(",
+          "query: [filter: expr(",
+          "query: [filter: expr do\n"
+        ] do
       source = prefix <> "calculate :matches, :integer, expr(count(#{target}, #{filter}"
 
       candidates = fn suffix ->
@@ -1572,6 +1598,9 @@ defmodule Ash.SparkFile.CompletionTest do
 
     assert labels.(query <> " |> Ash.Query.filter(author.") == ["name"]
 
+    assert labels.(query <> " |> Ash.Query.unset(:limit) |> Ash.Query.filter(author.") ==
+             ["name"]
+
     assert labels.(query <> " |> Ash.Query.calculate(:author_name, :string, expr(author.") == [
              "name"
            ]
@@ -1582,6 +1611,11 @@ defmodule Ash.SparkFile.CompletionTest do
     names = labels.(aggregate <> ":author, query: [filter: expr(")
     assert "name" in names
     refute "body" in names
+
+    assert "name" in labels.(aggregate <> ":author, expr: expr(")
+    assert ":integer" in labels.(aggregate <> ":author, expr_type: {:")
+    assert labels.(aggregate <> ":author, join_filters: %{[:author] => expr(") == ["name"]
+    assert "body" in labels.(aggregate <> ":author, join_filters: %{[:author] => expr(parent(")
 
     explicit = labels.(aggregate <> ":author, query: Ash.Query.filter(Example.Author, ")
     assert "name" in explicit
