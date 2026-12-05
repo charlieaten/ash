@@ -2390,6 +2390,38 @@ resource Example.Post do
              )
   end
 
+  defmodule TestAggregate do
+    use Ash.Resource.Aggregate.CustomAggregate
+  end
+
+  test "aggregate implementation calls complete only custom aggregates and their arguments" do
+    base = "spark 1\nresource Example.Post do\n"
+
+    registrations = [
+      custom_aggregate: [
+        join_titles: [
+          implementation: TestAggregate,
+          arguments: [delimiter: [type: {:in, [", ", " | "]}, required: true]]
+        ]
+      ],
+      policy_check: [actor_is_admin: [implementation: Ash.Policy.Check.ActorPresent]]
+    ]
+
+    options = fn prefix ->
+      Completion.items(prefix, [], %{}, fn -> [] end, nil, fn -> %{} end, registrations)
+    end
+
+    for prefix <- [
+          base <> "aggregates do custom :titles, :children, :string do implementation ",
+          base <> "aggregates do custom :titles, :children, :string, implementation: "
+        ] do
+      assert [%{label: "join_titles"}] = options.(prefix)
+      assert ~s|", "| in Enum.map(options.(prefix <> "join_titles("), & &1.label)
+    end
+
+    assert "join_titles" not in Enum.map(options.(base <> "policies do policy "), & &1.label)
+  end
+
   defmodule EmptyManualRelationship do
     use Ash.Resource.ManualRelationship
 

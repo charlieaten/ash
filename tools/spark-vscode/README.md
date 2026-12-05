@@ -217,6 +217,15 @@ read :search do
 end
 ```
 
+Register a `custom_aggregate` with the callback module required by the project's
+data layer. The registered call supplies the implementation options.
+
+```spark
+custom :author_names, :authors, :string do
+  implementation join_names(", ")
+end
+```
+
 ## Ash examples
 
 For an Ash attribute, either write `attribute :title, :string, public?: true`

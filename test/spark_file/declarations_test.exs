@@ -1856,6 +1856,90 @@ defmodule Ash.SparkFile.DeclarationsTest do
     end
   end
 
+  defmodule AggregateStorage do
+    @behaviour Ash.DataLayer
+    use Spark.Dsl.Extension, sections: []
+
+    defdelegate resource_to_query(resource, domain), to: Ash.DataLayer.Ets
+    def can?(_resource, {:aggregate, :custom}), do: true
+    def can?(resource, capability), do: Ash.DataLayer.Ets.can?(resource, capability)
+  end
+
+  defmodule JoinTitles do
+    use Ash.Resource.Aggregate.CustomAggregate
+  end
+
+  test "registered custom aggregates pass schema-checked options to Ash" do
+    resource = SparkExamples.RegisteredAggregate.Entry
+
+    source = """
+    spark 1
+    resource SparkExamples.RegisteredAggregate.Entry do
+      domain SparkExamples.RegisteredAggregate
+      use_options do
+        data_layer #{inspect(AggregateStorage)}
+      end
+
+      attributes do
+        uuid_primary_key :id
+        attribute :parent_id, :uuid
+      end
+
+      relationships do
+        has_many :children, __MODULE__, destination_attribute: :parent_id
+      end
+
+      aggregates do
+        custom :titles, :children, :string do
+          implementation join_titles(", ")
+        end
+
+        custom :inline_titles, :children, :string, implementation: join_titles(delimiter: " | ")
+
+        custom :explicit_titles, :children, :string do
+          implementation {implementation(explicit_join), delimiter: "."}
+        end
+      end
+    end
+    """
+
+    opts = [
+      behaviors: [
+        custom_aggregate: [
+          join_titles: [
+            implementation: JoinTitles,
+            arguments: [delimiter: [type: :string, required: true]]
+          ]
+        ]
+      ],
+      bindings: %{"explicit_join" => JoinTitles}
+    ]
+
+    modules =
+      [{"registered_aggregate.spark", source}]
+      |> Ash.SparkFile.compile!(opts)
+      |> Code.compile_string("generated_registered_aggregate.ex")
+
+    on_exit(fn ->
+      for {module, _binary} <- modules do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    for {name, delimiter} <- [titles: ", ", inline_titles: " | ", explicit_titles: "."] do
+      assert %{kind: :custom, implementation: {JoinTitles, [delimiter: ^delimiter]}} =
+               Ash.Resource.Info.aggregate(resource, name)
+    end
+
+    invalid = String.replace(source, ~s|join_titles(", ")|, "join_titles(:wrong)")
+
+    assert [%{line: 19, column: 21, message: message}] =
+             Ash.SparkFile.Diagnostics.check([{"registered_aggregate.spark", invalid}], opts)
+
+    assert message =~ "invalid custom aggregate 'join_titles'"
+  end
+
   defmodule ConfiguredManualWrites do
     use Ash.Resource.ManualCreate
     use Ash.Resource.ManualUpdate

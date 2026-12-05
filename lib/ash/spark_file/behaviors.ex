@@ -13,6 +13,7 @@ defmodule Ash.SparkFile.Behaviors do
     change: {Ash.Resource.Change, Ash.Resource.Change.Builtins},
     preparation: {Ash.Resource.Preparation, Ash.Resource.Preparation.Builtins},
     calculation: {Ash.Resource.Calculation, Ash.Resource.Calculation.Builtins},
+    custom_aggregate: {Ash.Resource.Aggregate.CustomAggregate, nil},
     action_implementation:
       {Ash.Resource.Actions.Implementation, Ash.Resource.Actions.Implementation.Builtins},
     manual_read: {Ash.Resource.ManualRead, nil},
@@ -58,6 +59,12 @@ defmodule Ash.SparkFile.Behaviors do
   def position(declaration, {:option, "where"}, _parent)
       when declaration in ~w(change validate prepare emit pipe_through),
       do: :validation
+
+  def position("custom", {:option, "implementation"}, _parent), do: :custom_aggregate
+
+  def position("implementation", {:argument, 0}, parent)
+      when parent in ["custom", :unknown_parent],
+      do: :custom_aggregate
 
   def position(declaration, {:option, "manual"}, _parent),
     do: Map.get(@manual_kinds, declaration)
