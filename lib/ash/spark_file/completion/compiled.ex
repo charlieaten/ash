@@ -40,6 +40,11 @@ defmodule Ash.SparkFile.Completion.Compiled do
     if module && Ash.Type.ash_type?(module), do: module
   end
 
+  def type_module(name) when is_atom(name) and not is_nil(name) do
+    type = Ash.Type.get_type(name)
+    if Ash.Type.ash_type?(type), do: type
+  end
+
   def type_module(_value), do: nil
 
   def fragment(name) do

@@ -2135,6 +2135,21 @@ defmodule Ash.SparkFile.CompletionTest do
     assert labels(type <> " do\n  lazy_init? ") == ["false", "true"]
   end
 
+  test "short-form attributes complete constraints from their schema default type" do
+    attributes = "spark 1\nresource Example.Post do\n  attributes do\n    "
+
+    assert "min" in labels(attributes <> "integer_primary_key :id, constraints: [")
+    assert "max" in labels(attributes <> "integer_primary_key :id do\n      constraints [")
+    assert "strict?" in labels(attributes <> "uuid_v7_primary_key :id, constraints: [")
+
+    assert labels(attributes <> "uuid_v7_primary_key :id, constraints: [strict?: ") ==
+             ["false", "true"]
+
+    override = attributes <> "create_timestamp :created_at, type: :string, constraints: ["
+    assert "max_length" in labels(override)
+    refute "strict?" in labels(override)
+  end
+
   test "completes constraints for named and positional Ash types" do
     named = "spark 1\nnew_type Example.Title"
     attributes = "spark 1\nresource Example.Post do\n  attributes do\n    "
@@ -2149,7 +2164,8 @@ defmodule Ash.SparkFile.CompletionTest do
           attributes <> "attribute :title, :string do\n      constraints [",
           attributes <> "attribute :title, Ash.Type.String, constraints: [",
           typed <> "field :title, :string, constraints: [",
-          action <> "argument :title, :string, constraints: ["
+          action <> "argument :title, :string, constraints: [",
+          action <> "metadata :title, :string, constraints: ["
         ] do
       assert %{insertText: "max_length: "} =
                Enum.find(Completion.items(prefix), &(&1.label == "max_length"))

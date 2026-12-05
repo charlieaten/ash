@@ -453,6 +453,8 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
               Ash.Policy.Policy,
               Ash.Policy.PolicyGroup,
               Ash.Resource.Actions.Emit,
+              Ash.Resource.Actions.Metadata,
+              Ash.Resource.Attribute,
               Ash.Resource.Actions.PipeThrough,
               Ash.Resource.CalculationInterface,
               Ash.Resource.Change,
@@ -464,6 +466,7 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
               Ash.Resource.SignalListener,
               Ash.Resource.SignalSource,
               Ash.Signals.Signal,
+              Ash.TypedStruct.Field,
               Ash.Resource.Validation
             ],
        do: true

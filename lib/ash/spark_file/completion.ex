@@ -400,7 +400,7 @@ defmodule Ash.SparkFile.Completion do
           _ -> nil
         end)
 
-      type || declaration_option(node, "type")
+      type || declaration_option(node, "type") || entity.schema[:type][:default]
     end
   end
 

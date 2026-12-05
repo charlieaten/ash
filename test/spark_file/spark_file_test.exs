@@ -67,7 +67,7 @@ defmodule Ash.SparkFileTest do
     resource Example.Post do
         domain(Example.Blog)
         attributes() do
-            uuid_primary_key(:id)
+            uuid_primary_key :id
             attribute :title, :string, allow_nil?: false, public?: true
             timestamps()
         end
@@ -169,7 +169,7 @@ defmodule Ash.SparkFileTest do
     resource SparkExamples.ExplicitDo.Post do
         storage embedded
         attributes([do: (
-            uuid_primary_key(:id)
+            uuid_primary_key :id
             attribute :title, :string do
                 public? true
                 description "The title"

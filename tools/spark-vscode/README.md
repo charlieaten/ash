@@ -108,6 +108,9 @@ A zero-argument helper such as `timestamps()` keeps its parentheses.
 
 For an Ash attribute, either write `attribute :title, :string, public?: true`
 or write `attribute :title, :string do` and place the options inside the block.
+Short-form attributes, typed struct fields, and action metadata also use
+these forms. For example, `uuid_v7_primary_key :id, constraints: [strict?: true]`
+offers UUIDv7 constraints without an explicit type.
 Relationships and arguments use the same forms, for example
 `belongs_to :author, MyApp.User, allow_nil?: false` and
 `argument :limit, :integer, default: 10`.

@@ -1506,6 +1506,63 @@ defmodule Ash.SparkFile.DeclarationsTest do
              Reactor.run(SparkExamples.Declarations.Publish, %{title: "From Reactor"})
   end
 
+  def metadata_label(_changeset, record, _context) do
+    {:ok, Ash.Resource.put_metadata(record, :label, "published")}
+  end
+
+  test "native timestamp and UUID declarations compose with typed action metadata" do
+    source = """
+    spark 1
+    resource SparkExamples.Declarations.Metadata do
+      domain SparkExamples.Declarations.MetadataDomain
+      storage ets
+      attributes do
+        uuid_v7_primary_key :id, constraints: [strict?: true]
+        create_timestamp :created_at, public?: true
+        update_timestamp :modified_at do
+          public? true
+        end
+      end
+      actions do
+        create :publish do
+          accept []
+          metadata :label, :string, allow_nil?: false, constraints: [min_length: 1]
+          change after_action(implementation("metadata:label"))
+        end
+      end
+    end
+    """
+
+    modules =
+      [{"metadata.spark", source}]
+      |> Ash.SparkFile.compile!(bindings: %{"metadata:label" => &__MODULE__.metadata_label/3})
+      |> Code.compile_string("generated_metadata.ex")
+
+    on_exit(fn ->
+      Enum.each(modules, fn {module, _binary} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    resource = SparkExamples.Declarations.Metadata
+
+    assert [
+             %Ash.Resource.Actions.Metadata{
+               name: :label,
+               type: Ash.Type.String,
+               allow_nil?: false
+             }
+           ] =
+             Ash.Resource.Info.action(resource, :publish).metadata
+
+    result = resource |> Ash.Changeset.for_create(:publish, %{}) |> Ash.create!()
+    assert match?(<<_::48, 7::4, _::76>>, Ash.UUIDv7.decode(result.id))
+    assert %DateTime{} = result.created_at
+    assert %DateTime{} = result.modified_at
+    assert Ash.Resource.get_metadata(result, :label) == "published"
+  end
+
   test "generates typed structs, signals, and embedded resources" do
     source = """
     spark 1

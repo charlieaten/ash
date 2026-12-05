@@ -697,6 +697,26 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            ] = Diagnostics.check([{"workflow.spark", source}])
   end
 
+  test "typed fields, metadata, and short-form attributes use bare declarations" do
+    for {source, line, marker, message} <- [
+          {"typed_struct Example.Payload do\n  typed_struct do\n    field(:label, :string)\n  end\nend",
+           4, "(", "write field declarations without parentheses"},
+          {"resource Example.Post do\n  attributes do\n    uuid_v7_primary_key(:id)\n  end\nend",
+           4, "(", "write uuid_v7_primary_key declarations without parentheses"},
+          {"resource Example.Post do\n  attributes do\n    update_timestamp :edited do public?(true) end\n  end\nend",
+           4, "(", "write the 'public?' option without parentheses"},
+          {"resource Example.Post do\n  actions do\n    create :publish do\n      metadata :label, :string, [allow_nil?: false]\n    end\n  end\nend",
+           5, "[", "write metadata options as comma-separated keywords"}
+        ] do
+      source = "spark 1\n" <> source
+      {column, size} = :binary.match(Enum.at(String.split(source, "\n"), line - 1), marker)
+      end_column = column + size
+
+      assert [%{line: ^line, column: ^column, end_column: ^end_column, message: ^message}] =
+               Diagnostics.check([{"typed_entry.spark", source}])
+    end
+  end
+
   test "unknown inline options on sections retain the key ranges" do
     source = """
     spark 1

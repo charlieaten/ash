@@ -208,6 +208,7 @@ defmodule Ash.SparkFile.Declarations do
     {:change, Ash.Resource.Change},
     {:count, Ash.Resource.Aggregate},
     {:create, Ash.Resource.Actions.Create},
+    {:create_timestamp, Ash.Resource.Attribute},
     {:custom, Ash.Resource.Aggregate},
     {:custom_input, Ash.Resource.Interface.CustomInput},
     {:define, Ash.Resource.Interface},
@@ -215,6 +216,7 @@ defmodule Ash.SparkFile.Declarations do
     {:destroy, Ash.Resource.Actions.Destroy},
     {:emit, Ash.Resource.Actions.Emit},
     {:exists, Ash.Resource.Aggregate},
+    {:field, Ash.TypedStruct.Field},
     {:field_policy, Ash.Policy.FieldPolicy},
     {:field_policy_bypass, Ash.Policy.FieldPolicy},
     {:first, Ash.Resource.Aggregate},
@@ -224,10 +226,12 @@ defmodule Ash.SparkFile.Declarations do
     {:has_one, Ash.Resource.Relationships.HasOne},
     {:has_many, Ash.Resource.Relationships.HasMany},
     {:identity, Ash.Resource.Identity},
+    {:integer_primary_key, Ash.Resource.Attribute},
     {:join_filter, Ash.Resource.Aggregate.JoinFilter},
     {:list, Ash.Resource.Aggregate},
     {:many_to_many, Ash.Resource.Relationships.ManyToMany},
     {:max, Ash.Resource.Aggregate},
+    {:metadata, Ash.Resource.Actions.Metadata},
     {:min, Ash.Resource.Aggregate},
     {:on, Ash.Resource.SignalListener},
     {:pipe_through, Ash.Resource.Actions.PipeThrough},
@@ -241,7 +245,10 @@ defmodule Ash.SparkFile.Declarations do
     {:sum, Ash.Resource.Aggregate},
     {:transform, Ash.Resource.Interface.CustomInput.Transform},
     {:validate, Ash.Resource.Validation},
-    {:update, Ash.Resource.Actions.Update}
+    {:update, Ash.Resource.Actions.Update},
+    {:update_timestamp, Ash.Resource.Attribute},
+    {:uuid_primary_key, Ash.Resource.Attribute},
+    {:uuid_v7_primary_key, Ash.Resource.Attribute}
   ]
 
   defp validate_entity_syntax!(node, [%{name: name, target: target} = entity | _])
