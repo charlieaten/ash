@@ -1547,6 +1547,18 @@ defmodule Ash.SparkFile.CompletionTest do
            )
   end
 
+  test "suggests static timer calls and infinity for execution timeouts" do
+    domain = "spark 1\ndomain Example.Blog do\n"
+
+    for timeout <- ["  execution do\n    timeout ", "  execution timeout: "] do
+      items = Completion.items(domain <> timeout)
+      assert %{insertText: ":infinity"} = Enum.find(items, &(&1.label == ":infinity"))
+
+      assert %{insertText: ":timer.seconds(${1:30})", insertTextFormat: 2} =
+               Enum.find(items, &(&1.label == ":timer.seconds"))
+    end
+  end
+
   test "suggests host-specific use options and their values" do
     resource = "spark 1\nresource Example.Post do\n  "
     domain = "spark 1\ndomain Example do\n  "

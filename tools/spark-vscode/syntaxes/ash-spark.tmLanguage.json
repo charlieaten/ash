@@ -796,7 +796,7 @@
     },
     "typed-call": {
       "name": "meta.call.ash-spark",
-      "begin": "\\b(date|time|naive_datetime|utc_datetime|decimal|Decimal\\.new|ci_string|duration|Duration\\.new!|regex|struct|bytes|range)([ \\t]*)(\\()",
+      "begin": "((?<![:\\w]):timer\\.(?:seconds|minutes|hours|hms)|\\b(?:date|time|naive_datetime|utc_datetime|decimal|Decimal\\.new|ci_string|duration|Duration\\.new!|regex|struct|bytes|range))([ \\t]*)(\\()",
       "end": "\\)",
       "beginCaptures": {
         "1": {

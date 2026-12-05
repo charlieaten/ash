@@ -30,6 +30,8 @@ contexts:
       scope: constant.other.symbol.ash-spark
     - include: strings
     - include: sigils
+    - match: '(?<![:\w]):timer\.(?:seconds|minutes|hours|hms)(?=[ \t]*\()'
+      scope: support.function.ash-spark
     - match: '(?<![:\w]):(?:{{atom}}|[*+\-/<>=]+)'
       scope: constant.other.symbol.ash-spark
     - match: '\b(?:do|end){{word_end}}'

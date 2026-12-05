@@ -1651,6 +1651,10 @@ defmodule Ash.SparkFile.Parser do
     {{:option, key, value}, rest}
   end
 
+  defp plain_value([{":" <> _ = name, line}, {"(", _} | rest], file)
+       when Literal.is_constructor(name),
+       do: Expression.parse_call!(name, rest, file, line)
+
   defp plain_value([{":" <> _ = symbol, line} | rest], file) when symbol != ":" do
     {symbol!(symbol, file, line), rest}
   end

@@ -318,6 +318,20 @@ defmodule Ash.SparkFile.Completion do
   defp value_items_for(:ash_type), do: type_items()
   defp value_items_for({:or, types}), do: value_items(types)
 
+  defp value_items_for(:timeout) do
+    timers =
+      for {name, arguments} <- [
+            {":timer.seconds", "${1:30}"},
+            {":timer.minutes", "${1:1}"},
+            {":timer.hours", "${1:1}"},
+            {":timer.hms", "${1:0}, ${2:1}, ${3:0}"}
+          ] do
+        item(name, 3, "#{name}(#{arguments})") |> Map.put(:insertTextFormat, 2)
+      end
+
+    [item(":infinity", 12, ":infinity") | timers]
+  end
+
   defp value_items_for(type) do
     case module_group(type) do
       nil ->

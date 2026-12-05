@@ -629,6 +629,10 @@ defmodule Ash.SparkFile.Expression do
   defp term([{"(", line} | rest], file, _),
     do: parenthesized(skip_lines(rest), file, line)
 
+  defp term([{":" <> _ = name, line}, {"(", _} | rest], file, _)
+       when Literal.is_constructor(name),
+       do: parse_call!(name, rest, file, line)
+
   defp term([{":" <> _ = symbol, line} | rest], file, _) when symbol != ":",
     do: {Parser.symbol!(symbol, file, line), rest}
 

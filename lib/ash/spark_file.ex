@@ -178,6 +178,10 @@ defmodule Ash.SparkFile do
       attribute delay, duration, default: Duration.new!(day: 1, microsecond: {1000, 6})
       calculate tomorrow, date, expr(expires + duration(day: 1))
 
+  Use static timer conversions such as `timeout :timer.seconds(30)` for
+  settings that take milliseconds. `:timer.minutes`, `:timer.hours`, and
+  `:timer.hms` also accept numeric literals.
+
   The sigils `~D[2026-12-04]`, `~T[08:30:00]`,
   `~N[2026-12-04 08:30:00]`, and `~U[2026-12-04 08:30:00Z]` use the ISO
   calendar and support Elixir delimiters such as `~D"2026-12-04"` and

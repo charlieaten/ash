@@ -14,7 +14,14 @@ defmodule Ash.SparkFile.Literal do
     "utc_datetime" => {DateTime, :from_iso8601}
   }
   @duration_constructors ["duration", "Duration.new!"]
+  @timer_constructors %{
+    ":timer.seconds" => {:seconds, 1},
+    ":timer.minutes" => {:minutes, 1},
+    ":timer.hours" => {:hours, 1},
+    ":timer.hms" => {:hms, 3}
+  }
   @constructors Map.keys(@formats) ++
+                  Map.keys(@timer_constructors) ++
                   @duration_constructors ++
                   ["decimal", "Decimal.new", "ci_string", "regex", "bytes", "range"]
 
@@ -242,6 +249,19 @@ defmodule Ash.SparkFile.Literal do
       {:ok, datetime, _offset} -> {:ok, datetime}
       {:error, reason} -> {:error, inspect(reason)}
     end
+  end
+
+  defp parse_literal(name, arguments) when is_map_key(@timer_constructors, name) do
+    {function, arity} = Map.fetch!(@timer_constructors, name)
+
+    if length(arguments) == arity &&
+         Enum.all?(arguments, &match?({:literal, value} when is_number(value), &1)) do
+      {:ok, apply(:timer, function, Enum.map(arguments, &elem(&1, 1)))}
+    else
+      {:error, "expected #{arity} numeric literal argument(s)"}
+    end
+  rescue
+    error in ArithmeticError -> {:error, Exception.message(error)}
   end
 
   defp parse_literal("decimal", [{:literal, value}]) when is_binary(value) do
