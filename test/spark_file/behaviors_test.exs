@@ -44,6 +44,15 @@ defmodule Ash.SparkFile.BehaviorsTest do
     end
   end
 
+  defmodule WithTitle do
+    use Ash.Resource.Preparation
+
+    @impl true
+    def prepare(query, opts, _context) do
+      Ash.Query.filter_input(query, %{title: Keyword.fetch!(opts, :title)})
+    end
+  end
+
   @behaviors [
     policy_check: [actor_is_admin: [implementation: ActorIsAdmin, arguments: []]],
     validation: [
@@ -56,6 +65,12 @@ defmodule Ash.SparkFile.BehaviorsTest do
       normalize_title: [
         implementation: NormalizeTitle,
         arguments: [field: [type: :atom, required: true]]
+      ]
+    ],
+    preparation: [
+      with_title: [
+        implementation: WithTitle,
+        arguments: [title: [type: {:in, ["Example", "Other"]}, required: true]]
       ]
     ]
   ]
@@ -75,6 +90,11 @@ defmodule Ash.SparkFile.BehaviorsTest do
 
     actions do
       defaults [:read]
+
+      read :examples do
+        prepare with_title("Example")
+      end
+
       create :publish do
         accept [:title, :tax_id]
         validate valid_tax_id(:tax_id)
@@ -102,7 +122,7 @@ defmodule Ash.SparkFile.BehaviorsTest do
   end
   """
 
-  test "registered calls run as native Ash checks, validations and changes" do
+  test "registered calls run as native Ash checks, validations, changes and preparations" do
     modules =
       [{"registered.spark", @source}]
       |> SparkFile.compile!(behaviors: @behaviors)
@@ -122,8 +142,18 @@ defmodule Ash.SparkFile.BehaviorsTest do
     input = %{title: " Example ", tax_id: "TAX-42"}
     admin = %{role: :admin}
 
-    assert {:ok, %{title: "Example"}} =
+    assert {:ok, %{id: example_id, title: "Example"}} =
              Ash.create(resource, input, action: :publish, actor: admin, authorize?: true)
+
+    assert {:ok, _other} =
+             Ash.create(resource, %{input | title: "Other"},
+               action: :publish,
+               actor: admin,
+               authorize?: true
+             )
+
+    assert {:ok, [%{id: ^example_id}]} =
+             Ash.read(resource, action: :examples, actor: admin, authorize?: true)
 
     for action <- [:publish_inline, :publish_block] do
       assert {:ok, %{title: "Example"}} =
@@ -162,7 +192,11 @@ defmodule Ash.SparkFile.BehaviorsTest do
            "expected at most 0 positional arguments"},
           {"valid_tax_id(:tax_id)", "valid_tax_id(:title)", "invalid validation 'valid_tax_id'"},
           {"normalize_title(field: :title)", "normalize_title()",
-           "invalid change 'normalize_title'"}
+           "invalid change 'normalize_title'"},
+          {~s|with_title("Example")|, ~s|with_title("Missing")|,
+           "invalid preparation 'with_title'"},
+          {~s|with_title("Example")|, "valid_tax_id(:tax_id)",
+           "unknown preparation 'valid_tax_id'"}
         ] do
       source = String.replace(@source, from, to, global: false)
 
@@ -214,13 +248,16 @@ defmodule Ash.SparkFile.BehaviorsTest do
   end
 
   test "registrations reject names already used by Ash built-ins" do
-    registrations = [policy_check: [always: [implementation: ActorIsAdmin]]]
-
-    assert_raise CompileError,
-                 ~r/Spark policy check 'always' conflicts with an Ash built-in/,
-                 fn ->
-                   SparkFile.compile!([{"registered.spark", @source}], behaviors: registrations)
-                 end
+    for {registrations, message} <- [
+          {[policy_check: [always: [implementation: ActorIsAdmin]]],
+           ~r/Spark policy check 'always' conflicts with an Ash built-in/},
+          {[preparation: [build: [implementation: WithTitle]]],
+           ~r/Spark preparation 'build' conflicts with an Ash built-in/}
+        ] do
+      assert_raise CompileError, message, fn ->
+        SparkFile.compile!([{"registered.spark", @source}], behaviors: registrations)
+      end
+    end
   end
 
   test "completion provides behavior names and arguments for the current kind" do
@@ -252,6 +289,15 @@ defmodule Ash.SparkFile.BehaviorsTest do
       refute "normalize_title" in labels
       assert ":tax_id" in Enum.map(options.(prefix <> "valid_tax_id("), & &1.label)
     end
+
+    [preparation, _rest] = String.split(@source, ~s|with_title("Example")|, parts: 2)
+    preparation_labels = Enum.map(options.(preparation), & &1.label)
+    assert "with_title" in preparation_labels
+    assert "build" in preparation_labels
+    refute "actor_is_admin" in preparation_labels
+    refute "valid_tax_id" in preparation_labels
+    refute "normalize_title" in preparation_labels
+    assert ~s|"Example"| in Enum.map(options.(preparation <> "with_title("), & &1.label)
 
     [change, _rest] = String.split(@source, "normalize_title(field: :title)", parts: 2)
     assert [%{label: "field", insertText: "field: "}] = options.(change <> "normalize_title(")

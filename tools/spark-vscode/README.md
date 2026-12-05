@@ -150,6 +150,12 @@ config :ash, :spark_file_behaviors,
       implementation: MyApp.Changes.NormalizeTitle,
       arguments: [field: [type: :atom, required: true]]
     ]
+  ],
+  preparation: [
+    with_title: [
+      implementation: MyApp.Preparations.WithTitle,
+      arguments: [title: [type: :string, required: true]]
+    ]
   ]
 ```
 
@@ -161,6 +167,10 @@ end
 create :publish do
   validate valid_tax_id(:tax_id)
   change normalize_title(:title)
+end
+
+read :examples do
+  prepare with_title("Example")
 end
 ```
 

@@ -10,7 +10,8 @@ defmodule Ash.SparkFile.Behaviors do
   @kinds %{
     policy_check: {Ash.Policy.Check, Ash.Policy.Check.Builtins},
     validation: {Ash.Resource.Validation, Ash.Resource.Validation.Builtins},
-    change: {Ash.Resource.Change, Ash.Resource.Change.Builtins}
+    change: {Ash.Resource.Change, Ash.Resource.Change.Builtins},
+    preparation: {Ash.Resource.Preparation, Ash.Resource.Preparation.Builtins}
   }
 
   def position(declaration, position, parent \\ nil)
@@ -25,6 +26,7 @@ defmodule Ash.SparkFile.Behaviors do
 
   def position("validate", {:argument, 0}, _parent), do: :validation
   def position("change", {:argument, 0}, _parent), do: :change
+  def position("prepare", {:argument, 0}, _parent), do: :preparation
 
   def position(declaration, {:option, "where"}, _parent)
       when declaration in ~w(change validate prepare),
