@@ -86,6 +86,10 @@ defmodule Ash.SparkFile do
           allow_nil? false
       end
 
+  Relationships use the same layout. For example, write
+  `belongs_to :author, MyApp.User, allow_nil?: false` or put the options
+  inside a `belongs_to :author, MyApp.User do` block.
+
   Use `:do` and `:end` to pass those words as symbols. Map literals use
   `%{...}`. A space before an opening parenthesis starts a tuple value, as in
   `change (MyApp.Change, [])`.

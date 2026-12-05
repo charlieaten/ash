@@ -424,6 +424,7 @@ defmodule Ash.SparkFile.DiagnosticsTest do
           {~s|attribute(:title, :string, [public?: true]) do allow_nil? false end|,
            "write attribute declarations without parentheses"},
           {~s|attribute(:title, :string)|, "write attribute declarations without parentheses"},
+          {~s|attribute :title :string|, "separate attribute arguments with commas"},
           {~s|attribute :title, :string, [public?: true]|,
            "write attribute options as comma-separated keywords"},
           {~s|attribute :title, :string, do: public? true|,
@@ -443,6 +444,35 @@ defmodule Ash.SparkFile.DiagnosticsTest do
 
       assert [%{line: 5, severity: :error, message: ^message}] =
                Diagnostics.check([{"attribute_style.spark", source}])
+    end
+  end
+
+  test "relationship style errors point to the offending token" do
+    prefix = """
+    spark 1
+    resource SparkDiagnostics.RelationshipStyle do
+      storage embedded
+      relationships do
+    """
+
+    for name <- ~w(belongs_to has_one has_many many_to_many),
+        {entry, marker, message} <- [
+          {"#{name}(:related, Example.Related)", "(",
+           "write #{name} declarations without parentheses"},
+          {"#{name} :related Example.Related", "Example.Related",
+           "separate #{name} arguments with commas"},
+          {"#{name} :related, Example.Related, [description: \"Notes\"]", "[",
+           "write #{name} options as comma-separated keywords"},
+          {"#{name} :related, Example.Related, description: \"Notes\" do end", "do",
+           "put #{name} options inside the 'do' block"}
+        ] do
+      line = "    " <> entry
+      {column, size} = :binary.match(line, marker)
+      end_column = column + size
+      source = prefix <> line <> "\n  end\nend\n"
+
+      assert [%{line: 5, column: ^column, end_column: ^end_column, message: ^message}] =
+               Diagnostics.check([{"relationship_style.spark", source}])
     end
   end
 

@@ -280,7 +280,7 @@ defmodule Ash.SparkFile.CompletionTest do
 
     for suffix <- [
           "belongs_to :author, ",
-          "has_many(:tags, ",
+          "has_many :tags, ",
           "many_to_many :tags, Example.Tag, through: ",
           "many_to_many :tags, Example.Tag do\n      through "
         ] do

@@ -132,8 +132,8 @@ resource SparkExamples.OrderedTags.PostTag do
 
     attributes do attribute position, integer, default: 0, allow_nil?: false, public?: true end
     relationships do
-        belongs_to post, SparkExamples.OrderedTags.Post required primary_key
-        belongs_to tag, SparkExamples.OrderedTags.Tag required primary_key
+        belongs_to :post, SparkExamples.OrderedTags.Post, allow_nil?: false, primary_key?: true
+        belongs_to :tag, SparkExamples.OrderedTags.Tag, allow_nil?: false, primary_key?: true
     end
     actions do
         defaults [read, destroy, create: [post_id, tag_id, position]]

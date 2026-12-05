@@ -193,25 +193,53 @@ defmodule Ash.SparkFile.Declarations do
     end
   end
 
-  defp validate_entity_syntax!(node, [%{name: :attribute, target: Ash.Resource.Attribute} | _]) do
-    options = Enum.drop(node.arguments, 2)
+  @bare_entities [
+    {:attribute, Ash.Resource.Attribute},
+    {:belongs_to, Ash.Resource.Relationships.BelongsTo},
+    {:has_one, Ash.Resource.Relationships.HasOne},
+    {:has_many, Ash.Resource.Relationships.HasMany},
+    {:many_to_many, Ash.Resource.Relationships.ManyToMany}
+  ]
+
+  defp validate_entity_syntax!(node, [%{name: name, target: target} = entity | _])
+       when {name, target} in @bare_entities do
+    positional = length(Spark.Dsl.Entity.arg_names(entity))
+    options = Enum.drop(node.arguments, positional)
 
     cond do
       node.call_opener ->
         Parser.error!(
           node.file,
           node.call_opener,
-          "write attribute declarations without parentheses"
+          "write #{name} declarations without parentheses"
         )
 
-      node.block_opener == :keyword_block or match?({"{", _}, node.block_opener) ->
-        error!(node, "write attribute blocks with 'do' and 'end'")
+      node.block_opener == :keyword_block ->
+        Parser.error!(
+          node.file,
+          {node.line, node.column, node.end_column},
+          "write #{name} blocks with 'do' and 'end'"
+        )
 
-      Enum.any?(options, &(not match?({:option, _, _}, &1))) ->
-        error!(node, "write attribute options as comma-separated keywords")
+      match?({"{", _}, node.block_opener) ->
+        Parser.error!(node.file, node.block_opener, "write #{name} blocks with 'do' and 'end'")
+
+      invalid = Enum.find_index(options, &(not match?({:option, _, _}, &1))) ->
+        Parser.error!(
+          node.file,
+          Enum.at(node.argument_tokens, positional + invalid),
+          "write #{name} options as comma-separated keywords"
+        )
+
+      node.unseparated_argument ->
+        Parser.error!(
+          node.file,
+          node.unseparated_argument,
+          "separate #{name} arguments with commas"
+        )
 
       node.block_opener && options != [] ->
-        Parser.error!(node.file, node.block_opener, "put attribute options inside the 'do' block")
+        Parser.error!(node.file, node.block_opener, "put #{name} options inside the 'do' block")
 
       true ->
         :ok

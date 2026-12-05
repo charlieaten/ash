@@ -9,11 +9,6 @@ defmodule Ash.SparkFile.ResourceSyntax do
 
   @short_types ~w(uuid string integer boolean atom)
   @aggregates ~w(count first max min sum avg exists custom list)
-  @relationship_options %{
-    "required" => {:option, "allow_nil?", "false"},
-    "primary_key" => {:option, "primary_key?", "true"}
-  }
-
   def normalize(%Node{name: "attributes", children: children} = node, attribute_names)
       when is_list(children) do
     %{
@@ -51,12 +46,6 @@ defmodule Ash.SparkFile.ResourceSyntax do
   end
 
   defp attribute(node), do: node
-
-  defp relationship(%Node{name: "belongs_to", arguments: [name, target | flags]} = node) do
-    {flags, options} = Enum.split_while(flags, &is_map_key(@relationship_options, &1))
-    options = Enum.map(flags, &Map.fetch!(@relationship_options, &1)) ++ options
-    %{node | arguments: [name, target | options]}
-  end
 
   defp relationship(%Node{name: kind, arguments: arguments, children: children} = node)
        when kind in ["has_one", "has_many"] do

@@ -27,9 +27,11 @@ defmodule Ash.SparkFile.Parser do
       :end_column,
       :call_opener,
       :block_opener,
+      :unseparated_argument,
       inline_option?: false,
       inline_call?: false,
       completion_aliases: %{},
+      argument_tokens: [],
       option_locations: [],
       trailing_keyword_locations: []
     ]
@@ -1778,15 +1780,17 @@ defmodule Ash.SparkFile.Parser do
      }, rest}
   end
 
-  defp declaration([{name, {line, column}} = token | rest], file) do
+  defp declaration([{name, {line, column}} = token | tokens], file) do
     if !(is_binary(name) and name != "do" and Regex.match?(@word, name)),
       do: error!(file, token, "expected a declaration, got #{inspect(name)}")
 
     after_name = {line, column + utf16_length(name)}
-    call_opener = if match?([{"(", ^after_name} | _], rest), do: hd(rest)
+    call_opener = if match?([{"(", ^after_name} | _], tokens), do: hd(tokens)
 
     {located_arguments, children, rest, block_opener} =
-      declaration_arguments(rest, file, after_name, name)
+      declaration_arguments(tokens, file, after_name, name)
+
+    unseparated_argument = unseparated_argument(tokens, located_arguments)
 
     {located_arguments, children} = expand_keyword_options(located_arguments, children)
 
@@ -1806,12 +1810,38 @@ defmodule Ash.SparkFile.Parser do
       end_column: column + utf16_length(name),
       call_opener: call_opener,
       block_opener: block_opener,
+      unseparated_argument: unseparated_argument,
+      argument_tokens:
+        Enum.map(located_arguments, fn {_, token, position} -> {token, position} end),
       option_locations: option_locations(located_arguments),
       trailing_keyword_locations: trailing_keyword_locations
     }
 
     {node, rest}
   end
+
+  defp unseparated_argument(tokens, [_first | arguments]),
+    do: unseparated_argument(tokens, arguments, nil)
+
+  defp unseparated_argument(_tokens, []), do: nil
+
+  defp unseparated_argument(_, [], _previous), do: nil
+
+  defp unseparated_argument([{:end_line, _} | rest], arguments, previous),
+    do: unseparated_argument(rest, arguments, previous)
+
+  defp unseparated_argument(
+         [{text, position} = token | rest],
+         [{_, _, position} | arguments],
+         previous
+       ) do
+    if previous == ",", do: unseparated_argument(rest, arguments, text), else: token
+  end
+
+  defp unseparated_argument([{text, _} | rest], arguments, _previous),
+    do: unseparated_argument(rest, arguments, text)
+
+  defp unseparated_argument([], _arguments, _previous), do: nil
 
   defp argument_value({{:located_keyword_list, entries}, _, _}),
     do: Enum.map(entries, &elem(&1, 0))

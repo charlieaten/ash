@@ -108,6 +108,8 @@ A zero-argument helper such as `timestamps()` keeps its parentheses.
 
 For an Ash attribute, either write `attribute :title, :string, public?: true`
 or write `attribute :title, :string do` and place the options inside the block.
+Relationships use the same forms, such as
+`belongs_to :author, MyApp.User, allow_nil?: false`.
 
 ## Autocomplete
 
