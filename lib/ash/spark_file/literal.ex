@@ -13,8 +13,10 @@ defmodule Ash.SparkFile.Literal do
     "naive_datetime" => {NaiveDateTime, :from_iso8601},
     "utc_datetime" => {DateTime, :from_iso8601}
   }
+  @duration_constructors ["duration", "Duration.new!"]
   @constructors Map.keys(@formats) ++
-                  ["decimal", "Decimal.new", "ci_string", "duration", "regex", "bytes", "range"]
+                  @duration_constructors ++
+                  ["decimal", "Decimal.new", "ci_string", "regex", "bytes", "range"]
 
   @temporal_sigils %{?D => "date", ?T => "time", ?N => "naive_datetime", ?U => "utc_datetime"}
 
@@ -309,8 +311,10 @@ defmodule Ash.SparkFile.Literal do
   defp parse_literal("ci_string", _),
     do: {:error, "expected a string and optional :lower or :upper casing"}
 
-  defp parse_literal("duration", arguments) do
-    case duration_parts(arguments) do
+  defp parse_literal("Duration.new!", []), do: {:error, "expected one list or map of parts"}
+
+  defp parse_literal(name, arguments) when name in @duration_constructors do
+    case arguments |> duration_entries() |> duration_parts() do
       {:ok, parts} ->
         {:ok, Duration.new!(parts)}
 
@@ -372,9 +376,31 @@ defmodule Ash.SparkFile.Literal do
     "second" => :second
   }
 
+  defp duration_entries([{:list, entries}]), do: entries
+  defp duration_entries([entries]) when is_list(entries), do: entries
+
+  defp duration_entries([{:map, entries}]) do
+    Enum.map(entries, fn
+      {kind, {:symbol, key}, value} when kind in [:entry, :map_entry] ->
+        {:option, key, value}
+
+      entry ->
+        entry
+    end)
+  end
+
+  defp duration_entries(entries), do: entries
+
+  defp duration_option({:option, {kind, name}, value}) when kind in [:string, :symbol],
+    do: {:option, name, value}
+
+  defp duration_option(entry), do: entry
+
   defp duration_parts(arguments) do
     result =
-      Enum.reduce_while(arguments, [], fn
+      arguments
+      |> Enum.map(&duration_option/1)
+      |> Enum.reduce_while([], fn
         {:option, name, {:literal, value}}, parts
         when is_map_key(@duration_units, name) and is_integer(value) ->
           {:cont, [{Map.fetch!(@duration_units, name), value} | parts]}

@@ -34,7 +34,7 @@ do
             default: Decimal.new("10.10")
         attribute title, ci_string, default: ~i|Føø|u
         attribute path, string, default: "/root/42"
-        attribute delay, duration, default: duration(day: 1, microsecond: (1000, 6))
+        attribute delay, duration, default: Duration.new!([day: 1, microsecond: {1000, 6}])
         attribute tag, SparkExamples.Literals.Tag, default: %SparkExamples.Literals.Tag{name: "base"}
         attribute notes, string, constraints: [trim?: false], default: """Draft # content
 Path C:\scratch and "quotes".

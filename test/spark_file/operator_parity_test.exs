@@ -349,6 +349,10 @@ defmodule Ash.SparkFile.OperatorParityTest do
           "^Decimal.new(-12)",
           "^Decimal.new(1, :inf, 0)",
           "^Decimal.new(1, :NaN, 0)",
+          "^Duration.new!(minute: 5)",
+          "^Duration.new!([])",
+          "^Duration.new!([day: 1, microsecond: {1000, 6}])",
+          "^Duration.new!(%{:week => 1, :minute => -1})",
           "^<<?A, ?B>>",
           "(^%{foo: :bar})[:foo]"
         ] do
@@ -356,6 +360,7 @@ defmodule Ash.SparkFile.OperatorParityTest do
     end
 
     assert evaluate(emit(~s|^decimal("10.25")|)) == Decimal.new("10.25")
+    assert evaluate(emit(~s|^Duration.new!(["day": 1])|)) == Duration.new!(day: 1)
     assert evaluate(emit(~S/^~i|Draft|u/)) == Ash.CiString.new("Draft", :upper)
     regex = evaluate(emit("^~r/^foo/i"))
     assert Regex.source(regex) == "^foo"
@@ -367,6 +372,7 @@ defmodule Ash.SparkFile.OperatorParityTest do
     for source <- [
           "^System.get_env(\"SPARK_EXAMPLE\")",
           "^Date.utc_today()",
+          "^Duration.new!(minute: value())",
           "^Decimal.new(fetch())",
           "^(1 + 2)",
           "^map[:key]",

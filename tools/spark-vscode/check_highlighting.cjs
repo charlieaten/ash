@@ -456,6 +456,8 @@ resource App.Next do end`;
     "variable.parameter.option", "meta.block");
   expect("attribute amount, decimal, default:decimal(\"10.10\")", "decimal", "support.function.type");
   expect('expr(balance + ^Decimal.new("0.0816"))', "Decimal.new", "support.function.type");
+  expect("attribute delay, duration, default: Duration.new!([minute: 5])",
+    "Duration.new!", "support.function.type");
   expect("attribute due, date, allow_nil?:false", "false", "constant.language");
   expect("attribute tags, :array", ":array", "constant.other.symbol");
   expect("defaults [read, create: :*]", ":*", "constant.other.symbol");

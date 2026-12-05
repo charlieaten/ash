@@ -44,4 +44,36 @@ defmodule Ash.SparkFile.TemporalTest do
     assert %{body: "Edited", read_at: ^second} =
              Ash.get!(resource, original.id, as_of: second, load: [:read_at])
   end
+
+  test "Ash validates a native duration in a temporal range constraint" do
+    source = """
+    spark 1
+    resource SparkExamples.Temporal.InvalidResolution do
+      domain nil
+      use_options data_layer: Ash.Test.Temporal.StubDataLayer
+
+      temporal do
+        attribute :valid_at
+      end
+
+      attributes do
+        integer_primary_key :id
+        attribute :valid_at, Ash.Type.Range,
+          allow_nil?: false,
+          constraints: [
+            inner_type: :datetime,
+            lower: [inclusive?: true],
+            upper: [inclusive?: false],
+            resolution: Duration.new!(minute: 5)
+          ]
+      end
+    end
+    """
+
+    assert_raise Spark.Error.DslError, ~r/not to declare a `resolution:`/, fn ->
+      [{"temporal_resolution.spark", source}]
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string("generated_temporal_resolution.ex")
+    end
+  end
 end

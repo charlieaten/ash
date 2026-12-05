@@ -168,7 +168,7 @@ defmodule Ash.SparkFile do
       attribute amount, decimal, default: decimal("10.10")
       calculate adjusted_amount, decimal, expr(amount + ^Decimal.new("0.0816"))
       attribute expires, date, default: date("2026-12-04")
-      attribute delay, duration, default: duration(day: 1, microsecond: (1000, 6))
+      attribute delay, duration, default: Duration.new!(day: 1, microsecond: {1000, 6})
       calculate tomorrow, date, expr(expires + duration(day: 1))
 
   The sigils `~D[2026-12-04]`, `~T[08:30:00]`,
