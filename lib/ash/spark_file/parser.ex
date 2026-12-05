@@ -351,6 +351,9 @@ defmodule Ash.SparkFile.Parser do
 
   defp argument_completion(value, position, path) do
     cond do
+      schema_binding = schema_binding_completion(value, position, path) ->
+        schema_binding
+
       aggregate = declared_aggregate_completion(value, position, path) ->
         aggregate
 
@@ -377,6 +380,42 @@ defmodule Ash.SparkFile.Parser do
         expression_or_binding(value, path)
     end
   end
+
+  @schema_binding_options ~w(manual run error_handler)
+
+  defp schema_binding_completion(value, position, path) do
+    with {binding, form} <- binding_slot(value),
+         {:binding, spelling} <- binding_completion(binding),
+         {entity, option} <- binding_schema_option(position, Enum.reverse(path)),
+         true <- option in @schema_binding_options do
+      {:schema_binding, entity, option, spelling, form}
+    else
+      _ -> nil
+    end
+  end
+
+  defp binding_slot({:call, "implementation", _} = binding), do: {binding, :value}
+
+  defp binding_slot({:tuple, [{:call, "implementation", _} = binding | _]}),
+    do: {binding, :module_with_options}
+
+  defp binding_slot(_), do: nil
+
+  defp binding_schema_option(
+         {:argument, 0},
+         [%Node{name: option}, %Node{name: entity}, %Node{name: section} | _]
+       )
+       when section in ["actions", "relationships"],
+       do: {entity, option}
+
+  defp binding_schema_option(
+         {:option, option},
+         [%Node{name: entity}, %Node{name: section} | _]
+       )
+       when section in ["actions", "relationships"],
+       do: {entity, option_key(option)}
+
+  defp binding_schema_option(_position, _path), do: nil
 
   @declared_aggregates Enum.map(Ash.Expr.aggregate_kinds(), &Atom.to_string/1)
   @positional_aggregate_fields ~w(first sum list max min avg)
@@ -1867,7 +1906,7 @@ defmodule Ash.SparkFile.Parser do
     do: take_argument(tokens, file, arguments, name)
 
   defp arguments([{"{", _} | rest] = tokens, file, arguments, name) do
-    if tuple_argument?(skip_lines(rest), file) do
+    if tuple_argument?(skip_lines(rest), file, name) do
       take_argument(tokens, file, arguments, name)
     else
       {Enum.reverse(arguments), tokens}
@@ -1883,16 +1922,22 @@ defmodule Ash.SparkFile.Parser do
 
   # Commas and values that cannot start a declaration distinguish tuples
   # from legacy blocks. Empty braces and a single declaration stay blocks.
-  defp tuple_argument?([], _file), do: false
-  defp tuple_argument?([{"}", _} | _], _file), do: false
+  defp tuple_argument?([], _file, _name), do: false
+  defp tuple_argument?([{"}", _} | _], _file, _name), do: false
 
-  defp tuple_argument?(tokens, file) do
+  defp tuple_argument?(tokens, file, name) do
     {first, rest} = value(tokens, file)
 
     case skip_lines(rest) do
-      [{",", _} | _] -> true
-      [{"}", _} | _] -> !legacy_declaration_head?(first)
-      _ -> false
+      [{",", _} | _] ->
+        true
+
+      [{"}", _} | _] ->
+        !legacy_declaration_head?(first) ||
+          (name in @schema_binding_options && match?({:binding, _}, binding_completion(first)))
+
+      _ ->
+        false
     end
   rescue
     Error -> false

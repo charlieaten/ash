@@ -18,6 +18,16 @@ defmodule Ash.SparkFile.Completion do
     "new_type" => :new_type
   }
 
+  @binding_schemas %{
+    "action" => Ash.Resource.Actions.Action,
+    "read" => Ash.Resource.Actions.Read,
+    "create" => Ash.Resource.Actions.Create,
+    "update" => Ash.Resource.Actions.Update,
+    "destroy" => Ash.Resource.Actions.Destroy,
+    "has_one" => Ash.Resource.Relationships.HasOne,
+    "has_many" => Ash.Resource.Relationships.HasMany
+  }
+
   @type_kind 22
   @relative_module_prefix "__MODULE__."
   @relative_module_suffix ~r/(?<!#{Ash.SparkFile.Identifier.continue_pattern()}|[.!?:])__MODULE__\.\z/u
@@ -69,6 +79,9 @@ defmodule Ash.SparkFile.Completion do
 
       {:binding, spelling} ->
         binding_items(bindings, spelling)
+
+      {:schema_binding, entity, option, spelling, form} ->
+        schema_binding_items(bindings, entity, option, spelling, form)
 
       {:binding, spelling, arity} ->
         bindings
@@ -265,6 +278,33 @@ defmodule Ash.SparkFile.Completion do
 
   defp self_subtype?(name, %Parser.Node{name: "new_type", arguments: [name | _]}), do: true
   defp self_subtype?(_, _), do: false
+
+  defp schema_binding_items(bindings, entity, option, spelling, form) do
+    with {:ok, schema_module} <- Map.fetch(@binding_schemas, entity),
+         {_, definition} <-
+           Enum.find(schema_module.opt_schema(), &(Atom.to_string(elem(&1, 0)) == option)) do
+      schema = Spark.Options.new!(binding: [type: Keyword.fetch!(definition, :type)])
+
+      bindings
+      |> Enum.filter(fn {_name, value} ->
+        candidate = if form == :module_with_options, do: {value, []}, else: value
+
+        emittable_binding?(candidate) &&
+          match?({:ok, _}, Spark.Options.validate([binding: candidate], schema))
+      end)
+      |> Map.new()
+      |> binding_items(spelling)
+    else
+      _ -> binding_items(bindings, spelling)
+    end
+  end
+
+  defp emittable_binding?(value) do
+    Macro.escape(value)
+    true
+  rescue
+    ArgumentError -> false
+  end
 
   defp binding_items(bindings, spelling) do
     bindings

@@ -1626,6 +1626,112 @@ defmodule Ash.SparkFile.DeclarationsTest do
     end
   end
 
+  defmodule ActionImplementations do
+    def fetch(query, _data_layer_query, _context) do
+      {:ok, [struct(query.resource, %{title: Ash.Query.get_argument(query, :title)})]}
+    end
+
+    def persist(changeset, _context), do: Ash.Changeset.apply_attributes(changeset)
+    def remove(changeset, _context), do: {:ok, changeset.data}
+
+    def greet(input, _context) do
+      {:ok, "Hello " <> Ash.ActionInput.get_argument(input, :name)}
+    end
+  end
+
+  defmodule ConfiguredManualRead do
+    use Ash.Resource.ManualRead
+
+    @impl true
+    def read(query, _data_layer_query, opts, _context) do
+      {:ok, [struct(query.resource, %{title: Keyword.fetch!(opts, :title)})]}
+    end
+  end
+
+  test "named implementations run manual CRUD and generic actions through Ash" do
+    source = """
+    spark 1
+    resource SparkExamples.NamedActions.Entry do
+      domain SparkExamples.NamedActions
+      storage ets
+      ets private?: true
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string
+      end
+
+      actions do
+        defaults [:read]
+
+        read :fetch do
+          argument :title, :string, allow_nil?: false
+          manual implementation(fetch)
+        end
+
+        read :preset do
+          manual {implementation(preset), title: "Configured"}
+        end
+
+        create :record do
+          accept [:title]
+          manual implementation(persist)
+        end
+
+        update :rename do
+          accept [:title]
+          manual implementation(persist)
+        end
+
+        destroy :remove do
+          manual implementation(remove)
+        end
+
+        action :greet, :string do
+          argument :name, :string, allow_nil?: false
+          run implementation(greet)
+        end
+      end
+    end
+    """
+
+    modules =
+      [{"named_actions.spark", source}]
+      |> Ash.SparkFile.compile!(
+        bindings: %{
+          "fetch" => &ActionImplementations.fetch/3,
+          "preset" => ConfiguredManualRead,
+          "persist" => &ActionImplementations.persist/2,
+          "remove" => &ActionImplementations.remove/2,
+          "greet" => &ActionImplementations.greet/2
+        }
+      )
+      |> Code.compile_string("generated_named_actions.ex")
+
+    on_exit(fn ->
+      for {module, _} <- modules do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    resource = SparkExamples.NamedActions.Entry
+
+    record = Ash.create!(resource, %{title: "Original"}, action: :record)
+    assert %{title: "Original"} = record
+
+    assert [%{title: "Fetched"}] =
+             resource |> Ash.Query.for_read(:fetch, %{title: "Fetched"}) |> Ash.read!()
+
+    assert [%{title: "Configured"}] = resource |> Ash.Query.for_read(:preset) |> Ash.read!()
+
+    updated = Ash.update!(record, %{title: "Updated"}, action: :rename)
+    assert %{title: "Updated"} = updated
+    assert :ok = Ash.destroy!(updated, action: :remove)
+
+    assert "Hello Ash" =
+             resource |> Ash.ActionInput.for_action(:greet, %{name: "Ash"}) |> Ash.run_action!()
+  end
+
   test "unsupported capture syntax reports the position of the reference" do
     for reference <- ["&local/0", "&(&1 + 1)", "&Ash.UUID.generate/-1", "&Ash.UUID.generate/256"] do
       source = """

@@ -411,6 +411,10 @@ defmodule Ash.SparkFile do
   `manual (implementation("posts:priority-tags"), [max_position: 1])`
   or a bound two-argument callback through
   `manual implementation("posts:first-two-tags")`.
+  Manual actions and generic action runners also accept named bindings.
+  For example, `manual implementation(fetch_records)` can bind a manual read
+  callback of arity three, and `run implementation(greet)` can bind a generic
+  action callback of arity two.
   Binding names can also use symbol spelling, as in `implementation(:post_title)`.
   Quote names that contain punctuation, for example `implementation("posts:stamp")`.
   A lifecycle hook such as `change before_action(implementation("posts:format"))`

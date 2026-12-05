@@ -2125,6 +2125,51 @@ resource Example.Post do
     assert [] == Completion.items(prefix <> "change implementation(")
   end
 
+  test "implementation completion uses the native action option schema" do
+    prefix = "spark 1\nresource Example.Record do\n  actions do\n"
+
+    bindings = %{
+      "arity_one" => &String.trim/1,
+      "arity_two" => &String.trim/2,
+      "arity_three" => &String.replace/3,
+      "local_two" => fn _, _ -> :ok end,
+      "manual_module" => Example.Manual,
+      "module_with_options" => {Example.GenericAction, []},
+      "handler_mfa" => {Example.Handler, :handle, []}
+    }
+
+    names = fn suffix ->
+      Completion.items(prefix <> suffix, [], bindings) |> Enum.map(& &1.label)
+    end
+
+    assert names.("read :fetch do manual implementation(") ==
+             ["arity_three", "manual_module", "module_with_options"]
+
+    assert names.("read :fetch, manual: implementation(") ==
+             ["arity_three", "manual_module", "module_with_options"]
+
+    for kind <- ["create", "update", "destroy"] do
+      assert names.("#{kind} :write do manual implementation(") ==
+               ["arity_two", "manual_module", "module_with_options"]
+    end
+
+    assert names.("action :perform, :string do run implementation(") ==
+             ["arity_two", "manual_module", "module_with_options"]
+
+    assert names.("create :write do error_handler implementation(") ==
+             ["arity_two", "handler_mfa"]
+
+    assert names.("read :fetch do manual {implementation(") == ["manual_module"]
+    assert names.("read :fetch, manual: {implementation(") == ["manual_module"]
+
+    relationship =
+      "spark 1\nresource Example.Record do\n  relationships do\n" <>
+        "    has_many :related, Example.Related do manual implementation("
+
+    assert Enum.map(Completion.items(relationship, [], bindings), & &1.label) ==
+             ["arity_two", "manual_module", "module_with_options"]
+  end
+
   test "action hooks complete only remote bindings with the native callback arity" do
     prefix = """
     spark 1
