@@ -50,7 +50,8 @@ belong in each block. An installed AshGraphql dependency can supply `graphql`
 sections through the same extension selection as registered extensions.
 When no extension supplies the section, the editor flags `graphql` at its name
 and the generator reports the same error. If the source selects a provider,
-completion uses that provider's schema. Build project dependencies first so Mix can load Ash and the host
+completion uses that provider's schema, including providers selected through
+attached fragments. Build project dependencies first so Mix can load Ash and the host
 modules used by the DSL. Use `ashSpark.mixPath` for a custom Mix executable.
 The server runs Mix non-interactively. When Mix cannot find Hex and Hex is
 already installed under `~/.mix/archives`, it retries with that archive path.

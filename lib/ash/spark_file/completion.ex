@@ -246,8 +246,8 @@ defmodule Ash.SparkFile.Completion do
 
     if Enum.any?(roots, &(Parser.resource_fragments(&1) != [])) or
          containers(container, path) == [] do
-      project = Parser.project_declarations(sources.())
-      roots = roots ++ matching_declarations(root, project)
+      project = Parser.project_declarations(sources.()) ++ document_nodes
+      roots = Enum.uniq(roots ++ matching_declarations(root, project))
 
       available =
         Declarations.completion_extensions(scope, extensions, roots, project, bindings, :selected)
@@ -632,7 +632,8 @@ defmodule Ash.SparkFile.Completion do
 
     {top_level, named} = Enum.split_with(selected_sections ++ other_sections, & &1.top_level?)
 
-    sections = Enum.map(named, &section(&1, [], extensions))
+    schemas = {selected, extensions -- selected}
+    sections = Enum.map(named, &section(&1, [], schemas))
 
     sections =
       case Declarations.use_option_schema(scope) do
@@ -643,21 +644,31 @@ defmodule Ash.SparkFile.Completion do
     %{
       schema: Enum.flat_map(top_level, & &1.schema),
       sections: sections,
-      entities:
-        Enum.flat_map(top_level, &Declarations.section_entities(&1, [&1.name], extensions))
+      entities: Enum.flat_map(top_level, &section_completion_entities(&1, [&1.name], schemas))
     }
   end
 
-  defp section(section, prefix, extensions) do
+  defp section(section, prefix, schemas) do
     path = prefix ++ [section.name]
 
     %{
       name: section.name,
       schema: section.schema,
-      sections: Enum.map(section.sections, &section(&1, path, extensions)),
-      entities:
-        Declarations.section_entities(section, path, extensions) ++ imported_entities(path)
+      sections: Enum.map(section.sections, &section(&1, path, schemas)),
+      entities: section_completion_entities(section, path, schemas) ++ imported_entities(path)
     }
+  end
+
+  defp section_completion_entities(section, path, {selected, inactive}) do
+    active = Declarations.section_entities(section, path, selected)
+    active_names = MapSet.new(active, & &1.name)
+
+    discoverable =
+      section
+      |> Declarations.section_entities(path, inactive)
+      |> Enum.reject(&MapSet.member?(active_names, &1.name))
+
+    active ++ discoverable
   end
 
   defp imported_entities([:attributes]) do

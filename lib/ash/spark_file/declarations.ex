@@ -678,7 +678,7 @@ defmodule Ash.SparkFile.Declarations do
         if attachments == [] do
           []
         else
-          known = completion_fragments(scope, host, project, bindings)
+          known = completion_fragments(attachments, scope, host, project, registered, bindings)
           fragments = expand_fragments(attachments, scope, known)
           inherited_extensions(scope, fragments, known)
         end
@@ -715,10 +715,11 @@ defmodule Ash.SparkFile.Declarations do
         end)
       end)
 
-    selected_extensions_for_root(scope, host, options, registered, inherited, roots)
+    resolved = completion_extension_options(scope, host, options, registered, inherited, roots)
+    enabled_extensions(scope, host, resolved, inherited)
   end
 
-  defp selected_extensions_for_root(scope, host, options, registered, inherited, roots) do
+  defp completion_extension_options(scope, host, options, registered, inherited, roots) do
     declarations =
       roots
       |> Enum.flat_map(&completion_declarations(&1.children))
@@ -736,9 +737,9 @@ defmodule Ash.SparkFile.Declarations do
         declarations
       )
 
-    enabled_extensions(scope, host, resolved, inherited)
+    resolved
   rescue
-    _ in [CompileError, Parser.Error] -> enabled_extensions(scope, host, options, inherited)
+    _ in [CompileError, Parser.Error] -> options
   end
 
   defp completion_declarations(nodes) do
@@ -752,19 +753,63 @@ defmodule Ash.SparkFile.Declarations do
     List.wrap(Graphql.extension(scope)) ++ Keyword.get(registered, scope, [])
   end
 
-  defp completion_fragments(scope, host, project, bindings) do
-    for %Node{name: "fragment", arguments: [name, "for", target]} = node <- project,
-        is_binary(name) and target == Atom.to_string(scope),
-        into: %{} do
-      options = completion_options(node, host, bindings)
+  defp completion_fragments(attachments, scope, host, project, registered, bindings) do
+    fragments =
+      for %Node{name: "fragment", arguments: [name, "for", target]} = node <- project,
+          is_binary(name) and target == Atom.to_string(scope),
+          into: %{},
+          do: {Module.concat([name]), node}
 
-      {Module.concat([name]),
-       %{
-         scope: scope,
-         attachments: List.wrap(options[:fragments]),
-         extensions: configured_extensions(host, options)
-       }}
+    context = %{
+      scope: scope,
+      host: host,
+      fragments: fragments,
+      registered: registered,
+      bindings: bindings
+    }
+
+    {resolved, _seen} =
+      Enum.reduce(attachments, {%{}, MapSet.new()}, &resolve_completion_fragment(&1, &2, context))
+
+    resolved
+  end
+
+  defp resolve_completion_fragment(module, {resolved, seen} = acc, context) do
+    if MapSet.member?(seen, module) do
+      acc
+    else
+      acc = {resolved, MapSet.put(seen, module)}
+
+      case Map.fetch(context.fragments, module) do
+        {:ok, node} ->
+          resolve_source_fragment(module, node, acc, context)
+
+        :error ->
+          module
+          |> loaded_fragment_attachments(context.host)
+          |> Enum.reduce(acc, &resolve_completion_fragment(&1, &2, context))
+      end
     end
+  end
+
+  defp resolve_source_fragment(module, node, acc, context) do
+    %{scope: scope, host: host, registered: registered, bindings: bindings} = context
+    options = completion_options(node, host, bindings)
+    attachments = List.wrap(options[:fragments])
+
+    {resolved, seen} =
+      Enum.reduce(attachments, acc, &resolve_completion_fragment(&1, &2, context))
+
+    inherited =
+      attachments
+      |> expand_fragments(scope, resolved)
+      |> then(&inherited_extensions(scope, &1, resolved))
+
+    options = completion_extension_options(scope, host, options, registered, inherited, [node])
+    extensions = Enum.uniq(configured_extensions(host, options) ++ inherited)
+
+    {Map.put(resolved, module, %{scope: scope, attachments: attachments, extensions: extensions}),
+     seen}
   end
 
   defp completion_options(%Node{children: children}, host, bindings) when is_list(children) do

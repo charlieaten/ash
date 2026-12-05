@@ -19,17 +19,30 @@ defmodule Ash.SparkFile.DiagnosticsTest do
                |> Map.fetch!(:entities)
                |> Enum.find(&(&1.name == :attribute))
 
-    use Spark.Dsl.Extension,
-      dsl_patches: [
-        %Spark.Dsl.Patch.AddEntity{
-          section_path: [:attributes],
-          entity: %{@attribute | name: :catalog_key}
-        }
-      ]
+    @patch %Spark.Dsl.Patch.AddEntity{
+      section_path: [:attributes],
+      entity: %{
+        @attribute
+        | name: :catalog_key,
+          schema: Keyword.delete(@attribute.schema, :public?)
+      }
+    }
+
+    @settings %Spark.Dsl.Section{name: :catalog_keys, schema: [enabled?: [type: :boolean]]}
+    use Spark.Dsl.Extension, sections: [@settings], dsl_patches: [@patch]
   end
 
   defmodule AlternateCatalogPatch do
-    use Spark.Dsl.Extension, dsl_patches: CatalogPatch.dsl_patches()
+    [patch] = CatalogPatch.dsl_patches()
+
+    @patch %{
+      patch
+      | entity: %{
+          patch.entity
+          | schema: Keyword.put(patch.entity.schema, :public?, type: :boolean)
+        }
+    }
+    use Spark.Dsl.Extension, dsl_patches: [@patch]
   end
 
   test "unresolved sections, syntax errors, and unknown declarations accumulate across files" do
@@ -129,6 +142,26 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert ambiguity =~ "ambiguous resource declaration 'catalog_key'"
     assert ambiguity =~ inspect(CatalogPatch)
     assert ambiguity =~ inspect(AlternateCatalogPatch)
+  end
+
+  test "options on a patched declaration come from its selected provider" do
+    prefix = """
+    spark 1
+    resource SparkDiagnostics.CatalogKey do
+      storage embedded
+      catalog_keys enabled?: true
+      attributes do
+    """
+
+    extensions = [resource: [CatalogPatch, AlternateCatalogPatch]]
+
+    labels =
+      (prefix <> "    catalog_key :source, :string, ")
+      |> Ash.SparkFile.Completion.items(extensions)
+      |> Enum.map(& &1.label)
+
+    assert "description" in labels
+    refute "public?" in labels
   end
 
   test "syntax errors retain the exact Spark location" do
@@ -981,6 +1014,46 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     labels =
       prefix
       |> Ash.SparkFile.Completion.items(extensions, %{}, fn -> [] end, source)
+      |> Enum.map(& &1.label)
+
+    assert labels == ["local_type"]
+  end
+
+  test "completion resolves providers selected by fragments across source files" do
+    consumer = """
+    spark 1
+    resource SparkDiagnostics.FragmentGraphql do
+      storage embedded
+      use_options fragments: [SparkDiagnostics.GraphqlAttachment]
+      graphql do
+        local_type :post
+      end
+    end
+
+    fragment SparkDiagnostics.GraphqlAttachment for resource do
+      use_options fragments: [SparkDiagnostics.GraphqlBase]
+      graphql do
+        local_type :default_post
+      end
+    end
+    """
+
+    provider = """
+    spark 1
+    fragment SparkDiagnostics.GraphqlBase for resource do
+      catalog_index enabled?: true
+    end
+    """
+
+    extensions = [resource: [LocalGraphql, AlternateGraphql]]
+    sources = [{"consumer.spark", consumer}, {"provider.spark", provider}]
+    assert [] = Diagnostics.check(sources, extensions: extensions)
+
+    [prefix, _rest] = String.split(consumer, "local_type", parts: 2)
+
+    labels =
+      prefix
+      |> Ash.SparkFile.Completion.items(extensions, %{}, fn -> [provider] end, consumer)
       |> Enum.map(& &1.label)
 
     assert labels == ["local_type"]
