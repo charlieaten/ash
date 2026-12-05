@@ -163,6 +163,33 @@ defmodule Ash.SparkFile.ExpressionTest do
     assert error.line == 5
   end
 
+  test "incompatible expression bindings report the Spark declaration" do
+    for {expression, binding, message} <- [
+          {"lazy(implementation(broken))", &String.trim/1,
+           "lazy implementation 'broken' requires a remote capture of arity 0 or an MFA"},
+          {"fragment(implementation(broken), title)", String,
+           "fragment implementation 'broken' requires a string, remote capture, or MFA"},
+          {~s|fragment(implementation(broken), title, "!")|, &String.trim/1,
+           "fragment implementation 'broken' has arity 1, got 2 arguments"}
+        ] do
+      source = """
+      spark 1
+      resource SparkExamples.InvalidExpressionBinding do
+        storage embedded
+        attributes do attribute :title, :string end
+        calculations do
+          calculate :adjusted, :string, expr(#{expression})
+        end
+      end
+      """
+
+      assert [%{line: 6, severity: :error, message: ^message}] =
+               Ash.SparkFile.Diagnostics.check([{"binding.spark", source}],
+                 bindings: %{"broken" => binding}
+               )
+    end
+  end
+
   test "generated Ash evaluates conditionals, templates, maps, and named host implementations" do
     load_score!()
 

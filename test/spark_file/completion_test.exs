@@ -2522,6 +2522,36 @@ resource Example.Post do
              )
   end
 
+  test "lazy and fragment expressions complete bindings compatible with the helper" do
+    prefix = """
+    spark 1
+    resource Example.Post do
+      calculations do
+        calculate :title, :string, expr(
+    """
+
+    bindings = %{
+      "clock" => &Date.utc_today/0,
+      "current:date" => {Date, :utc_today, []},
+      "local" => fn -> nil end,
+      "module" => String,
+      "raw_sql" => "?",
+      "trim" => &String.trim/1
+    }
+
+    assert [%{label: "clock"}, %{label: "current:date", insertText: "current:date"}] =
+             Completion.items(prefix <> ~s|lazy(implementation("|, [], bindings)
+
+    assert Enum.map(
+             Completion.items(prefix <> "fragment(implementation(", [], bindings),
+             & &1.label
+           ) ==
+             ["clock", "current:date", "raw_sql", "trim"]
+
+    assert Enum.map(Completion.items(prefix <> "^implementation(", [], bindings), & &1.label) ==
+             ["clock", "current:date", "local", "module", "raw_sql", "trim"]
+  end
+
   test "query hooks complete remote bindings of the expected arity" do
     prefix = """
     spark 1

@@ -1250,6 +1250,18 @@ defmodule Ash.SparkFile.Parser do
        when kind in [:literal, :symbol],
        do: {:binding, :quoted}
 
+  defp binding_completion({:call, name, [{:call, "implementation", _} = binding | arguments]})
+       when name in ["lazy", "fragment"] do
+    case binding_completion(binding) do
+      {:binding, spelling} ->
+        kind = if name == "lazy", do: :lazy, else: :fragment
+        {:expression_binding, kind, spelling}
+
+      nil ->
+        binding_completion(arguments)
+    end
+  end
+
   defp binding_completion({:call, "Ash.Query." <> name, [source, callback | options]}) do
     binding_completion(source) ||
       with {:call, "implementation", _} <- callback,

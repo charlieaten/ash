@@ -5,7 +5,7 @@
 defmodule Ash.SparkFile.Completion do
   @moduledoc false
 
-  alias Ash.SparkFile.{Aliases, Declarations, Identifier, Parser, Signals, Types}
+  alias Ash.SparkFile.{Aliases, Declarations, Expression, Identifier, Parser, Signals, Types}
   alias Ash.SparkFile.Completion.Fields
 
   @scopes %{
@@ -82,6 +82,14 @@ defmodule Ash.SparkFile.Completion do
           spelling,
           form
         )
+
+      {:expression_binding, kind, spelling} ->
+        bindings
+        |> Enum.filter(fn {_name, value} ->
+          Expression.expression_binding?(kind, value) and emittable_binding?(value)
+        end)
+        |> Map.new()
+        |> binding_items(spelling)
 
       {:binding, spelling, arity} ->
         bindings

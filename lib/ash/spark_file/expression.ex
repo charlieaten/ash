@@ -385,26 +385,19 @@ defmodule Ash.SparkFile.Expression do
        ) do
     {name, implementation} = resolve_binding!(argument, node, bindings)
 
+    if !expression_binding?(:lazy, implementation) do
+      error!(
+        node,
+        "lazy implementation '#{name}' requires a remote capture of arity 0 or an MFA"
+      )
+    end
+
     mfa =
-      case implementation do
-        function when is_function(function, 0) ->
-          info = Function.info(function)
-
-          if info[:type] != :external do
-            error!(node, "lazy implementation '#{name}' requires a remote capture or an MFA")
-          end
-
-          {info[:module], info[:name], []}
-
-        {module, function, args} = mfa
-        when is_atom(module) and is_atom(function) and is_list(args) ->
-          mfa
-
-        _ ->
-          error!(
-            node,
-            "lazy implementation '#{name}' requires a remote capture of arity 0 or an MFA"
-          )
+      if is_function(implementation) do
+        info = Function.info(implementation)
+        {info[:module], info[:name], []}
+      else
+        implementation
       end
 
     call(:lazy, [escape_binding!(mfa, name, node)])
@@ -414,7 +407,25 @@ defmodule Ash.SparkFile.Expression do
          {:call, "fragment", [{:call, "implementation", [argument]} | args]},
          {node, bindings} = context
        ) do
-    call(:fragment, [binding!(argument, node, bindings) | emit_arguments(args, context)])
+    {name, implementation} = resolve_binding!(argument, node, bindings)
+
+    if !expression_binding?(:fragment, implementation) do
+      error!(node, "fragment implementation '#{name}' requires a string, remote capture, or MFA")
+    end
+
+    arguments = emit_arguments(args, context)
+    arity = length(arguments)
+
+    if is_function(implementation) and not is_function(implementation, arity) do
+      {:arity, bound_arity} = Function.info(implementation, :arity)
+
+      error!(
+        node,
+        "fragment implementation '#{name}' has arity #{bound_arity}, got #{arity} arguments"
+      )
+    end
+
+    call(:fragment, [escape_binding!(implementation, name, node) | arguments])
   end
 
   defp emit({:call, name, args}, context), do: emit_ash_call(name, args, context)
@@ -607,6 +618,21 @@ defmodule Ash.SparkFile.Expression do
       positional ++ [options]
     end
   end
+
+  @doc false
+  def expression_binding?(:fragment, value) when is_binary(value), do: true
+
+  def expression_binding?(kind, {module, function, args})
+      when kind in [:fragment, :lazy] and is_atom(module) and is_atom(function) and is_list(args),
+      do: true
+
+  def expression_binding?(:fragment, value) when is_function(value),
+    do: Function.info(value, :type) == {:type, :external}
+
+  def expression_binding?(:lazy, value) when is_function(value, 0),
+    do: Function.info(value, :type) == {:type, :external}
+
+  def expression_binding?(_, _), do: false
 
   @doc false
   def binding!(argument, node, bindings) do

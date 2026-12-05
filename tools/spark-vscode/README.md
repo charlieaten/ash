@@ -233,6 +233,9 @@ editor suggests names from the project's `:spark_file_bindings` configuration.
 When a declaration's schema specifies a type for the value, suggestions are
 limited to compatible implementations. For example, the `using` option in a
 code-interface input transform accepts a function of arity one.
+For `lazy(implementation(...))` and `fragment(implementation(...), ...)`, the
+editor suggests bindings accepted by the expression. A bound fragment capture
+with the wrong argument count reports an error at the Spark declaration.
 The language server reads Spark DSL schemas from the project’s library, its
 registered extensions, and extensions selected by the current declaration or
 its fragments. The schema for each section and declaration governs its own
