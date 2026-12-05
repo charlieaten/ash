@@ -5,7 +5,7 @@
 defmodule Ash.SparkFile.Completion do
   @moduledoc false
 
-  alias Ash.SparkFile.{Aliases, Declarations, Parser, Types}
+  alias Ash.SparkFile.{Aliases, Declarations, Identifier, Parser, Signals, Types}
   alias Ash.SparkFile.Completion.Fields
 
   @scopes %{
@@ -121,6 +121,33 @@ defmodule Ash.SparkFile.Completion do
           bindings,
           compiled_names
         )
+
+      {:signal_modules, [root | _path]} ->
+        if scope(root) == :resource do
+          sources.()
+          |> Kernel.++([document || prefix])
+          |> Parser.project_declarations()
+          |> Signals.catalog()
+          |> Signals.module_names()
+          |> Enum.map(&item(&1, 9, &1))
+        else
+          []
+        end
+
+      {{:signal_names, signal_module}, [root | _path]} ->
+        if scope(root) == :resource do
+          catalog =
+            (sources.() ++ [document || prefix])
+            |> Parser.project_declarations()
+            |> Signals.catalog()
+
+          for name <- Signals.names(signal_module, catalog) do
+            symbol = ":" <> if(Identifier.name?(name), do: name, else: Jason.encode!(name))
+            item(symbol, 12, symbol)
+          end
+        else
+          []
+        end
 
       {{:pipelines, selected}, [root | _path]} ->
         if scope(root) == :resource do

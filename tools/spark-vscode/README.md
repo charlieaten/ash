@@ -175,6 +175,9 @@ Pipelines and signals use the same declaration style, for example
 `emit MyApp.Events, :published, fields: [article_id: :id]`.
 The editor suggests pipeline names from the resource and its attached fragments
 and omits names already in the current list.
+For signal emitters and listeners, the editor suggests signal modules and then the
+events from the selected module and its fragments. It underlines unknown event
+names when the module's declarations are available.
 
 Read filters, pagination, and PubSub declarations use bare syntax such as
 `filter expr(title == ^arg(:title))`, `pagination keyset?: true, required?: false`,

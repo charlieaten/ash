@@ -1,0 +1,187 @@
+# SPDX-FileCopyrightText: 2019 ash contributors <https://github.com/ash-project/ash/graphs/contributors>
+#
+# SPDX-License-Identifier: MIT
+
+defmodule Ash.SparkFile.Signals do
+  @moduledoc false
+
+  alias Ash.SparkFile.{Aliases, Declarations, Parser}
+
+  def catalog(declarations) do
+    Enum.reduce(declarations, %{}, fn
+      %{name: "signals", arguments: [name]} = node, catalog when is_binary(name) ->
+        Map.put(catalog, {:module, canonical_name(name)}, node)
+
+      %{name: "fragment", arguments: [name, "for", "signals"]} = node, catalog
+      when is_binary(name) ->
+        Map.put(catalog, {:fragment, canonical_name(name)}, node)
+
+      _, catalog ->
+        catalog
+    end)
+  end
+
+  def module_names(catalog) do
+    source = for {{:module, name}, _} <- catalog, do: name
+    compiled = Enum.map(Ash.Signals.Registry.signal_modules(), &inspect/1)
+    Enum.sort(Enum.uniq(source ++ compiled))
+  end
+
+  def names(reference, catalog) do
+    {names, _complete?} = lookup(reference, :module, catalog, MapSet.new())
+    Enum.sort(Enum.uniq(names))
+  end
+
+  def diagnostics(node, entities, catalog) do
+    case Enum.uniq_by(entities, & &1.target) do
+      [%{target: Ash.Resource.Actions.Emit}] ->
+        case node.arguments do
+          [module, signal | _] -> reference_diagnostics(module, signal, node, 1, catalog)
+          _ -> []
+        end
+
+      [%{target: Ash.Resource.SignalSource}] ->
+        case node.arguments do
+          [module | _] ->
+            Enum.flat_map(node.children || [], fn
+              %{name: "on", arguments: [signal | _]} = listener ->
+                reference_diagnostics(module, signal, listener, 0, catalog)
+
+              _ ->
+                []
+            end)
+
+          _ ->
+            []
+        end
+
+      _ ->
+        []
+    end
+  end
+
+  defp reference_diagnostics(module, signal, node, index, catalog) do
+    with module when is_binary(module) <- reference_name(module),
+         signal when is_binary(signal) <- reference_name(signal),
+         {names, true} <- lookup(module, :module, catalog, MapSet.new()),
+         false <- signal in names,
+         {token, {line, column}} <- Enum.at(node.argument_tokens, index) do
+      [
+        %{
+          file: node.file,
+          line: line,
+          column: column,
+          end_column: column + Parser.utf16_length(token),
+          severity: :error,
+          message: "Unknown signal '#{signal}' in '#{canonical_name(module)}'"
+        }
+      ]
+    else
+      _ -> []
+    end
+  end
+
+  defp lookup(reference, kind, catalog, seen) do
+    name = reference |> reference_name() |> canonical_name()
+    key = {kind, name}
+
+    cond do
+      is_nil(name) or MapSet.member?(seen, key) ->
+        {[], false}
+
+      node = catalog[key] ->
+        attachments = Parser.resource_fragments(node)
+        source = {source_names(node.children), source_complete?(node.children)}
+        collect(source, attachments, catalog, MapSet.put(seen, key))
+
+      true ->
+        compiled(name, kind, catalog, MapSet.put(seen, key))
+    end
+  end
+
+  defp source_names(nodes) do
+    Enum.flat_map(nodes || [], fn
+      %{name: "dsl", children: children} ->
+        source_names(children)
+
+      %{name: "signals", children: signals} ->
+        for %{name: "signal", arguments: [name | _]} <- signals || [],
+            name = reference_name(name),
+            do: name
+
+      _ ->
+        []
+    end)
+  end
+
+  # Extensions can add signals during compilation. Partial inventories can
+  # offer names, but only a complete inventory can rule out an explicit name.
+  defp source_complete?(nodes) do
+    Enum.all?(nodes || [], fn
+      %{name: "dsl", children: children} ->
+        source_complete?(children)
+
+      %{name: "signals", children: signals} when is_list(signals) ->
+        Enum.all?(signals, fn
+          %{name: "signal", arguments: [name | _]} -> is_binary(reference_name(name))
+          _ -> false
+        end)
+
+      %{name: "use_options", arguments: arguments, children: children} ->
+        Enum.all?(List.flatten(arguments), fn
+          {:option, key, value} ->
+            key in ["fragments", {:symbol, "fragments"}, {:string, "fragments"}] &&
+              fragment_names?(value)
+
+          _ ->
+            false
+        end) and
+          Enum.all?(children || [], fn
+            %{name: "fragments", arguments: [value]} -> fragment_names?(value)
+            _ -> false
+          end)
+
+      _ ->
+        false
+    end)
+  end
+
+  defp fragment_names?(value), do: Enum.all?(List.wrap(value), &Parser.module_name?/1)
+
+  defp collect(initial, attachments, catalog, seen) do
+    Enum.reduce(attachments, initial, fn attachment, {names, complete?} ->
+      {inherited, inherited_complete?} = lookup(attachment, :fragment, catalog, seen)
+      {names ++ inherited, complete? && inherited_complete?}
+    end)
+  end
+
+  defp compiled(name, :module, _catalog, _seen) do
+    with module when not is_nil(module) <- Aliases.compiled_module(name),
+         true <- Code.ensure_loaded?(module) && Spark.Dsl.is?(module, Ash.Signals) do
+      {compiled_names(module), true}
+    else
+      _ -> {[], false}
+    end
+  end
+
+  defp compiled(name, :fragment, catalog, seen) do
+    with module when not is_nil(module) <- Aliases.compiled_module(name),
+         true <- Declarations.loaded_fragment?(module, Ash.Signals) do
+      attachments = Declarations.loaded_fragment_attachments(module, Ash.Signals)
+      collect({compiled_names(module.spark_dsl_config()), true}, attachments, catalog, seen)
+    else
+      _ -> {[], false}
+    end
+  end
+
+  defp compiled_names(module),
+    do: Enum.map(Ash.Signals.Info.signals(module), &Atom.to_string(&1.name))
+
+  defp reference_name({:symbol, name}), do: name
+  defp reference_name(name) when is_binary(name), do: name
+  defp reference_name(name) when is_atom(name) and not is_nil(name), do: Atom.to_string(name)
+  defp reference_name(_), do: nil
+
+  defp canonical_name("Elixir." <> name), do: name
+  defp canonical_name(name), do: name
+end

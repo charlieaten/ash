@@ -296,7 +296,8 @@ defmodule Ash.SparkFile.Parser do
   defp completion_at(%Node{arguments: [@completion_marker]} = node, :cursor, [_ | _] = parents) do
     path = Enum.reverse([node | parents])
 
-    pipeline_completion(@completion_marker, {:argument, 0}, path) ||
+    signal_completion(@completion_marker, {:argument, 0}, path) ||
+      pipeline_completion(@completion_marker, {:argument, 0}, path) ||
       declared_aggregate_completion(@completion_marker, {:argument, 0}, path) ||
       {{:block_value, node.name}, Enum.reverse([%{node | arguments: []} | parents])}
   end
@@ -381,6 +382,9 @@ defmodule Ash.SparkFile.Parser do
       schema_binding = schema_binding_completion(value, position, path) ->
         schema_binding
 
+      signal = signal_completion(value, position, path) ->
+        signal
+
       pipelines = pipeline_completion(value, position, path) ->
         pipelines
 
@@ -434,6 +438,39 @@ defmodule Ash.SparkFile.Parser do
   defp binding_schema_option({:option, option}, path), do: {option_key(option), path}
 
   defp binding_schema_option(_position, _path), do: nil
+
+  defp signal_completion(value, position, path) do
+    if cursor_placeholder?(value) do
+      case {position, Enum.reverse(path)} do
+        {{:argument, 0}, [%Node{name: "from"}, %Node{name: "signals_in"} | _]} ->
+          {:signal_modules, path}
+
+        {{:argument, 0}, [%Node{name: "emit"}, %Node{name: action}, %Node{name: "actions"} | _]}
+        when action in ["action", "create", "update", "destroy"] ->
+          {:signal_modules, path}
+
+        {{:argument, 1},
+         [
+           %Node{name: "emit", arguments: [module | _]},
+           %Node{name: action},
+           %Node{name: "actions"} | _
+         ]}
+        when action in ["action", "create", "update", "destroy"] ->
+          {{:signal_names, module}, path}
+
+        {{:argument, 0},
+         [
+           %Node{name: "on"},
+           %Node{name: "from", arguments: [module | _]},
+           %Node{name: "signals_in"} | _
+         ]} ->
+          {{:signal_names, module}, path}
+
+        _ ->
+          nil
+      end
+    end
+  end
 
   defp pipeline_completion(value, {:argument, 0}, path) do
     case Enum.reject(path, &(&1.name == "dsl")) do
@@ -1313,7 +1350,15 @@ defmodule Ash.SparkFile.Parser do
       |> root_starts()
       |> Enum.reduce({nil, []}, fn [{kind, {line, _}} | _] = tail, {next_line, nodes} ->
         nodes =
-          if kind in ["resource", "domain", "fragment", "new_type", "enum", "typed_struct"] do
+          if kind in [
+               "resource",
+               "domain",
+               "fragment",
+               "new_type",
+               "enum",
+               "typed_struct",
+               "signals"
+             ] do
             declaration =
               if next_line do
                 Enum.take_while(tail, fn {_, {token_line, _}} -> token_line < next_line end)
@@ -1535,7 +1580,8 @@ defmodule Ash.SparkFile.Parser do
 
   def adjacent?(_, _), do: false
 
-  defp utf16_length(text) do
+  @doc false
+  def utf16_length(text) do
     for <<codepoint::utf8 <- text>>, reduce: 0 do
       length -> length + if(codepoint > 0xFFFF, do: 2, else: 1)
     end

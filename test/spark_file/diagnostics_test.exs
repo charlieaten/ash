@@ -990,6 +990,102 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "signal diagnostics target names in emit and on across source files" do
+    definitions = """
+    spark 1
+    signals SparkDiagnostics.Events do
+      use_options fragments: [SparkDiagnostics.OtherEvents]
+      signals do signal :published end
+    end
+
+    fragment SparkDiagnostics.OtherEvents for signals do
+      signals do signal :edited end
+    end
+    """
+
+    uses = """
+    spark 1
+    alias SparkDiagnostics.Events, as: Events
+    resource SparkDiagnostics.Subscriber do
+      storage embedded
+      actions do
+        create :save do
+          emit Events, :"públished"
+          emit Events, :edited
+        end
+      end
+      signals_in do
+        from Events do
+          on :unknown, :save
+          on :published, :save
+        end
+      end
+    end
+    """
+
+    assert [
+             %{
+               line: 7,
+               column: 19,
+               end_column: 31,
+               message: "Unknown signal 'públished' in 'SparkDiagnostics.Events'"
+             },
+             %{
+               line: 13,
+               column: 9,
+               end_column: 17,
+               message: "Unknown signal 'unknown' in 'SparkDiagnostics.Events'"
+             }
+           ] =
+             Diagnostics.check([{"uses.spark", uses}, {"signals.spark", definitions}])
+  end
+
+  defmodule SignalExtension do
+    @signal Ash.Signals.Dsl.sections() |> List.first() |> Map.fetch!(:entities) |> List.first()
+    @patch %Spark.Dsl.Patch.AddEntity{
+      section_path: [:signals],
+      entity: %{@signal | name: :external_signal}
+    }
+
+    use Spark.Dsl.Extension, dsl_patches: [@patch]
+  end
+
+  test "signal references supplied by an extension go through native verification" do
+    source = """
+    spark 1
+    signals SparkDiagnostics.ExtendedSignals do
+      signals do
+        external_signal :published
+      end
+    end
+
+    resource SparkDiagnostics.ExtendedEmitter do
+      storage embedded
+      actions do
+        create :save do
+          emit SparkDiagnostics.ExtendedSignals, :published
+        end
+      end
+    end
+    """
+
+    on_exit(fn ->
+      for module <- [
+            SparkDiagnostics.ExtendedSignals,
+            SparkDiagnostics.ExtendedEmitter,
+            Ash.Signals.Registry.index_module(SparkDiagnostics.ExtendedSignals)
+          ] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    assert [] =
+             Diagnostics.check([{"extended_signal.spark", source}],
+               extensions: [signals: [SignalExtension]]
+             )
+  end
+
   test "unknown inline options on sections retain the key ranges" do
     source = """
     spark 1

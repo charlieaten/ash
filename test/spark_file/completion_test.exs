@@ -340,6 +340,54 @@ defmodule Ash.SparkFile.CompletionTest do
     assert names.("[:local, ") == [":compiled", ":inherited"]
   end
 
+  defmodule CompiledSignals do
+    use Ash.Signals
+
+    signals do
+      signal :archived
+    end
+  end
+
+  test "emission and listener completion use their own signal module and attached fragments" do
+    source = """
+    spark 1
+    signals Example.Events do
+      use_options fragments: [Example.MoreEvents]
+      signals do
+        signal :published
+      end
+    end
+
+    fragment Example.MoreEvents for signals do
+      signals do
+        signal :edited
+      end
+    end
+
+    signals Example.OtherEvents do
+      signals do signal :unrelated end
+    end
+
+    resource Example.Post do
+      alias Example.Events, as: Events
+    """
+
+    names = fn suffix ->
+      source |> Kernel.<>(suffix) |> Completion.items() |> Enum.map(& &1.label)
+    end
+
+    create = "  actions do\n    create :publish do\n      emit "
+    assert "Example.Events" in names.(create)
+    assert inspect(CompiledSignals) in names.(create)
+    assert names.(create <> "Events, :") == [":edited", ":published"]
+    assert names.(create <> inspect(CompiledSignals) <> ", ") == [":archived"]
+
+    from = "  signals_in do\n    from "
+    assert "Example.Events" in names.(from)
+    assert names.(from <> "Events do\n      on :") == [":edited", ":published"]
+    assert names.(from <> "Example.OtherEvents do\n      on ") == [":unrelated"]
+  end
+
   test "suggests project resources in relationship and domain-registration slots" do
     sources = fn ->
       [
