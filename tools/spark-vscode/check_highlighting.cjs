@@ -1072,19 +1072,19 @@ resource App.Next do end`;
   expect(policyFields, "actor_attribute_equals", "support.function", "meta.call");
   expect(policyFields, "Ash.Resource.Preparation.Builtins.build", "support.function", "meta.call");
   expect(policyFields, "Ash.Resource.Calculation.Builtins.concat", "support.function", "meta.call");
-  expect("validate negate Validate.absent :status", "Validate.absent", "support.function", "meta.call");
-  expect("change set_attribute :status, arg :next_status", "arg", "support.function", "meta.call");
-  expect("change set_attribute(:status, arg :next_status)", "arg", "support.function", "meta.call");
+  expect("validate negate(Validate.absent(:status))", "Validate.absent", "support.function", "meta.call");
+  expect("change set_attribute(:status, arg(:next_status))", "arg", "support.function", "meta.call");
   expect("expr(visible? and approved?)", "visible?", "variable.other.property", "meta.expression");
-  expect("validate present :title # needs a title", "present", "support.function", "meta.call");
-  expect("validate present(:title), where: Validate.present :summary", "Validate.present",
+  expect("validate present(:title) # needs a title", "present", "support.function", "meta.call");
+  expect("validate present(:title), where: [Validate.present(:summary)]", "Validate.present",
     "support.function", "meta.call");
-  expect("validate present(:title), where: Validate.present :summary", "where",
+  expect("validate present(:title), where: [Validate.present(:summary)]", "where",
     "variable.parameter.option");
-  expect("change Change.set_new_attribute :status, :draft do\n  where present :summary\nend",
+  expect("change Change.set_new_attribute(:status, :draft) do\n  where [present(:summary)]\nend",
     "present", "support.function", "meta.call");
-  expect("validate present :title # needs a title", "# needs a title", "comment.line.number-sign");
-  expect("policy action_type :read do\nend", "do", "keyword.control.elixir", "keyword.control.block.begin");
+  expect("validate present(:title) # needs a title", "# needs a title", "comment.line.number-sign");
+  expect("policy action_type(:read) do\nend", "do", "keyword.control.elixir", "keyword.control.block.begin");
+  expect("authorize_if actor_is_admin()", "actor_is_admin", "support.function", "meta.call");
 
   expect(interfaces, "SparkExamples.Interface.BlogInterfaces", "entity.name.type");
   expect(interfaces, "SparkExamples.Interface.BlogInterfaces", "support.type", "meta.list");

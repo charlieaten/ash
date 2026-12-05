@@ -129,6 +129,34 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
     end
   end
 
+  test "the Grok grammar identifies helper calls and separates block delimiters from option keys" do
+    path = Path.expand("../../.grok/syntaxes/ash-spark.sublime-syntax", __DIR__)
+
+    %{"variables" => variables, "contexts" => %{"tokens" => rules}} =
+      YamlElixir.read_from_file!(path)
+
+    pattern = fn scope, marker ->
+      %{"match" => match} =
+        Enum.find(rules, &(&1["scope"] == scope && String.contains?(&1["match"], marker)))
+
+      ~r/\{\{(\w+)\}\}/
+      |> Regex.replace(match, fn _, name -> Map.fetch!(variables, name) end)
+      |> Regex.compile!("u")
+    end
+
+    helper = pattern.("support.function.ash-spark", "{{helper_name}}")
+    assert Regex.run(helper, "  authorize_if actor_is_admin()") == ["actor_is_admin"]
+    assert Regex.run(helper, "  validate Checks.present(:title)") == ["Checks.present"]
+    refute Regex.match?(helper, "  validate present :title")
+
+    open = pattern.("keyword.control.ash-spark", "\\bdo")
+    close = pattern.("keyword.control.ash-spark", "\\bend")
+    assert Regex.run(open, "  policy always() do") == ["do"]
+    assert Regex.run(close, "  end") == ["end"]
+    refute Regex.match?(open, "  expr(if(active?, do: true))")
+    refute Regex.match?(close, "  expr(%{end: true})")
+  end
+
   test "the editor grammar scopes named core DSL entities" do
     name_patterns =
       for %{
