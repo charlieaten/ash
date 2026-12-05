@@ -1264,6 +1264,67 @@ defmodule Ash.SparkFile.DeclarationsTest do
     assert Ash.Resource.Info.domain(SparkExamples.Declarations.External.Note) == nil
   end
 
+  test "embedded resources keep their declared domain without joining its resource list" do
+    source = """
+    spark 1
+    resource SparkExamples.EmbeddedDomains.Note do
+        domain SparkExamples.EmbeddedDomains
+        storage embedded
+        attributes do
+            attribute :text, :string, public?: true
+        end
+    end
+
+    resource SparkExamples.EmbeddedDomains.Snapshot do
+        domain SparkExamples.EmbeddedDomains.Snapshots
+        use_options fragments: [SparkExamples.EmbeddedDomains.EmbeddedStorage]
+    end
+
+    fragment SparkExamples.EmbeddedDomains.EmbeddedStorage for resource do
+        use_options data_layer: embedded
+    end
+
+    resource SparkExamples.EmbeddedDomains.Post do
+        domain SparkExamples.EmbeddedDomains
+        storage ets
+        attributes do
+            uuid_primary_key :id
+            attribute :note, SparkExamples.EmbeddedDomains.Note, public?: true
+        end
+        actions do
+            default_accept [:note]
+            defaults [:create]
+        end
+    end
+    """
+
+    modules =
+      [{"embedded_domains.spark", source}]
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string("generated_embedded_domains.ex")
+
+    on_exit(fn ->
+      Ash.DataLayer.Ets.stop(SparkExamples.EmbeddedDomains.Post)
+
+      Enum.each(modules, fn {module, _binary} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    alias SparkExamples.EmbeddedDomains
+
+    assert Ash.Resource.Info.embedded?(EmbeddedDomains.Note)
+    assert Ash.Resource.Info.domain(EmbeddedDomains.Note) == EmbeddedDomains
+    assert Ash.Domain.Info.resources(EmbeddedDomains) == [EmbeddedDomains.Post]
+    assert Ash.Resource.Info.embedded?(EmbeddedDomains.Snapshot)
+    assert Ash.Resource.Info.domain(EmbeddedDomains.Snapshot) == EmbeddedDomains.Snapshots
+    assert Ash.Domain.Info.resources(EmbeddedDomains.Snapshots) == []
+
+    assert %{note: %{__struct__: EmbeddedDomains.Note, text: "Draft"}} =
+             Ash.create!(EmbeddedDomains.Post, %{note: %{text: "Draft"}})
+  end
+
   test "inline and block use options compile through the native DSL" do
     source = """
     spark 1

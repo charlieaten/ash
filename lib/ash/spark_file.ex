@@ -10,11 +10,13 @@ defmodule Ash.SparkFile do
   version 1 documents containing resources with domain membership, attributes,
   relationships, identities, actions, policies, `storage ets`, `storage mnesia`,
   `storage simple`, and GraphQL sections.
-  Domain modules are generated from resource membership, with optional explicit
-  domain blocks for domain configuration. To refer to a domain managed by the
-  host application, use `domain MyApp.Blog external` or
-  `use_options do domain MyApp.Blog end`. When using these forms, the host domain
-  registers the resource. Use `domain nil`, `domain none`, or
+  A resource's `domain MyApp.Blog` directive generates the domain if needed and
+  registers non-embedded resources with it. An embedded resource can declare a
+  domain for its actions and stays out of the domain's resource list. Use an
+  explicit domain block to configure the generated domain. To refer to a domain
+  managed by the host application, use `domain MyApp.Blog external` or
+  `use_options do domain MyApp.Blog end`. When using these forms, register
+  non-embedded resources in the host domain. Use `domain nil`, `domain none`, or
   `use_options do domain nil end` to declare a resource without a default
   domain.
 
@@ -46,7 +48,7 @@ defmodule Ash.SparkFile do
   `Mix.Tasks.Compile.AshSpark` for source and output paths. Configure `MyApp.Blog` in your application's
   `:ash_domains` as you would for an Elixir-authored domain. To use a domain
   that is already defined in Elixir, declare `domain MyApp.Blog external` in
-  the resource and register that resource in the existing domain.
+  the resource and register it with the existing domain if it is non-embedded.
 
   In a Spark file, the active DSL schema gives declaration names their meaning.
   Ash supplies resource, domain, action, and attribute schemas to this compiler.
@@ -739,13 +741,18 @@ defmodule Ash.SparkFile do
     resources = Enum.map(resource_nodes, &emit_resource(&1, config))
 
     memberships =
-      for %{node: resource, domain: {domain, :generated}} <- resources do
+      for %{node: resource, domain: {domain, :generated}, embedded?: false} <- resources do
         {domain, declaration_module!(resource)}
       end
       |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
 
+    domain_sources =
+      for %{domain_node: node, domain: {domain, :generated}} <- resources, into: %{} do
+        {domain, node}
+      end
+
     declared_domains = Map.new(domains, &{declaration_module!(&1), &1})
-    domain_names = Enum.uniq(Map.keys(memberships) ++ Map.keys(declared_domains))
+    domain_names = Enum.uniq(Map.keys(domain_sources) ++ Map.keys(declared_domains))
 
     {domain_fragments, early_fragments} = Enum.split_with(fragments, &(&1.scope == :domain))
 
@@ -770,11 +777,6 @@ defmodule Ash.SparkFile do
     ordered_early = order_modules(early_modules, &compile_dependencies/3, :types)
 
     validate_subtype_hierarchy!(early_modules)
-
-    domain_sources =
-      resources
-      |> Enum.filter(&match?({_, :generated}, &1.domain))
-      |> Map.new(fn %{domain_node: node, domain: {domain, _}} -> {domain, node} end)
 
     domains =
       Enum.map(Enum.sort(domain_names), fn name ->
