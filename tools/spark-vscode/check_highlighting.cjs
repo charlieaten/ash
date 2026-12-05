@@ -251,7 +251,7 @@ resource App.Next do end`;
     ["/", "/"], ['"', '"'], ["'", "'"], ["|", "|"], ["(", ")"],
     ["[", "]"], ["{", "}"], ["<", ">"], ['"""', '"""'], ["\x27\x27\x27", "\x27\x27\x27"],
   ];
-  for (const sigil of ["~i", "~r", "~s", "~S", "~c", "~C", "~w", "~W"]) {
+  for (const sigil of ["~i", "~r", "~s", "~S", "~c", "~C", "~w", "~W", "~D", "~T", "~N", "~U"]) {
     for (const [open, close] of sigilDelimiters) {
       const inside = `description ${sigil}${open}\n    do`;
       const closed = inside + `\n    end\n    ${close}`;
@@ -658,6 +658,14 @@ resource App.Next do end`;
   expect(literals, "~U[2026-12-04 08:30:00Z]", "constant.other.temporal", "meta.block");
   expect("expr(~D[2026-12-01])", "~D[2026-12-01]", "constant.other.temporal", "meta.expression");
   expect("expr(~T[08:30:00", "~T[08:30:00", "constant.other.temporal", "meta.expression");
+  for (const literal of [
+    '~D"2026-12-04"', "~D'2026-12-04'", "~D/2026-12-04/", "~D(2026-12-04)",
+    "~T<08:30:00>", "~N{2026-12-04 17:30:00 Calendar.ISO}", "~U|2026-12-04 08:30:00Z|",
+  ]) {
+    const line = `expr(${literal}) # after literal`;
+    expect(line, literal, "constant.other.temporal", "meta.expression");
+    expect(line, "# after literal", "comment.line.number-sign");
+  }
   expect(literals, "% {", "punctuation.section.map.begin", "meta.map");
   expect(literals, ":app.mode", "constant.other.symbol", "meta.list");
   expect(literals, "enabled?", "variable.other.property", "meta.call");

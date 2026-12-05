@@ -44,16 +44,16 @@ defmodule Ash.SparkFile.Literal do
     end
   end
 
-  @sigil_names %{
-    ?i => "case-insensitive string",
-    ?r => "regex",
-    ?w => "word list",
-    ?W => "word list",
-    ?s => "string",
-    ?S => "string",
-    ?c => "charlist",
-    ?C => "charlist"
-  }
+  @sigil_names Map.merge(@temporal_sigils, %{
+                 ?i => "case-insensitive string",
+                 ?r => "regex",
+                 ?w => "word list",
+                 ?W => "word list",
+                 ?s => "string",
+                 ?S => "string",
+                 ?c => "charlist",
+                 ?C => "charlist"
+               })
 
   @sigil_delimiters %{?( => ?), ?[ => ?], ?{ => ?}, ?< => ?>}
 
@@ -101,8 +101,19 @@ defmodule Ash.SparkFile.Literal do
           invalid_literal!(file, location, name, reason)
         end
 
-      {:error, reason} ->
-        invalid_literal!(file, location, name, reason)
+      {:error, {metadata, _, _} = reason} ->
+        case metadata[:expected_delimiter] do
+          delimiter
+          when not is_nil(delimiter) and is_map_key(@temporal_sigils, kind) ->
+            Ash.SparkFile.Parser.error!(
+              file,
+              location,
+              "unclosed #{name} literal; expected '#{delimiter}'"
+            )
+
+          _ ->
+            invalid_literal!(file, location, name, reason)
+        end
     end
   rescue
     error in ArgumentError ->
@@ -142,6 +153,19 @@ defmodule Ash.SparkFile.Literal do
     {:literal, values}
   end
 
+  defp static_sigil_value!(kind, _delimiter, text, [], file, location)
+       when is_map_key(@temporal_sigils, kind) do
+    name = Map.fetch!(@temporal_sigils, kind)
+    value = String.replace_suffix(text, " Calendar.ISO", "")
+
+    case parse_iso(name, value) do
+      {:ok, literal} -> {:literal, literal}
+      {:ok, datetime, 0} -> {:literal, datetime}
+      {:ok, _, _offset} -> invalid_literal!(file, location, name, :non_utc_offset)
+      {:error, reason} -> invalid_literal!(file, location, name, reason)
+    end
+  end
+
   defp static_sigil_value!(kind, _delimiter, text, [], _file, _location) do
     text = sigil_text(kind, text)
     {:literal, if(kind in [?c, ?C], do: String.to_charlist(text), else: text)}
@@ -177,24 +201,6 @@ defmodule Ash.SparkFile.Literal do
 
   def emit_regex_sigil({:regex_sigil, delimiter, pattern, flags}) do
     {:sigil_r, [delimiter: delimiter], [{:<<>>, [], [pattern]}, flags]}
-  end
-
-  def temporal_sigil!(<<"~", sigil, "[", body::binary>> = token, file, position) do
-    location = {token, position}
-    name = Map.fetch!(@temporal_sigils, sigil)
-
-    if !String.ends_with?(body, "]"),
-      do: Ash.SparkFile.Parser.error!(file, location, "unclosed #{name} literal; expected ']'")
-
-    value =
-      body |> binary_part(0, byte_size(body) - 1) |> String.replace_suffix(" Calendar.ISO", "")
-
-    case parse_iso(name, value) do
-      {:ok, literal} -> {:literal, literal}
-      {:ok, datetime, 0} -> {:literal, datetime}
-      {:ok, _, _offset} -> invalid_literal!(file, location, name, :non_utc_offset)
-      {:error, reason} -> invalid_literal!(file, location, name, reason)
-    end
   end
 
   defp invalid_literal!(file, location, name, reason) do

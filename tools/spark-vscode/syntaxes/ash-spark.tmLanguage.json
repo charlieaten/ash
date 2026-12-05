@@ -1600,6 +1600,15 @@
         { "include": "#tokens" }
       ]
     },
+    "temporal-sigil": {
+      "patterns": [
+        { "match": "~[DTNU]([\"'/|])(?:\\\\[^\\r\\n]|(?!\\1)[^\\\\\\r\\n])*+(?:\\1[A-Za-z0-9]*|$)", "name": "constant.other.temporal.ash-spark" },
+        { "match": "~[DTNU]\\((?:\\\\[^\\r\\n]|[^)\\\\\\r\\n])*+(?:\\)[A-Za-z0-9]*|$)", "name": "constant.other.temporal.ash-spark" },
+        { "match": "~[DTNU]\\[(?:\\\\[^\\r\\n]|[^\\]\\\\\\r\\n])*+(?:\\][A-Za-z0-9]*|$)", "name": "constant.other.temporal.ash-spark" },
+        { "match": "~[DTNU]\\{(?:\\\\[^\\r\\n]|[^}\\\\\\r\\n])*+(?:\\}[A-Za-z0-9]*|$)", "name": "constant.other.temporal.ash-spark" },
+        { "match": "~[DTNU]<(?:\\\\[^\\r\\n]|[^>\\\\\\r\\n])*+(?:>[A-Za-z0-9]*|$)", "name": "constant.other.temporal.ash-spark" }
+      ]
+    },
     "tokens": {
       "patterns": [
         {
@@ -1611,10 +1620,7 @@
         {
           "include": "#regex"
         },
-        {
-          "match": "~[DTNU]\\[[^\\]\\r\\n]*\\]?",
-          "name": "constant.other.temporal.ash-spark"
-        },
+        { "include": "#temporal-sigil" },
         {
           "match": "\\b[\\p{L}\\p{Nl}_][\\p{L}\\p{Nl}\\p{M}\\p{Nd}\\p{Pc}]*[?!]?(?=:|[ \\t]+:(?![A-Za-z_*\"]))",
           "name": "variable.parameter.option.ash-spark"

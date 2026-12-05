@@ -159,9 +159,11 @@ defmodule Ash.SparkFile do
       attribute delay, duration, default: duration(day: 1, microsecond: (1000, 6))
       calculate tomorrow, date, expr(expires + duration(day: 1))
 
-  The bracket forms `~D[2026-12-04]`, `~T[08:30:00]`,
+  The sigils `~D[2026-12-04]`, `~T[08:30:00]`,
   `~N[2026-12-04 08:30:00]`, and `~U[2026-12-04 08:30:00Z]` use the ISO
-  calendar. The `~U[...]` form requires a zero UTC offset, while
+  calendar and support Elixir delimiters such as `~D"2026-12-04"` and
+  `~T<08:30:00>`. An explicit `Calendar.ISO` suffix is optional. The `~U`
+  sigil requires a zero UTC offset, while
   `utc_datetime("2026-12-04T11:30:00+03:00")` converts the offset to UTC.
 
   Other constructors include `time`, `naive_datetime`, `utc_datetime`,

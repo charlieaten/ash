@@ -283,11 +283,78 @@ defmodule Ash.SparkFile.LiteralTest do
     assert error.line == 5
   end
 
+  test "native temporal delimiters survive defaults and Ash expression evaluation" do
+    literals = [
+      {~S|~D"2026-12-04"|, ~D[2026-12-04]},
+      {~S|~D'2026-12-04'|, ~D[2026-12-04]},
+      {~S|~D/2026-12-04/|, ~D[2026-12-04]},
+      {~S|~D(2026-12-04)|, ~D[2026-12-04]},
+      {~S|~D[2026-12-04]|, ~D[2026-12-04]},
+      {~S|~T<08:30:00.123>|, ~T[08:30:00.123]},
+      {~S|~N{2026-12-04 17:30:00 Calendar.ISO}|, ~N[2026-12-04 17:30:00]},
+      {~S/~U|2026-12-04 08:30:00Z|/, ~U[2026-12-04 08:30:00Z]}
+    ]
+
+    fields =
+      literals
+      |> Enum.with_index()
+      |> Enum.map_join("\n", fn {{literal, _expected}, index} ->
+        "attribute :time_#{index}, :term, default: #{literal}"
+      end)
+
+    calculations =
+      literals
+      |> Enum.with_index()
+      |> Enum.map_join("\n", fn {{literal, _expected}, index} ->
+        "calculate :calc_#{index}, :term, expr(#{literal})"
+      end)
+
+    source = """
+    spark 1
+    resource SparkExamples.Literals.TemporalDelimiters do
+        storage embedded
+        attributes do
+            #{fields}
+        end
+        calculations do
+            #{calculations}
+            calculate :wrapped, :string, expr(f"Date \#{~D{2026-12-04}}")
+        end
+    end
+    """
+
+    modules =
+      [{"temporal_delimiters.spark", source}]
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string("generated_temporal_delimiters.ex")
+
+    on_exit(fn ->
+      Enum.each(modules, fn {module, _binary} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    resource = SparkExamples.Literals.TemporalDelimiters
+
+    Enum.with_index(literals, fn {_literal, expected}, index ->
+      attribute = String.to_existing_atom("time_#{index}")
+      calculation = String.to_existing_atom("calc_#{index}")
+
+      assert Ash.Resource.Info.attribute(resource, attribute).default == expected
+      assert Ash.calculate!(resource, calculation) == expected
+    end)
+
+    assert Ash.calculate!(resource, :wrapped) == "Date 2026-12-04"
+  end
+
   test "invalid temporal sigils report their source line" do
     for {literal, description} <- [
           {"~D[2026-02-30]", "invalid date literal: :invalid_date"},
           {"~U[2026-12-04 11:30:00+03:00]", "invalid utc_datetime literal: :non_utc_offset"},
-          {"~T[08:30:00", "unclosed time literal; expected ']'"}
+          {"~T[08:30:00", "unclosed time literal; expected ']'"},
+          {"~T|08:30:00", "unclosed time literal; expected '|'"},
+          {"~T<08:30:00>f", "time literals do not accept modifiers"}
         ] do
       source = """
       spark 1
