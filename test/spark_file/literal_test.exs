@@ -59,6 +59,7 @@ defmodule Ash.SparkFile.LiteralTest do
         :character_math,
         :character_template,
         :field_template,
+        :native_template,
         :empty_binary,
         :marker_pattern,
         :marker_label,
@@ -159,6 +160,7 @@ defmodule Ash.SparkFile.LiteralTest do
     assert record.character_math == ?A + ?\t
     assert record.character_template == Integer.to_string(?} + ?#)
     assert record.field_template == "true"
+    assert record.native_template == "Enabled: true; yes"
     assert record.matches_magic
     assert record.bit_header == <<1::1, 2::size(2)>>
     assert record.matches_bit_header

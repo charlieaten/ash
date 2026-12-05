@@ -1257,6 +1257,9 @@ defmodule Ash.SparkFile.Declarations do
   @doc false
   def emit_static_value(value, node, bindings \\ %{}), do: call_arg!(value, node, bindings)
 
+  defp call_arg!({:native_template, literal, _parts}, node, bindings),
+    do: value!(literal, node, bindings)
+
   defp call_arg!({:template, _parts}, node, _bindings),
     do: error!(node, "string templates require an Ash expression such as expr(...)")
 

@@ -234,7 +234,8 @@ defmodule Ash.SparkFile.OperatorParityTest do
     assert evaluate(emit(~S|f"#{if(true, do: f"a#{2}", else: "end")}"|)) == "a2"
     assert evaluate(emit(~S|f"literal \#{points} and #{4}"|)) == ~S|literal #{points} and 4|
     assert evaluate(emit(~S|f"backslash \\#{1}"|)) == "backslash \\1"
-    assert evaluate(emit(~S|"#{points}"|)) == ~S|#{points}|
+    assert evaluate(emit(~S|"\#{points}"|)) == ~S|#{points}|
+    assert evaluate(emit(~S|"total: #{%{score: 3}[:score]}"|)) == "total: 3"
 
     source = ~S"""
     f"total: #{
@@ -263,7 +264,7 @@ defmodule Ash.SparkFile.OperatorParityTest do
     end
 
     assert evaluate(emit(~S|"\uD83D\uDE00"|)) == "😀"
-    assert evaluate(emit(~S|"\x41 and #{ordinary_text}"|)) == ~S|A and #{ordinary_text}|
+    assert evaluate(emit(~S|"\x41 and \#{ordinary_text}"|)) == ~S|A and #{ordinary_text}|
     assert evaluate(emit(~S|f"\u{1F600} #{4}"|)) == "😀 4"
   end
 

@@ -79,9 +79,10 @@ defmodule Ash.SparkFile.Parser do
     )
     (?<character> (?<![\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}]) \? (?: \\[^\r] | [^\\\r] | \\ (?=\z) ) )
     (?<template> f"(?:\\[^\r\n]|(?&interpolation)|[^"\\#\r\n]|\#(?!\{))*")
+    (?<interpolated_quote> "(?!"")(?:\\[\s\S]|(?&interpolation)|[^"\\#]|\#(?!\{))*")
     (?<interpolation> \# (?&braces))
     (?<braces>
-      \{ (?: (?&triple_quote) | (?&template) | (?&double_quote) | (?&charlist) | (?&static_sigil)
+      \{ (?: (?&triple_quote) | (?&template) | (?&interpolated_quote) | (?&double_quote) | (?&charlist) | (?&static_sigil)
            | (?&character) | (?&braces)
            | \#[^\r\n]*+ | (?! f") [^{}"#'] )* \}
     )
@@ -89,7 +90,7 @@ defmodule Ash.SparkFile.Parser do
   '''
   @template_parts Regex.compile!(
                     @template_patterns <>
-                      ~S'\G(?:(?<code>(?&interpolation))|(?<text>(?:\\[^\r\n]|[^"\\#\r\n]|\#(?!\{))+))',
+                      ~S'\G(?:(?<code>(?&interpolation))|(?<text>(?:\\[\s\S]|[^"\\#]|\#(?!\{))+))',
                     "ux"
                   )
   @token ~r/
@@ -98,6 +99,7 @@ defmodule Ash.SparkFile.Parser do
     | (?&triple_quote)
     | """[\s\S]*\z
     | (?<!#{@continue}|[?!"']):(?:(?&single_quote)|(?&double_quote)|#{@initial}(?:#{@continue}|\.)*[?!]?|\*)
+    | (?&interpolated_quote)
     | (?&double_quote)
     | (?&static_sigil)
     | (?&charlist)
@@ -1577,13 +1579,19 @@ defmodule Ash.SparkFile.Parser do
       else: error!(file, {token, position}, "quoted option keys require valid UTF-8")
   end
 
-  def template_parts!(~s|f"| <> template, file, position) do
+  def template_parts!(~s|f"| <> template, file, position),
+    do: split_template!(template, file, advance(~s|f"|, position))
+
+  def template_parts!(~s|"| <> template, file, position),
+    do: split_template!(template, file, advance(~s|"|, position))
+
+  defp split_template!(template, file, position) do
     content = binary_part(template, 0, byte_size(template) - 1)
 
-    {parts, _position} =
+    {parts, ending} =
       @template_parts
       |> Regex.scan(content, capture: ["code", "text"])
-      |> Enum.map_reduce(advance(~s|f"|, position), fn
+      |> Enum.map_reduce(position, fn
         ["", text], position ->
           {{:text, string!(~s|"#{text}"|, file, position)}, advance(text, position)}
 
@@ -1592,7 +1600,7 @@ defmodule Ash.SparkFile.Parser do
           {{:code, inner, advance(~S|#{|, position)}, advance(code, position)}
       end)
 
-    parts
+    if ending == advance(content, position), do: parts
   end
 
   def symbol!(":\"" <> _ = token, file, position),

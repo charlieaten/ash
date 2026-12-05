@@ -202,6 +202,11 @@ resource App.Next do end`;
   expect(template, '}', 'punctuation.section.interpolation.end');
   expect('calculate label, string, expr(f"\\#{points} #{count}")', '\\#', 'constant.character.escape');
   expect('description "Literal #{points}"', 'Literal #{points}', 'string.quoted.double');
+  const nativeTemplate = 'expr("Enabled: #{enabled?}; #{if(enabled?, do: "yes", else: "no")}")';
+  expect(nativeTemplate, 'Enabled: ', 'string.quoted.double', 'meta.expression');
+  expect(nativeTemplate, 'enabled?', 'variable.other.property', 'meta.embedded.expression');
+  expect(nativeTemplate, '#{', 'punctuation.section.interpolation.begin');
+  expect(nativeTemplate, 'yes', 'string.quoted.double', 'meta.interpolation');
 
   const enterBinding = manifest.contributes.keybindings.find(({command}) =>
     command === "ashSpark.insertBlockEnd"

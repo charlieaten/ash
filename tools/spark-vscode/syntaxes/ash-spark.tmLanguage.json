@@ -201,6 +201,9 @@
           "include": "#string-template"
         },
         {
+          "include": "#native-string-template"
+        },
+        {
           "include": "#string-and-comment"
         },
         {
@@ -1353,6 +1356,43 @@
       "match": "\\b(?!f\"|if[ \\t]+[A-Za-z_0-9:\"%(\\[-])(?!(?:and|or|not|in|true|false|nil|do|else|end)(?![A-Za-z_0-9]|[?!](?!=))|cond[ \\t]*(?:do(?![\\p{L}\\p{Nl}\\p{M}\\p{Nd}\\p{Pc}.?!:])|#|$))(?>[\\p{Ll}\\p{Lo}\\p{Lm}\\p{Nl}_][\\p{L}\\p{Nl}\\p{M}\\p{Nd}\\p{Pc}]*(?:[?!](?!=))?)(?!\\.|:|[ \\t]*(?:\\(|:(?![A-Za-z_*\\\"])))",
       "name": "variable.other.property.ash-spark"
     },
+    "native-string-template": {
+      "name": "string.quoted.double.ash-spark",
+      "begin": "(?<![:%])\"(?!\"\")(?=(?:[^\"\\\\]|\\\\.)*?#\\{)",
+      "end": "\"",
+      "patterns": [
+        {
+          "include": "#template-interpolation"
+        },
+        {
+          "include": "#string-escape"
+        }
+      ]
+    },
+    "template-interpolation": {
+      "name": "meta.interpolation.ash-spark",
+      "contentName": "meta.embedded.expression.ash-spark",
+      "begin": "#\\{",
+      "end": "\\}",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.section.interpolation.begin.ash-spark"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.section.interpolation.end.ash-spark"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#expression-field"
+        },
+        {
+          "include": "#expression"
+        }
+      ]
+    },
     "string-template": {
       "name": "string.quoted.double.template.ash-spark",
       "begin": "(?<![\\p{L}\\p{Nl}\\p{M}\\p{Nd}\\p{Pc}?!])f\"",
@@ -1366,24 +1406,7 @@
           "include": "#string-escape"
         },
         {
-          "name": "meta.interpolation.ash-spark",
-          "contentName": "meta.embedded.expression.ash-spark",
-          "begin": "#\\{",
-          "end": "\\}",
-          "beginCaptures": {
-            "0": { "name": "punctuation.section.interpolation.begin.ash-spark" }
-          },
-          "endCaptures": {
-            "0": { "name": "punctuation.section.interpolation.end.ash-spark" }
-          },
-          "patterns": [
-            {
-              "include": "#expression-field"
-            },
-            {
-              "include": "#expression"
-            }
-          ]
+          "include": "#template-interpolation"
         }
       ]
     },

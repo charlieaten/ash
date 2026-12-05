@@ -96,6 +96,16 @@ contexts:
     - match: '(?:^|(?<=[{;])|(?<=\bdo)|(?<=\bdo:))[ \t]*({{dsl_section}}){{word_end}}(?=[ \t]*(?:\(|\{|#|$|\bdo\b)|[ \t]+{{identifier}}[ \t]*:)'
       captures:
         1: entity.name.section.ash-spark
+    - match: '(?<![.:\w])((?:[A-Z][A-Za-z_0-9]*\.)*expr)[ \t]*(\()'
+      captures:
+        1: support.function.ash-spark
+        2: punctuation.separator.ash-spark
+      push: ash-expression
+    - match: '(?<![.:\w])((?:[A-Z][A-Za-z_0-9]*\.)*expr)[ \t]+(do){{word_end}}(?![.:])'
+      captures:
+        1: support.function.ash-spark
+        2: keyword.control.ash-spark
+      push: ash-expression-block
     - match: '(?:^|(?<=\bdo\s)|(?<=;))[ \t]*({{identifier}})(?=[ \t(])'
       captures:
         1: entity.name.function.ash-spark
@@ -174,6 +184,14 @@ contexts:
     - meta_scope: string.quoted.double.template.ash-spark
     - match: '{{string_escape}}'
       scope: constant.character.escape.ash-spark
+    - include: template-interpolation
+    - match: '"'
+      scope: punctuation.definition.string.end.ash-spark
+      pop: true
+    - match: '$'
+      pop: true
+
+  template-interpolation:
     - match: '#\{'
       scope: punctuation.section.interpolation.begin.ash-spark
       push:
@@ -183,13 +201,44 @@ contexts:
           scope: punctuation.section.interpolation.end.ash-spark
           pop: true
         - include: interpolation-expression
-    - match: '"'
-      scope: punctuation.definition.string.end.ash-spark
+
+  ash-expression:
+    - match: '\)'
+      scope: punctuation.separator.ash-spark
       pop: true
-    - match: '$'
+    - match: '\('
+      scope: punctuation.separator.ash-spark
+      push: ash-expression
+    - include: native-string-template
+    - include: tokens
+
+  ash-expression-block:
+    - match: '(?<![.:\w])end{{word_end}}(?![.:])'
+      scope: keyword.control.ash-spark
       pop: true
+    - match: '(?<![.:\w])do{{word_end}}(?![.:])'
+      scope: keyword.control.ash-spark
+      push: ash-expression-block
+    - match: '\('
+      scope: punctuation.separator.ash-spark
+      push: ash-expression
+    - include: native-string-template
+    - include: tokens
+
+  native-string-template:
+    - match: '(?<![:%])"(?!"")(?=(?:[^"\\]|\\.)*?#\{)'
+      scope: punctuation.definition.string.begin.ash-spark
+      push:
+        - meta_scope: string.quoted.double.ash-spark
+        - match: '{{string_escape}}'
+          scope: constant.character.escape.ash-spark
+        - include: template-interpolation
+        - match: '"'
+          scope: punctuation.definition.string.end.ash-spark
+          pop: true
 
   interpolation-expression:
+    - include: native-string-template
     - match: '\{'
       scope: punctuation.separator.ash-spark
       push:

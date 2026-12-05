@@ -167,6 +167,7 @@ Second line""")
         calculate character_math, integer, expr(?A + ?\t)
         calculate character_template, string, expr(f"#{?} + ?#}")
         calculate field_template, string, expr(f"#{enabled?}")
+        calculate native_template, string, expr("Enabled: #{enabled?}; #{if(enabled?, do: "yes", else: "no")}")
         calculate matches_bit_header, boolean, expr(bit_header == <<6::3>>)
         calculate multipart_binary, binary, expr(<<
             0x1234::little-16,

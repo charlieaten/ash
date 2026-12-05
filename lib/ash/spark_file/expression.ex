@@ -247,6 +247,8 @@ defmodule Ash.SparkFile.Expression do
 
   def emit(expression, node, bindings), do: emit(expression, {node, bindings})
 
+  defp emit({:native_template, _literal, parts}, context), do: emit({:template, parts}, context)
+
   defp emit({:template, []}, _context), do: ""
 
   defp emit({:template, parts}, context) do
@@ -830,28 +832,24 @@ defmodule Ash.SparkFile.Expression do
     do: Parser.error!(file, location, "unclosed string template or interpolation")
 
   defp term([{~s|f"| <> _ = template, location} | rest], file, _) do
-    parts =
-      template
-      |> Parser.template_parts!(file, location)
-      |> Enum.map(fn
-        {:text, _} = part ->
-          part
-
-        {:code, code, position} ->
-          case expression(Parser.expression_tokens(code, position), file, position, 1) do
-            {value, []} ->
-              {:expression, value}
-
-            {_, [{_, unexpected} | _]} ->
-              Parser.error!(file, unexpected, "expected one expression in interpolation")
-          end
-      end)
-
+    parts = template |> Parser.template_parts!(file, location) |> template_expressions!(file)
     {{:template, parts}, rest}
   end
 
-  defp term([{"\"" <> _ = string, line} | rest], file, _),
+  defp term([{~s|"""| <> _ = string, line} | rest], file, _),
     do: {{:literal, Parser.string!(string, file, line)}, rest}
+
+  defp term([{~s|"| <> _ = string, line} | rest], file, _) do
+    literal = {:literal, Parser.string!(string, file, line)}
+
+    parts = if String.contains?(string, ~S|#{|), do: Parser.template_parts!(string, file, line)
+
+    if parts && Enum.any?(parts, &match?({:code, _, _}, &1)) do
+      {{:native_template, literal, template_expressions!(parts, file)}, rest}
+    else
+      {literal, rest}
+    end
+  end
 
   defp term([{"^", _}, {name, position}, {"(", _} | rest], file, _)
        when is_map_key(@template_calls, name) or name == "implementation",
@@ -970,6 +968,22 @@ defmodule Ash.SparkFile.Expression do
   end
 
   defp term(_, file, line), do: Parser.error!(file, line, "expected an expression")
+
+  defp template_expressions!(parts, file) do
+    Enum.map(parts, fn
+      {:text, _} = part ->
+        part
+
+      {:code, code, position} ->
+        case expression(Parser.expression_tokens(code, position), file, position, 1) do
+          {value, []} ->
+            {:expression, value}
+
+          {_, [{_, unexpected} | _]} ->
+            Parser.error!(file, unexpected, "expected one expression in interpolation")
+        end
+    end)
+  end
 
   defp reference_term([{name, position} | rest] = tokens, file) do
     case expr_spelling?(name) && skip_lines(rest) do

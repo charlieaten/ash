@@ -397,10 +397,12 @@ defmodule Ash.SparkFile do
   directly, as in `filter expr points > 5`. The `expr do: expression`,
   `expr(do: expression)`, and `expr do … end` forms accept a single expression body, including in nested aggregate query options such as
   `count(MyApp.Comment, query: [filter: expr do visible? end])`.
-  Use a string template such as `expr(f"Score \#{points}")` to interpolate an
-  Ash expression and cast its result to a string. Use `\\\#{` for a literal
-  opening delimiter inside a template. Ordinary strings preserve the delimiter
-  as text. The equivalent form is `expr("Score " <> type(points, :string))`.
+  Inside an Ash expression, use an interpolated string such as
+  `expr("Score \#{points}")`. Spark also accepts `expr(f"Score \#{points}")`.
+  Both forms cast the expression result to a string and concatenate it with
+  the surrounding text. Use `\\\#{` for a literal opening delimiter inside an
+  expression. Plain DSL strings such as descriptions preserve the delimiter
+  as text.
   A named host function can be referenced directly as `&Module.function/arity`.
   For example, use `default &Ash.UUID.generate/0` or
   `expr(fragment(&MyApp.Format.label/1, title))`. The module may be

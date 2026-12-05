@@ -104,8 +104,9 @@ defmodule Ash.SparkFile.Aliases do
     |> record_scope(aliases, mode)
   end
 
-  defp expand({kind, _} = value, _aliases, _mode) when kind in [:literal, :string, :symbol],
-    do: value
+  defp expand({kind, _} = value, _aliases, _mode)
+       when kind in [:literal, :string, :symbol, :text],
+       do: value
 
   defp expand({:option, name, value}, aliases, mode),
     do: {:option, name, expand(value, aliases, mode)}
