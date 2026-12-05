@@ -25,7 +25,7 @@ defmodule Ash.SparkFile.Behaviors do
 
   @schema_kinds Map.new(@kinds, fn {kind, {module, _builtins}} -> {module, kind} end)
 
-  def entity_schema_positions(entities) do
+  def entity_schema_types(entities) do
     positions =
       for entity <- entities,
           {argument, index} <- Enum.with_index(Spark.Dsl.Entity.arg_names(entity)),
@@ -37,30 +37,88 @@ defmodule Ash.SparkFile.Behaviors do
         {{:option, Atom.to_string(key)}, definition[:type]}
       end
     )
-    |> schema_positions()
+    |> collect_types()
   end
 
-  def setter_schema_positions(schemas, name) do
+  def setter_schema_types(schemas, name) do
     positions =
       for schema <- schemas,
           {key, definition} <- schema,
           Atom.to_string(key) == name,
           do: {{:argument, 0}, definition[:type]}
 
-    schema_positions(positions)
+    collect_types(positions)
   end
 
-  defp schema_positions(positions) do
-    positions
-    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
-    |> Enum.flat_map(fn {position, types} ->
-      case types |> Enum.map(&schema_kind/1) |> Enum.uniq() do
-        [kind] when not is_nil(kind) -> [{position, kind}]
-        _ -> []
-      end
-    end)
-    |> Map.new()
+  defp collect_types(positions),
+    do: Enum.group_by(positions, &elem(&1, 0), &elem(&1, 1))
+
+  def kind_for_types(types) do
+    case types |> Enum.map(&schema_kind/1) |> Enum.uniq() do
+      [kind] -> kind
+      _ -> nil
+    end
   end
+
+  def list_binding_types(types), do: Enum.flat_map(types, &list_binding_type/1)
+
+  defp list_binding_type({wrapper, type}) when wrapper in [:list, :wrap_list], do: [type]
+  defp list_binding_type({:or, types}), do: list_binding_types(types)
+
+  defp list_binding_type({:custom, Ash.Policy.Authorizer, :validate_condition, []}),
+    do: [{:spark_behaviour, Ash.Policy.Check}]
+
+  defp list_binding_type(:any), do: [:any]
+  defp list_binding_type(_type), do: []
+
+  def host_binding_type?({tag, _, _}) when tag in [:spark_behaviour, :spark_function_behaviour],
+    do: true
+
+  def host_binding_type?({:spark_behaviour, _}), do: true
+  def host_binding_type?({:spark_function_behaviour, _, _, _}), do: true
+  def host_binding_type?({tag, _}) when tag in [:behaviour, :fun, :mfa_or_fun], do: true
+  def host_binding_type?(:mfa), do: true
+  def host_binding_type?({:or, types}), do: Enum.any?(types, &host_binding_type?/1)
+  def host_binding_type?({:wrap_list, type}), do: host_binding_type?(type)
+  def host_binding_type?({:custom, Ash.Policy.Authorizer, :validate_condition, []}), do: true
+  def host_binding_type?(_type), do: false
+
+  def binding_compatible?(value, {:or, types}),
+    do: Enum.any?(types, &binding_compatible?(value, &1))
+
+  def binding_compatible?(value, {wrapper, type})
+      when wrapper in [:wrap_list, :list] and is_list(value),
+      do: Enum.all?(value, &binding_compatible?(&1, type))
+
+  def binding_compatible?(value, {:wrap_list, type}), do: binding_compatible?(value, type)
+
+  def binding_compatible?(value, {:custom, Ash.Policy.Authorizer, :validate_condition, []}),
+    do: binding_compatible?(value, {:wrap_list, {:spark_behaviour, Ash.Policy.Check}})
+
+  def binding_compatible?(value, type) do
+    case {schema_kind(type), binding_module(value)} do
+      {kind, module} when not is_nil(kind) and not is_nil(module) ->
+        behavior = behavior_module(kind)
+
+        if Code.ensure_loaded?(module) do
+          Spark.implements_behaviour?(module, behavior)
+        else
+          String.starts_with?(Atom.to_string(module), "Elixir.")
+        end
+
+      _ ->
+        schema = Spark.Options.new!(binding: [type: type])
+        match?({:ok, _}, Spark.Options.validate([binding: value], schema))
+    end
+  end
+
+  defp binding_module({module, opts}) when is_atom(module) and is_list(opts),
+    do: binding_module(module)
+
+  defp binding_module(module) when is_atom(module) and module not in [nil, true, false],
+    do: module
+
+  defp binding_module(_value), do: nil
 
   defp schema_kind({wrapper, type}) when wrapper in [:wrap_list, :list],
     do: schema_kind(type)

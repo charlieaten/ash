@@ -271,13 +271,13 @@ defmodule Ash.SparkFile.Declarations do
       validate_entity_atoms!(node, matching)
     end
 
-    behavior_positions =
+    schema_types =
       case matching do
-        [] -> Behaviors.setter_schema_positions(behavior_schemas, node.name)
-        _ -> Behaviors.entity_schema_positions(matching)
+        [] -> Behaviors.setter_schema_types(behavior_schemas, node.name)
+        _ -> Behaviors.entity_schema_types(matching)
       end
 
-    node = %{node | behavior_positions: behavior_positions}
+    node = %{node | schema_types: schema_types}
 
     if matching != [] and is_list(children) do
       node = merge_entity_block_options(node, matching)
@@ -1587,29 +1587,18 @@ defmodule Ash.SparkFile.Declarations do
       positional
       |> Enum.with_index()
       |> Enum.map(fn {value, index} ->
-        position = {:argument, index}
-
-        case active_behavior!(node, position, [index], behaviors) do
-          nil -> value!(value, node, bindings)
-          kind -> behavior_value!(value, node, [index], bindings, kind, behaviors)
-        end
+        schema_value!(value, node, {:argument, index}, [index], bindings, behaviors)
       end)
 
     options =
       options
       |> Enum.with_index(length(positional))
       |> Enum.map(fn
-        {{:option, key, value} = pair, index} ->
+        {{:option, key, value}, index} ->
           position = {:option, option_key(key)}
 
-          case active_behavior!(node, position, [index], behaviors) do
-            nil ->
-              pair!(pair, node, bindings)
-
-            kind ->
-              {option_name!(key, node),
-               behavior_value!(value, node, [index], bindings, kind, behaviors)}
-          end
+          {option_name!(key, node),
+           schema_value!(value, node, position, [index], bindings, behaviors)}
 
         {entry, _index} ->
           pair!(entry, node, bindings)
@@ -1629,8 +1618,10 @@ defmodule Ash.SparkFile.Declarations do
     {name, [spark_range: {node.line, node.column, node.end_column}], arguments}
   end
 
-  defp active_behavior!(node, position, path, registry) do
-    kind = node.behavior_positions |> Map.get(position) |> Behaviors.active_kind(registry)
+  defp schema_value!(value, node, position, path, bindings, registry) do
+    types = Map.get(node.schema_types, position, [])
+    validate_host_bindings!(value, node, path, bindings, types)
+    kind = types |> Behaviors.kind_for_types() |> Behaviors.active_kind(registry)
 
     if name = Behaviors.extension_builtin_collision(kind, registry) do
       behavior_error!(
@@ -1640,7 +1631,59 @@ defmodule Ash.SparkFile.Declarations do
       )
     end
 
-    kind
+    if kind,
+      do: behavior_value!(value, node, path, bindings, kind, registry),
+      else: value!(value, node, bindings)
+  end
+
+  defp validate_host_bindings!(_value, _node, _path, _bindings, []), do: :ok
+
+  defp validate_host_bindings!({:call, "implementation", [argument]}, node, path, bindings, types) do
+    validate_host_binding!(argument, node, path, bindings, types, :value)
+  end
+
+  defp validate_host_bindings!(
+         {:tuple, [{:call, "implementation", [argument]}, _options]},
+         node,
+         path,
+         bindings,
+         types
+       ) do
+    validate_host_binding!(argument, node, path, bindings, types, :module_with_options)
+  end
+
+  defp validate_host_bindings!({:list, values}, node, path, bindings, types),
+    do: validate_host_bindings!(values, node, path, bindings, types)
+
+  defp validate_host_bindings!(values, node, path, bindings, types) when is_list(values) do
+    types = Behaviors.list_binding_types(types)
+
+    if types != [] do
+      values
+      |> Enum.with_index()
+      |> Enum.each(fn {value, index} ->
+        validate_host_bindings!(value, node, [index | path], bindings, types)
+      end)
+    end
+  end
+
+  defp validate_host_bindings!(_value, _node, _path, _bindings, _types), do: :ok
+
+  defp validate_host_binding!(argument, node, path, bindings, types, form) do
+    if Enum.any?(types, &Behaviors.host_binding_type?/1) do
+      {name, binding} = Expression.resolve_binding!(argument, node, bindings)
+      value = if form == :module_with_options, do: {binding, []}, else: binding
+
+      if !Enum.any?(types, &Behaviors.binding_compatible?(value, &1)) do
+        expectation =
+          case Behaviors.kind_for_types(types) do
+            nil -> "the expected callback type"
+            kind -> "the expected #{Behaviors.label(kind)} type"
+          end
+
+        behavior_error!(node, path, "implementation '#{name}' does not match #{expectation}")
+      end
+    end
   end
 
   @doc false

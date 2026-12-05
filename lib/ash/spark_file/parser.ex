@@ -32,7 +32,7 @@ defmodule Ash.SparkFile.Parser do
       completion_aliases: %{},
       argument_tokens: [],
       behavior_call_tokens: %{},
-      behavior_positions: %{},
+      schema_types: %{},
       behavior_registry: %{},
       option_locations: [],
       constraint_locations: [],
@@ -524,6 +524,28 @@ defmodule Ash.SparkFile.Parser do
       _ -> nil
     end
   end
+
+  def schema_binding_cursor(value) do
+    with {binding, form} <- binding_slot(value),
+         {:binding, spelling} <- binding_completion(binding) do
+      {spelling, form, 0}
+    else
+      _ -> nested_schema_binding_cursor(value)
+    end
+  end
+
+  defp nested_schema_binding_cursor({:list, items}), do: nested_schema_binding_cursor(items)
+
+  defp nested_schema_binding_cursor(items) when is_list(items) do
+    Enum.find_value(items, fn item ->
+      case schema_binding_cursor(item) do
+        {spelling, form, depth} -> {spelling, form, depth + 1}
+        nil -> nil
+      end
+    end)
+  end
+
+  defp nested_schema_binding_cursor(_value), do: nil
 
   defp binding_slot({:call, "implementation", _} = binding), do: {binding, :value}
 
@@ -2092,6 +2114,7 @@ defmodule Ash.SparkFile.Parser do
     end)
   end
 
+  defp contains_call?({:tuple, [{:call, "implementation", _}, _]}), do: true
   defp contains_call?({:call, _, _}), do: true
   defp contains_call?({:list, entries}), do: contains_call?(entries)
   defp contains_call?(entries) when is_list(entries), do: Enum.any?(entries, &contains_call?/1)
@@ -2101,6 +2124,12 @@ defmodule Ash.SparkFile.Parser do
     case {value, skip_lines(tokens)} do
       {value, [{"(", _} | rest]} ->
         behavior_call_tokens(value, rest, path, locations)
+
+      {{:tuple, [{:call, "implementation", _} = binding, _]}, [{"{", _} | rest]} ->
+        behavior_call_tokens(binding, rest, path, locations)
+
+      {{:tuple, [{:call, "implementation", _} = binding, _]}, tokens} ->
+        behavior_call_tokens(binding, tokens, path, locations)
 
       {{:call, _, arguments}, [{name, _} = token | rest]} when is_binary(name) ->
         if Regex.match?(@word, name) do

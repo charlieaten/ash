@@ -682,6 +682,56 @@ defmodule Ash.SparkFile.BehaviorsTest do
     assert message =~ "update_change expects a remote function of arity 1"
   end
 
+  test "explicit implementation references must match the selected behavior slot" do
+    prefix = """
+    spark 1
+    resource SparkExamples.ExplicitBindings.Post do
+      storage embedded
+
+      attributes do
+        attribute :tax_id, :string
+      end
+
+      actions do
+        create :publish do
+    """
+
+    suffix = "\n    end\n  end\nend\n"
+
+    bindings = %{
+      "tax_check" => ValidTaxId,
+      "configured_tax_check" => {ValidTaxId, field: :tax_id},
+      "title_change" => NormalizeTitle,
+      "actor_check" => ActorIsAdmin,
+      "wrong_arity" => &String.trim/1
+    }
+
+    for {declaration, labels} <- [
+          {"      validate implementation(", ["configured_tax_check", "tax_check"]},
+          {"      validate {implementation(", ["tax_check"]},
+          {"      change normalize_title(:title), where: [implementation(",
+           ["configured_tax_check", "tax_check"]}
+        ] do
+      assert Completion.items(prefix <> declaration, [], bindings) |> Enum.map(& &1.label) ==
+               labels
+    end
+
+    for declaration <- [
+          "      validate implementation(title_change)",
+          "      validate {implementation(title_change), field: :tax_id}",
+          "      validate implementation(wrong_arity)"
+        ] do
+      source = prefix <> declaration <> suffix
+      {column, length} = :binary.match(declaration, "implementation")
+
+      assert [%{line: 11, column: ^column, end_column: end_column, message: message}] =
+               Diagnostics.check([{"explicit_bindings.spark", source}], bindings: bindings)
+
+      assert end_column == column + length
+      assert message =~ "does not match the expected validation type"
+    end
+  end
+
   test "registrations reject names already used by Ash built-ins" do
     for {registrations, message} <- [
           {[policy_check: [always: [implementation: ActorIsAdmin]]],

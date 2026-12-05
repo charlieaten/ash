@@ -2282,7 +2282,7 @@ resource Example.Post do
     bindings = %{
       "stamp" => Example.Stamp,
       "posts:stamp" => Example.Stamp,
-      "false" => &String.trim/1
+      "false" => &String.trim/2
     }
 
     assert [

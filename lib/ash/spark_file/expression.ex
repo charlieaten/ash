@@ -580,7 +580,8 @@ defmodule Ash.SparkFile.Expression do
     escape_binding!(implementation, name, node)
   end
 
-  defp resolve_binding!(argument, node, bindings) do
+  @doc false
+  def resolve_binding!(argument, node, bindings) do
     name =
       case argument do
         {:reference, [name]} ->

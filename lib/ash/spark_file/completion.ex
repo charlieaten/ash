@@ -104,6 +104,9 @@ defmodule Ash.SparkFile.Completion do
       {:binding, spelling} ->
         binding_items(bindings, spelling)
 
+      {:typed_binding, types, spelling, form} ->
+        schema_binding_items(bindings, types, spelling, form)
+
       {{:schema_binding, option, spelling, form}, [root | path]} ->
         path = dsl_path(path)
 
@@ -112,7 +115,10 @@ defmodule Ash.SparkFile.Completion do
 
         schema_binding_items(
           bindings,
-          option_definitions(containers(container, path), option),
+          for(
+            definition <- option_definitions(containers(container, path), option),
+            do: definition[:type]
+          ),
           spelling,
           form
         )
@@ -345,37 +351,53 @@ defmodule Ash.SparkFile.Completion do
       container =
         declaration_container(scope, root, path, extensions, bindings, sources, document)
 
-      kind = container |> behavior_kind(path, position) |> Behaviors.active_kind(registry)
+      types = slot_types(container, path, position)
+      kind = types |> Behaviors.kind_for_types() |> Behaviors.active_kind(registry)
 
-      if kind do
-        case {Parser.behavior_cursor(value, kind), position, fallback} do
-          {{:behavior_names, :calculation}, {:argument, 2}, {:options, path}} ->
-            {{:behavior_or_options, :calculation}, path}
+      case {Parser.schema_binding_cursor(value), types} do
+        {{spelling, form, depth}, [_ | _] = types} ->
+          types =
+            Enum.reduce(List.duplicate(nil, depth), types, fn _, types ->
+              Behaviors.list_binding_types(types)
+            end)
 
-          {context, _, _} ->
-            context
-        end
+          {:typed_binding, types, spelling, form}
+
+        _ ->
+          behavior_completion(kind, value, position, fallback)
       end
     end
   end
 
   defp schema_behavior_context([], _, _, _, _, _, _, _, _), do: nil
 
-  defp behavior_kind(container, path, position) do
+  defp behavior_completion(nil, _value, _position, _fallback), do: nil
+
+  defp behavior_completion(kind, value, position, fallback) do
+    case {Parser.behavior_cursor(value, kind), position, fallback} do
+      {{:behavior_names, :calculation}, {:argument, 2}, {:options, path}} ->
+        {{:behavior_or_options, :calculation}, path}
+
+      {context, _, _} ->
+        context
+    end
+  end
+
+  defp slot_types(container, path, position) do
     case containers(container, path) do
       [] ->
         case {position, List.pop_at(path, -1)} do
           {{:argument, 0}, {setter, owner_path}} when not is_nil(setter) ->
             schemas = Enum.map(containers(container, owner_path), & &1.schema)
-            Map.get(Behaviors.setter_schema_positions(schemas, setter.name), position)
+            Map.get(Behaviors.setter_schema_types(schemas, setter.name), position, [])
 
           _ ->
-            nil
+            []
         end
 
       matching ->
         entities = for %{entity: entity} <- matching, do: entity
-        Map.get(Behaviors.entity_schema_positions(entities), position)
+        Map.get(Behaviors.entity_schema_types(entities), position, [])
     end
   end
 
@@ -474,18 +496,13 @@ defmodule Ash.SparkFile.Completion do
 
   defp schema_binding_items(bindings, [], spelling, _form), do: binding_items(bindings, spelling)
 
-  defp schema_binding_items(bindings, definitions, spelling, form) do
-    schemas =
-      Enum.map(definitions, fn definition ->
-        Spark.Options.new!(binding: [type: Keyword.get(definition, :type, :any)])
-      end)
-
+  defp schema_binding_items(bindings, types, spelling, form) do
     bindings
     |> Enum.filter(fn {_name, value} ->
       candidate = if form == :module_with_options, do: {value, []}, else: value
 
       emittable_binding?(candidate) &&
-        Enum.any?(schemas, &match?({:ok, _}, Spark.Options.validate([binding: candidate], &1)))
+        Enum.any?(types, &Behaviors.binding_compatible?(candidate, &1))
     end)
     |> Map.new()
     |> binding_items(spelling)
