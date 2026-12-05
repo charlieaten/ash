@@ -1004,6 +1004,8 @@ defmodule Ash.SparkFile.Declarations do
   defp value!({:capture, _, _, _} = capture, node, _bindings),
     do: Literal.emit_capture(capture, node)
 
+  defp value!({:constant_expression, value}, node, bindings), do: value!(value, node, bindings)
+
   defp value!({:literal, value}, _node, _bindings), do: Macro.escape(value)
   defp value!({:string, value}, _node, _bindings), do: value
   defp value!({:symbol, name}, _node, _bindings), do: String.to_atom(name)

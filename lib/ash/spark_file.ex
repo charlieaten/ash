@@ -96,6 +96,13 @@ defmodule Ash.SparkFile do
   example `attribute :café, :string` and `filter expr(café == "open")`.
   Unquoted names use Unicode NFC normalization, following Elixir.
 
+  Define a static module attribute directly inside a declaration, such as
+  `@limit 10` or `@title_constraints [max_length: @limit]`. Later declarations
+  in the same module can use those values, such as
+  `attribute :title, :string, constraints: @title_constraints` or
+  `expr(@limit - string_length(title))`. A later assignment applies to
+  subsequent references in that module.
+
   Values include strings, numbers, booleans, symbols, module references, lists,
   tuples, and maps. Double-quoted strings and symbols accept Elixir escapes such
   as `\\x41`, `\\u{1F600}`, and `\\s`, as well as JSON escape sequences. A string

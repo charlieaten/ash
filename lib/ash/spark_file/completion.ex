@@ -64,6 +64,9 @@ defmodule Ash.SparkFile.Completion do
       end
 
     case context do
+      {{:constant, names}, []} ->
+        names |> Enum.sort() |> Enum.map(&item("@" <> &1, 21, &1))
+
       {:binding, spelling} ->
         binding_items(bindings, spelling)
 

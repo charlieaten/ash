@@ -53,6 +53,8 @@ contexts:
         5: keyword.operator.ash-spark
         6: constant.numeric.ash-spark
     - include: sigils
+    - match: '@{{identifier}}'
+      scope: variable.other.constant.ash-spark
     - match: '(?<![:\w]):timer\.(?:seconds|minutes|hours|hms)(?=[ \t]*\()'
       scope: support.function.ash-spark
     - match: '(?<![:\w]):(?:{{atom}}|[*+\-/<>=]+)'

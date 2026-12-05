@@ -1384,6 +1384,31 @@ defmodule Ash.SparkFile.CompletionTest do
     end
   end
 
+  test "completes previously defined module attributes in declarations and expressions" do
+    prefix = """
+    spark 1
+    resource Example.Previous do
+      @out_of_scope true
+    end
+
+    resource Example.Post do
+      @title "Draft"
+      @max_length 10
+    """
+
+    for suffix <- [
+          "  @other @",
+          "  attributes do\n    attribute :title, :string, default: @",
+          "  calculations do\n    calculate :remaining, :integer, expr(^@",
+          "  calculations do\n    calculate :remaining, :integer, expr(@"
+        ] do
+      assert [
+               %{label: "@max_length", insertText: "max_length"},
+               %{label: "@title", insertText: "title"}
+             ] = Completion.items(prefix <> suffix)
+    end
+  end
+
   test "completes query-builder options, filters, and sorts using the queried resource" do
     prefix = """
     spark 1

@@ -1338,6 +1338,89 @@ defmodule Ash.SparkFile.DeclarationsTest do
     end
   end
 
+  test "static module attributes can be reused by Ash declarations and expressions" do
+    source = """
+    spark 1
+    resource SparkExamples.StaticValues.Entry do
+      @max_length 8
+      @title_constraints [max_length: @max_length]
+      @fields [:title]
+      @start_title "Draft"
+      storage embedded
+
+      attributes do
+        attribute :title, :string, default: @start_title, constraints: @title_constraints
+      end
+
+      actions do
+        defaults [:read, create: @fields]
+      end
+
+      calculations do
+        calculate :remaining, :integer, expr(@max_length - string_length(title))
+        calculate :label, :string, expr(if(title == ^@start_title, "first", else: "edited"))
+      end
+
+      @start_title "Revision"
+      attributes do
+        attribute :subtitle, :string, default: @start_title
+      end
+    end
+    """
+
+    modules =
+      [{"static_values.spark", source}]
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string("generated_static_values.ex")
+
+    on_exit(fn ->
+      Enum.each(modules, fn {module, _} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    resource = SparkExamples.StaticValues.Entry
+    entry = Ash.create!(resource)
+    assert entry.title == "Draft"
+    assert entry.subtitle == "Revision"
+    assert Ash.calculate!(entry, :remaining) == 3
+    assert Ash.calculate!(entry, :label) == "first"
+    assert {:ok, %{title: "Updated"}} = Ash.create(resource, %{title: "Updated"})
+    assert {:error, %Ash.Error.Invalid{}} = Ash.create(resource, %{title: "A longer title"})
+  end
+
+  test "module attributes diagnose missing values and reject function calls" do
+    source = """
+    spark 1
+    resource Example.Outside do
+      @label "Outside"
+      storage embedded
+    end
+
+    resource Example.Inside do
+      storage embedded
+      attributes do
+        attribute :title, :string, default: @label
+      end
+    end
+    """
+
+    assert [%{line: 10, column: 40, message: "undefined module attribute @label"}] =
+             Ash.SparkFile.Diagnostics.check([{"unknown_static_value.spark", source}])
+
+    impure = """
+    spark 1
+    resource Example.Volatile do
+      @value DateTime.utc_now()
+      storage embedded
+    end
+    """
+
+    assert [%{line: 3, column: 2, message: "module attribute @value requires a static value"}] =
+             Ash.SparkFile.Diagnostics.check([{"invalid_static_value.spark", impure}])
+  end
+
   test "an unbound implementation reports its Spark source" do
     source = """
     spark 1

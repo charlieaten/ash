@@ -339,6 +339,10 @@ resource App.Next do end`;
   expect("expr(fragment(&:erlang.abs/1, -3))", ":erlang",
     "support.type", "meta.function.reference");
 
+  expect('@constraints [max_length: 15]', '@constraints', 'variable.other.constant');
+  expect('attribute :title, :string, constraints: @constraints', '@constraints', 'variable.other.constant');
+  expect('expr(^@max_length - string_length(title))', '@max_length', 'variable.other.constant');
+
   const insideCharlist = "description 'line\n    do";
   assert.equal(blockEnd(insideCharlist, insideCharlist.length, "    ", "\n"), undefined);
   checks++;

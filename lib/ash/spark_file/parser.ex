@@ -32,7 +32,7 @@ defmodule Ash.SparkFile.Parser do
     ]
   end
 
-  alias Ash.SparkFile.{Expression, Identifier, Literal}
+  alias Ash.SparkFile.{Constants, Expression, Identifier, Literal}
   require Literal
 
   @root_declarations ~w(resource domain typed_struct signals reactor enum new_type fragment)
@@ -122,8 +122,9 @@ defmodule Ash.SparkFile.Parser do
   end
 
   def parse_with_locations!(file, source) do
-    {nodes, []} = declarations(tokens(source), file, nil, [])
-    resolve_local_modules(nodes)
+    tokens = tokens(source)
+    {nodes, []} = declarations(tokens, file, nil, [])
+    resolve_declarations(nodes, tokens, :strict)
   end
 
   @completion_marker "__ash_spark_completion__"
@@ -158,7 +159,12 @@ defmodule Ash.SparkFile.Parser do
       position = {1, 0}
       suffix = [{:end_line, position} | Enum.map(closers, &{&1, position})]
       {nodes, []} = declarations(tokens ++ suffix, "completion.spark", nil, [])
-      {:ok, find_completion(resolve_local_modules(nodes), mode, [])}
+      nodes = resolve_declarations(nodes, tokens, :editor)
+
+      case Constants.cursor(nodes) do
+        {:constant, _} = context -> {:ok, {context, []}}
+        nil -> {:ok, find_completion(nodes, mode, [])}
+      end
     end
   rescue
     Error -> :invalid
@@ -1179,9 +1185,15 @@ defmodule Ash.SparkFile.Parser do
 
   defp parse_type_inventory(tokens) do
     {nodes, []} = declarations(tokens, "completion.spark", nil, [])
-    {:ok, resolve_local_modules(nodes)}
+    {:ok, resolve_declarations(nodes, tokens, :editor)}
   rescue
     Error -> :invalid
+  end
+
+  defp resolve_declarations(nodes, tokens, mode) do
+    nodes = resolve_local_modules(nodes)
+
+    if Enum.any?(tokens, &match?({"@", _}, &1)), do: Constants.resolve(nodes, mode), else: nodes
   end
 
   # Resolve relative modules before compiling or indexing fields. Keep the
@@ -1225,6 +1237,16 @@ defmodule Ash.SparkFile.Parser do
   end
 
   def local_module_suffix(_name), do: nil
+
+  def constant_reference!([{name, _} | rest], file, position, kind) do
+    if Identifier.field?(name),
+      do:
+        {{:constant_reference, String.normalize(name, :nfc), {"@" <> name, position}, kind}, rest},
+      else: error!(file, {"@", position}, "expected a module attribute name")
+  end
+
+  def constant_reference!([], file, position, _kind),
+    do: error!(file, {"@", position}, "expected a module attribute name")
 
   def capture!(tokens, file, position) do
     with [{target, _}, {"/", _} | tail] when is_binary(target) <- skip_lines(tokens),
@@ -1538,6 +1560,22 @@ defmodule Ash.SparkFile.Parser do
   defp declarations(tokens, file, block, nodes) do
     {node, rest} = declaration(tokens, file)
     declarations(rest, file, block, [node | nodes])
+  end
+
+  defp declaration([{"@", {line, column} = position} | rest], file) do
+    {{:constant_reference, name, _, :value}, tokens} =
+      constant_reference!(rest, file, position, :value)
+
+    {value, rest} = value(tokens, file)
+
+    {%Node{
+       name: "@",
+       arguments: [name, value],
+       file: file,
+       line: line,
+       column: column,
+       end_column: column + 1 + utf16_length(name)
+     }, rest}
   end
 
   defp declaration([{name, {line, column}} = token | rest], file) do
@@ -1962,6 +2000,9 @@ defmodule Ash.SparkFile.Parser do
 
   defp plain_value([{"<<", position} | rest], file), do: bitstring!(rest, file, position)
   defp plain_value([{"&", position} | rest], file), do: capture!(rest, file, position)
+
+  defp plain_value([{"@", position} | rest], file),
+    do: constant_reference!(rest, file, position, :value)
 
   defp plain_value([{"[", line} | rest], file), do: values(rest, "]", file, line)
 

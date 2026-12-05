@@ -169,6 +169,9 @@ defmodule Ash.SparkFile.Expression do
     end)
   end
 
+  defp emit({:constant_expression, value}, {node, _bindings}),
+    do: call(:^, [Declarations.emit_static_value(value, node)])
+
   defp emit({:pin, value}, {node, _bindings}) do
     call(:^, [Declarations.emit_static_value(value, node)])
   end
@@ -743,6 +746,12 @@ defmodule Ash.SparkFile.Expression do
        when is_map_key(@template_calls, name),
        do: parse_call!(name, rest, file, position)
 
+  defp term([{"^", _}, {"@", position} | rest], file, _),
+    do: Parser.constant_reference!(rest, file, position, :expression)
+
+  defp term([{"@", position} | rest], file, _),
+    do: Parser.constant_reference!(rest, file, position, :expression)
+
   defp term([{"^", position} | rest], file, _) do
     {value, rest} = term(skip_lines(rest), file, position)
     {value, rest} = access(value, rest, file)
@@ -876,6 +885,7 @@ defmodule Ash.SparkFile.Expression do
   defp static_pin_value?({kind, _value}) when kind in [:literal, :symbol, :bitstring], do: true
   defp static_pin_value?({:regex_sigil, _, _, _}), do: true
   defp static_pin_value?({:capture, _, _, _}), do: true
+  defp static_pin_value?({:constant_reference, _, _, _}), do: true
   defp static_pin_value?({:reference, ["__MODULE__"]}), do: true
   defp static_pin_value?({:local_module_reference, _name}), do: true
 
