@@ -663,6 +663,8 @@ defmodule Ash.SparkFile.Parser do
     if Expression.query_stage?(name), do: query_target(source)
   end
 
+  defp query_target("__MODULE__"), do: {:module, :self}
+  defp query_target({:reference, ["__MODULE__"]}), do: {:module, :self}
   defp query_target(source), do: expression_target(source)
 
   defp query_modifier_cursor("Ash.Query.filter", [{:option, _, _} | _] = filters),

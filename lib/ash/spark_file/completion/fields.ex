@@ -168,6 +168,8 @@ defmodule Ash.SparkFile.Completion.Fields do
   end
 
   defp read_actions_for(module, modules, visited, kind \\ :resource) do
+    module = canonical_module_name(module)
+
     if MapSet.member?(visited, module) do
       []
     else
@@ -524,12 +526,16 @@ defmodule Ash.SparkFile.Completion.Fields do
     end
   end
 
-  defp resource_name(%Node{name: "resource", arguments: [name]}), do: {:ok, name}
+  defp resource_name(%Node{name: "resource", arguments: [name]}),
+    do: {:ok, canonical_module_name(name)}
 
   defp resource_name(%Node{name: "fragment", arguments: [name, "for", "resource"]}),
-    do: {:ok, name}
+    do: {:ok, canonical_module_name(name)}
 
   defp resource_name(_), do: :error
+
+  defp canonical_module_name("Elixir." <> name), do: name
+  defp canonical_module_name(name), do: name
 
   defp expression_scope([%Node{name: "dsl"} | rest], segments),
     do: expression_scope(rest, segments)
@@ -586,6 +592,11 @@ defmodule Ash.SparkFile.Completion.Fields do
 
   defp resource_at([_current | _], [:parent | _], _modules, _schemas, _mode), do: nil
 
+  defp resource_at(stack, [{:enter, {:module, :self}} | rest], modules, schemas, mode) do
+    # Query scopes change the current resource while __MODULE__ refers to the declaration.
+    resource_at([List.last(stack) | stack], rest, modules, schemas, mode)
+  end
+
   defp resource_at(stack, [{:enter, {:module, target}} | rest], modules, schemas, mode),
     do: resource_at([target | stack], rest, modules, schemas, mode)
 
@@ -622,6 +633,8 @@ defmodule Ash.SparkFile.Completion.Fields do
   defp related_module(module, [], _modules, _schemas, _mode), do: module
 
   defp fields_for(module, modules, schemas, visited, mode, kind \\ :resource) do
+    module = canonical_module_name(module)
+
     if MapSet.member?(visited, module) do
       %{}
     else

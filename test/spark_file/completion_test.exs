@@ -1611,6 +1611,58 @@ defmodule Ash.SparkFile.CompletionTest do
     assert labels.("Ash.Query.build(Example.Unknown, filter: expr(") == []
   end
 
+  test "self and rooted query targets use the declaring resource for completion" do
+    prefix = """
+    spark 1
+    resource Elixir.Example.Post do
+      attributes do attribute :title, :string end
+      relationships do belongs_to :author, Elixir.Example.Author end
+      actions do
+        read :by_title do
+          argument :title_search, :string
+        end
+      end
+      calculations do
+        calculate :sample, :string, Example.Calculation, load: [comments:
+    """
+
+    sources = fn ->
+      [
+        """
+        spark 1
+        resource Example.Author do
+          attributes do attribute :name, :string end
+        end
+        resource Example.Comment do
+          attributes do attribute :body, :string end
+          relationships do belongs_to :author, Example.Author end
+        end
+        """
+      ]
+    end
+
+    labels = fn suffix ->
+      Completion.items(String.trim_trailing(prefix) <> " " <> suffix, [], %{}, sources)
+      |> Enum.map(& &1.label)
+    end
+
+    for source <- ["__MODULE__", "Example.Post", "Elixir.Example.Post"] do
+      assert "title" in labels.("Ash.Query.build(#{source}, filter: expr(")
+      assert "title" in labels.("#{source} |> Ash.Query.new() |> Ash.Query.sort([")
+      assert labels.("#{source} |> Ash.Query.filter(author.") == ["name"]
+      assert labels.("Ash.Query.for_read(#{source}, :") == [":by_title"]
+      assert labels.("Ash.Query.for_read(#{source}, :by_title, [") == ["title_search"]
+    end
+
+    nested =
+      "Example.Comment |> Ash.Query.aggregate(:total, :count, :author, " <>
+        "query: __MODULE__ |> Ash.Query.filter("
+
+    assert "title" in labels.(nested)
+    refute "body" in labels.(nested)
+    assert labels.("Ash.Query.filter(Elixir.Example.Author, ") == ["name"]
+  end
+
   test "completes named read actions and their declared query inputs" do
     prefix = """
     spark 1
