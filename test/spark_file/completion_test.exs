@@ -2854,5 +2854,19 @@ resource Example.Post do
     assert [] == labels(prefix <> "        ")
   end
 
+  test "Reactor block completions offer sibling steps where the schema accepts them" do
+    root = "spark 1\nreactor Example.Branch do\n  "
+
+    for block <- ["transaction :save, Example.Post do\n", "switch :choose do\n  default do\n"] do
+      names = labels(root <> block <> "    ")
+      assert "collect" in names
+      assert "create" in names
+      refute "input" in names
+    end
+
+    refute "collect" in labels(root <> "switch :choose do\n    ")
+    refute "create" in labels(root <> "step :compute do\n    ")
+  end
+
   defp labels(prefix), do: Enum.map(Completion.items(prefix), & &1.label)
 end

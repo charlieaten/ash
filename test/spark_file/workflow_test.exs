@@ -112,6 +112,62 @@ defmodule Ash.SparkFile.WorkflowTest do
              apply(publisher, :repeat_preview, ["Preview"])
   end
 
+  test "switch branches accept recursive sibling steps and run through Reactor" do
+    source = """
+    spark 1
+    resource SparkExamples.Workflow.BranchPost do
+      storage embedded
+      actions do
+        action :preview, :string do
+          argument :title, :string, allow_nil?: false
+          run implementation("preview")
+        end
+      end
+    end
+
+    reactor SparkExamples.Workflow.Branch do
+      input :count
+      switch :choose do
+        on input(:count)
+        matches? implementation("minimum_reached") do
+          action :preview, SparkExamples.Workflow.BranchPost, :preview do
+            inputs %{title: value("Branch")}
+          end
+          return :preview
+        end
+        default do
+          collect :pending do
+            argument :status, value(:pending)
+          end
+          return :pending
+        end
+      end
+      return :choose
+    end
+    """
+
+    sources = [{"branch.spark", source}]
+
+    options = [
+      bindings: %{
+        "minimum_reached" => &__MODULE__.minimum_reached?/1,
+        "preview" => &__MODULE__.preview/2
+      }
+    ]
+
+    on_exit(fn ->
+      for module <- [SparkExamples.Workflow.Branch, SparkExamples.Workflow.BranchPost] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    diagnostics = Ash.SparkFile.Diagnostics.check(sources, options)
+    refute Enum.any?(diagnostics, &(&1.severity == :error))
+    assert {:ok, "Preview: Branch"} = Reactor.run(SparkExamples.Workflow.Branch, %{count: 3})
+    assert {:ok, %{status: :pending}} = Reactor.run(SparkExamples.Workflow.Branch, %{count: 2})
+  end
+
   test "circular Reactor composition reports its Spark source" do
     source = """
     spark 1
@@ -131,7 +187,8 @@ defmodule Ash.SparkFile.WorkflowTest do
   def article_origin, do: "editor"
   def preview(input, _context), do: {:ok, "Preview: #{input.arguments.title}"}
   def increment(%{count: count}), do: {:ok, %{count: count + 1}}
-  def finished?(%{count: count}), do: count >= 3
+  def finished?(%{count: count}), do: minimum_reached?(count)
+  def minimum_reached?(count), do: count >= 3
 
   def validate_title(changeset, _context) do
     if String.match?(Ash.Changeset.get_attribute(changeset, :title) || "", ~r/\p{L}/u) do

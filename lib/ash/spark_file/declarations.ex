@@ -186,11 +186,13 @@ defmodule Ash.SparkFile.Declarations do
   defp normalize_resource(_scope, sections, _extensions), do: sections
 
   defp normalize_dsl_options(nodes, sections, entities, schema, extensions, path, check?) do
+    recursive = recursive_entities(entities)
+
     Enum.flat_map_reduce(nodes, [], fn node, diagnostics ->
       {nodes, errors} =
         case Enum.filter(sections, &(Atom.to_string(&1.name) == node.name)) do
           [] ->
-            normalize_entity(node, entities, [], check?, schema)
+            normalize_entity(node, entities, recursive, check?, schema)
 
           matching ->
             normalize_section(node, matching, extensions, path, check?)
@@ -540,6 +542,8 @@ defmodule Ash.SparkFile.Declarations do
             section_entities(section, path, extensions)
           end)
 
+        recursive = recursive_entities(entities)
+
         Enum.flat_map(children, fn
           %Node{inline_option?: true} = option ->
             if Enum.any?(candidates, &schema_member?(&1.schema, option.name)),
@@ -556,7 +560,7 @@ defmodule Ash.SparkFile.Declarations do
                 end
 
               matching ->
-                entity_diagnostics(node, matching, imports, [], catalogs)
+                entity_diagnostics(node, matching, imports, recursive, catalogs)
             end
         end)
       end)
@@ -584,9 +588,11 @@ defmodule Ash.SparkFile.Declarations do
     entries =
       Enum.flat_map(sections, fn {section, path, _} ->
         imports = MapSet.union(global_imports, imported_names(section.imports))
-        Enum.map(section_entities(section, path, extensions), &{&1, imports})
+        entities = section_entities(section, path, extensions)
+        recursive = recursive_entities(entities)
+        Enum.map(entities, &{&1, imports, recursive})
       end)
-      |> Enum.group_by(fn {entity, _imports} -> Atom.to_string(entity.name) end)
+      |> Enum.group_by(fn {entity, _imports, _recursive} -> Atom.to_string(entity.name) end)
 
     Enum.flat_map(nodes, fn node ->
       case Map.get(entries, node.name) do
@@ -594,9 +600,15 @@ defmodule Ash.SparkFile.Declarations do
           []
 
         matches ->
-          {entities, imports} = Enum.unzip(matches)
-          imports = Enum.reduce(imports, global_imports, &MapSet.union/2)
-          entity_diagnostics(node, entities, imports, [], catalogs)
+          entities = Enum.map(matches, &elem(&1, 0))
+
+          imports =
+            Enum.reduce(matches, global_imports, fn {_entity, imports, _recursive}, merged ->
+              MapSet.union(imports, merged)
+            end)
+
+          recursive = matches |> Enum.flat_map(&elem(&1, 2)) |> Enum.uniq()
+          entity_diagnostics(node, entities, imports, recursive, catalogs)
       end
     end)
   end
@@ -696,9 +708,18 @@ defmodule Ash.SparkFile.Declarations do
 
   defp entity_block_diagnostics(_node, _entities, _imports, _recursive, _catalogs), do: []
 
-  defp nested_entities(entities, recursive) do
-    recursive = Enum.filter(entities, & &1.recursive_as) ++ recursive
-    {Enum.flat_map(entities, &Enum.concat(Keyword.values(&1.entities))) ++ recursive, recursive}
+  def recursive_entities(entities), do: Enum.filter(entities, & &1.recursive_as)
+
+  def nested_entities(entities, recursive) do
+    recursive = Enum.uniq(recursive_entities(entities) ++ recursive)
+
+    nested =
+      Enum.flat_map(entities, fn entity ->
+        siblings = Enum.filter(recursive, &Keyword.has_key?(entity.entities, &1.recursive_as))
+        Enum.concat(Keyword.values(entity.entities)) ++ siblings
+      end)
+
+    {Enum.uniq(nested), recursive}
   end
 
   defp setter_diagnostics(node, name, kind) do

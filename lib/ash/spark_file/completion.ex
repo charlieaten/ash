@@ -684,17 +684,23 @@ defmodule Ash.SparkFile.Completion do
   defp containers(container, []), do: [container]
 
   defp containers(container, [node | rest]) do
+    recursive =
+      Map.get_lazy(container, :recursive_entities, fn ->
+        Declarations.recursive_entities(container.entities)
+      end)
+
     matches =
       Enum.filter(container.sections, &(Atom.to_string(&1.name) == node.name)) ++
         for entity <- container.entities, Atom.to_string(entity.name) == node.name do
-          recursive = if entity.recursive_as, do: [entity], else: []
+          {nested, recursive} = Declarations.nested_entities([entity], recursive)
 
           %{
             schema: entity.schema,
             entity: entity,
             args: entity.args,
             sections: [],
-            entities: Enum.concat(Keyword.values(entity.entities)) ++ recursive
+            entities: nested,
+            recursive_entities: recursive
           }
         end
 
