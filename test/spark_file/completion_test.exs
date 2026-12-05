@@ -2197,6 +2197,13 @@ resource Example.Post do
                [],
                bindings
              )
+
+    assert [%{label: "three"}] =
+             Completion.items(
+               prefix <> "read :list do prepare Prepare.after_action implementation(",
+               [],
+               bindings
+             )
   end
 
   test "query hooks complete remote bindings of the expected arity" do

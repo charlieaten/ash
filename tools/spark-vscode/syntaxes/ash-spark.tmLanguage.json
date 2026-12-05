@@ -257,6 +257,61 @@
     "declarations": {
       "patterns": [
         {
+          "name": "meta.call.ash-spark",
+          "begin": "(?:^|(?<=[({;}])|(?<=\\bdo)|(?<=\\bdo:)|(?<=\\bend))[ \\t]*(?:(change|validate|prepare|policy|policy_group|bypass|authorize_if|authorize_unless|forbid_if|forbid_unless)|(run))[ \\t]+((?:[A-Z][A-Za-z_0-9]*\\.)*(?!(?:expr|do|end|true|false|nil)\\b)[\\p{Ll}\\p{Lo}\\p{Lm}\\p{Nl}_][\\p{L}\\p{Nl}\\p{M}\\p{Nd}\\p{Pc}]*[?!]?)(?=[ \\t]+(?!(?:do|end)\\b|:[ \\t])[^ \\t(),;{}#\\]])",
+          "end": "(?=[ \\t]*(?:(?<![:.])\\b(?:do|end)\\b(?![?!:])|[;{}#)]|$))",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.control.ash-spark"
+            },
+            "2": {
+              "name": "variable.parameter.option.ash-spark"
+            },
+            "3": {
+              "name": "support.function.ash-spark"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#expression"
+            }
+          ]
+        },
+        {
+          "name": "meta.call.ash-spark",
+          "begin": "(?:^|(?<=[({;}])|(?<=\\bdo)|(?<=\\bdo:)|(?<=\\bend))[ \\t]*(calculate)[ \\t]+(:?[\\p{Ll}\\p{Lo}\\p{Lm}\\p{Nl}_][\\p{L}\\p{Nl}\\p{M}\\p{Nd}\\p{Pc}]*[?!]?)[ \\t]*(,)[ \\t]*(:?(?:[A-Z][A-Za-z_0-9]*\\.)*[\\p{Ll}\\p{Lo}\\p{Lm}\\p{Nl}_][\\p{L}\\p{Nl}\\p{M}\\p{Nd}\\p{Pc}]*[?!]?|(?:[A-Z][A-Za-z_0-9]*\\.)*[A-Z][A-Za-z_0-9]*)[ \\t]*(,)[ \\t]*((?:[A-Z][A-Za-z_0-9]*\\.)*(?!(?:expr|do|end|true|false|nil)\\b)[\\p{Ll}\\p{Lo}\\p{Lm}\\p{Nl}_][\\p{L}\\p{Nl}\\p{M}\\p{Nd}\\p{Pc}]*[?!]?)(?=[ \\t]+(?!(?:do|end)\\b|:[ \\t])[^ \\t(),;{}#\\]])",
+          "end": "(?=[ \\t]*(?:(?<![:.])\\b(?:do|end)\\b(?![?!:])|[;{}#)]|$))",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.declaration.ash-spark"
+            },
+            "2": {
+              "name": "variable.other.property.ash-spark"
+            },
+            "3": {
+              "name": "punctuation.separator.ash-spark"
+            },
+            "4": {
+              "patterns": [
+                {
+                  "include": "#tokens"
+                }
+              ]
+            },
+            "5": {
+              "name": "punctuation.separator.ash-spark"
+            },
+            "6": {
+              "name": "support.function.ash-spark"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#expression"
+            }
+          ]
+        },
+        {
           "match": "(?:^|(?<=[{;}])|(?<=\\bdo))[ \\t]*(alias)(?=[ \\t]*[ (A-Z_])",
           "captures": { "1": { "name": "keyword.declaration.ash-spark" } }
         },

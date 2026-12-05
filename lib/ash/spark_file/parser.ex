@@ -1974,33 +1974,73 @@ defmodule Ash.SparkFile.Parser do
     "calculate" => 2
   }
 
+  @bare_call_positions %{
+    "change" => 0,
+    "validate" => 0,
+    "prepare" => 0,
+    "run" => 0,
+    "calculate" => 2,
+    "calculation" => 0,
+    "policy" => 0,
+    "policy_group" => 0,
+    "bypass" => 0,
+    "field_policy" => 1,
+    "field_policy_bypass" => 1,
+    "authorize_if" => 0,
+    "authorize_unless" => 0,
+    "forbid_if" => 0,
+    "forbid_unless" => 0
+  }
+
   defp declaration_value([{expr, position} | rest] = tokens, file, name, arguments) do
-    if @expression_positions[name] == length(arguments) and Expression.expr_spelling?(expr) do
-      body = skip_lines(rest)
+    arity = length(arguments)
 
-      case {block_keyword(body, file, ["do"]), body} do
-        {{"do", _, body}, _} ->
-          Expression.parse_inline!(body, file, position, expr)
+    cond do
+      @expression_positions[name] == arity and Expression.expr_spelling?(expr) ->
+        body = skip_lines(rest)
 
-        {nil, [{"do", _} | body]} ->
-          Expression.parse_block!(body, file, position, expr)
+        case {block_keyword(body, file, ["do"]), body} do
+          {{"do", _, body}, _} ->
+            Expression.parse_inline!(body, file, position, expr)
 
-        _ ->
-          case rest do
-            [{start, _} | _]
-            when start not in [:end_line, "(", "{", ")", "]", "}", ",", ";", ":", "end"] ->
-              Expression.parse_inline!(rest, file, position, expr)
+          {nil, [{"do", _} | body]} ->
+            Expression.parse_block!(body, file, position, expr)
 
-            _ ->
-              value(tokens, file)
-          end
+          _ ->
+            case rest do
+              [{start, _} | _]
+              when start not in [:end_line, "(", "{", ")", "]", "}", ",", ";", ":", "end"] ->
+                Expression.parse_inline!(rest, file, position, expr)
+
+              _ ->
+                value(tokens, file)
+            end
+        end
+
+      @bare_call_positions[name] == arity ->
+        bare_call_or_value(tokens, file)
+
+      true ->
+        value(tokens, file)
+    end
+  end
+
+  defp declaration_value(tokens, file, _name, _arguments), do: value(tokens, file)
+
+  defp bare_call_or_value([{name, _} | [{next, _} | _] = arguments] = tokens, file)
+       when is_binary(name) and name not in ["true", "false", "nil", "do", "end", "__MODULE__"] and
+              next not in [:end_line, "(", ")", "]", "}", ":", ";", ",", "do", "end"] do
+    if Identifier.path?(name) && Identifier.field?(List.last(String.split(name, "."))) do
+      case arguments(arguments, file, [], nil) do
+        {[], _} -> value(tokens, file)
+        {arguments, rest} -> {{:call, name, Enum.map(arguments, &elem(&1, 0))}, rest}
       end
     else
       value(tokens, file)
     end
   end
 
-  defp declaration_value(tokens, file, _name, _arguments), do: value(tokens, file)
+  defp bare_call_or_value(tokens, file), do: value(tokens, file)
 
   defp located_argument_value([{"[", opening} | rest], file, name, arguments)
        when (name == "use_options" and arguments == []) or

@@ -1041,6 +1041,11 @@ resource App.Next do end`;
   expect(policyFields, ":by_default", "constant.other.symbol", "meta.block");
   expect(policyFields, "field_policy_bypass", "keyword.control", "meta.block");
   expect(policyFields, "actor_attribute_equals", "support.function", "meta.call");
+  expect(policyFields, "Ash.Resource.Preparation.Builtins.build", "support.function", "meta.call");
+  expect(policyFields, "Ash.Resource.Calculation.Builtins.concat", "support.function", "meta.call");
+  expect("validate present :title # needs a title", "present", "support.function", "meta.call");
+  expect("validate present :title # needs a title", "# needs a title", "comment.line.number-sign");
+  expect("policy action_type :read do\nend", "do", "keyword.control.elixir", "keyword.control.block.begin");
 
   expect(interfaces, "SparkExamples.Interface.BlogInterfaces", "entity.name.type");
   expect(interfaces, "SparkExamples.Interface.BlogInterfaces", "support.type", "meta.list");

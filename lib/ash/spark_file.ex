@@ -86,6 +86,9 @@ defmodule Ash.SparkFile do
   pass those words as symbols. Native call-style declarations such as
   `attribute(:title, :string)` and `timestamps()` also work. A space before
   an opening parenthesis starts a tuple value, as in `change (MyApp.Change, [])`.
+  Nested Ash helpers can omit their parentheses. For example,
+  `validate present :title`, `prepare build sort: [title: :asc]`, and
+  `change set_attribute :status, :published` pass arguments directly to the helper.
   The optional `dsl do ... end` wrapper can include resource directives such
   as `domain` and `storage`. Use `__MODULE__`
   for the enclosing module in a declaration, for example
