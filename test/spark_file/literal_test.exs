@@ -28,6 +28,7 @@ defmodule Ash.SparkFile.LiteralTest do
     resource = SparkExamples.Literals.Entry
     changeset = Ash.Changeset.for_create(resource, :create, %{})
     assert changeset.context["source-key"] == "typed literals"
+    assert changeset.context[:"source-key"] == :native
 
     assert {:error, %Ash.Error.Invalid{}} = Ash.create(resource, %{balance: "-1.00"})
     assert {:error, %Ash.Error.Invalid{}} = Ash.create(resource, %{path: "/root/wrong"})
@@ -362,7 +363,7 @@ defmodule Ash.SparkFile.LiteralTest do
         attributes do
             uuid_primary_key :id
             attribute :'review-state', :atom, default: :'ready-for-review'
-            attribute :metadata, :map, default: %{'review-state': true, "review-state": false}
+            attribute :metadata, :map, default: %{"review-state" => false, "review-state": true}
             attribute :keywords, :term, default: ["review-state": :ready]
             attribute(:public_title, :string, ["public?": true, constraints: ["min_length": 1]])
             attribute :escaped, :atom, default: :'it\'s ready'
@@ -372,7 +373,8 @@ defmodule Ash.SparkFile.LiteralTest do
                 argument :factor, :integer
             end
             calculate :alias_count, :integer, expr(call(:'review-count', "factor": 2))
-            calculate :map_value, :boolean, expr(%{'review-state': true}[:'review-state'])
+            calculate :map_value, :boolean, expr(%{"review-state": true}[:'review-state'])
+            calculate :string_map_value, :boolean, expr(%{"review-state" => false}["review-state"])
         end
     end
     """
@@ -401,8 +403,8 @@ defmodule Ash.SparkFile.LiteralTest do
     assert Ash.Resource.Info.attribute(resource, :escaped).default == :"it's ready"
     assert Ash.Resource.Info.attribute(resource, :public_title).public?
 
-    assert %{alias_count: 6, map_value: true} =
-             resource |> Ash.create!() |> Ash.load!([:alias_count, :map_value])
+    assert %{alias_count: 6, map_value: true, string_map_value: false} =
+             resource |> Ash.create!() |> Ash.load!([:alias_count, :map_value, :string_map_value])
   end
 
   test "native single-quoted charlists work as defaults and expression values" do

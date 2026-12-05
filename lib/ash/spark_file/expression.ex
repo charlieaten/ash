@@ -278,7 +278,7 @@ defmodule Ash.SparkFile.Expression do
   defp emit({:tuple, values}, context), do: {:{}, [], Enum.map(values, &emit(&1, context))}
 
   defp emit({:map, entries}, context),
-    do: {:%{}, [], Enum.map(entries, &emit_map_entry(&1, context))}
+    do: {:%{}, [], Enum.map(entries, &emit(&1, context))}
 
   defp emit({:option, {kind, key}, value}, context) when kind in [:symbol, :string],
     do: {String.to_atom(key), emit(value, context)}
@@ -354,9 +354,6 @@ defmodule Ash.SparkFile.Expression do
       {{:., [], [parent, name!(node, field)]}, [no_parens: true], []}
     end)
   end
-
-  defp emit_map_entry({:option, {:string, key}, value}, context), do: {key, emit(value, context)}
-  defp emit_map_entry(entry, context), do: emit(entry, context)
 
   defp pinned(function, arguments),
     do: call(:^, [{{:., [], [Ash.Expr, function]}, [], arguments}])

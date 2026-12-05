@@ -295,7 +295,7 @@ defmodule Ash.SparkFile.OperatorParityTest do
                evaluate(Code.string_to_quoted!(source, emit_warnings: false))
     end
 
-    assert evaluate(emit(~s|%{"do": 1, "else": 2}|)) == %{"do" => 1, "else" => 2}
+    assert evaluate(emit(~s|%{"do": 1, "else": 2}|)) == %{do: 1, else: 2}
   end
 
   test "conditionals accept explicit native keyword lists and branch groups" do
@@ -391,13 +391,15 @@ defmodule Ash.SparkFile.OperatorParityTest do
           "^Duration.new!([day: 1, microsecond: {1000, 6}])",
           "^Duration.new!(%{:week => 1, :minute => -1})",
           "^<<?A, ?B>>",
-          "(^%{foo: :bar})[:foo]"
+          "(^%{foo: :bar})[:foo]",
+          ~s|^%{"external-id" => "string", "external-id": 42}|,
+          ~s|%{"review-state": true}[:"review-state"]|,
+          ~s|%{"review-state" => false}["review-state"]|
         ] do
       assert evaluate(emit(source)) == evaluate(Code.string_to_quoted!(source)), source
     end
 
     assert evaluate(emit(~s|^decimal("10.25")|)) == Decimal.new("10.25")
-    assert evaluate(emit(~s|^%{"external-id": 42}|)) == %{"external-id" => 42}
     assert evaluate(emit(~s|^{"external-id": 42}|)) == {["external-id": 42]}
     assert evaluate(emit(~s|^Duration.new!(["day": 1])|)) == Duration.new!(day: 1)
     assert evaluate(emit(~S/^~i|Draft|u/)) == Ash.CiString.new("Draft", :upper)

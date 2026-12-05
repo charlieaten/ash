@@ -631,9 +631,9 @@ resource App.Next do end`;
   expect(literals, "display-name", "variable.parameter.option", "meta.map");
   expect(literals, ":flag", "variable.parameter.option", "meta.map");
   expect('values [:"ready-to-publish": [label: "Ready"]]', "ready-to-publish", "variable.parameter.option", "meta.list");
-  expect(literals, "read", "variable.parameter.option", "meta.map");
+  expect(literals, "read", "string.quoted.double", "meta.map");
   expect(literals, "range", "variable.parameter.option", "meta.map");
-  expect(literals, "delete", "variable.parameter.option", "meta.map");
+  expect(literals, "delete", "string.quoted.double", "meta.map");
   expect(literals, ":range", "constant.other.symbol", "meta.list");
   expect(literals, ":destroy", "constant.other.symbol", "meta.map");
   expect('expr(%{"read" :[1], range :42})', "read", "variable.parameter.option", "meta.map");
@@ -727,13 +727,13 @@ resource App.Next do end`;
   expect("expr(enabled!=true)", "!=", "keyword.operator", "meta.call");
   expect("expr(review.required!(title, %{name: :title}))", "required!", "support.function", "meta.call");
   expect('expr(%{:"external-id" => "value"})', "external-id", "constant.other.symbol", "meta.map");
-  expect(literals, "external-id", "variable.parameter.option", "meta.map");
-  expect(literals, "source-key", "variable.parameter.option", "meta.map");
+  expect('expr(%{"external-id": "symbol key"})', "external-id", "variable.parameter.option", "meta.map");
+  expect(literals, "source-key", "string.quoted.double", "meta.map");
   expect(String.raw`expr(%{"escaped\"key": true})`, String.raw`\"`,
     "constant.character.escape", "variable.parameter.option");
-  expect('expr(%{"score": points, "note" => "plain string"})',
+  expect('expr(%{"note" => "plain string", "score": points})',
     "score", "variable.parameter.option", "meta.map");
-  expect('expr(%{"score": points, "note" => "plain string"})',
+  expect('expr(%{"note" => "plain string", "score": points})',
     "plain string", "string.quoted.double", "meta.map");
   expect('attribute data, map, default: %{"key" : # continue on the next line\n value}',
     "key", "variable.parameter.option", "meta.map");

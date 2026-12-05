@@ -58,14 +58,14 @@ Path C:\scratch and "quotes".
             ]]],
             default: [{"draft", 1}]
         attribute extra, map, default: % {
-            :"external-id": " AbC ",
-            "external-id": "string key",
+            "external-id" => "string key",
             -1 => "negative",
             ~D[2026-12-04 Calendar.ISO] => "scheduled",
+            "read" => [1, :range],
+            "delete" => -1,
+            "external-id": " AbC ",
             mode: [:"with space", :*, :app.mode],
-            "read" :[1, :range],
             range :42,
-            "delete" :-1,
             action ::destroy,
             details: %{delta: 2},
             pair: {true, %URI{scheme: "https"}},
@@ -85,7 +85,7 @@ Path C:\scratch and "quotes".
                 match: ~r/^\/root\/\d+$/i,
                 message: "must be a numbered root path"
             }
-            change set_context(%{"source-key": "typed literals"})
+            change set_context(%{"source-key" => "typed literals", "source-key": :native})
             change {Ash.Resource.Change.SetAttribute, "attribute": :capacity, value: 1_000_000}
         end
     end

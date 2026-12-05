@@ -1121,9 +1121,9 @@ defmodule Ash.SparkFile.Declarations do
     do: {:{}, [], Enum.map(values, &call_arg!(&1, node, bindings))}
 
   defp call_arg!({:map, entries}, node, bindings),
-    do: {:%{}, [], Enum.map(entries, &call_map_entry!(&1, node, bindings))}
+    do: {:%{}, [], Enum.map(entries, &call_arg!(&1, node, bindings))}
 
-  defp call_arg!({:entry, key, value}, node, bindings),
+  defp call_arg!({kind, key, value}, node, bindings) when kind in [:entry, :map_entry],
     do: {call_arg!(key, node, bindings), call_arg!(value, node, bindings)}
 
   defp call_arg!({:option, name, value}, node, bindings),
@@ -1131,16 +1131,8 @@ defmodule Ash.SparkFile.Declarations do
 
   defp call_arg!(value, node, bindings), do: value!(value, node, bindings)
 
-  defp call_map_entry!({:option, {:string, key}, value}, node, bindings),
-    do: {key, call_arg!(value, node, bindings)}
-
-  defp call_map_entry!(entry, node, bindings), do: call_arg!(entry, node, bindings)
-
   defp map_entry!({:map_entry, key, value}, node, bindings),
     do: {value!(key, node, bindings), value!(value, node, bindings)}
-
-  defp map_entry!({:option, {:string, key}, value}, node, bindings),
-    do: {key, value!(value, node, bindings)}
 
   defp map_entry!(entry, node, bindings), do: pair!(entry, node, bindings)
 

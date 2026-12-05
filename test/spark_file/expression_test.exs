@@ -109,7 +109,7 @@ defmodule Ash.SparkFile.ExpressionTest do
               calculate adjusted, integer, expr(fragment(implementation("scores:increment"), points))
               calculate boosted, integer, expr(fragment(implementation("scores:boost"), points))
               calculate threshold, integer, expr(lazy(implementation(:"scores:threshold")))
-              calculate value_map, map, expr(%{"score": points, :"score" => points + 1, label: band})
+              calculate value_map, map, expr(%{"score" => points, "score": points + 1, label: band})
               calculate score_from_map, integer, expr(value_map["score"])
               calculate :account_id, :integer, expr(metadata[:account]["id"])
               calculate pinned_score, integer, expr(points + (^%{offset: 2})[:offset])

@@ -945,7 +945,7 @@ defmodule Ash.SparkFile.DeclarationsTest do
                 base_filter [status: [not_eq: "draft"]]
                 default_context %{
                     visibility: %{42 => %{{:locale, "en"} => "Spark"},
-                        source: :generated, "preferred-title": "Spark"}
+                        "preferred-title" => "Spark", source: :generated}
                 }
             end
             attributes {

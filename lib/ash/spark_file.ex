@@ -226,12 +226,11 @@ defmodule Ash.SparkFile do
   limits supplied by the Ash type constraints.
   Timestamps use
   ISO 8601 strings, with an explicit offset for `utc_datetime`. Quote a
-  decimal to keep its exact precision. In maps, `"external-id": value` and
-  `"external-id" => value` use a string key. Use `:"external-id" => value`
-  for a symbol key. A symbol can also precede the colon, as in
-  `:"external-id": value`. Single-quoted atoms such as `:'external-id'`
-  and keyword keys such as `'external-id': value` also use symbol keys.
-  In keyword lists, both single- and double-quoted keys are symbols.
+  decimal to keep its exact precision. In maps, use `"external-id" => value`
+  for a string key. Quoted keyword keys such as `"external-id": value`
+  and `'external-id': value` are symbols in maps and keyword lists.
+  Use `:"external-id" => value` for an explicit symbol key. A symbol can
+  also precede the colon, as in `:"external-id": value`.
   A tuple can end in keyword options, as in
   `{MyApp.Change, enabled?: true}`, which passes the module and its options list.
 
