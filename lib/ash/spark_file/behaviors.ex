@@ -285,12 +285,18 @@ defmodule Ash.SparkFile.Behaviors do
 
   def extension_builtin_collision(_kind, _registry), do: nil
 
-  defp builtin_names(nil), do: []
-
-  defp builtin_names(module) do
-    for {name, _arity} <- module.__info__(:functions) ++ module.__info__(:macros),
+  def zero_arity_builtins(kind) do
+    for {name, 0} <- builtin_exports(builtins_module(kind)),
+        into: MapSet.new(),
         do: Atom.to_string(name)
   end
+
+  defp builtin_names(module) do
+    for {name, _arity} <- builtin_exports(module), do: Atom.to_string(name)
+  end
+
+  defp builtin_exports(nil), do: []
+  defp builtin_exports(module), do: module.__info__(:functions) ++ module.__info__(:macros)
 
   def bind(registration, positional, named) do
     keys = Keyword.keys(registration.arguments)

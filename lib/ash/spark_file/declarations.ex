@@ -1887,6 +1887,14 @@ defmodule Ash.SparkFile.Declarations do
     end
   end
 
+  defp behavior_value!(name, node, path, bindings, kind) when is_binary(name) do
+    if Behaviors.builtin?(kind, name) || Behaviors.resolve(node.behavior_registry, kind, name) do
+      behavior_error!(node, path, "write the '#{name}' helper call with parentheses")
+    end
+
+    value!(name, node, bindings)
+  end
+
   defp behavior_value!(value, node, _path, bindings, _kind), do: value!(value, node, bindings)
 
   defp behavior_builtin!({:extension, _, module}, {:call, name, args}, node, bindings) do

@@ -495,6 +495,8 @@ defmodule Ash.SparkFile.BehaviorsTest do
 
   test "behaviors resolve by kind and report argument errors at the call" do
     for {from, to, message} <- [
+          {"actor_is_admin()", "actor_is_admin",
+           "write the 'actor_is_admin' helper call with parentheses"},
           {"actor_is_admin()", "valid_tax_id(:tax_id)", "unknown policy check 'valid_tax_id'"},
           {"actor_is_admin()", "actor_is_admin(:extra)",
            "expected at most 0 positional arguments"},

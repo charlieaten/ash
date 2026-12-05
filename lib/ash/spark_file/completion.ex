@@ -691,10 +691,14 @@ defmodule Ash.SparkFile.Completion do
   end
 
   defp behavior_name_items(registry, kind) do
+    zero_arity = Behaviors.zero_arity_builtins(kind)
+
     for name <- Behaviors.names(registry, kind) do
       case Behaviors.resolve(registry, kind, name) do
         nil ->
-          item(name, 3, name)
+          if MapSet.member?(zero_arity, name),
+            do: item(name, 3, name <> "()"),
+            else: call_snippet(name, "$0")
 
         %{arguments: arguments} ->
           required = Enum.filter(arguments, fn {_name, definition} -> definition[:required] end)
@@ -708,9 +712,15 @@ defmodule Ash.SparkFile.Completion do
               if named?, do: "#{argument}: #{placeholder}", else: placeholder
             end)
 
-          item(name, 3, name <> "(" <> placeholders <> ")") |> Map.put(:insertTextFormat, 2)
+          call_snippet(name, placeholders)
       end
     end
+  end
+
+  defp call_snippet(name, body, documentation \\ nil) do
+    name
+    |> item(3, name <> "(" <> body <> ")", documentation)
+    |> Map.put(:insertTextFormat, 2)
   end
 
   defp registered_behavior_argument_items(registry, kind, name, {:remaining, positional, named}) do
@@ -904,6 +914,7 @@ defmodule Ash.SparkFile.Completion do
     [
       %{
         name: :timestamps,
+        call?: true,
         describe: "Declares the inserted_at and updated_at timestamp attributes.",
         args: [],
         schema: Keyword.delete(Ash.Resource.Attribute.create_timestamp_schema(), :name),
@@ -982,7 +993,10 @@ defmodule Ash.SparkFile.Completion do
       entities =
         for entity <- container.entities do
           name = Atom.to_string(entity.name)
-          item(name, 3, name <> " ", entity.describe)
+
+          if Map.get(entity, :call?),
+            do: call_snippet(name, "$0", entity.describe),
+            else: item(name, 3, name <> " ", entity.describe)
         end
 
       sections ++ entities ++ options

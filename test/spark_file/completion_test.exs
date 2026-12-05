@@ -2141,9 +2141,31 @@ defmodule Ash.SparkFile.CompletionTest do
     assert labels(resource <> "storage ") == ["embedded", "ets", "mnesia", "simple"]
 
     attributes = resource <> "attributes do\n    "
-    assert "timestamps" in labels(attributes)
-    assert "public?" in labels(attributes <> "timestamps ")
+
+    assert %{insertText: "timestamps($0)", insertTextFormat: 2} =
+             Enum.find(Completion.items(attributes), &(&1.label == "timestamps"))
+
+    assert "public?" in labels(attributes <> "timestamps(")
     assert "string" in labels(attributes <> "attribute :title, ")
+  end
+
+  test "inserts parentheses for built-in policy checks, changes, and validations" do
+    resource = "spark 1\nresource Example.Post do\n"
+
+    assert %{insertText: "always()"} =
+             Enum.find(
+               Completion.items(resource <> "policies do\n  policy "),
+               &(&1.label == "always")
+             )
+
+    for {declaration, helper} <- [{"validate ", "present"}, {"change ", "relate_actor"}] do
+      prefix = resource <> "actions do\n  create :publish do\n    " <> declaration
+
+      assert %{insertText: text, insertTextFormat: 2} =
+               Enum.find(Completion.items(prefix), &(&1.label == helper))
+
+      assert text == helper <> "($0)"
+    end
   end
 
   test "suggests named type options and valid subtype values" do

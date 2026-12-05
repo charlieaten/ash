@@ -15,6 +15,14 @@ defmodule Ash.SparkFile.ResourceSyntax do
 
   def normalize(node), do: node
 
+  def reject_attribute_shorthand!(%Node{name: "timestamps", call_opener: nil} = node) do
+    Parser.error!(
+      node.file,
+      {node.line, node.column, node.end_column},
+      "write the 'timestamps' helper call with parentheses"
+    )
+  end
+
   def reject_attribute_shorthand!(%Node{children: nil, name: name} = node)
       when name != "timestamps" do
     replacement =

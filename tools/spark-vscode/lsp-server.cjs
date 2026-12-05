@@ -215,6 +215,10 @@ async function complete(id, params) {
     const suggestions = JSON.parse(await fs.readFile(output, "utf8"));
     send({id, result: suggestions.map(item => {
       const {insertText} = item;
+      if (item.kind === 3 && insertText.startsWith(item.label + "(") && /^[ \t]*\(/.test(following)) {
+        return {...item, insertText: item.label, insertTextFormat: 1, textEdit: {range, newText: item.label}};
+      }
+
       const separator = following.startsWith(":") && insertText.endsWith(": ") ? 2 :
         /^[ \t(]/.test(following) && insertText.endsWith(" ") && !insertText.endsWith(": ") ? 1 : 0;
 
