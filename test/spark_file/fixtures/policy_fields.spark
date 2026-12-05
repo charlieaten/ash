@@ -1,4 +1,8 @@
 spark 1
+alias Elixir.Ash.Policy.Check.Builtins, as: Check
+alias Ash.Resource.Validation.Builtins, as: Validate
+alias Ash.Resource.Change.Builtins, as: Change
+
 domain SparkExamples.Declarations.Native do
     execution do timeout 5000 end
     policies do
@@ -27,7 +31,8 @@ resource SparkExamples.Declarations.Native.Post do
     actions do
         create publish accepts [title] do
             primary
-            validate present(title)
+            validate Validate.present(title)
+            change Change.set_new_attribute(:status, "draft")
             change implementation("posts:stamp")
         end
         read list do
@@ -35,6 +40,7 @@ resource SparkExamples.Declarations.Native.Post do
             pagination do offset? true end
         end
         read feed do
+            prepare Ash.Resource.Preparation.Builtins.build(sort: [title: :asc])
             pagination keyset?: true, countable: :by_default do
                 default_limit 2
                 max_page_size 2
@@ -44,8 +50,8 @@ resource SparkExamples.Declarations.Native.Post do
     end
     policies do
         bypass do authorize_if actor_attribute_equals(role, :moderator) end
-        policy_group action_type(read) do
-            policy do authorize_if always() end
+        policy_group Check.action_type(read) do
+            policy do authorize_if Check.always end
         end
         policy action_type(create) do authorize_if always() end
     end
@@ -58,5 +64,6 @@ resource SparkExamples.Declarations.Native.Post do
     end
     calculations do
         calculate published, boolean, expr(status == "published")
+        calculate :labeled_status, :string, Ash.Resource.Calculation.Builtins.concat([:title, :status], ": ")
     end
 end

@@ -410,8 +410,10 @@ defmodule Ash.SparkFile do
   Quote names that contain punctuation, for example `implementation("posts:stamp")`.
   A lifecycle hook such as `change before_action(implementation("posts:format"))`
   expects a remote function capture with the arity required by that hook.
-  The built-in change and preparation hooks accept qualified names such as
-  `Ash.Resource.Change.Builtins.before_action` and lexical aliases for their modules.
+  Built-in changes, preparations, validations, calculations, policy checks,
+  and Reactor action implementations accept qualified names such as
+  `Ash.Resource.Validation.Builtins.present(:title)` and lexical aliases for
+  their modules.
   Query pipelines also accept named callbacks, for example
   `Ash.Query.before_action(implementation(read_before))` and
   `Ash.Query.after_action(&MyApp.Posts.after_read/2)`.

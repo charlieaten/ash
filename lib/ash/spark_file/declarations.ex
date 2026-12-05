@@ -19,28 +19,35 @@ defmodule Ash.SparkFile.Declarations do
 
   require Literal
 
+  @builtin_modules Map.new(
+                     [
+                       Ash.Resource.Actions.Implementation.Builtins,
+                       Ash.Resource.Calculation.Builtins,
+                       Ash.Resource.Change.Builtins,
+                       Ash.Resource.Preparation.Builtins,
+                       Ash.Resource.Validation.Builtins,
+                       Ash.Policy.Check.Builtins
+                     ],
+                     &{inspect(&1), &1}
+                   )
+
   @action_hooks %{
     "change" =>
       {Ash.Resource.Change.Builtins,
        %{
-         "before_action" => {:before_action, 2},
-         "before_transaction" => {:before_transaction, 2},
-         "after_action" => {:after_action, 3},
-         "after_transaction" => {:after_transaction, 3}
+         "before_action" => 2,
+         "before_transaction" => 2,
+         "after_action" => 3,
+         "after_transaction" => 3
        }},
-    "prepare" =>
-      {Ash.Resource.Preparation.Builtins,
-       %{"before_action" => {:before_action, 2}, "after_action" => {:after_action, 3}}}
+    "prepare" => {Ash.Resource.Preparation.Builtins, %{"before_action" => 2, "after_action" => 3}}
   }
 
   @doc false
-  def action_hook(kind, name) do
-    with {module, hooks} <- Map.get(@action_hooks, kind),
-         hook <- String.replace_prefix(name, inspect(module) <> ".", ""),
-         {:ok, {function, arity}} <- Map.fetch(hooks, hook) do
-      {module, function, arity, hook != name}
-    else
-      _ -> nil
+  def action_hook_arity(kind, name) do
+    case Map.get(@action_hooks, kind) do
+      {module, hooks} -> Map.get(hooks, String.replace_prefix(name, inspect(module) <> ".", ""))
+      nil -> nil
     end
   end
 
@@ -1158,7 +1165,7 @@ defmodule Ash.SparkFile.Declarations do
   end
 
   defp value!(<<letter, _::binary>> = module, node, _bindings) when letter in ?A..?Z,
-    do: module!(node, module)
+    do: builtin_call(module, [], node) || module!(node, module)
 
   defp value!("__MODULE__", _node, _bindings), do: {:__MODULE__, [], nil}
   defp value!(name, node, _bindings), do: identifier!(node, name)
@@ -1201,21 +1208,46 @@ defmodule Ash.SparkFile.Declarations do
   end
 
   defp declaration_call!(name, arguments, node) do
-    case action_hook(node.name, name) do
-      {module, function, arity, qualified?} ->
-        validate_hook_arity!("#{node.name} #{name}", List.first(arguments), arity, node)
+    if arity = action_hook_arity(node.name, name),
+      do: validate_hook_arity!("#{node.name} #{name}", List.first(arguments), arity, node)
 
-        if qualified? do
-          remote_call = {{:., [], [module, function]}, [], arguments}
+    builtin_call(name, arguments, node) || call(identifier!(node, name), arguments)
+  end
+
+  defp builtin_call("Elixir.Ash." <> name, arguments, node),
+    do: builtin_call("Ash." <> name, arguments, node)
+
+  defp builtin_call("Ash." <> _ = name, arguments, node) do
+    {function, parts} = name |> String.split(".") |> List.pop_at(-1)
+
+    if module = Map.get(@builtin_modules, Enum.join(parts, ".")) do
+      exports =
+        for kind <- [:functions, :macros],
+            {export, arity} <- module.__info__(kind),
+            Atom.to_string(export) == function,
+            do: {export, arity, kind}
+
+      arity = length(arguments)
+
+      case Enum.find(exports, &(elem(&1, 1) == arity)) do
+        {export, ^arity, :functions} ->
+          {{:., [], [module, export]}, [], arguments}
+
+        {export, ^arity, :macros} ->
+          remote_call = {{:., [], [module, export]}, [], arguments}
           {:__block__, [], [{:require, [], [module]}, remote_call]}
-        else
-          call(function, arguments)
-        end
 
-      nil ->
-        call(identifier!(node, name), arguments)
+        nil when exports == [] ->
+          error!(node, "unknown Ash DSL built-in #{name}")
+
+        nil ->
+          expected = exports |> Enum.map(&elem(&1, 1)) |> Enum.sort() |> Enum.join(" or ")
+          error!(node, "#{name} expected #{expected} arguments, got #{arity}")
+      end
     end
   end
+
+  defp builtin_call(_name, _arguments, _node), do: nil
 
   defp validate_hook_arity!(name, callback, arity, node) do
     if not match?({:&, _, [{:/, _, [_, ^arity]}]}, callback),

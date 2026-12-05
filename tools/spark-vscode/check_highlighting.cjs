@@ -557,6 +557,14 @@ resource App.Next do end`;
     "Ash.Resource.Change.Builtins.before_transaction", "support.function", "meta.call");
   expect("prepare Elixir.Ash.Resource.Preparation.Builtins.after_action(&Example.Hook.run/3)",
     "Elixir.Ash.Resource.Preparation.Builtins.after_action", "support.function", "meta.call");
+  expect("validate Ash.Resource.Validation.Builtins.present(:title)",
+    "Ash.Resource.Validation.Builtins.present", "support.function", "meta.call");
+  expect("authorize_if Ash.Policy.Check.Builtins.private_action?()",
+    "Ash.Policy.Check.Builtins.private_action?", "support.function", "meta.call");
+  expect("run Elixir.Ash.Resource.Actions.Implementation.Builtins.reactor(Example.Flow)",
+    "Elixir.Ash.Resource.Actions.Implementation.Builtins.reactor", "support.function", "meta.call");
+  expect("calculate :label, :string, Ash.Resource.Calculation.Builtins.concat([:title])",
+    "Ash.Resource.Calculation.Builtins.concat", "support.function", "meta.call");
   expect("execution do timeout :timer.seconds(30) end", ":timer.seconds", "support.function.type");
   expect("default :timer.seconds", ":timer.seconds", "constant.other.symbol");
   expect("attribute due, date, allow_nil?:false", "false", "constant.language");
@@ -977,7 +985,9 @@ resource App.Next do end`;
   expect(reactor, "publish_preview", "entity.name.function", "meta.block");
   expect(reactor, "verify_payload", "entity.name.function", "meta.block");
   expect(reactor, "run", "variable.parameter.option", "meta.block");
-  expect(reactor, "reactor", "support.function", "meta.call");
+  expect(reactor, "Elixir.Ash.Resource.Actions.Implementation.Builtins.reactor",
+    "support.function", "meta.call");
+  expect("run reactor(Example.Flow)", "reactor", "support.function", "meta.call");
   expect(reactor, "async?", "variable.parameter.option", "meta.call");
   expect("reactor App.Workflow { bulk_create save_all, App.Post }", "save_all", "entity.name.function");
   expect("reactor App.Workflow { read_one fetch, App.Post }", "fetch", "entity.name.function");

@@ -1031,6 +1031,9 @@ defmodule Ash.SparkFile.DeclarationsTest do
              Ash.page!(page, :next)
 
     assert Ash.Policy.Authorizer in Ash.Resource.Info.authorizers(resource)
+
+    post = Ash.create!(resource, %{title: "Spark"}, action: :publish, authorize?: false)
+    assert Ash.calculate!(post, :labeled_status) == "Spark: published"
   end
 
   test "relative module references lower against each enclosing declaration" do
@@ -1573,6 +1576,29 @@ defmodule Ash.SparkFile.DeclarationsTest do
              |> Ash.DataLayer.Simple.set_data([entry])
              |> Ash.Query.for_read(:marked)
              |> Ash.read!()
+  end
+
+  test "qualified built-in calls report unknown functions and wrong argument counts" do
+    for {call, expected} <- [
+          {"Ash.Resource.Validation.Builtins.present()", "expected 1 or 2 arguments"},
+          {"Ash.Resource.Validation.Builtins.no_such_validation(:title)",
+           "unknown Ash DSL built-in"}
+        ] do
+      source = """
+      spark 1
+      resource Example.Validation do
+        storage embedded
+        validations do
+          validate #{call}
+        end
+      end
+      """
+
+      assert [%{line: 5, message: message}] =
+               Ash.SparkFile.Diagnostics.check([{"qualified_validation.spark", source}])
+
+      assert message =~ expected
+    end
   end
 
   test "change and preparation hooks report the expected callback arity" do

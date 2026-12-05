@@ -592,7 +592,7 @@ defmodule Ash.SparkFile.Parser do
          {:call, name, [{:call, "implementation", _} = callback | _]},
          %Node{name: kind}
        ) do
-    with {_, _, arity, _} <- Declarations.action_hook(kind, name),
+    with arity when is_integer(arity) <- Declarations.action_hook_arity(kind, name),
          {:binding, spelling} <- binding_completion(callback) do
       {:binding, spelling, arity}
     else
