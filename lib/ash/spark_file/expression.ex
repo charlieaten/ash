@@ -218,6 +218,16 @@ defmodule Ash.SparkFile.Expression do
 
   defp emit({:call, name, args}, context), do: emit_ash_call(name, args, context)
 
+  defp emit({:access, value, key}, context) do
+    arguments = [emit(value, context), emit(key, context)]
+
+    case arguments do
+      # A template used as the entire key may resolve to a key or a path at runtime.
+      [_, {:^, _, [{{:., _, [Ash.Expr, _]}, _, _}]}] -> call(:get_path, arguments)
+      _ -> {{:., [], [Access, :get]}, [], arguments}
+    end
+  end
+
   defp emit({:list, values}, context), do: Enum.map(values, &emit(&1, context))
   defp emit({:tuple, [left, right]}, context), do: {emit(left, context), emit(right, context)}
 
@@ -456,7 +466,7 @@ defmodule Ash.SparkFile.Expression do
         {key, rest} = expression(rest, file, line, 1)
 
         case rest do
-          [{"]", _} | rest] -> access({:call, "get_path", [left, key]}, rest, file)
+          [{"]", _} | rest] -> access({:access, left, key}, rest, file)
           _ -> Parser.error!(file, line, "expected ']' to close the field access")
         end
 

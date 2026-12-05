@@ -263,8 +263,12 @@ defmodule Ash.SparkFile do
   example `expr(call(:"review-count", factor: 2))`.
   In a pipeline, `value |> call(:type, :string)` passes `value` as the
   first argument to `type`.
-  Within `expr(...)`, subscripts and the two words of `not in` can span lines,
-  including across comments.
+  Within `expr(...)`, write bracket access as `metadata[:account]["id"]`.
+  Ash combines the keys into a single path. An action argument can supply
+  one key in a path list, as in `metadata[[:account, ^arg(:key)]]`, or the
+  entire path, as in `metadata[^arg(:path)]`.
+  Bracket access and the two words of `not in` can span lines, including
+  across comments.
   The `expr(do: expression)` and `expr do … end` forms also accept a single
   expression body, including in nested aggregate query options such as
   `count(MyApp.Comment, query: [filter: expr do visible? end])`.

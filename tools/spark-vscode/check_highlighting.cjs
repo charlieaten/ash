@@ -344,6 +344,8 @@ resource App.Next do end`;
   expect("expr(accepts?(integer: read))", "accepts?", "support.function", "meta.expression");
   expect("expr(accepts?(integer: read))", "integer", "variable.parameter.option", "meta.expression");
   expect('expr(note == "draft review")', "draft review", "string.quoted.double", "meta.expression");
+  expect('expr(metadata[:account]["id"])', ":account", "constant.other.symbol", "meta.list");
+  expect('expr(metadata[:account]["id"])', "id", "string.quoted.double", "meta.expression");
   expect("expr(price # base price\n  * quantity)", "# base price", "comment.line.number-sign",
     "meta.expression");
   assert(!tokenize("accept [price]").tokens.some(token =>

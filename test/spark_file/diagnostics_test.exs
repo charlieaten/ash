@@ -84,6 +84,30 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            ] = Diagnostics.check([{"dates.spark", source}])
   end
 
+  test "an invalid bracket path reports the affected calculation" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.AccessPath do
+      storage embedded
+      attributes do attribute :metadata, :map end
+      calculations do
+        calculate :bad, :term, expr(metadata[key])
+      end
+    end
+    """
+
+    assert [
+             %{
+               file: "bad_path.spark",
+               line: 6,
+               column: 4,
+               end_column: 13,
+               severity: :error,
+               message: "key is not a valid path to get"
+             }
+           ] = Diagnostics.check([{"bad_path.spark", source}])
+  end
+
   test "reports syntax and header errors from each source in the batch" do
     sources = [
       {"three.spark", "spark 1\nresource Example.Unclosed do"},

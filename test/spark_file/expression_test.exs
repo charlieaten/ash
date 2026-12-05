@@ -20,6 +20,7 @@ defmodule Ash.SparkFile.ExpressionTest do
           attributes {
               attribute id, integer, primary_key?: true, allow_nil?: false
               attribute points, integer, allow_nil?: false
+              attribute :metadata, :map
           }
           actions {
               defaults [read]
@@ -37,6 +38,20 @@ defmodule Ash.SparkFile.ExpressionTest do
                   )
                   prepare build(sort: [{Ash.Expr.calc(points, type: :integer), :desc}])
               end
+              read :with_account do
+                  argument :account_id, :integer, allow_nil?: false
+                  filter expr(metadata[:account]["id"] == ^arg(:account_id))
+              end
+              read :with_account_key do
+                  argument :key, :string, allow_nil?: false
+                  argument :account_id, :integer, allow_nil?: false
+                  filter expr(metadata[[:account, ^arg(:key)]] == ^arg(:account_id))
+              end
+              read :with_account_path do
+                  argument :path, :term, allow_nil?: false
+                  argument :account_id, :integer, allow_nil?: false
+                  filter expr(metadata[^arg(:path)] == ^arg(:account_id))
+              end
               update advance do
                   accept []
                   argument increment, integer, allow_nil?: false
@@ -46,7 +61,7 @@ defmodule Ash.SparkFile.ExpressionTest do
                   change atomic_update(points, expr(^atomic_ref(:points) * 2))
               end
               create save {
-                  accept [id, points, parent_score_id]
+                  accept [id, points, parent_score_id, metadata]
                   upsert? true
                   upsert_fields [points]
                   upsert_condition expr(points!=upsert_conflict(:points))
@@ -85,6 +100,7 @@ defmodule Ash.SparkFile.ExpressionTest do
               calculate threshold, integer, expr(lazy(implementation(:"scores:threshold")))
               calculate value_map, map, expr(%{"score": points, :"score" => points + 1, label: band})
               calculate score_from_map, integer, expr(value_map["score"])
+              calculate :account_id, :integer, expr(metadata[:account]["id"])
               calculate pinned_score, integer, expr(points + (^%{offset: 2})[:offset])
               calculate pinned_match, boolean, expr(points in ^[1, 3])
               calculate pinned_module, atom, expr(^__MODULE__)
@@ -219,6 +235,31 @@ defmodule Ash.SparkFile.ExpressionTest do
 
     scores = Ash.read!(SparkExamples.Expression.Score, action: :by_parent)
     assert Enum.map(scores, & &1.id) == [12, 13]
+  end
+
+  test "bracket access builds the same path as native Ash in filters and calculations" do
+    load_score!()
+    account = save!(%{id: 24, points: 3, metadata: %{"account" => %{id: 21}}})
+    save!(%{id: 25, points: 4, metadata: %{account: %{"id" => 42}}})
+    save!(%{id: 26, points: 5, metadata: %{}})
+
+    resource = SparkExamples.Expression.Score
+    query = Ash.Query.for_read(resource, :with_account, %{account_id: 21})
+    assert [%{id: 24}] = Ash.read!(query)
+
+    dynamic_query = Ash.Query.for_read(resource, :with_account_key, %{key: "id", account_id: 42})
+    assert [%{id: 25}] = Ash.read!(dynamic_query)
+
+    path_query =
+      Ash.Query.for_read(resource, :with_account_path, %{path: [:account, "id"], account_id: 42})
+
+    assert [%{id: 25}] = Ash.read!(path_query)
+    assert Ash.load!(account, :account_id).account_id == 21
+
+    assert %{calculation: {Ash.Resource.Calculation.Expression, options}} =
+             Ash.Resource.Info.calculation(resource, :account_id)
+
+    assert options[:expr] == expr(metadata[:account]["id"])
   end
 
   test "qualified Ash.Expr helpers run through filters, sort calculations, and expressions" do

@@ -26,6 +26,18 @@ defmodule Ash.SparkFile.OperatorParityTest do
     end
   end
 
+  test "bracket access preserves native syntax after rendering" do
+    for source <- [
+          ~s|metadata[:account]["id"]|,
+          ~s|metadata[[:account, "id"]]|,
+          ~s|parent(metadata)[:account][
+      "id"]|,
+          ~s|%{account: %{id: 42}}[:account]["id"]|
+        ] do
+      assert_rendered_parity(source)
+    end
+  end
+
   test "integer range operators group and render like native syntax" do
     for source <- [
           "a in b..c",
