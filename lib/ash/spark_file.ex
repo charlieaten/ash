@@ -221,7 +221,9 @@ defmodule Ash.SparkFile do
   `set_arguments`, and `delete_argument` before `for_read` to prepare inputs.
   Use `page(limit: 10, count: true)` for pagination, `timeout` for a timeout
   supported by the data layer, `unload` to remove loads, and `put_context`
-  to update one context key.
+  to update one context key. Use `set_domain` to set the query domain,
+  `load_through(:attribute, :annotation, [:display_label])` to load through a
+  typed field, and `lock` to request a lock supported by the data layer.
 
       load: [
         comments: MyApp.Comment
@@ -1030,7 +1032,8 @@ defmodule Ash.SparkFile do
   end
 
   defp query_dependencies({:query, resource, domain, prepare?}, _bodies, _fragments, domains) do
-    if prepare?, do: [resource, domain || domains[resource]], else: [resource]
+    # Read preparation can consult the explicit domain and the resource's domain.
+    if prepare?, do: [resource, domain, domains[resource]], else: [resource]
   end
 
   defp query_dependencies({:aggregate, source, target, prepare?}, bodies, fragments, domains) do
@@ -1220,6 +1223,7 @@ defmodule Ash.SparkFile do
     domain =
       case {function, arguments} do
         {:build, [explicit_domain, _options]} -> explicit_domain || domain
+        {:set_domain, [explicit_domain]} -> explicit_domain
         {:new, [options]} -> domain || read_query_domain(options)
         {:for_read, [_action, _inputs, options]} -> domain || read_query_domain(options)
         _ -> domain

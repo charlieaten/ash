@@ -1548,6 +1548,9 @@ defmodule Ash.SparkFile.CompletionTest do
         resource Example.Author do
           attributes do attribute :name, :string end
         end
+        domain Example.Blog do
+          resources do allow_unregistered? true end
+        end
         """
       ]
     end
@@ -1641,6 +1644,10 @@ defmodule Ash.SparkFile.CompletionTest do
     assert "filter" in labels.("Message |> Query.build(")
     assert labels.("Message |> Query.filter(author.") == ["name"]
     assert "body" in labels.("Query.build(Message, filter: Expr.expr(")
+
+    assert "Example.Blog" in labels.(query <> " |> Ash.Query.set_domain(")
+    refute "Example.Author" in labels.(query <> " |> Ash.Query.set_domain(")
+    assert labels.(query <> " |> Ash.Query.load_through(") == [":attribute", ":calculation"]
 
     page = query <> " |> Ash.Query.page("
     assert labels.(page) == ["after", "before", "count", "filter", "limit", "offset"]

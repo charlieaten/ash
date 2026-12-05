@@ -74,9 +74,15 @@ defmodule Ash.SparkFile.Completion do
         Enum.map(Map.keys(@scopes) ++ ~w(spark fragment), &item(&1, 9, &1 <> " "))
 
       {{:expression, segments}, [root | path]} ->
-        if List.last(segments) == :cast_type do
-          :symbol
-          |> type_items()
+        module_items =
+          case List.last(segments) do
+            :cast_type -> type_items(:symbol)
+            :query_domain -> [{:modules, :domain}]
+            _ -> nil
+          end
+
+        if module_items do
+          module_items
           |> expand_project_names(prefix, root, sources, compiled_names)
           |> Enum.uniq_by(& &1.label)
           |> Enum.sort_by(& &1.label)

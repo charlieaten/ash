@@ -137,7 +137,7 @@ defmodule Ash.SparkFile.DeclarationsTest do
           load: [
             comments:
               SparkExamples.ReadQuery.Comment
-              |> Ash.Query.new(domain: SparkExamples.ReadQuery)
+              |> Ash.Query.new(domain: SparkExamples.ReadQuery.Alternate)
               |> Ash.Query.filter(title != "Hidden comment")
               |> Ash.Query.for_read(:visible, %{listed: true}, authorize?: false, load: [:title])
               |> Ash.Query.filter(listed?: true)
@@ -154,7 +154,9 @@ defmodule Ash.SparkFile.DeclarationsTest do
               |> Ash.Query.set_arguments(%{discarded: true, excluded: "Omit"})
               |> Ash.Query.delete_argument([:discarded])
               |> Ash.Query.set_argument(:listed, true)
+              |> Ash.Query.set_domain(SparkExamples.ReadQuery.Alternate)
               |> Ash.Query.for_read(:paged)
+              |> Ash.Query.set_domain(SparkExamples.ReadQuery.Alternate)
               |> Ash.Query.put_context(:spark_page, true)
               |> Ash.Query.load([:details])
               |> Ash.Query.unload([:details])
@@ -163,6 +165,8 @@ defmodule Ash.SparkFile.DeclarationsTest do
           ]
         calculate :timed_titles, {:array, :string}, Ash.SparkFile.DeclarationsTest.LoadedTitles,
           load: [comments: Ash.Query.timeout(SparkExamples.ReadQuery.Comment, :timer.seconds(5))]
+        calculate :locked_titles, {:array, :string}, Ash.SparkFile.DeclarationsTest.LoadedTitles,
+          load: [comments: Ash.Query.lock(SparkExamples.ReadQuery.Comment, :for_update)]
         calculate :combined_titles, {:array, :string}, Ash.SparkFile.DeclarationsTest.LoadedTitles,
           load: [
             comments: SparkExamples.ReadQuery.Comment
@@ -236,7 +240,8 @@ defmodule Ash.SparkFile.DeclarationsTest do
               |> Ash.Query.limit(1)
               |> Ash.Query.load([:title])
               |> Ash.Query.deselect([:title])
-              |> Ash.Query.ensure_selected([:title]),
+              |> Ash.Query.ensure_selected([:title, :annotation])
+              |> Ash.Query.load_through(:attribute, :annotation, [:display_label]),
               SparkExamples.ReadQuery.Details,
               []
             )
@@ -270,11 +275,23 @@ defmodule Ash.SparkFile.DeclarationsTest do
       attributes do
         uuid_primary_key :id
         attribute :title, SparkExamples.ReadQuery.DetailTitle, public?: true
+        attribute :annotation, SparkExamples.ReadQuery.Annotation, public?: true
       end
-      actions do defaults [:read, create: [:title, :comment_id]] end
+      actions do defaults [:read, create: [:title, :comment_id, :annotation]] end
       relationships do
         belongs_to :comment, SparkExamples.ReadQuery.Comment
       end
+    end
+
+    resource SparkExamples.ReadQuery.Annotation do
+      storage embedded
+      attributes do attribute :label, :string, public?: true end
+      calculations do calculate :display_label, :string, expr(label <> "!") end
+    end
+
+    domain SparkExamples.ReadQuery.Alternate do
+      use_options validate_config_inclusion?: false
+      resources do allow_unregistered? true end
     end
 
     domain SparkExamples.ReadQuery.Details do
@@ -314,10 +331,20 @@ defmodule Ash.SparkFile.DeclarationsTest do
     end
     """
 
-    modules =
-      [{"read_query.spark", source}, {"read_query_types.spark", types}]
-      |> Ash.SparkFile.compile!()
-      |> Code.compile_string("generated_read_query.ex")
+    generated =
+      Ash.SparkFile.compile!([{"read_query.spark", source}, {"read_query_types.spark", types}])
+
+    {domain_position, _} = :binary.match(generated, "defmodule SparkExamples.ReadQuery.Alternate")
+
+    {fragment_position, _} =
+      :binary.match(generated, "defmodule SparkExamples.ReadQuery.Calculations")
+
+    {registered_domain_position, _} =
+      :binary.match(generated, "defmodule SparkExamples.ReadQuery do")
+
+    assert max(domain_position, registered_domain_position) < fragment_position
+
+    modules = Code.compile_string(generated, "generated_read_query.ex")
 
     posts = SparkExamples.ReadQuery.Post
     comments = SparkExamples.ReadQuery.Comment
@@ -350,7 +377,13 @@ defmodule Ash.SparkFile.DeclarationsTest do
     shown = Ash.create!(comments, %{title: "Shown", listed?: true, post_id: post.id})
     Ash.create!(comments, %{title: "Hidden", listed?: false, post_id: post.id})
     Ash.create!(comments, %{title: "Hidden comment", listed?: true, post_id: post.id})
-    Ash.create!(details, %{title: "Extra context", comment_id: shown.id})
+
+    Ash.create!(details, %{
+      title: "Extra context",
+      comment_id: shown.id,
+      annotation: %{label: "Nested"}
+    })
+
     Ash.create!(details, %{title: "Drop first", comment_id: shown.id})
     Ash.create!(details, %{title: "Hidden detail", comment_id: shown.id})
     Ash.create!(details, %{title: "Filtered detail", comment_id: shown.id})
@@ -358,7 +391,12 @@ defmodule Ash.SparkFile.DeclarationsTest do
     assert [details: %Ash.Query{context: %{spark_fixture: true}} = details_query] =
              Ash.Resource.Info.calculation(comments, :detail_titles).load
 
-    assert [%{calculations: %{display_title: "Extra context!"}}] = Ash.read!(details_query)
+    assert [
+             %{
+               calculations: %{display_title: "Extra context!"},
+               annotation: %{display_label: "Nested!"}
+             }
+           ] = Ash.read!(details_query)
 
     assert {:error, %Ash.Error.Invalid{}} =
              Ash.create(details, %{title: "X", comment_id: shown.id})
@@ -376,6 +414,7 @@ defmodule Ash.SparkFile.DeclarationsTest do
                } = paged
            ] = Ash.Resource.Info.calculation(posts, :paged_titles).load
 
+    assert paged.domain == SparkExamples.ReadQuery.Alternate
     assert paged.arguments == %{listed: true, excluded: "Omit"}
 
     assert [comments: %Ash.Query{errors: [%Ash.Error.Invalid.TimeoutNotSupported{}]}] =
@@ -383,6 +422,12 @@ defmodule Ash.SparkFile.DeclarationsTest do
 
     assert %Ash.Page.Offset{results: [%{title: "Hidden comment"}], count: 2, more?: true} =
              Ash.read!(paged)
+
+    assert [
+             comments: %Ash.Query{
+               errors: [%Ash.Error.Query.LockNotSupported{lock_type: :for_update}]
+             }
+           ] = Ash.Resource.Info.calculation(posts, :locked_titles).load
 
     assert [comments: combined] = Ash.Resource.Info.calculation(posts, :combined_titles).load
 

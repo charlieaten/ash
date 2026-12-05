@@ -61,9 +61,11 @@ defmodule Ash.SparkFile.Expression do
     "offset" => {:offset, 2..2, "resource_or_query, offset"},
     "page" => {:page, 2..2, "resource_or_query, page_options"},
     "timeout" => {:timeout, 2..2, "resource_or_query, timeout"},
+    "lock" => {:lock, 2..2, "resource_or_query, lock_type"},
     "unset" => {:unset, 2..2, "resource_or_query, key_or_keys"},
     "load" => {:load, 2..3, "resource_or_query, loads, optional_options"},
     "unload" => {:unload, 2..2, "resource_or_query, loads"},
+    "load_through" => {:load_through, 4..4, "query, kind, field, loads"},
     "select" => {:select, 2..3, "resource_or_query, fields, optional_options"},
     "deselect" => {:deselect, 2..2, "resource_or_query, fields"},
     "ensure_selected" => {:ensure_selected, 2..2, "resource_or_query, fields"},
@@ -76,6 +78,7 @@ defmodule Ash.SparkFile.Expression do
     "delete_argument" => {:delete_argument, 2..2, "resource_or_query, argument_or_arguments"},
     "set_context" => {:set_context, 2..2, "resource_or_query, context"},
     "put_context" => {:put_context, 3..3, "resource_or_query, key, value"},
+    "set_domain" => {:set_domain, 2..2, "resource_or_query, domain"},
     "set_tenant" => {:set_tenant, 2..2, "resource_or_query, tenant"},
     "as_of" => {:as_of, 2..2, "resource_or_query, time"}
   }

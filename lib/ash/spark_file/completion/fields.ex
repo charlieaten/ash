@@ -75,6 +75,9 @@ defmodule Ash.SparkFile.Completion.Fields do
       {{:query_page_options, selected}, _scope} ->
         page_options(selected)
 
+      {:load_through_kind, _scope} ->
+        Enum.map(["attribute", "calculation"], &symbol_item/1)
+
       {{:query_combination_options, selected}, _scope} ->
         options =
           %Ash.Query.Combination{} |> Map.from_struct() |> Map.keys() |> List.delete(:type)
