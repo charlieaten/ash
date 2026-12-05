@@ -33,19 +33,19 @@ resource SparkExamples.Temporal.Comment do
 
     temporal do
         strategy context
-        attribute effective_at
+        attribute :effective_at
         recorded_at recorded_at
     end
 
     attributes do
         uuid_primary_key :id
-        attribute body, string, allow_nil?: false
-        create_timestamp inserted_at
+        attribute :body, :string, allow_nil?: false
+        create_timestamp :inserted_at
     end
 
     actions do
         defaults [read, create: [body, post_id]]
-        update edit do
+        update :edit do
             primary? true
             accept [body]
         end
@@ -56,6 +56,6 @@ resource SparkExamples.Temporal.Comment do
     end
 
     calculations do
-        calculate read_at, utc_datetime_usec, expr(now())
+        calculate :read_at, :utc_datetime_usec, expr(now())
     end
 end

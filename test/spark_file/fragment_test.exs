@@ -24,7 +24,7 @@ defmodule Ash.SparkFile.FragmentTest do
             use_options do fragments [SparkExamples.Fragment.Interface] end
             resources do
                 resource SparkExamples.Fragment.Post do
-                    define publish
+                    define :publish
                 end
             end
         end
@@ -36,21 +36,21 @@ defmodule Ash.SparkFile.FragmentTest do
     fragment SparkExamples.Fragment.Interface for domain do
         resources do
             resource SparkExamples.Fragment.Post do
-                define read_posts, action: read
+                define :read_posts, action: read
             end
         end
     end
 
     fragment SparkExamples.Fragment.Fields for resource do
         attributes do
-            uuid_primary_key id
-            attribute title, string, allow_nil?: false
+            uuid_primary_key :id
+            attribute :title, :string, allow_nil?: false
         end
         actions do defaults [read] end
     end
 
     fragment SparkExamples.Fragment.State for resource do
-        attributes do attribute status, atom, default: draft end
+        attributes do attribute :status, :atom, default: draft end
     end
     """
 
@@ -193,8 +193,8 @@ defmodule Ash.SparkFile.FragmentTest do
 
     fragment SparkExamples.Fragment.SharedEvents for signals do
         signals do
-            signal published do
-                argument title, string, allow_nil?: false
+            signal :published do
+                argument :title, :string, allow_nil?: false
             end
         end
     end

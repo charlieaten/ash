@@ -774,7 +774,7 @@ defmodule Ash.SparkFile.Completion do
         argument_items(container, arg) ++ container_items(container, :options, nil)
 
       :type when node.name == "calculate" ->
-        [item("auto", @type_kind, "auto") | type_items()]
+        [item("auto", @type_kind, ":auto") | type_items()]
 
       name when is_atom(name) and not is_nil(name) ->
         argument_items(container, name)
@@ -811,7 +811,11 @@ defmodule Ash.SparkFile.Completion do
     end
   end
 
-  defp argument_items(_container, :type), do: type_items()
+  defp argument_items(container, key) when key in [:type, :returns] do
+    if container.schema[key][:type] in [Ash.OptionsHelpers.ash_type(), :module],
+      do: type_items(),
+      else: []
+  end
 
   defp argument_items(container, name) do
     case module_group(container.schema[name][:type]) do
@@ -823,7 +827,7 @@ defmodule Ash.SparkFile.Completion do
   defp type_items(spelling \\ :bare) do
     {prefix, array} =
       case spelling do
-        :bare -> {"", "(array, ${1:string})"}
+        :bare -> {"", "{:array, ${1::string}}"}
         :symbol -> {":", "{:array, ${1::string}}"}
       end
 
@@ -831,7 +835,7 @@ defmodule Ash.SparkFile.Completion do
       item(prefix <> "array", @type_kind, array) |> Map.put(:insertTextFormat, 2)
       | Enum.map(Ash.Type.Registry.short_names(), fn {name, _module} ->
           text = type_alias_text(Atom.to_string(name), spelling)
-          item(text, @type_kind, text)
+          item(text, @type_kind, type_alias_text(Atom.to_string(name), :symbol))
         end)
     ]
   end

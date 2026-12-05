@@ -2,7 +2,7 @@ spark 1
 
 typed_struct SparkExamples.Literals.Tag do
     typed_struct do
-        field name, string do
+        field :name, :string do
             allow_nil? false
             description "The label displayed for this tag."
         end
@@ -16,53 +16,53 @@ do
     attributes
     do
         uuid_primary_key :id
-        attribute expires, date, default: ~D[2026-12-04]
-        attribute imported_date, :date, default: date("2026-12-06")
-        attribute valid_dates, range, constraints: [inner_type: date],
+        attribute :expires, :date, default: ~D[2026-12-04]
+        attribute :imported_date, :date, default: date("2026-12-06")
+        attribute :valid_dates, :range, constraints: [inner_type: date],
             default: range(~D[2026-12-01], date("2026-12-04"), bounds: "[]")
-        attribute limited_window, range,
+        attribute :limited_window, :range,
             constraints: [inner_type: integer, lower: [limit: 10], upper: [limit: 20]],
             default: range(:start, :end)
-        attribute empty_window, range, constraints: [inner_type: integer, allow_empty?: true],
+        attribute :empty_window, :range, constraints: [inner_type: integer, allow_empty?: true],
             default: range(:empty)
-        attribute opens_at, time, default: ~T[08:30:00]
-        attribute closes_at, naive_datetime, default: ~N[2026-12-04 17:30:00]
-        attribute stamped_at, utc_datetime_usec, default: utc_datetime("2026-12-04T14:05:09.123456+03:00")
-        attribute published_at, utc_datetime, default: ~U[2026-12-04 08:30:00Z]
-        attribute assembled_at, utc_datetime, default: ~U[2026-12-04 08:30:00Z]
-        attribute balance,
-            decimal, # Keep the decimal type on its own line.
+        attribute :opens_at, :time, default: ~T[08:30:00]
+        attribute :closes_at, :naive_datetime, default: ~N[2026-12-04 17:30:00]
+        attribute :stamped_at, :utc_datetime_usec, default: utc_datetime("2026-12-04T14:05:09.123456+03:00")
+        attribute :published_at, :utc_datetime, default: ~U[2026-12-04 08:30:00Z]
+        attribute :assembled_at, :utc_datetime, default: ~U[2026-12-04 08:30:00Z]
+        attribute :balance,
+            :decimal, # Keep the decimal type on its own line.
             constraints: [
                 min: decimal("-0.99")
             ],
             default: decimal("10.10")
-        attribute title, ci_string, default: ~i|Føø|u
-        attribute native_title, ci_string, default: ci_string("Føø", :upper)
-        attribute path, string, default: "/root/42"
-        attribute delay, duration, default: duration(day: 1, microsecond: {1000, 6})
-        attribute tag, SparkExamples.Literals.Tag, default: %SparkExamples.Literals.Tag{name: "base"}
-        attribute notes, string, constraints: [trim?: false], default: """Draft # content
+        attribute :title, :ci_string, default: ~i|Føø|u
+        attribute :native_title, :ci_string, default: ci_string("Føø", :upper)
+        attribute :path, :string, default: "/root/42"
+        attribute :delay, :duration, default: duration(day: 1, microsecond: {1000, 6})
+        attribute :tag, SparkExamples.Literals.Tag, default: %SparkExamples.Literals.Tag{name: "base"}
+        attribute :notes, :string, constraints: [trim?: false], default: """Draft # content
 Path C:\scratch and "quotes".
 """
-        attribute rate, float, default: 2.5_00e-0_4
-        attribute capacity, integer, default: 0
-        attribute offset, integer, default: -0x2_F
-        attribute magic, binary, default: bytes(0b0, 0xFF, 0o101)
-        attribute native_magic, binary, default: <<0b0, 0xFF, ?A>>
-        attribute character, integer, default: ?名
-        attribute negative_character, integer, default: -?A
-        attribute character_packet, binary, default: <<?#, ?\n, ?名::utf8, ?😀::utf8>>
-        attribute bit_header, term, default: <<1::1, 2::size(2)>>
-        attribute enabled?, boolean, default: true
-        attribute read, boolean, default: true
-        attribute integer, integer, default: 3
-        attribute checkpoints, {:array, :tuple},
+        attribute :rate, :float, default: 2.5_00e-0_4
+        attribute :capacity, :integer, default: 0
+        attribute :offset, :integer, default: -0x2_F
+        attribute :magic, :binary, default: bytes(0b0, 0xFF, 0o101)
+        attribute :native_magic, :binary, default: <<0b0, 0xFF, ?A>>
+        attribute :character, :integer, default: ?名
+        attribute :negative_character, :integer, default: -?A
+        attribute :character_packet, :binary, default: <<?#, ?\n, ?名::utf8, ?😀::utf8>>
+        attribute :bit_header, :term, default: <<1::1, 2::size(2)>>
+        attribute :enabled?, :boolean, default: true
+        attribute :read, :boolean, default: true
+        attribute :integer, :integer, default: 3
+        attribute :checkpoints, {:array, :tuple},
             constraints: [items: [fields: [
                 label: [type: string, allow_nil?: false],
                 votes: [type: integer, allow_nil?: false]
             ]]],
             default: [{"draft", 1}]
-        attribute extra, map, default: % {
+        attribute :extra, :map, default: % {
             "external-id" => "string key",
             -1 => "negative",
             ~D[2026-12-04 Calendar.ISO] => "scheduled",
@@ -78,7 +78,7 @@ Path C:\scratch and "quotes".
     end
     actions do
         defaults [read]
-        create create do
+        create :create do
             primary? true
             accept ~w[
                 balance checkpoints
@@ -95,55 +95,55 @@ Path C:\scratch and "quotes".
         end
     end
     calculations do
-        calculate raw_text, string, expr(~S|Use "#{name}" and \n literally|)
-        calculate escaped_text, string, expr(~s<First\nSecond>)
-        calculate chars, term, expr(~c[é\t])
-        calculate raw_chars, term, expr(~C{é\t})
-        calculate here_text, string, expr(~s"""
+        calculate :raw_text, :string, expr(~S|Use "#{name}" and \n literally|)
+        calculate :escaped_text, :string, expr(~s<First\nSecond>)
+        calculate :chars, :term, expr(~c[é\t])
+        calculate :raw_chars, :term, expr(~C{é\t})
+        calculate :here_text, :string, expr(~s"""
             first
               second
             """)
-        calculate alternate_words, term, expr(~w"ready pending"a)
-        calculate nested_text, string, expr(f"#{~S|keep # this} and "quotes"|}")
-        calculate total, decimal, expr(balance + ^@adjustment)
-        calculate on_time, boolean, expr(if(expires >= ~D[2026-12-01]) # Continue below.
+        calculate :alternate_words, :term, expr(~w"ready pending"a)
+        calculate :nested_text, :string, expr(f"#{~S|keep # this} and "quotes"|}")
+        calculate :total, :decimal, expr(balance + ^@adjustment)
+        calculate :on_time, :boolean, expr(if(expires >= ~D[2026-12-01]) # Continue below.
         do
             true
         else
             false
         end)
-        calculate within_cutoff, boolean,
+        calculate :within_cutoff, :boolean,
             expr(range_contains(range(nil, date("2026-12-05")), expires))
-        calculate external_id, string, expr(
+        calculate :external_id, :string, expr(
             extra # Read the symbol key from the map.
                 [:"external-id"]
         )
-        calculate reverse_delta, integer, expr(
+        calculate :reverse_delta, :integer, expr(
             -extra
                 [:details] # Keep the nested key on its own line.
                 [:delta]
         )
-        calculate canonical_id, string, expr(
+        calculate :canonical_id, :string, expr(
             extra[:"external-id"]
             |> string_trim()
             |> call(:string_downcase)
         )
-        calculate message, string, expr("""First line
+        calculate :message, :string, expr("""First line
 Second line""")
-        calculate enabled_flag, boolean, expr(enabled?)
-        calculate vocabulary_match, boolean, expr(read and integer == 3)
-        calculate labeled, map, expr(%{:"display-name": "Spark", :flag: true})
-        calculate context_range, integer, expr(context.context.
+        calculate :enabled_flag, :boolean, expr(enabled?)
+        calculate :vocabulary_match, :boolean, expr(read and integer == 3)
+        calculate :labeled, :map, expr(%{:"display-name": "Spark", :flag: true})
+        calculate :context_range, :integer, expr(context.context.
             range
         )
-        calculate literal_state, atom, calculation:
+        calculate :literal_state, :atom, calculation:
             expr(:archived)
-        calculate actor_state, atom do
+        calculate :actor_state, :atom do
             calculation expr(actor.state)
         end
-        calculate actor_string_state, atom, expr(actor("state"))
-        calculate module_state, atom, (Ash.Resource.Calculation.Literal, [value: :draft])
-        calculate snapshot, tuple, expr((
+        calculate :actor_string_state, :atom, expr(actor("state"))
+        calculate :module_state, :atom, (Ash.Resource.Calculation.Literal, [value: :draft])
+        calculate :snapshot, :tuple, expr((
             expires,
             enabled?,
             magic,
@@ -154,58 +154,58 @@ Second line""")
                 magic: [type: binary]
             ]]
         end
-        calculate empty_snapshot, tuple, expr((
+        calculate :empty_snapshot, :tuple, expr((
             # Keep the empty tuple on multiple lines.
         )) do
             constraints [fields: []]
         end
-        calculate snapshot_shapes, term, expr({{}, {enabled?}, {expires, magic}})
-        calculate marker_pattern, term, expr(~r/^#}\/\p{L}+$/iu)
-        calculate marker_label, string, expr(f"#{if(is_nil(~r{[#\}]}), do: "missing", else: "marker")}")
-        calculate matches_magic, boolean, expr(magic == native_magic and native_magic == <<0, 0xFF, "A">>)
-        calculate character_math, integer, expr(?A + ?\t)
-        calculate character_template, string, expr(f"#{?} + ?#}")
-        calculate field_template, string, expr(f"#{enabled?}")
-        calculate native_template, string, expr("Enabled: #{enabled?}; #{if(enabled?, do: "yes", else: "no")}")
-        calculate matches_bit_header, boolean, expr(bit_header == <<6::3>>)
-        calculate multipart_binary, binary, expr(<<
+        calculate :snapshot_shapes, :term, expr({{}, {enabled?}, {expires, magic}})
+        calculate :marker_pattern, :term, expr(~r/^#}\/\p{L}+$/iu)
+        calculate :marker_label, :string, expr(f"#{if(is_nil(~r{[#\}]}), do: "missing", else: "marker")}")
+        calculate :matches_magic, :boolean, expr(magic == native_magic and native_magic == <<0, 0xFF, "A">>)
+        calculate :character_math, :integer, expr(?A + ?\t)
+        calculate :character_template, :string, expr(f"#{?} + ?#}")
+        calculate :field_template, :string, expr(f"#{enabled?}")
+        calculate :native_template, :string, expr("Enabled: #{enabled?}; #{if(enabled?, do: "yes", else: "no")}")
+        calculate :matches_bit_header, :boolean, expr(bit_header == <<6::3>>)
+        calculate :multipart_binary, :binary, expr(<<
             0x1234::little-16,
             0xE9::utf16-little,
             -2::signed-size(8),
             <<~S|end|>>::binary,
         >>)
-        calculate empty_binary, binary, expr(<<>>)
-        calculate rounded, float, expr(1e2 * rate)
-        calculate remaining, integer, expr(capacity -0x10)
-        calculate nonstandard_capacity, boolean, expr(
+        calculate :empty_binary, :binary, expr(<<>>)
+        calculate :rounded, :float, expr(1e2 * rate)
+        calculate :remaining, :integer, expr(capacity -0x10)
+        calculate :nonstandard_capacity, :boolean, expr(
             capacity not # Check the standard capacities.
                 in [10, 100, 1000]
         )
-        calculate tomorrow, date, expr(expires + duration(day: 1))
-        calculate ci_lower, term, expr(~i"Føø"l)
-        calculate ci_constructor, term, expr(ci_string("Føø", :upper))
-        calculate ci_native, term, expr(^ci_string("Føø", :upper))
-        calculate empty_native, boolean, expr(empty_window == range(:empty))
-        calculate ci_raw, term, expr(~i"a\nb\"c")
-        calculate ci_paired, term, expr(~i{é\}cho}l)
-        calculate ci_escape, term, expr(~i|MiXeD\n|u)
-        calculate ci_heredoc, term, expr(~i"""
+        calculate :tomorrow, :date, expr(expires + duration(day: 1))
+        calculate :ci_lower, :term, expr(~i"Føø"l)
+        calculate :ci_constructor, :term, expr(ci_string("Føø", :upper))
+        calculate :ci_native, :term, expr(^ci_string("Føø", :upper))
+        calculate :empty_native, :boolean, expr(empty_window == range(:empty))
+        calculate :ci_raw, :term, expr(~i"a\nb\"c")
+        calculate :ci_paired, :term, expr(~i{é\}cho}l)
+        calculate :ci_escape, :term, expr(~i|MiXeD\n|u)
+        calculate :ci_heredoc, :term, expr(~i"""
             FoO "quoted"
               second line
             """l)
-        calculate ci_multiline, term, expr(~i{
+        calculate :ci_multiline, :term, expr(~i{
 MiXeD
 }u)
-        calculate ci_nested, string, expr(f"#{type(~i|}#Føø|u, :string)}")
-        calculate ci_label, string, expr(f"#{type(~i"}#Føø"u, :string)}")
-        calculate word_strings, term, expr(~w(left\sright escaped\)delimiter))
-        calculate word_raw, term, expr(~W{raw\sword unmatched[})
-        calculate word_chars, term, expr(~w[a b]c)
-        calculate actor_word_path, atom, expr(actor(~w{profile state}a))
-        calculate native_tag,
+        calculate :ci_nested, :string, expr(f"#{type(~i|}#Føø|u, :string)}")
+        calculate :ci_label, :string, expr(f"#{type(~i"}#Føø"u, :string)}")
+        calculate :word_strings, :term, expr(~w(left\sright escaped\)delimiter))
+        calculate :word_raw, :term, expr(~W{raw\sword unmatched[})
+        calculate :word_chars, :term, expr(~w[a b]c)
+        calculate :actor_word_path, :atom, expr(actor(~w{profile state}a))
+        calculate :native_tag,
             SparkExamples.Literals.Tag,
             expr(%SparkExamples.Literals.Tag{name: "native"})
-        calculate alternate_tag,
+        calculate :alternate_tag,
             SparkExamples.Literals.Tag,
             expr(struct(
                 SparkExamples.Literals.Tag,

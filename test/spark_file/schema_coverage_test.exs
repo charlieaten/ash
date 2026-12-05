@@ -70,7 +70,7 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
     end
   end
 
-  test "all core type aliases lower as bare values and have an editor scope" do
+  test "all core type aliases lower as explicit atom values and have an editor scope" do
     grammar = editor_grammar()
 
     type_patterns =
@@ -86,7 +86,7 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
              "Missing editor type scope for #{type}"
     end
 
-    attributes = Enum.map_join(aliases, "\n", &"attribute #{&1}, #{&1}")
+    attributes = Enum.map_join(aliases, "\n", &"attribute :#{&1}, :#{&1}")
     source = "spark 1\nresource Surface do\ndomain Scope\nattributes do\n#{attributes}\nend\nend"
 
     [_use, {:attributes, _, _} = attributes] =

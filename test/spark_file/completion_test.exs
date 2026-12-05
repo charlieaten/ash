@@ -144,14 +144,14 @@ defmodule Ash.SparkFile.CompletionTest do
     assert "attribute" in labels("spark 1\nresource Example.Post do\n  attributes do\n    ")
 
     assert "pagination" in labels(
-             "spark 1\nresource Example.Post do\n  actions do\n    read list do\n      "
+             "spark 1\nresource Example.Post do\n  actions do\n    read :list do\n      "
            )
   end
 
   test "suggests core types when the next positional argument is a type" do
-    prefix = "spark 1\nresource Example.Post do\n  attributes do\n    attribute title, "
+    prefix = "spark 1\nresource Example.Post do\n  attributes do\n    attribute :title, "
     items = Completion.items(prefix)
-    assert %{insertText: "string"} = Enum.find(items, &(&1.label == "string"))
+    assert %{insertText: ":string"} = Enum.find(items, &(&1.label == "string"))
     assert %{insertTextFormat: 2} = Enum.find(items, &(&1.label == "array"))
     refute "allow_nil?" in Enum.map(items, & &1.label)
   end
@@ -169,7 +169,7 @@ defmodule Ash.SparkFile.CompletionTest do
         """
         spark 1
         # enum Example.Comment values: [draft]
-        new_type Example.Title subtype_of: string
+        new_type Example.Title subtype_of: :string
         typed_struct Example.Payload do
           typed_struct do
         """,
@@ -556,7 +556,7 @@ defmodule Ash.SparkFile.CompletionTest do
     sources = fn -> [source] end
 
     prefix =
-      "spark 1\nalias Ash.Expr, as: E\nresource Example.Post do\n  actions do\n    read list do\n      argument :owner, :atom\n      "
+      "spark 1\nalias Ash.Expr, as: E\nresource Example.Post do\n  actions do\n    read :list do\n      argument :owner, :atom\n      "
 
     candidates = fn suffix -> Completion.items(prefix <> suffix, [], %{}, sources) end
 
@@ -1349,17 +1349,17 @@ defmodule Ash.SparkFile.CompletionTest do
       |> Enum.map(& &1.label)
     end
 
-    expression = "    actions do\n      read list do\n        filter expr("
+    expression = "    actions do\n      read :list do\n        filter expr("
     assert "first_name" in labels.(expression <> "author.")
     assert "org" in labels.(expression <> "author.")
     assert labels.(expression <> "author.org.") == ["id", "name", "users"]
 
     assert "first_name" in labels.(
-             "    actions do\n      read list do\n        filter [author: ["
+             "    actions do\n      read :list do\n        filter [author: ["
            )
 
     assert "first_name" in labels.(
-             "    actions do\n      read list do\n        prepare build(sort: [:author."
+             "    actions do\n      read :list do\n        prepare build(sort: [:author."
            )
 
     aggregate = "    aggregates do\n      count :authors, "
@@ -1984,7 +1984,7 @@ defmodule Ash.SparkFile.CompletionTest do
   end
 
   test "distinguishes a block option from an inline option" do
-    prefix = "spark 1\nresource Example.Post do\n  attributes do\n    attribute title, string"
+    prefix = "spark 1\nresource Example.Post do\n  attributes do\n    attribute :title, :string"
 
     assert %{insertText: "allow_nil? "} =
              Enum.find(Completion.items(prefix <> " do\n      "), &(&1.label == "allow_nil?"))
@@ -1994,7 +1994,7 @@ defmodule Ash.SparkFile.CompletionTest do
   end
 
   test "suggests boolean values for inline and block options" do
-    prefix = "spark 1\nresource Example.Post do\n  attributes do\n    attribute title, string"
+    prefix = "spark 1\nresource Example.Post do\n  attributes do\n    attribute :title, :string"
     assert labels(prefix <> ", allow_nil?: ") == ["false", "true"]
     assert labels(prefix <> " do\n      allow_nil? ") == ["false", "true"]
     assert labels(prefix <> ", unknown: ") == []
@@ -2002,7 +2002,7 @@ defmodule Ash.SparkFile.CompletionTest do
   end
 
   test "suggests alternatives declared in the option schema" do
-    prefix = "spark 1\nresource Example.Post do\n  actions do\n    read list do\n      "
+    prefix = "spark 1\nresource Example.Post do\n  actions do\n    read :list do\n      "
 
     assert labels(prefix <> "pagination countable: ") == [":by_default", "false", "true"]
 
@@ -2012,12 +2012,12 @@ defmodule Ash.SparkFile.CompletionTest do
              "true"
            ]
 
-    prefix = "spark 1\nresource Example.Post do\n  attributes do\n    attribute title, string"
+    prefix = "spark 1\nresource Example.Post do\n  attributes do\n    attribute :title, :string"
 
     assert labels(prefix <> ", filterable?: ") == [":simple_equality", "false", "true"]
 
     assert "countable" in labels(
-             "spark 1\nresource Example.Post do\n  actions do\n    read list do\n      pagination "
+             "spark 1\nresource Example.Post do\n  actions do\n    read :list do\n      pagination "
            )
   end
 
@@ -2071,7 +2071,7 @@ defmodule Ash.SparkFile.CompletionTest do
     assert labels(type <> " ") == ["constraints", "lazy_init?", "subtype_of"]
 
     for suffix <- [" subtype_of: ", " do\n  subtype_of "] do
-      assert %{insertText: "string"} =
+      assert %{insertText: ":string"} =
                Enum.find(Completion.items(type <> suffix), &(&1.label == "string"))
 
       assert "array" in labels(type <> suffix)
@@ -2177,7 +2177,7 @@ defmodule Ash.SparkFile.CompletionTest do
     action = "spark 1\nresource Example.Post do\n  actions do\n    read :search do\n      "
 
     for prefix <- [
-          named <> " subtype_of: string, constraints: [",
+          named <> " subtype_of: :string, constraints: [",
           named <> " do\n  subtype_of :string\n  constraints [",
           "spark 1\nnew_type(Example.Title, [subtype_of: :string, constraints: [",
           attributes <> "attribute :title, :string, constraints: [",
@@ -2216,7 +2216,7 @@ defmodule Ash.SparkFile.CompletionTest do
     prefix = "spark 1
 resource Example.Post do
   actions do
-    create publish do
+    create :publish do
       "
 
     bindings = %{
@@ -2424,7 +2424,7 @@ resource Example.Post do
     spark 1
     resource Example.Post do
       actions do
-        read find do
+        read :find do
           filter expr(if(title == "end", do: true, else: false))
     """
 
@@ -2437,7 +2437,7 @@ resource Example.Post do
     spark 1
       resource Example.Broken do
         attributes do
-          attribute title, string, description: "unfinished
+          attribute :title, :string, description: "unfinished
         end
       end
       resource Example.Valid do
@@ -2446,7 +2446,7 @@ resource Example.Post do
 
     assert "attribute" in labels(prefix <> "      ")
     assert "string" in labels(prefix <> "      attribute :title, ")
-    assert "allow_nil?" in labels(prefix <> "      attribute title, string, ")
+    assert "allow_nil?" in labels(prefix <> "      attribute title, :string, ")
 
     assert_raise CompileError, ~r/syntax|invalid string|unexpected token/, fn ->
       Ash.SparkFile.compile!([{"broken.spark", prefix <> "end\nend"}])
@@ -2458,7 +2458,7 @@ resource Example.Post do
     spark 1
     resource Example.Broken do
       attributes do
-        attribute payload, map, default: %{
+        attribute :payload, :map, default: %{
       }
       }
       end
@@ -2475,7 +2475,7 @@ resource Example.Post do
     spark 1
     resource Example.MissingEnd do
       attributes do
-        uuid_primary_key id
+        uuid_primary_key :id
       end
     resource Example.Valid do
     domain Example

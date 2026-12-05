@@ -6,13 +6,13 @@ resource SparkExamples.SimpleStorage.Entry do
 
     attributes do
         uuid_primary_key :id
-        attribute title, string, public?: true
+        attribute :title, :string, public?: true
     end
 
     actions do
         defaults [create: [title]]
-        read by_title do
-            argument title, string, allow_nil?: false
+        read :by_title do
+            argument :title, :string, allow_nil?: false
             filter expr(title == arg.title)
         end
     end

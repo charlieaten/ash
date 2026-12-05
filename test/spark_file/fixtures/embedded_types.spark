@@ -2,7 +2,7 @@ spark 1
 
 typed_struct SparkExamples.Composed.Wrapper do
     typed_struct do
-        field summary, SparkExamples.Composed.Summary, allow_nil?: false
+        field :summary, SparkExamples.Composed.Summary, allow_nil?: false
     end
 end
 
@@ -11,7 +11,7 @@ resource SparkExamples.Composed.Article do
     storage ets
     attributes do
         uuid_primary_key :id
-        attribute wrapper, SparkExamples.Composed.Wrapper, allow_nil?: false
+        attribute :wrapper, SparkExamples.Composed.Wrapper, allow_nil?: false
     end
     actions do
         defaults [read, create: [wrapper]]
@@ -27,11 +27,11 @@ end
 
 fragment SparkExamples.Composed.SummaryFields for resource do
     attributes do
-        attribute title, SparkExamples.Composed.Title, allow_nil?: false, public?: true
+        attribute :title, SparkExamples.Composed.Title, allow_nil?: false, public?: true
     end
 end
 
 new_type SparkExamples.Composed.Title do
-    subtype_of string
+    subtype_of :string
     constraints [min_length: 3]
 end

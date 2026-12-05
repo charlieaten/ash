@@ -4,14 +4,14 @@ resource SparkExamples.Types.Post do
     storage ets
     dsl do
         attributes do
-            uuid_primary_key id
-            attribute status, SparkExamples.Types.Status, default: draft
-            attribute title, SparkExamples.Types.Title, allow_nil?: false
-            attribute tags, (array, string)
+            uuid_primary_key :id
+            attribute :status, SparkExamples.Types.Status, default: draft
+            attribute :title, SparkExamples.Types.Title, allow_nil?: false
+            attribute :tags, {:array, :string}
         end
         actions do
             defaults [read]
-            create publish do accept [status, title, tags] end
+            create :publish do accept [status, title, tags] end
         end
     end
 end
@@ -22,6 +22,6 @@ enum SparkExamples.Types.Status values: [
     published: [label: "Published post", description: "Shown publicly"],
     :"ready-to-publish": [label: "Ready to publish"]
 ]
-new_type SparkExamples.Types.Title subtype_of: string do
+new_type SparkExamples.Types.Title subtype_of: :string do
     constraints [min_length: 3, max_length: 50]
 end

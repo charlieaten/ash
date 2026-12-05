@@ -5,8 +5,8 @@ resource SparkExamples.PatchedAttributes.Article do
     storage ets
 
     attributes do
-        uuid_primary_key id
-        external_key source_id, string, public?: true, allow_nil?: false
+        uuid_primary_key :id
+        external_key :source_id, :string, public?: true, allow_nil?: false
     end
     actions do defaults [read, create: [source_id]] end
 end
@@ -15,13 +15,13 @@ resource SparkExamples.PatchedAttributes.StandardArticle do
     domain SparkExamples.PatchedAttributes
     storage ets
 
-    attributes do uuid_primary_key id end
+    attributes do uuid_primary_key :id end
     actions do defaults [read] end
 end
 
 fragment SparkExamples.PatchedAttributes.SharedFields for resource do
     attributes do
-        external_key external_id, string, public?: true, allow_nil?: false
+        external_key :external_id, :string, public?: true, allow_nil?: false
     end
 end
 
@@ -30,6 +30,6 @@ resource SparkExamples.PatchedAttributes.InheritedArticle do
     storage ets
     use_options do fragments [SparkExamples.PatchedAttributes.SharedFields] end
 
-    attributes do uuid_primary_key id end
+    attributes do uuid_primary_key :id end
     actions do defaults [read, create: [external_id]] end
 end

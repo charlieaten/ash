@@ -17,11 +17,11 @@ defmodule Ash.SparkFile.ExpressionTest do
       ets do private? true end
       dsl do
           relationships do
-              belongs_to parent_score, SparkExamples.Expression.Score, attribute_type: integer
+              belongs_to :parent_score, SparkExamples.Expression.Score, attribute_type: integer
           end
           attributes do
-              attribute id, integer, primary_key?: true, allow_nil?: false
-              attribute points, integer, allow_nil?: false
+              attribute :id, :integer, primary_key?: true, allow_nil?: false
+              attribute :points, :integer, allow_nil?: false
               attribute :metadata, :map
               attribute :settled_on, :date, default: date(implementation("scores:settled_on"))
           end
@@ -68,9 +68,9 @@ defmodule Ash.SparkFile.ExpressionTest do
                   argument :account_id, :integer, allow_nil?: false
                   filter expr(metadata[^arg(:path)] == ^arg(:account_id))
               end
-              update advance do
+              update :advance do
                   accept []
-                  argument increment, integer, allow_nil?: false
+                  argument :increment, :integer, allow_nil?: false
                   change atomic_update(points, expr do: points + ^arg("increment"))
                   change atomic_update(points, expr(^atomic_ref(:points) * 2))
               end
@@ -82,7 +82,7 @@ defmodule Ash.SparkFile.ExpressionTest do
               end
           end
           calculations do
-              calculate band, string, expr(cond([do: (
+              calculate :band, :string, expr(cond([do: (
                   # Continue the block on the next line.
                   ref(:points) >= 10 -> "high"
                   true ->
@@ -92,12 +92,12 @@ defmodule Ash.SparkFile.ExpressionTest do
                           "low"
                       end
               )]))
-              calculate show_summary, boolean, expr(
+              calculate :show_summary, :boolean, expr(
                   if (points >= 10 or points == 3) and points != 10,
                       else: false,
                       do: true
               )
-              calculate label, string, expr("do":
+              calculate :label, :string, expr("do":
                   "Score " <> type(points, :string) <> " (" <> band <> ")"
               )
               calculate :template_label, :string, expr(
@@ -113,9 +113,9 @@ defmodule Ash.SparkFile.ExpressionTest do
               calculate :qualified_nested, :integer, Ash.Expr.expr(
                   Ash.Expr.expr(do: points + 2)
               )
-              calculate adjusted, integer, expr(fragment(implementation("scores:increment"), points))
-              calculate boosted, integer, expr(fragment(implementation("scores:boost"), points))
-              calculate threshold, integer, expr(lazy(implementation(:"scores:threshold")))
+              calculate :adjusted, :integer, expr(fragment(implementation("scores:increment"), points))
+              calculate :boosted, :integer, expr(fragment(implementation("scores:boost"), points))
+              calculate :threshold, :integer, expr(lazy(implementation(:"scores:threshold")))
               calculate :bound_literal, :map, expr(^%{
                 implementation("scores:key") => {implementation("scores:offset"), [:local]}
               })
@@ -124,28 +124,28 @@ defmodule Ash.SparkFile.ExpressionTest do
               calculate :next_date, :date, expr(
                 lazy({Date, :add, [~D[2026-12-04], implementation("scores:offset")]})
               )
-              calculate value_map, map, expr(%{"score" => points, "score": points + 1, label: band})
-              calculate score_from_map, integer, expr(value_map["score"])
+              calculate :value_map, :map, expr(%{"score" => points, "score": points + 1, label: band})
+              calculate :score_from_map, :integer, expr(value_map["score"])
               calculate :account_id, :integer, expr(metadata[:account]["id"])
-              calculate pinned_score, integer, expr(points + (^%{offset: 2})[:offset])
-              calculate pinned_match, boolean, expr(points in ^[1, 3])
-              calculate pinned_module, atom, expr(^__MODULE__)
-              calculate pinned_binding, integer, expr(points + ^implementation("scores:offset"))
-              calculate range, integer, expr(points * arg("factor")) do
-                  argument factor, integer
+              calculate :pinned_score, :integer, expr(points + (^%{offset: 2})[:offset])
+              calculate :pinned_match, :boolean, expr(points in ^[1, 3])
+              calculate :pinned_module, :atom, expr(^__MODULE__)
+              calculate :pinned_binding, :integer, expr(points + ^implementation("scores:offset"))
+              calculate :range, :integer, expr(points * arg("factor")) do
+                  argument :factor, :integer
               end
-              calculate doubled, integer, expr(call(:range, factor: 2))
+              calculate :doubled, :integer, expr(call(:range, factor: 2))
               calculate :explicit_parent_doubled, :integer,
                 expr(call(:parent_score.range, factor: 2))
               calculate :"review-count", integer, expr(points * arg.factor) do
-                  argument factor, integer
+                  argument :factor, :integer
               end
               calculate :"review.count", integer, expr(points * arg.factor) do
-                  argument factor, integer
+                  argument :factor, :integer
               end
-              calculate hyphenated, integer, expr(call(:"review-count", factor: 3))
-              calculate dotted, integer, expr(call(:"review.count", factor: 4))
-              calculate parent_doubled, integer, expr(
+              calculate :hyphenated, :integer, expr(call(:"review-count", factor: 3))
+              calculate :dotted, :integer, expr(call(:"review.count", factor: 4))
+              calculate :parent_doubled, :integer, expr(
                   parent_score. # Use the parent calculation.
                       range(factor: 2)
               )
@@ -160,7 +160,7 @@ defmodule Ash.SparkFile.ExpressionTest do
     resource Example.Score do
         domain Example
         calculations do
-            calculate doubled, integer, expr(call("range", factor: 2))
+            calculate :doubled, :integer, expr(call("range", factor: 2))
         end
     end
     """

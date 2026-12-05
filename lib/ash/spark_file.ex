@@ -80,6 +80,8 @@ defmodule Ash.SparkFile do
   `action :preview, :string, public?: false`. Keep options such as
   `accept [:title]` and `primary? true` within a block when there is one.
 
+  Write entity names and type aliases as atoms, as in `attribute :title, :string`.
+  Ash expressions use bare field references, as in `expr(title)`.
   Write attributes with comma-separated options on the declaration or put
   the options inside its block.
 
@@ -171,12 +173,12 @@ defmodule Ash.SparkFile do
       end
 
       new_type MyApp.Title do
-          subtype_of string
+          subtype_of :string
           constraints [min_length: 3]
       end
 
   Named types can also put options on the declaration, for example
-  `new_type MyApp.Title subtype_of: string, constraints: [min_length: 3]`.
+  `new_type MyApp.Title subtype_of: :string, constraints: [min_length: 3]`.
   Named types also accept an explicit keyword list, as in
   `new_type(MyApp.Title, [subtype_of: :string])`. An inline declaration
   can still have a block for additional options.
@@ -189,7 +191,7 @@ defmodule Ash.SparkFile do
   the value, while `(value,)` and `{value}` are single-element tuples.
   An array of named tuple fields can declare constraints and a literal default.
 
-      attribute checkpoints, {:array, :tuple},
+      attribute :checkpoints, {:array, :tuple},
           constraints: [items: [fields: [label: [type: string], votes: [type: integer]]]],
           default: [{"draft", 1}]
 
@@ -227,11 +229,11 @@ defmodule Ash.SparkFile do
 
   Typed literals are available in options and expressions. For example:
 
-      attribute amount, decimal, default: decimal("10.10")
-      calculate adjusted_amount, decimal, expr(amount + ^decimal("0.0816"))
-      attribute expires, date, default: date("2026-12-04")
-      attribute delay, duration, default: duration(day: 1, microsecond: {1000, 6})
-      calculate tomorrow, date, expr(expires + duration(day: 1))
+      attribute :amount, :decimal, default: decimal("10.10")
+      calculate :adjusted_amount, :decimal, expr(amount + ^decimal("0.0816"))
+      attribute :expires, :date, default: date("2026-12-04")
+      attribute :delay, :duration, default: duration(day: 1, microsecond: {1000, 6})
+      calculate :tomorrow, :date, expr(expires + duration(day: 1))
 
   Write decimals with exact strings, such as `decimal("0.25")`. When the
   host supports decimal parse limits, `decimal("10.10", max_digits: 4)`
@@ -296,7 +298,7 @@ defmodule Ash.SparkFile do
 
       fragment MyApp.SharedFields for resource do
           attributes do
-              attribute status, atom, default: :draft
+              attribute :status, :atom, default: :draft
           end
       end
 
@@ -322,7 +324,7 @@ defmodule Ash.SparkFile do
   `expr(cond(points >= 10 => "high", true => "low"))`. Conditionals can also
   use blocks:
 
-      calculate band, string, expr(cond do
+      calculate :band, :string, expr(cond do
           points >= 10 -> "high"
           true -> "low"
       end)

@@ -3,67 +3,67 @@ spark 1
 resource SparkExamples.Workflow.Publisher do
     domain SparkExamples.Workflow
     actions do
-        action publish_preview, map do
-            argument headline, string, allow_nil?: false
+        action :publish_preview, :map do
+            argument :headline, :string, allow_nil?: false
             run Elixir.Ash.Resource.Actions.Implementation.Builtins.reactor SparkExamples.Workflow.Parent, async?: false
         end
-        action repeat_preview, map do
+        action :repeat_preview, :map do
             primary? true
-            argument title, string, allow_nil?: false
+            argument :title, :string, allow_nil?: false
             run SparkExamples.Workflow.Repeat
         end
     end
     code_interface do
-        define publish_preview, args: [headline]
-        define repeat_preview, args: [title]
+        define :publish_preview, args: [headline]
+        define :repeat_preview, args: [title]
     end
 end
 
 reactor SparkExamples.Workflow.Parent do
-    input headline
+    input :headline
 
-    compose build_payload, SparkExamples.Workflow.Payload do
-        argument title, input(headline)
+    compose :build_payload, SparkExamples.Workflow.Payload do
+        argument :title, input(headline)
     end
-    action verify_payload, SparkExamples.Workflow.Publisher do
+    action :verify_payload, SparkExamples.Workflow.Publisher do
         inputs %{title: input(headline)}
     end
-    collect published do
-        argument payload, result(build_payload)
-        argument verified, result(verify_payload)
+    collect :published do
+        argument :payload, result(build_payload)
+        argument :verified, result(verify_payload)
     end
     return published
 end
 
 reactor SparkExamples.Workflow.Repeat do
-    input title
+    input :title
 
-    recurse repeat_payload, SparkExamples.Workflow.Payload do
-        argument title, input(title)
+    recurse :repeat_payload, SparkExamples.Workflow.Payload do
+        argument :title, input(title)
         max_iterations 1
     end
     return repeat_payload
 end
 
 reactor SparkExamples.Workflow.Payload do
-    input title
+    input :title
 
-    template formatted_title do
-        argument headline, input(title)
+    template :formatted_title do
+        argument :headline, input(title)
         template "<%= @headline %>"
     end
-    collect payload do
-        argument title, result(formatted_title)
-        argument state, value(:published)
+    collect :payload do
+        argument :title, result(formatted_title)
+        argument :state, value(:published)
     end
     return payload
 end
 
 reactor SparkExamples.Workflow.CountToThree do
-    input count
+    input :count
 
-    recurse advance, implementation("counter:step") do
-        argument count, input(count)
+    recurse :advance, implementation("counter:step") do
+        argument :count, input(count)
         exit_condition implementation("counter:finished")
         max_iterations 5
         async? false
@@ -72,10 +72,10 @@ reactor SparkExamples.Workflow.CountToThree do
 end
 
 reactor SparkExamples.Workflow.Increment do
-    input count
+    input :count
 
-    step add_one do
-        argument count, input(count)
+    step :add_one do
+        argument :count, input(count)
         run implementation("counter:increment")
     end
     return add_one

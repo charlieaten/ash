@@ -753,7 +753,7 @@ defmodule Ash.SparkFile.DeclarationsTest do
         domain SparkExamples.Declarations.Ranking
         storage ets
         ranking do threshold 10 end
-        attributes do uuid_primary_key id end
+        attributes do uuid_primary_key :id end
         actions do defaults [read] end
         use_options do extensions [Ash.SparkFile.DeclarationsTest.RankingOptions] end
     end
@@ -835,7 +835,7 @@ defmodule Ash.SparkFile.DeclarationsTest do
         domain none
         registered_storage do table articles end
         attributes do
-            uuid_primary_key id
+            uuid_primary_key :id
         end
     end
     """
@@ -1278,7 +1278,7 @@ defmodule Ash.SparkFile.DeclarationsTest do
             primary_read_warning? false
         end
         attributes do
-            uuid_primary_key id
+            uuid_primary_key :id
         end
     end
     """
@@ -1423,16 +1423,16 @@ defmodule Ash.SparkFile.DeclarationsTest do
                 }
             end
             attributes do
-                uuid_primary_key id
+                uuid_primary_key :id
                 attribute :title, :string do
                     constraints [min_length: 2, match: regex("^[A-Z]")]
                     allow_nil? false
                 end
-                attribute status, string, default: "draft"
+                attribute :status, :string, default: "draft"
             end
             actions do
                 defaults [read]
-                read matching_title do
+                read :matching_title do
                     filter expr(title == context([:visibility, "preferred-title"]))
                 end
                 read :by_context_key do
@@ -1441,8 +1441,8 @@ defmodule Ash.SparkFile.DeclarationsTest do
                 read :by_actor_key do
                     filter expr(id == ^actor([:accounts, 42, {:scope, :team}]))
                 end
-                read by_title_arg do
-                    argument lookup, string, allow_nil?: false
+                read :by_title_arg do
+                    argument :lookup, :string, allow_nil?: false
                     filter expr(title == arg("lookup"))
                 end
                 read :by_actor do
@@ -1452,7 +1452,7 @@ defmodule Ash.SparkFile.DeclarationsTest do
                     argument :lookup, :string, allow_nil?: false
                     filter %{"title" => [eq: arg(:lookup)]}
                 end
-                create draft do accept [title] end
+                create :draft do accept [title] end
                 create :publish do
                     accept [title]
                     validate present([title, status], at_least: 1)
@@ -1460,7 +1460,7 @@ defmodule Ash.SparkFile.DeclarationsTest do
                 end
             end
             calculations do
-                calculate published, boolean, expr(status != "draft")
+                calculate :published, :boolean, expr(status != "draft")
             end
         end
     end
@@ -1471,17 +1471,17 @@ defmodule Ash.SparkFile.DeclarationsTest do
             end
             resources do
                 resource SparkExamples.Declarations.Post do
-                    define publish, action: publish
+                    define :publish, action: publish
                 end
             end
         end
     end
     reactor SparkExamples.Declarations.Publish do
-        input title
+        input :title
         ash do
             default_domain SparkExamples.Declarations
         end
-        create create_post, SparkExamples.Declarations.Post, publish do
+        create :create_post, SparkExamples.Declarations.Post, publish do
             inputs %{title: input(title)}
         end
         return create_post
@@ -1616,13 +1616,13 @@ defmodule Ash.SparkFile.DeclarationsTest do
     spark 1
     typed_struct SparkExamples.Declarations.Label do
         typed_struct do
-            field value, string, allow_nil?: false
+            field :value, :string, allow_nil?: false
         end
     end
     signals SparkExamples.Declarations.Events do
         signals do
-            signal liked do
-                argument comment_id, uuid, allow_nil?: false
+            signal :liked do
+                argument :comment_id, :uuid, allow_nil?: false
             end
         end
     end
@@ -1630,7 +1630,7 @@ defmodule Ash.SparkFile.DeclarationsTest do
         storage embedded
         dsl do
             attributes do
-                attribute label, SparkExamples.Declarations.Label
+                attribute :label, SparkExamples.Declarations.Label
             end
         end
     end
@@ -2250,7 +2250,7 @@ defmodule Ash.SparkFile.DeclarationsTest do
     resource Post do
       domain Blog
       attributes do
-        attribute title, string, default: implementation(title)
+        attribute :title, :string, default: implementation(title)
       end
     end
     """

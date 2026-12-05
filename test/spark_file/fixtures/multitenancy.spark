@@ -8,15 +8,15 @@ resource SparkExamples.Tenants.Comment do
 
     multitenancy do
         strategy attribute
-        attribute organization_id
+        attribute :organization_id
         parse_attribute implementation("tenant:parse-organization")
         tenant_from_attribute (Ash.SparkFile.MultitenancyTest, format_tenant, ["org_"])
     end
 
     attributes do
         uuid_primary_key :id
-        attribute organization_id, integer, public?: true, allow_nil?: false
-        attribute body, string, public?: true, allow_nil?: false
+        attribute :organization_id, :integer, public?: true, allow_nil?: false
+        attribute :body, :string, public?: true, allow_nil?: false
     end
 
     actions do

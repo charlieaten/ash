@@ -517,12 +517,12 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     resource SparkDiagnostics.SameLine do
       storage embedded
       attributes do
-        attribute title, string; foobar :other
+        attribute :title, :string; foobar :other
       end
     end
     """
 
-    assert [%{line: 5, column: 29, end_column: 35, message: message}] =
+    assert [%{line: 5, column: 31, end_column: 37, message: message}] =
              Diagnostics.check([{"same_line.spark", source}])
 
     assert message == "Unknown declaration 'foobar' in the 'attributes' section"
@@ -535,7 +535,7 @@ defmodule Ash.SparkFile.DiagnosticsTest do
       storage embedded
       attributes do
         foobar :title, required: true
-        attribute label, string
+        attribute :label, :string
         foobar :content, required: true
       end
     end
@@ -555,15 +555,15 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     resource SparkDiagnostics.UnknownOptions do
       storage embedded
       attributes do
-        attribute title, string do
+        attribute :title, :string do
           allow_nil false
           public? true
           max_length 10
         end
       end
       actions do
-        read by_title do
-          argument term, string do
+        read :by_title do
+          argument :term, :string do
             allow_nill? false
           end
           filter expr(title == arg(:term))
@@ -589,9 +589,9 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     resource SparkDiagnostics.InlineOptions do
       storage embedded
       attributes do
-        attribute title, string, description: "café 🍊", requred: true,
+        attribute :title, :string, description: "café 🍊", requred: true,
           :"allow_nill?": false
-        attribute payload, map, default: %{arbitrary: true}
+        attribute :payload, :map, default: %{arbitrary: true}
       end
     end
     """
@@ -600,8 +600,8 @@ defmodule Ash.SparkFile.DiagnosticsTest do
              %{
                file: "inline.spark",
                line: 5,
-               column: 53,
-               end_column: 60,
+               column: 55,
+               end_column: 62,
                severity: :error,
                message: "Unknown option 'requred' on the 'attribute' declaration"
              },
@@ -1385,8 +1385,8 @@ defmodule Ash.SparkFile.DiagnosticsTest do
       storage embedded
       graphql do type :post end
       attributes do
-        attribute title, string, pubic?: true
-        attribute content, string, requred?: false
+        attribute :title, :string, pubic?: true
+        attribute :content, :string, requred?: false
       end
     end
     """
@@ -1394,12 +1394,12 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     expected = [
       %{
         line: 6,
-        column: 29,
+        column: 31,
         message: "Unknown option 'pubic?' on the 'attribute' declaration"
       },
       %{
         line: 7,
-        column: 31,
+        column: 33,
         message: "Unknown option 'requred?' on the 'attribute' declaration"
       }
     ]
@@ -1684,6 +1684,30 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            ] = Diagnostics.check([{"step.spark", source}])
   end
 
+  test "entity names and type aliases require a leading colon" do
+    for {declaration, name} <- [
+          {"attribute title, :string", "title"},
+          {"attribute :title, string", "string"},
+          {"attribute :values, {:array, integer}", "integer"},
+          {"uuid_primary_key key", "key"}
+        ] do
+      source = """
+      spark 1
+      resource SparkDiagnostics.ExplicitAtoms do
+        storage embedded
+        attributes do
+          #{declaration}
+        end
+      end
+      """
+
+      assert [%{line: 5, message: message}] =
+               Diagnostics.check([{"explicit_atoms.spark", source}])
+
+      assert message =~ "write declaration atoms with a leading colon, for example :#{name}"
+    end
+  end
+
   test "native Ash errors point back to the affected Spark entry" do
     source = """
     spark 1
@@ -1691,7 +1715,7 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     resource SparkDiagnostics.BadType do
       storage embedded
       attributes do
-        attribute title, string; attribute label, :not_a_real_type
+        attribute :title, :string; attribute :label, :not_a_real_type
       end
     end
     """
@@ -1700,8 +1724,8 @@ defmodule Ash.SparkFile.DiagnosticsTest do
              %{
                file: "invalid_type.spark",
                line: 6,
-               column: 29,
-               end_column: 38,
+               column: 31,
+               end_column: 40,
                severity: :error,
                message: message
              }
@@ -1715,9 +1739,9 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     spark 1
 
     reactor SparkDiagnostics.Warning do
-      input value
-      collect output do
-        argument value, input(value)
+      input :value
+      collect :output do
+        argument :value, input(value)
       end
       return output
     end
@@ -1872,10 +1896,10 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     resource SparkDiagnostics.BadArgument do
       storage embedded
       attributes do
-        attribute label, string
+        attribute :label, :string
       end
       actions do
-        read broken do
+        read :broken do
           filter expr(label == arg("missing"))
         end
       end

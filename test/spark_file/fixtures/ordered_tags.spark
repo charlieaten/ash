@@ -8,9 +8,9 @@ resource SparkExamples.OrderedTags.Post do
     attributes do uuid_primary_key :id end
     actions do
         defaults [read, create: []]
-        update replace_tags do
+        update :replace_tags do
             require_atomic? false
-            argument labels, (array, string), allow_nil?: false
+            argument :labels, {:array, :string}, allow_nil?: false
             change manage_relationship(labels, tags,
                 type: append_and_remove,
                 value_is_key: label,
@@ -62,31 +62,31 @@ resource SparkExamples.OrderedTags.Post do
     end
 
     relationships do
-        has_many post_tags, SparkExamples.OrderedTags.PostTag do
+        has_many :post_tags, SparkExamples.OrderedTags.PostTag do
             sort [position]
         end
-        has_many priority_post_tags, SparkExamples.OrderedTags.PostTag do
+        has_many :priority_post_tags, SparkExamples.OrderedTags.PostTag do
             manual {implementation("posts:priority-tags"), [max_position: 1]}
         end
-        has_many first_two_post_tags, SparkExamples.OrderedTags.PostTag do
+        has_many :first_two_post_tags, SparkExamples.OrderedTags.PostTag do
             manual implementation("posts:first-two-tags")
             sort [position: :desc]
         end
-        has_many priority_tags, SparkExamples.OrderedTags.Tag, through: [:priority_post_tags, :tag]
-        has_many manual_linked_rows, SparkExamples.OrderedTags.PostTag, through: priority_post_tags
-        has_many first_post_tags, SparkExamples.OrderedTags.PostTag do
+        has_many :priority_tags, SparkExamples.OrderedTags.Tag, through: [:priority_post_tags, :tag]
+        has_many :manual_linked_rows, SparkExamples.OrderedTags.PostTag, through: priority_post_tags
+        has_many :first_post_tags, SparkExamples.OrderedTags.PostTag do
             filter where(position != 2, or_where(position == 1, position in [2, 3]))
         end
-        has_many first_tags, SparkExamples.OrderedTags.Tag do
+        has_many :first_tags, SparkExamples.OrderedTags.Tag do
             through [:first_post_tags, :tag]
         end
-        has_many all_tags, SparkExamples.OrderedTags.Tag, through: [:post_tags, :tag]
-        has_one top_post_tag, SparkExamples.OrderedTags.PostTag do
+        has_many :all_tags, SparkExamples.OrderedTags.Tag, through: [:post_tags, :tag]
+        has_one :top_post_tag, SparkExamples.OrderedTags.PostTag do
             from_many? true
             sort [position]
         end
-        has_one top_tag, SparkExamples.OrderedTags.Tag, through: [:top_post_tag, :tag]
-        many_to_many tags, SparkExamples.OrderedTags.Tag do
+        has_one :top_tag, SparkExamples.OrderedTags.Tag, through: [:top_post_tag, :tag]
+        many_to_many :tags, SparkExamples.OrderedTags.Tag do
             through SparkExamples.OrderedTags.PostTag
             join_relationship post_tags
             source_attribute_on_join_resource post_id
@@ -106,7 +106,7 @@ resource SparkExamples.OrderedTags.Tag do
         attribute :label, :string, public?: true, allow_nil?: false
     end
     identities do
-        identity unique_label, [label] do
+        identity :unique_label, [label] do
             eager_check? true
             pre_check? true
             message "tag label is already in use"
@@ -120,7 +120,7 @@ resource SparkExamples.OrderedTags.PostTag do
     storage ets
     ets do private? true end
 
-    attributes do attribute position, integer, default: 0, allow_nil?: false, public?: true end
+    attributes do attribute :position, :integer, default: 0, allow_nil?: false, public?: true end
     relationships do
         belongs_to :post, SparkExamples.OrderedTags.Post, allow_nil?: false, primary_key?: true
         belongs_to :tag, SparkExamples.OrderedTags.Tag, allow_nil?: false, primary_key?: true

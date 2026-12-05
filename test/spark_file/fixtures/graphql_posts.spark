@@ -9,8 +9,8 @@ resource SparkExamples.GraphQL.Post do
     storage ets
     use_options do fragments [SparkExamples.GraphQL.PostAPI] end
     attributes do
-        uuid_primary_key id
-        attribute title, string, public?: true, allow_nil?: false
+        uuid_primary_key :id
+        attribute :title, :string, public?: true, allow_nil?: false
     end
     actions do defaults [read, create: [title]] end
 end
@@ -29,7 +29,7 @@ fragment SparkExamples.GraphQL.PostAPI for resource do
         graphql do
             type :post
             queries do
-                list posts, read, description: "List all posts"
+                list :posts, read, description: "List all posts"
             end
         end
     end
@@ -38,7 +38,7 @@ end
 fragment SparkExamples.GraphQL.PostMutations for resource do
     graphql do
         mutations do
-            create publish_post, create
+            create :publish_post, create
         end
     end
 end

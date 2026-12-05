@@ -4,7 +4,7 @@ resource SparkExamples.Declarations.External.Post do
     storage ets
     attributes do
         uuid_primary_key :id
-        attribute title, string, allow_nil?: false
+        attribute :title, :string, allow_nil?: false
     end
     actions do defaults [read, create: [title]] end
 end
@@ -14,7 +14,7 @@ resource SparkExamples.Declarations.External.Draft do
     storage ets
     attributes do
         uuid_primary_key :id
-        attribute title, string, allow_nil?: false
+        attribute :title, :string, allow_nil?: false
     end
     actions do defaults [read, create: [title]] end
 end

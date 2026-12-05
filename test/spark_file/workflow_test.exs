@@ -172,8 +172,8 @@ defmodule Ash.SparkFile.WorkflowTest do
   test "circular Reactor composition reports its Spark source" do
     source = """
     spark 1
-    reactor First do compose second, Second end
-    reactor Second do compose first, First end
+    reactor First do compose :second, Second end
+    reactor Second do compose :first, First end
     """
 
     error =

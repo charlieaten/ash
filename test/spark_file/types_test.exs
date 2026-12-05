@@ -64,16 +64,16 @@ defmodule Ash.SparkFile.TypesTest do
     spark 1
     typed_struct SparkExamples.Types.Envelope do
         typed_struct do
-            field payload, SparkExamples.Types.Payload, allow_nil?: false
+            field :payload, SparkExamples.Types.Payload, allow_nil?: false
         end
     end
     new_type SparkExamples.Types.Payload do
-        subtype_of union
+        subtype_of :union
         constraints [types: [label: [type: SparkExamples.Types.Label]]]
     end
     typed_struct SparkExamples.Types.Label do
         typed_struct do
-            field title, string, allow_nil?: false
+            field :title, :string, allow_nil?: false
         end
     end
     """
@@ -296,7 +296,7 @@ defmodule Ash.SparkFile.TypesTest do
     spark 1
     typed_struct SparkExamples.Types.InheritedWrapper do
         typed_struct do
-            field body, SparkExamples.Types.InheritedBody
+            field :body, SparkExamples.Types.InheritedBody
         end
     end
 
@@ -311,7 +311,7 @@ defmodule Ash.SparkFile.TypesTest do
     fragment SparkExamples.Types.EmbeddedFields for resource do
         use_options data_layer: embedded
         attributes do
-            attribute title, string, public?: true
+            attribute :title, :string, public?: true
         end
     end
     """
@@ -377,8 +377,8 @@ defmodule Ash.SparkFile.TypesTest do
   test "rejects duplicate named type options across inline and block forms" do
     source = """
     spark 1
-    new_type Example.Title subtype_of: string do
-        subtype_of integer
+    new_type Example.Title subtype_of: :string do
+        subtype_of :integer
     end
     """
 

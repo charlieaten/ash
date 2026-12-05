@@ -55,7 +55,7 @@ defmodule Ash.SparkFileTest do
       end
 
       actions do
-          read list
+          read :list
           create :publish, accept: [:title]
       end
   end
@@ -283,7 +283,7 @@ defmodule Ash.SparkFileTest do
             end
         end
         actions do
-            read expr do
+            read :expr do
                 filter expr do
                     true
                 end
@@ -310,8 +310,8 @@ defmodule Ash.SparkFileTest do
     resource Example.TupleValue do
         storage embedded
         attributes do
-            attribute :value, (array, string), default: ["one"]
-            attribute value_pair, tuple, default: (1, 2)
+            attribute :value, {:array, :string}, default: ["one"]
+            attribute :value_pair, :tuple, default: (1, 2)
         end
         changes do
             change (Example.Change, [enabled?: true])
@@ -401,7 +401,7 @@ defmodule Ash.SparkFileTest do
         resources do
             resource SparkExamples.Repeated.Post do
                 namespace Posts
-                define list_posts, action: :read
+                define :list_posts, action: :read
             end
         end
     end
@@ -411,10 +411,10 @@ defmodule Ash.SparkFileTest do
         use_options do primary_read_warning? false end
         use_options do validate_domain_inclusion? true end
         attributes do
-            uuid_primary_key uuid
+            uuid_primary_key :uuid
         end
         attributes do
-            create_timestamp string
+            create_timestamp :string
             attribute :title, :string, public?: true, allow_nil?: false
         end
         relationships do
@@ -425,7 +425,7 @@ defmodule Ash.SparkFileTest do
     resource SparkExamples.Repeated.Comment do
         domain SparkExamples.Repeated.Blog
         storage ets
-        attributes do uuid_primary_key id end
+        attributes do uuid_primary_key :id end
     end
     """
 
@@ -542,9 +542,9 @@ defmodule Ash.SparkFileTest do
       attributes
       # Comments can separate the declaration and opener.
       do
-        attribute metadata, map, default: %{marker: :end, message: "do end"}
+        attribute :metadata, :map, default: %{marker: :end, message: "do end"}
       end
-      actions do read list do end end
+      actions do read :list do end end
     end
     """
 
@@ -589,7 +589,7 @@ defmodule Ash.SparkFileTest do
     spark 1
     domain Ash.SparkFileTest.Blog do
         graphql do
-            queries do list posts, Ash.SparkFileTest.Blog.Post.list end
+            queries do list :posts, Ash.SparkFileTest.Blog.Post.list end
         end
     end
     """
@@ -599,8 +599,8 @@ defmodule Ash.SparkFileTest do
     resource Ash.SparkFileTest.Blog.Author do
         domain Ash.SparkFileTest.Blog
         attributes do uuid_primary_key :id end
-        actions do read list end
-        graphql do type Author; queries do list authors, list end end
+        actions do read :list end
+        graphql do type Author; queries do list :authors, list end end
     end
     """
 
@@ -764,7 +764,7 @@ defmodule Ash.SparkFileTest do
         search do index title end
         attributes do
             uuid_primary_key :id
-            attribute title, string, default: implementation(:post_title), allow_nil?: false
+            attribute :title, :string, default: implementation(:post_title), allow_nil?: false
         end
         actions do defaults [read, create] end
     end

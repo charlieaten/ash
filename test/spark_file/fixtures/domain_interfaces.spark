@@ -10,19 +10,19 @@ resource SparkExamples.Interface.Post do
 
     attributes do
         uuid_primary_key :id
-        attribute title, string, allow_nil?: false, public?: true
+        attribute :title, :string, allow_nil?: false, public?: true
     end
     actions do
         defaults [read, create: [title]]
     end
     calculations do
-        calculate headline, string, expr(title <> arg.suffix) do
-            argument suffix, string, allow_nil?: false
+        calculate :headline, :string, expr(title <> arg.suffix) do
+            argument :suffix, :string, allow_nil?: false
         end
     end
     code_interface do
         namespace Local
-        define_calculation render, calculation: # Continue the definition.
+        define_calculation :render, calculation: # Continue the definition.
             headline, args: [(ref, title), (arg, suffix)]
     end
 end
@@ -41,9 +41,9 @@ fragment SparkExamples.Interface.BlogInterfaces for domain do
     resources do
         resource SparkExamples.Interface.Post do
             namespace Posts
-            define publish # Call the default create action.
+            define :publish # Call the default create action.
             do
-                action create
+                action :create
                 args [title]
             end
             define_calculation :render do

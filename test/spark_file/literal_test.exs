@@ -257,7 +257,7 @@ defmodule Ash.SparkFile.LiteralTest do
       resource Example.Numbers {
           domain Example
           attributes {
-              attribute count, integer, default: #{number}
+              attribute :count, :integer, default: #{number}
           }
       }
       """
@@ -279,7 +279,7 @@ defmodule Ash.SparkFile.LiteralTest do
     resource Example.Entry do
         domain Example
         attributes do
-            attribute due, date, default: date("2026-02-30")
+            attribute :due, :date, default: date("2026-02-30")
         end
     end
     """
@@ -1054,7 +1054,7 @@ defmodule Ash.SparkFile.LiteralTest do
     resource Example.Range do
         domain Example
         attributes do
-            attribute window, range, default: range(1, 10, bounds: "invalid")
+            attribute :window, :range, default: range(1, 10, bounds: "invalid")
         end
     end
     """
@@ -1078,7 +1078,7 @@ defmodule Ash.SparkFile.LiteralTest do
       resource Example.Range do
           domain Example
           attributes do
-              attribute window, range, default: range(#{bounds})
+              attribute :window, :range, default: range(#{bounds})
           end
       end
       """
@@ -1100,7 +1100,7 @@ defmodule Ash.SparkFile.LiteralTest do
     resource Example.Binary do
         domain Example
         attributes do
-            attribute invalid, binary, default: bytes(0, 256)
+            attribute :invalid, :binary, default: bytes(0, 256)
         end
     end
     """

@@ -29,14 +29,14 @@ defmodule Ash.SparkFile.UnicodeTest do
       attributes do
           uuid_primary_key :id
           attribute :café, :string
-          attribute 利用者, :integer
+          attribute :利用者, :integer
       end
       relationships do
           belongs_to :auteur_été, SparkExamples.Unicode.Author
       end
       actions do
           defaults [:read]
-          create publier_été do
+          create :publier_été do
               accept [:cafe\u0301, :利用者, :auteur_été_id]
           end
           read :chercher do

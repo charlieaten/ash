@@ -266,6 +266,7 @@ defmodule Ash.SparkFile.Declarations do
     else
       validate_entity_syntax!(node, matching)
       validate_entity_paths!(node, matching)
+      validate_entity_atoms!(node, matching)
     end
 
     if matching != [] and is_list(children) do
@@ -399,6 +400,41 @@ defmodule Ash.SparkFile.Declarations do
   end
 
   defp validate_entity_syntax!(_node, _entities), do: :ok
+
+  defp validate_entity_atoms!(node, entities) do
+    for {value, index} <- Enum.with_index(node.arguments),
+        bare = bare_declaration_atom(value),
+        Enum.all?(entities, &explicit_atom_argument?(&1, index)) do
+      reject_bare_atom!(node, index, bare)
+    end
+  end
+
+  defp reject_bare_atom!(node, index, bare) do
+    Parser.error!(
+      node.file,
+      Enum.at(node.argument_tokens, index) || {node.line, node.column, node.end_column},
+      "write declaration atoms with a leading colon, for example :#{bare}"
+    )
+  end
+
+  defp explicit_atom_argument?(entity, index) do
+    key = Enum.at(Spark.Dsl.Entity.arg_names(entity), index)
+    type = entity.schema[key][:type]
+
+    (key == :name && type == :atom) ||
+      (key in [:type, :returns] && type in [Ash.OptionsHelpers.ash_type(), :module])
+  end
+
+  defp bare_declaration_atom(value)
+       when is_binary(value) and value not in ["nil", "true", "false"] do
+    if Identifier.field?(value), do: value
+  end
+
+  defp bare_declaration_atom({:tuple, [array, value]})
+       when array in ["array", {:symbol, "array"}],
+       do: bare_declaration_atom(array) || bare_declaration_atom(value)
+
+  defp bare_declaration_atom(_value), do: nil
 
   defp validate_entity_paths!(node, [%{target: Ash.Resource.Aggregate} | _]),
     do: validate_path_argument!(node, 1)
@@ -1060,6 +1096,10 @@ defmodule Ash.SparkFile.Declarations do
               {node.line, node.column, node.end_column},
               "unknown #{declaration.name} option '#{name}'"
             )
+          end
+
+          if key == :subtype_of do
+            if bare = bare_declaration_atom(value), do: reject_bare_atom!(node, 0, bare)
           end
 
           {key, section_value!(value, node, bindings)}

@@ -25,14 +25,14 @@ resource SparkExamples.Reviews.CommentLike do
 
     aggregates do
         first :"reviewed-comment-id", [comment], :id
-        count active_members, [:comment, :bite, :group, :memberships] do
+        count :active_members, [:comment, :bite, :group, :memberships] do
             join_filter [:comment, :bite], expr(not is_nil(id))
             filter expr(status == :active)
         end
-        count group_active_members, SparkExamples.Groups.Membership do
+        count :group_active_members, SparkExamples.Groups.Membership do
             filter expr(group_id == parent(comment.bite.group_id) and status == :active)
         end
-        list group_membership_labels, SparkExamples.Groups.Membership, label do
+        list :group_membership_labels, SparkExamples.Groups.Membership, label do
             filter expr(group_id == parent(comment.bite.group_id))
             sort [status: :asc]
             uniq? true
@@ -56,8 +56,8 @@ resource SparkExamples.Reviews.CommentLike do
     end
 
     calculations do
-        calculate has_memberships, boolean, expr(exists(SparkExamples.Groups.Membership))
-        calculate has_active_membership, boolean, expr(exists(
+        calculate :has_memberships, :boolean, expr(exists(SparkExamples.Groups.Membership))
+        calculate :has_active_membership, :boolean, expr(exists(
             SparkExamples.Groups.
                 # Query memberships directly and correlate with the comment's group.
                 Membership,
