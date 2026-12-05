@@ -64,7 +64,16 @@ defmodule Ash.SparkFile.Completion.Fields do
         inputs |> Enum.sort() |> Enum.map(&filter_item(&1, 10))
 
       {:aggregate_field, scope} ->
-        aggregate_fields(root, path, scope, sources, registered_extensions, bindings)
+        scoped_fields(root, path, scope, sources, registered_extensions, bindings, :aggregate)
+
+      {:query_calculations, scope} ->
+        scoped_fields(root, path, scope, sources, registered_extensions, bindings, :calculation)
+
+      {{:query_calculation_load_options, selected}, _scope} ->
+        option_items([:args, :load_through], selected)
+
+      {{:query_calculation_through_options, selected}, _scope} ->
+        option_items([:load_through], selected)
 
       {{:aggregate_options, name, selected}, _scope} ->
         aggregate_options(name, selected)
@@ -144,14 +153,20 @@ defmodule Ash.SparkFile.Completion.Fields do
 
   defp relationship_target(name, _spelling), do: symbol_item(name)
 
-  defp aggregate_fields(root, path, scope, sources, extensions, bindings) do
+  defp scoped_fields(root, path, scope, sources, extensions, bindings, purpose) do
     with {:ok, module} <- resource_name(root),
          {:ok, scope} <- expression_scope(path, scope) do
       {modules, schemas} = field_inventory(root, module, sources, extensions, bindings)
 
+      {mode, sections} =
+        case purpose do
+          :aggregate -> {:filter, ["attributes", "calculations", "aggregates"]}
+          :calculation -> {:expression, ["calculations"]}
+        end
+
       for {name, %{section: section}} <-
-            Enum.sort(fields_at([module], scope, modules, schemas, :filter)),
-          section != "relationships",
+            Enum.sort(fields_at([module], scope, modules, schemas, mode)),
+          section in sections,
           do: symbol_item(name)
     else
       _ -> []

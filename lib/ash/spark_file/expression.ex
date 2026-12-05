@@ -72,6 +72,9 @@ defmodule Ash.SparkFile.Expression do
     "lock" => {:lock, 2..2, "resource_or_query, lock_type"},
     "unset" => {:unset, 2..2, "resource_or_query, key_or_keys"},
     "load" => {:load, 2..3, "resource_or_query, loads, optional_options"},
+    "load_calculation_as" =>
+      {:load_calculation_as, 3..5,
+       "resource_or_query, calculation, name, optional_arguments, optional_options"},
     "unload" => {:unload, 2..2, "resource_or_query, loads"},
     "load_through" => {:load_through, 4..4, "query, kind, field, loads"},
     "select" => {:select, 2..3, "resource_or_query, fields, optional_options"},

@@ -1678,6 +1678,7 @@ defmodule Ash.SparkFile.CompletionTest do
             attribute :body, :string
             attribute :published?, :boolean
           end
+          calculations do calculate :headline, :string, expr(body) end
           relationships do belongs_to :author, Example.Author end
         end
 
@@ -1784,6 +1785,13 @@ defmodule Ash.SparkFile.CompletionTest do
     assert "Example.Blog" in labels.(query <> " |> Ash.Query.set_domain(")
     refute "Example.Author" in labels.(query <> " |> Ash.Query.set_domain(")
     assert labels.(query <> " |> Ash.Query.load_through(") == [":attribute", ":calculation"]
+
+    named_calculation = query <> " |> Ash.Query.load_calculation_as("
+    assert labels.(named_calculation) == [":headline"]
+    assert labels.("Ash.Query.load_calculation_as(Message, ") == [":headline"]
+    assert labels.(named_calculation <> ":headline, :title, ") == ["args", "load_through"]
+    assert labels.(named_calculation <> ":headline, :title, args: %{}, ") == ["load_through"]
+    assert labels.(named_calculation <> ":headline, :title, %{}, [") == ["load_through"]
 
     page = query <> " |> Ash.Query.page("
     assert labels.(page) == ["after", "before", "count", "filter", "limit", "offset"]

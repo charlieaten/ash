@@ -742,6 +742,7 @@ defmodule Ash.SparkFile.Parser do
               "Ash.Query.combination_of",
               "Ash.Query.distinct",
               "Ash.Query.filter",
+              "Ash.Query.load_calculation_as",
               "Ash.Query.load_through",
               "Ash.Query.page",
               "Ash.Query.set_domain",
@@ -799,6 +800,21 @@ defmodule Ash.SparkFile.Parser do
     do: build_query_option_cursor({:option, "filter", filter}) || field_cursor(filter)
 
   defp query_modifier_cursor("Ash.Query.filter", _), do: nil
+
+  defp query_modifier_cursor("Ash.Query.load_calculation_as", [calculation | arguments]) do
+    cond do
+      cursor_placeholder?(calculation) ->
+        [:query_calculations]
+
+      match?([_alias, {:map, _} | _], arguments) ->
+        query_options_cursor(Enum.drop(arguments, 2), :query_calculation_through_options)
+
+      true ->
+        query_options_cursor(Enum.drop(arguments, 1), :query_calculation_load_options)
+    end
+  end
+
+  defp query_modifier_cursor("Ash.Query.load_calculation_as", []), do: nil
 
   defp query_modifier_cursor("Ash.Query.load_through", [kind | _]) do
     if cursor_placeholder?(kind), do: [:load_through_kind]

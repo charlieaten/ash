@@ -580,7 +580,7 @@ resource App.Next do end`;
     "Ash.Query.for_read", "support.function", "meta.call");
   for (const stage of ["filter", "filter_input", "sort", "sort_input", "default_sort",
     "distinct", "distinct_sort", "limit", "offset", "page", "timeout", "lock", "unset", "load",
-    "unload", "load_through", "select", "deselect", "ensure_selected", "aggregate", "calculate",
+    "unload", "load_calculation_as", "load_through", "select", "deselect", "ensure_selected", "aggregate", "calculate",
     "set_argument", "set_arguments", "delete_argument", "set_context", "put_context", "set_domain",
     "set_tenant", "as_of", "before_transaction", "around_transaction", "after_transaction",
     "before_action", "after_action", "authorize_results", "combination_of", "Combination.base", "Combination.union", "Combination.union_all",
