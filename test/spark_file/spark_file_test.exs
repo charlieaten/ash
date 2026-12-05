@@ -144,18 +144,22 @@ defmodule Ash.SparkFileTest do
     end
   end
 
-  test "explicit keyword lists can contain grouped blocks without changing list values" do
+  test "explicit keyword lists accept grouped and single-declaration blocks" do
     source = """
     spark 1
     resource SparkExamples.ExplicitDo.Post do
         storage embedded
         attributes([do: (
             uuid_primary_key(:id)
-            attribute(:title, :string, [public?: true, do: (description("The title"))])
+            attribute(:title, :string, [public?: true, do: description "The title"])
             attribute :metadata, :term do
                 default([do: (item, :other)])
             end
         )])
+        actions do
+            action :greet, [do: description "A greeting"]
+            action(:bye, [description: "A farewell"])
+        end
     end
     """
 
@@ -173,6 +177,8 @@ defmodule Ash.SparkFileTest do
     assert %{description: "The title", public?: true} =
              Ash.Resource.Info.attribute(resource, :title)
 
+    assert Ash.Resource.Info.action(resource, :greet).description == "A greeting"
+    assert Ash.Resource.Info.action(resource, :bye).description == "A farewell"
     assert Ash.Resource.Info.attribute(resource, :metadata).default == [do: {:item, :other}]
   end
 

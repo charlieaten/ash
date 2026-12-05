@@ -74,8 +74,9 @@ defmodule Ash.SparkFile do
   `attributes do: uuid_primary_key :id` or `attributes(do: uuid_primary_key(:id))`.
   Parentheses can group multiple declarations after `do:`, as in
   `attributes(do: (uuid_primary_key :id; attribute :title, :string))`.
-  Parenthesized calls also accept an explicit keyword list containing that
-  group, as in `attributes([do: (uuid_primary_key(:id))])`.
+  An explicit keyword list can contain a single declaration or a group.
+  For example, `attributes([do: uuid_primary_key :id])` declares an ID and
+  `action :greet, [do: description "A greeting"]` describes a generic action.
   Existing brace-delimited blocks
   still compile, and map literals use `%{...}`. Use `:do` and `:end` to
   pass those words as symbols. Native call-style declarations such as

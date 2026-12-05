@@ -234,14 +234,24 @@ defmodule Ash.SparkFile.Declarations do
        ) do
     count = length(node.arguments)
 
-    # A trailing list after the positional slots is the explicit options argument.
-    # Within those slots Spark can interpret the list differently for each entity.
-    if Enum.all?(entities, &(count == length(&1.args) + 1)),
+    if Enum.all?(entities, &entity_options_argument?(&1, count)),
       do: node.trailing_keyword_locations,
       else: []
   end
 
   defp trailing_entity_options(_node, _entities), do: []
+
+  defp entity_options_argument?(entity, count) do
+    names = Spark.Dsl.Entity.arg_names(entity)
+    required = Spark.Dsl.Entity.required_arg_names(entity)
+
+    # When the options argument defaults to nil, Spark moves a trailing
+    # keyword list out of the last occupied positional slot if the entity
+    # has options or nested entities beyond its positional schema.
+    count == length(names) + 1 ||
+      (count >= length(required) && count <= length(names) &&
+         (Keyword.drop(entity.schema, names) != [] || entity.entities != []))
+  end
 
   defp option_key({kind, key}) when kind in [:symbol, :string], do: key
   defp option_key(key), do: key

@@ -1283,7 +1283,7 @@ defmodule Ash.SparkFile.Parser do
 
   defp declaration_arguments([{"(", position} | rest], file, position, name) do
     case located_values(rest, ")", file, position, [], name) do
-      {:grouped_block, arguments, children, rest} ->
+      {:keyword_block, arguments, children, rest} ->
         {arguments, children, rest}
 
       {arguments, [{"do", position}, {":", _} | rest]} ->
@@ -1301,8 +1301,10 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp declaration_arguments(tokens, file, _position, name) do
-    {arguments, rest} = arguments(tokens, file, [], name)
-    declaration_body(arguments, rest, file)
+    case arguments(tokens, file, [], name) do
+      {:keyword_block, arguments, children, rest} -> {arguments, children, rest}
+      {arguments, rest} -> declaration_body(arguments, rest, file)
+    end
   end
 
   defp declaration_body(arguments, tokens, file) do
@@ -1348,6 +1350,25 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
+  defp arguments([{"[", opening} | rest] = tokens, file, arguments, name) do
+    case keyword_block(rest, file, opening) do
+      {:ok, options, children, rest} ->
+        case rest do
+          [{boundary, _} | _] when boundary in [:end_line, ";", "end", "}", ")", "]"] ->
+            {:keyword_block, Enum.reverse(arguments, options), children, rest}
+
+          [] ->
+            {:keyword_block, Enum.reverse(arguments, options), children, []}
+
+          _ ->
+            take_argument(tokens, file, arguments, name)
+        end
+
+      :none ->
+        take_argument(tokens, file, arguments, name)
+    end
+  end
+
   defp arguments([{"end", _}, {":", _} | _] = tokens, file, arguments, name),
     do: take_argument(tokens, file, arguments, name)
 
@@ -1360,7 +1381,7 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp arguments([{value, _} | _] = rest, _file, arguments, _name)
-       when value in [:end_line, ";", "do", "end", "}", ")"],
+       when value in [:end_line, ";", "do", "end", "}", ")", "]"],
        do: {Enum.reverse(arguments), rest}
 
   defp arguments([], _file, arguments, _name), do: {Enum.reverse(arguments), []}
@@ -1738,9 +1759,12 @@ defmodule Ash.SparkFile.Parser do
         {Enum.reverse(values), tokens}
 
       [{"[", opening} | rest] = tokens when close == ")" and is_binary(name) ->
-        case grouped_keyword_block(rest, file, opening) do
+        case keyword_block(rest, file, opening) do
           {:ok, options, children, rest} ->
-            {:grouped_block, Enum.reverse(values, options), children, rest}
+            case skip_lines(rest) do
+              [{")", _} | rest] -> {:keyword_block, Enum.reverse(values, options), children, rest}
+              _ -> located_value(tokens, close, file, line, values, name)
+            end
 
           :none ->
             located_value(tokens, close, file, line, values, name)
@@ -1768,20 +1792,28 @@ defmodule Ash.SparkFile.Parser do
 
   # The final keyword argument can contain the declaration block itself.
   # Other lists keep their original value representation.
-  defp grouped_keyword_block(tokens, file, opening) do
+  defp keyword_block(tokens, file, opening) do
     with {options, [{"do", position}, {":", _} | body]} <-
            located_values(tokens, "]", file, opening, [], ""),
          true <- Enum.all?(options, &match?({{:option, _, _}, _, _}, &1)),
-         [{"(", _} | entries] <- skip_lines(body),
-         true <- grouped_declarations?(skip_lines(entries)),
+         true <- keyword_declarations?(skip_lines(body)),
          {children, rest} <- inline_block(body, file, position),
-         [{"]", _} | rest] <- skip_lines(rest),
-         [{")", _} | rest] <- skip_lines(rest) do
+         [{"]", _} | rest] <- skip_lines(rest) do
       {:ok, options, children, rest}
     else
       _ -> :none
     end
   end
+
+  defp keyword_declarations?([{"(", _} | entries]),
+    do: grouped_declarations?(skip_lines(entries))
+
+  defp keyword_declarations?([{name, _}, {next, _} | _])
+       when is_binary(name) and name not in ["true", "false", "nil"] and
+              next not in ["(", ":", ",", "]", ")", "}", "..", "=>", :end_line, ";"],
+       do: Regex.match?(@word, name)
+
+  defp keyword_declarations?(_), do: false
 
   defp grouped_declarations?([{")", _} | _]), do: true
 

@@ -332,6 +332,48 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            ] = Diagnostics.check([{"keyword_options.spark", source}])
   end
 
+  test "an unknown option highlights its key when an optional positional argument is omitted" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.OptionalArgument do
+      storage embedded
+      actions do
+        action(:greet, [descripton: "hello"])
+      end
+    end
+    """
+
+    assert [
+             %{
+               line: 5,
+               column: 20,
+               end_column: 30,
+               message: "Unknown option 'descripton' on the 'action' declaration"
+             }
+           ] = Diagnostics.check([{"optional_argument.spark", source}])
+  end
+
+  test "an unknown declaration in a single-declaration keyword block highlights its name" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.KeywordBlock do
+      storage embedded
+      actions do
+        action :greet, [do: descripton "hello"]
+      end
+    end
+    """
+
+    assert [
+             %{
+               line: 5,
+               column: 24,
+               end_column: 34,
+               message: "Unknown declaration 'descripton' in the 'action' block"
+             }
+           ] = Diagnostics.check([{"keyword_block.spark", source}])
+  end
+
   test "unknown inline options on sections retain the key ranges" do
     source = """
     spark 1
