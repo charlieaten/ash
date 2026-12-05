@@ -344,6 +344,11 @@ defmodule Ash.SparkFile.OperatorParityTest do
           "^%URI{scheme: \"https\"}",
           "^URI",
           "^~D[2026-12-01]",
+          ~s|^Decimal.new("0.0816")|,
+          "^Decimal.new(-1, 816, -4)",
+          "^Decimal.new(-12)",
+          "^Decimal.new(1, :inf, 0)",
+          "^Decimal.new(1, :NaN, 0)",
           "^<<?A, ?B>>",
           "(^%{foo: :bar})[:foo]"
         ] do
@@ -361,6 +366,8 @@ defmodule Ash.SparkFile.OperatorParityTest do
   test "pins reject expressions that would require evaluating host code" do
     for source <- [
           "^System.get_env(\"SPARK_EXAMPLE\")",
+          "^Date.utc_today()",
+          "^Decimal.new(fetch())",
           "^(1 + 2)",
           "^map[:key]",
           "^[1, field]",

@@ -31,7 +31,7 @@ do
             constraints: [
                 min: decimal("-0.99")
             ],
-            default: decimal("10.10")
+            default: Decimal.new("10.10")
         attribute title, ci_string, default: ~i|Føø|u
         attribute path, string, default: "/root/42"
         attribute delay, duration, default: duration(day: 1, microsecond: (1000, 6))
@@ -95,7 +95,7 @@ Path C:\scratch and "quotes".
             """)
         calculate alternate_words, term, expr(~w"ready pending"a)
         calculate nested_text, string, expr(f"#{~S|keep # this} and "quotes"|}")
-        calculate total, decimal, expr(balance + decimal("0.20"))
+        calculate total, decimal, expr(balance + ^Decimal.new("0.20"))
         calculate on_time, boolean, expr(if(expires >= ~D[2026-12-01]) # Continue below.
         do
             true

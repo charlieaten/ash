@@ -14,7 +14,7 @@ defmodule Ash.SparkFile.Literal do
     "utc_datetime" => {DateTime, :from_iso8601}
   }
   @constructors Map.keys(@formats) ++
-                  ["decimal", "ci_string", "duration", "regex", "bytes", "range"]
+                  ["decimal", "Decimal.new", "ci_string", "duration", "regex", "bytes", "range"]
 
   @temporal_sigils %{?D => "date", ?T => "time", ?N => "naive_datetime", ?U => "utc_datetime"}
 
@@ -251,6 +251,29 @@ defmodule Ash.SparkFile.Literal do
 
   defp parse_literal("decimal", [{:literal, value}]) when is_integer(value),
     do: {:ok, Decimal.new(value)}
+
+  defp parse_literal("Decimal.new", [
+         {:literal, sign},
+         coefficient,
+         {:literal, exponent}
+       ])
+       when sign in [-1, 1] and is_integer(exponent) do
+    case coefficient do
+      {:literal, value} when is_integer(value) and value >= 0 ->
+        {:ok, Decimal.new(sign, value, exponent)}
+
+      {:symbol, "NaN"} ->
+        {:ok, Decimal.new(sign, :NaN, exponent)}
+
+      {:symbol, "inf"} ->
+        {:ok, Decimal.new(sign, :inf, exponent)}
+
+      _ ->
+        {:error, "expected a non-negative integer, :NaN, or :inf coefficient"}
+    end
+  end
+
+  defp parse_literal("Decimal.new", arguments), do: parse_literal("decimal", arguments)
 
   defp parse_literal("bytes", arguments) do
     if Enum.all?(

@@ -166,6 +166,7 @@ defmodule Ash.SparkFile do
   Typed literals are available in options and expressions. For example:
 
       attribute amount, decimal, default: decimal("10.10")
+      calculate adjusted_amount, decimal, expr(amount + ^Decimal.new("0.0816"))
       attribute expires, date, default: date("2026-12-04")
       attribute delay, duration, default: duration(day: 1, microsecond: (1000, 6))
       calculate tomorrow, date, expr(expires + duration(day: 1))
