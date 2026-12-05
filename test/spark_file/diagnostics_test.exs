@@ -220,14 +220,14 @@ defmodule Ash.SparkFile.DiagnosticsTest do
              },
              %{
                line: 9,
-               column: 6,
-               end_column: 13,
+               column: 14,
+               end_column: 28,
                message: "no implementation bound for 'missing_title'"
              },
              %{
                line: 11,
-               column: 4,
-               end_column: 13,
+               column: 42,
+               end_column: 60,
                message:
                  "replace Decimal.from_float with decimal(...) with a string or a named host value"
              }

@@ -1578,7 +1578,7 @@ defmodule Ash.SparkFile.Declarations do
          behaviors
        ) do
     name = identifier!(node, name)
-    node = %{node | behavior_registry: behaviors}
+    node = %{node | behavior_registry: behaviors, collect_diagnostics?: check?}
 
     {positional, options} =
       Enum.split_while(arguments, fn value -> !match?({:option, _, _}, value) end)
@@ -1587,7 +1587,7 @@ defmodule Ash.SparkFile.Declarations do
       positional
       |> Enum.with_index()
       |> Enum.map(fn {value, index} ->
-        schema_value!(value, node, {:argument, index}, [index], bindings, behaviors)
+        schema_value!(value, node, {:argument, index}, [index], bindings)
       end)
 
     options =
@@ -1597,8 +1597,7 @@ defmodule Ash.SparkFile.Declarations do
         {{:option, key, value}, index} ->
           position = {:option, option_key(key)}
 
-          {option_name!(key, node),
-           schema_value!(value, node, position, [index], bindings, behaviors)}
+          {option_name!(key, node), schema_value!(value, node, position, [index], bindings)}
 
         {entry, _index} ->
           pair!(entry, node, bindings)
@@ -1618,22 +1617,53 @@ defmodule Ash.SparkFile.Declarations do
     {name, [spark_range: {node.line, node.column, node.end_column}], arguments}
   end
 
-  defp schema_value!(value, node, position, path, bindings, registry) do
+  defp schema_value!(value, node, position, path, bindings) do
     types = Map.get(node.schema_types, position, [])
-    validate_host_bindings!(value, node, path, bindings, types)
-    kind = types |> Behaviors.kind_for_types() |> Behaviors.active_kind(registry)
+    kind = types |> Behaviors.kind_for_types() |> Behaviors.active_kind(node.behavior_registry)
 
-    if name = Behaviors.extension_builtin_collision(kind, registry) do
-      behavior_error!(
-        node,
-        path,
-        "Spark #{Behaviors.label(kind)} '#{name}' conflicts with a built-in"
-      )
+    if name = Behaviors.extension_builtin_collision(kind, node.behavior_registry) do
+      diagnostic_value(behavior_call_node(node, path), fn ->
+        behavior_error!(
+          node,
+          path,
+          "Spark #{Behaviors.label(kind)} '#{name}' conflicts with a built-in"
+        )
+      end)
+    else
+      emit_schema_value!(value, node, path, bindings, types, kind)
     end
+  end
 
-    if kind,
-      do: behavior_value!(value, node, path, bindings, kind, registry),
-      else: value!(value, node, bindings)
+  defp emit_schema_value!({:list, values}, node, path, bindings, types, kind),
+    do: emit_schema_value!(values, node, path, bindings, types, kind)
+
+  defp emit_schema_value!(values, node, path, bindings, types, kind) when is_list(values) do
+    types = Behaviors.list_binding_types(types)
+
+    values
+    |> Enum.with_index()
+    |> Enum.map(fn {value, index} ->
+      emit_schema_value!(value, node, [index | path], bindings, types, kind)
+    end)
+  end
+
+  defp emit_schema_value!(value, node, path, bindings, types, kind) do
+    diagnostic_value(behavior_call_node(node, path), fn ->
+      validate_host_bindings!(value, node, path, bindings, types)
+
+      if kind,
+        do: behavior_value!(value, node, path, bindings, kind),
+        else: value!(value, node, bindings)
+    end)
+  end
+
+  defp diagnostic_value(%Node{collect_diagnostics?: false}, emit), do: emit.()
+
+  defp diagnostic_value(node, emit) do
+    emit.()
+  rescue
+    error in [Parser.Error, CompileError] ->
+      diagnostic_form([Ash.SparkFile.compile_error_diagnostic(error, node)])
   end
 
   defp validate_host_bindings!(_value, _node, _path, _bindings, []), do: :ok
@@ -1652,26 +1682,13 @@ defmodule Ash.SparkFile.Declarations do
     validate_host_binding!(argument, node, path, bindings, types, :module_with_options)
   end
 
-  defp validate_host_bindings!({:list, values}, node, path, bindings, types),
-    do: validate_host_bindings!(values, node, path, bindings, types)
-
-  defp validate_host_bindings!(values, node, path, bindings, types) when is_list(values) do
-    types = Behaviors.list_binding_types(types)
-
-    if types != [] do
-      values
-      |> Enum.with_index()
-      |> Enum.each(fn {value, index} ->
-        validate_host_bindings!(value, node, [index | path], bindings, types)
-      end)
-    end
-  end
-
   defp validate_host_bindings!(_value, _node, _path, _bindings, _types), do: :ok
 
   defp validate_host_binding!(argument, node, path, bindings, types, form) do
     if Enum.any?(types, &Behaviors.host_binding_type?/1) do
-      {name, binding} = Expression.resolve_binding!(argument, node, bindings)
+      {name, binding} =
+        Expression.resolve_binding!(argument, behavior_call_node(node, path), bindings)
+
       value = if form == :module_with_options, do: {binding, []}, else: binding
 
       if !Enum.any?(types, &Behaviors.binding_compatible?(value, &1)) do
@@ -1689,7 +1706,7 @@ defmodule Ash.SparkFile.Declarations do
   @doc false
   def emit_behavior_reference!(value, node, token, bindings, kind) do
     node = %{node | behavior_call_tokens: %{[0] => token}}
-    behavior_value!(value, node, [0], bindings, kind, node.behavior_registry)
+    emit_schema_value!(value, node, [0], bindings, [], kind)
   end
 
   defp behavior_value!(
@@ -1697,14 +1714,13 @@ defmodule Ash.SparkFile.Declarations do
          node,
          _path,
          bindings,
-         _kind,
-         _registry
+         _kind
        ),
        do: value!(value, node, bindings)
 
-  defp behavior_value!({:call, name, arguments} = value, node, path, bindings, kind, registry) do
+  defp behavior_value!({:call, name, arguments} = value, node, path, bindings, kind) do
     cond do
-      registration = Behaviors.resolve(registry, kind, name) ->
+      registration = Behaviors.resolve(node.behavior_registry, kind, name) ->
         {positional, named} =
           Enum.split_while(arguments, fn argument -> !match?({:option, _, _}, argument) end)
 
@@ -1729,7 +1745,8 @@ defmodule Ash.SparkFile.Declarations do
 
       length(arguments) == 1 && Behaviors.validation_combiner?(kind, name) ->
         [condition] = arguments
-        argument = behavior_value!(condition, node, [0 | path], bindings, kind, registry)
+        types = [{:wrap_list, Ash.Resource.Validation.validation_type()}]
+        argument = emit_schema_value!(condition, node, [0 | path], bindings, types, kind)
         declaration_call!(name, [argument], node)
 
       Behaviors.builtin?(kind, name) || Behaviors.qualified_builtin_namespace?(kind, name) ->
@@ -1740,19 +1757,7 @@ defmodule Ash.SparkFile.Declarations do
     end
   end
 
-  defp behavior_value!(list, node, path, bindings, kind, registry) when is_list(list) do
-    list
-    |> Enum.with_index()
-    |> Enum.map(fn {value, index} ->
-      behavior_value!(value, node, [index | path], bindings, kind, registry)
-    end)
-  end
-
-  defp behavior_value!({:list, list}, node, path, bindings, kind, registry),
-    do: behavior_value!(list, node, path, bindings, kind, registry)
-
-  defp behavior_value!(value, node, _path, bindings, _kind, _registry),
-    do: value!(value, node, bindings)
+  defp behavior_value!(value, node, _path, bindings, _kind), do: value!(value, node, bindings)
 
   defp behavior_builtin!({:extension, _, module}, {:call, name, args}, node, bindings) do
     function = String.replace_prefix(name, inspect(module) <> ".", "")

@@ -443,6 +443,79 @@ defmodule Ash.SparkFile.BehaviorsTest do
     end
   end
 
+  test "one declaration reports independent errors in its arguments and nested conditions" do
+    source =
+      String.replace(
+        @source,
+        "change normalize_title(:title), where: [valid_tax_id(:tax_id)]",
+        """
+        change missing_change(:title), where: [
+          all([missing_validation(:tax_id), valid_tax_id(:title)]),
+          implementation(wrong_behavior)
+        ]
+        """
+        |> String.trim_trailing(),
+        global: false
+      )
+
+    options = [
+      behaviors: @behaviors,
+      bindings: Map.put(@bindings, "wrong_behavior", NormalizeTitle)
+    ]
+
+    sources = [{"independent_calls.spark", source}]
+
+    assert_raise CompileError, ~r/unknown change 'missing_change'/, fn ->
+      SparkFile.compile!(sources, options)
+    end
+
+    diagnostics = Diagnostics.check(sources, options)
+
+    expected = [
+      {"missing_change", "unknown change 'missing_change'"},
+      {"missing_validation", "unknown validation 'missing_validation'"},
+      {"valid_tax_id", "invalid validation 'valid_tax_id'"},
+      {"implementation(wrong_behavior)",
+       "implementation 'wrong_behavior' does not match the expected validation type"}
+    ]
+
+    assert length(diagnostics) == length(expected)
+
+    for {%{line: line, column: column, end_column: end_column, message: actual}, {name, message}} <-
+          Enum.zip(diagnostics, expected) do
+      text = source |> String.split("\n") |> Enum.at(line - 1)
+      {expected_column, _} = :binary.match(text, name)
+      function = name |> String.split("(", parts: 2) |> hd()
+
+      assert column == expected_column
+      assert end_column == column + byte_size(function)
+      assert actual =~ message
+    end
+  end
+
+  test "each invalid custom aggregate reference inside an expression has its own diagnostic" do
+    source = """
+    spark 1
+    resource SparkExamples.AggregateDiagnostics.Post do
+      storage embedded
+
+      calculations do
+        calculate :labels, :term, expr({
+          custom_aggregate(comments, type: :string, implementation: missing_first()),
+          custom_aggregate(comments, type: :string, implementation: missing_second())
+        })
+      end
+    end
+    """
+
+    diagnostics = Diagnostics.check([{"aggregate_calls.spark", source}])
+
+    assert Enum.map(diagnostics, &{&1.line, &1.message}) == [
+             {7, "unknown custom aggregate 'missing_first'"},
+             {8, "unknown custom aggregate 'missing_second'"}
+           ]
+  end
+
   test "matches checks callback arity and completes only supported bindings" do
     [prefix, _rest] = String.split(@source, "implementation(actor_is_editor)", parts: 2)
     bindings = Map.put(@bindings, "one_argument", &String.trim/1)

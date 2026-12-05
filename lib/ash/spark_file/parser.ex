@@ -34,6 +34,7 @@ defmodule Ash.SparkFile.Parser do
       behavior_call_tokens: %{},
       schema_types: %{},
       behavior_registry: %{},
+      collect_diagnostics?: false,
       option_locations: [],
       constraint_locations: [],
       trailing_keyword_locations: []
