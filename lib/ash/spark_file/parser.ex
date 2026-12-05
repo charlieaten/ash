@@ -26,6 +26,7 @@ defmodule Ash.SparkFile.Parser do
       :column,
       :end_column,
       inline_option?: false,
+      inline_call?: false,
       option_locations: [],
       trailing_keyword_locations: []
     ]

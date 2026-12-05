@@ -6,7 +6,17 @@ defmodule Ash.SparkFile.Declarations do
   @moduledoc false
 
   import Ash.SparkFile, only: [call: 2, error!: 2, module!: 2]
-  alias Ash.SparkFile.{Expression, Graphql, Literal, Parser, Parser.Node, ResourceSyntax}
+
+  alias Ash.SparkFile.{
+    Expression,
+    Graphql,
+    Identifier,
+    Literal,
+    Parser,
+    Parser.Node,
+    ResourceSyntax
+  }
+
   require Literal
 
   @implicit_extensions %{
@@ -120,33 +130,73 @@ defmodule Ash.SparkFile.Declarations do
 
   def inline_section_options(%Node{arguments: []} = node), do: node
 
+  def inline_section_options(
+        %Node{arguments: [options], trailing_keyword_locations: [_ | _] = locations} = node
+      )
+      when is_list(options) do
+    inline = %{
+      node
+      | arguments: options,
+        option_locations: locations,
+        trailing_keyword_locations: []
+    }
+
+    case inline_section_options(inline) do
+      %Node{arguments: []} = normalized -> normalized
+      _ -> node
+    end
+  end
+
   def inline_section_options(%Node{} = node) do
-    if Enum.all?(node.arguments, fn
-         {:option, key, _} -> option_key(key) != "do"
-         _ -> false
-       end) do
-      extra =
+    if Enum.all?(node.arguments, &match?({:option, _, _}, &1)) do
+      {blocks, options} =
         node.arguments
         |> Enum.with_index()
-        |> Enum.map(fn {{:option, key, value}, index} ->
-          {_, line, column, end_column} =
-            Enum.at(node.option_locations, index, {key, node.line, nil, nil})
+        |> Enum.split_with(fn {{:option, key, _}, _index} -> option_key(key) == "do" end)
 
-          %Node{
-            name: option_key(key),
-            arguments: [value],
-            file: node.file,
-            line: line,
-            column: column,
-            end_column: end_column,
-            inline_option?: true
-          }
-        end)
+      case {blocks, node.children} do
+        {[], children} ->
+          inline_section(node, options, children || [])
 
-      %{node | arguments: [], children: extra ++ (node.children || [])}
+        {[{{:option, _, {:call, name, arguments}}, index}], nil} ->
+          if Identifier.name?(name) do
+            child = inline_section_node(node, name, arguments, index, :call)
+            inline_section(node, options, [child])
+          else
+            node
+          end
+
+        _ ->
+          node
+      end
     else
       node
     end
+  end
+
+  defp inline_section(node, options, children) do
+    setters =
+      Enum.map(options, fn {{:option, key, value}, index} ->
+        inline_section_node(node, option_key(key), [value], index, :option)
+      end)
+
+    %{node | arguments: [], children: setters ++ children}
+  end
+
+  defp inline_section_node(node, name, arguments, index, origin) do
+    {_, line, column, end_column} =
+      Enum.at(node.option_locations, index, {name, node.line, nil, nil})
+
+    %Node{
+      name: name,
+      arguments: arguments,
+      file: node.file,
+      line: line,
+      column: column,
+      end_column: end_column,
+      inline_option?: origin == :option,
+      inline_call?: origin == :call or node.inline_call?
+    }
   end
 
   defp section_diagnostics(host, extensions, nodes) do
@@ -467,7 +517,7 @@ defmodule Ash.SparkFile.Declarations do
             )
           end
 
-          {key, value!(value, node, bindings)}
+          {key, section_value!(value, node, bindings)}
 
         node ->
           error!(node, "expected a #{declaration.name} option and one value")
@@ -494,11 +544,16 @@ defmodule Ash.SparkFile.Declarations do
       )
     end
 
-    {name, value!(value, node, bindings)}
+    {name, section_value!(value, node, bindings)}
   end
 
   defp use_option!(node, _scope, _bindings),
     do: error!(node, "expected an Ash use option and one value")
+
+  defp section_value!(value, %Node{inline_call?: true} = node, bindings),
+    do: call_arg!(value, node, bindings)
+
+  defp section_value!(value, node, bindings), do: value!(value, node, bindings)
 
   defp put_option!(options, key, value, host, node) do
     if key in host.single_extension_kinds() && Keyword.has_key?(options, key) &&
@@ -849,6 +904,9 @@ defmodule Ash.SparkFile.Declarations do
   end
 
   @doc false
+  def emit_node(%Node{inline_call?: true, children: nil} = node, bindings),
+    do: value!({:call, node.name, node.arguments}, node, bindings)
+
   def emit_node(%Node{name: name, arguments: arguments, children: children} = node, bindings) do
     name = identifier!(node, name)
 

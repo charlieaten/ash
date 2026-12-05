@@ -1573,6 +1573,14 @@ defmodule Ash.SparkFile.CompletionTest do
     end
   end
 
+  test "completes explicit option lists on sections" do
+    section = "spark 1\ndomain Example.Blog do\n  execution(["
+    assert "timeout" in labels(section)
+    assert ":timer.seconds" in labels(section <> "timeout: ")
+    assert "trace_name" in labels(section <> "timeout: 1500, ")
+    assert "timeout" not in labels(section <> "timeout: 1500, ")
+  end
+
   test "suggests host-specific use options and their values" do
     resource = "spark 1\nresource Example.Post do\n  "
     domain = "spark 1\ndomain Example do\n  "

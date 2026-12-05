@@ -364,6 +364,31 @@ defmodule Ash.SparkFileTest do
     end
   end
 
+  test "explicit section options are applied with or without a body" do
+    for {name, declaration, trace_name} <- [
+          {ExecutionBare, "execution [timeout: 1500]", "execution_bare"},
+          {ExecutionParenthesized, "execution([timeout: 1500])", "execution_parenthesized"},
+          {ExecutionWithBlock, ~s|execution([timeout: 1500]) do trace_name "block" end|, "block"},
+          {ExecutionDoFirst, ~s|execution([do: trace_name("first"), timeout: 1500])|, "first"},
+          {ExecutionDoLast, ~s|execution([timeout: 1500, do: trace_name("last")])|, "last"}
+        ] do
+      domain = Module.concat(SparkExamples.OptionLists, name)
+      source = "spark 1\ndomain #{inspect(domain)} do\n  #{declaration}\nend\n"
+
+      [{"section_options.spark", source}]
+      |> SparkFile.compile!()
+      |> Code.compile_string("generated_section_options.ex")
+
+      on_exit(fn ->
+        :code.purge(domain)
+        :code.delete(domain)
+      end)
+
+      assert Ash.Domain.Info.timeout(domain) == 1500
+      assert Ash.Domain.Info.trace_name(domain) == trace_name
+    end
+  end
+
   test "repeated sections, self relationships and bare field names compile through native Ash" do
     source = """
     spark 1

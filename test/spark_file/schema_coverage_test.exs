@@ -25,8 +25,7 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
   for {scope, extension} <- @schemas,
       form <- [:block, :inline, :mixed],
       calls <- [:bare, :parenthesized],
-      blocks <- [:do_end, :grouped_do, :keyword_do],
-      blocks != :keyword_do or calls == :parenthesized do
+      blocks <- [:do_end, :grouped_do, :keyword_do, :keyword_do_first] do
     test "#{inspect(extension)} lowers at #{scope} scope with #{form} options, #{calls} calls, and #{blocks} blocks" do
       extension = unquote(extension)
       form = unquote(form)
@@ -435,21 +434,25 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
   defp render_node({name, original_args, children}, {_, call_form, blocks} = form) do
     args = Enum.map(original_args, &render_argument/1)
 
+    {last, positional} = List.pop_at(args, -1)
+
+    {options, positional} =
+      if is_list(List.last(original_args)), do: {[last], positional}, else: {[], args}
+
     case {children, blocks} do
+      {nil, format} when format in [:keyword_do, :keyword_do_first] and options != [] ->
+        render_keyword_list(name, positional, options, call_form)
+
       {nil, _} ->
         render_header(name, args, call_form)
 
       {children, :do_end} ->
         "#{render_header(name, args, call_form)} do\n#{render(children, form)}\nend"
 
-      {children, :keyword_do} ->
-        {options, positional} = List.pop_at(args, -1)
-
-        {options, positional} =
-          if is_list(List.last(original_args)), do: {[options], positional}, else: {[], args}
-
-        keyword = Enum.join(options ++ ["do: (\n#{render(children, form)}\n)"], ", ")
-        render_header(name, positional ++ ["[" <> keyword <> "]"], :parenthesized)
+      {children, format} when format in [:keyword_do, :keyword_do_first] ->
+        block = "do: (\n#{render(children, form)}\n)"
+        keywords = if format == :keyword_do_first, do: [block | options], else: options ++ [block]
+        render_keyword_list(name, positional, keywords, call_form)
 
       {children, :grouped_do} ->
         body = "do: (\n#{render(children, form)}\n)"
@@ -458,6 +461,15 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
           :bare when args != [] -> render_header(name, args, :bare) <> ", " <> body
           _ -> render_header(name, args ++ [body], call_form)
         end
+    end
+  end
+
+  defp render_keyword_list(name, positional, keywords, call_form) do
+    arguments = positional ++ ["[" <> Enum.join(keywords, ", ") <> "]"]
+
+    case call_form do
+      :bare -> render_header(name, [Enum.join(arguments, ", ")], :bare)
+      :parenthesized -> render_header(name, arguments, :parenthesized)
     end
   end
 

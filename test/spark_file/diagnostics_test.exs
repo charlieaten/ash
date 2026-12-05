@@ -395,6 +395,24 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            ] = Diagnostics.check([{"keyword_suffix.spark", source}])
   end
 
+  test "an invalid option in an explicit section list highlights its key" do
+    source = """
+    spark 1
+    domain SparkDiagnostics.ExecutionOptions do
+      execution([trace_name: "audit", timout: 1500])
+    end
+    """
+
+    assert [
+             %{
+               line: 3,
+               column: 34,
+               end_column: 40,
+               message: "Unknown option 'timout' on the 'execution' section"
+             }
+           ] = Diagnostics.check([{"section_list.spark", source}])
+  end
+
   test "unknown inline options on sections retain the key ranges" do
     source = """
     spark 1

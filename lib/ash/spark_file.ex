@@ -163,7 +163,8 @@ defmodule Ash.SparkFile do
   appears after the section.
 
   A named section can put its options on the declaration line, such as
-  `ets private?: true`. An inline section can also have a `do … end` body.
+  `ets private?: true` or `ets([private?: true])`. An inline section can also
+  have a `do … end` body.
   Ash receives the same section option declarations as it does from a block.
 
   A relationship load for a module-backed calculation can use a named

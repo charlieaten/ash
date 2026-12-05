@@ -54,7 +54,7 @@ defmodule Ash.SparkFile.Completion do
                 document
               )
 
-            if keyword_option_entities(container, path, count) == [],
+            if keyword_option_containers(container, path, count) == [],
               do: {fallback, nil},
               else: {candidate, container}
           end
@@ -263,7 +263,7 @@ defmodule Ash.SparkFile.Completion do
 
   defp path_items(root, path, {:keyword_option_keys, count, used}) do
     root
-    |> keyword_option_entities(path, count)
+    |> keyword_option_containers(path, count)
     |> Enum.flat_map(&container_items(&1, :options, nil))
     |> Enum.reject(&(&1.label in used))
   end
@@ -274,11 +274,12 @@ defmodule Ash.SparkFile.Completion do
     |> Enum.flat_map(&container_items(&1, mode, List.last(path)))
   end
 
-  defp keyword_option_entities(root, path, count) do
+  defp keyword_option_containers(root, path, count) do
     root
     |> containers(path)
     |> Enum.filter(fn
       %{entity: entity} -> Declarations.entity_options_argument?(entity, count)
+      %{schema: [_ | _]} -> count == 1
       _ -> false
     end)
   end
