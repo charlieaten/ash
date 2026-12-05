@@ -26,7 +26,8 @@ defmodule Ash.SparkFile.Parser do
       :column,
       :end_column,
       inline_option?: false,
-      option_locations: []
+      option_locations: [],
+      trailing_keyword_locations: []
     ]
   end
 
@@ -1238,23 +1239,36 @@ defmodule Ash.SparkFile.Parser do
 
     {located_arguments, children} = expand_keyword_options(located_arguments, children)
 
-    option_locations =
-      for {{:option, name, _value}, token, {line, column}} <- located_arguments do
-        {name, line, column, column + utf16_length(token)}
+    trailing_keyword_locations =
+      case List.last(located_arguments) do
+        {{:located_keyword_list, entries}, _, _} -> option_locations(entries)
+        _ -> []
       end
 
     node = %Node{
       name: String.normalize(name, :nfc),
-      arguments: Enum.map(located_arguments, &elem(&1, 0)),
+      arguments: Enum.map(located_arguments, &argument_value/1),
       children: children,
       file: file,
       line: line,
       column: column,
       end_column: column + utf16_length(name),
-      option_locations: option_locations
+      option_locations: option_locations(located_arguments),
+      trailing_keyword_locations: trailing_keyword_locations
     }
 
     {node, rest}
+  end
+
+  defp argument_value({{:located_keyword_list, entries}, _, _}),
+    do: Enum.map(entries, &elem(&1, 0))
+
+  defp argument_value({value, _, _}), do: value
+
+  defp option_locations(arguments) do
+    for {{:option, name, _value}, token, {line, column}} <- arguments do
+      {name, line, column, column + utf16_length(token)}
+    end
   end
 
   defp expand_keyword_options(arguments, children) do
@@ -1365,7 +1379,7 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp take_argument([{token, position} | _] = tokens, file, arguments, name) do
-    {value, rest} = declaration_value(tokens, file, name, arguments)
+    {value, rest} = located_argument_value(tokens, file, name, arguments)
     arguments(rest, file, [{value, token, position} | arguments], name)
   end
 
@@ -1408,7 +1422,9 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
-  defp declaration_value([{"[", opening} | rest], file, name, arguments)
+  defp declaration_value(tokens, file, _name, _arguments), do: value(tokens, file)
+
+  defp located_argument_value([{"[", opening} | rest], file, name, arguments)
        when (name == "use_options" and arguments == []) or
               (name in ["enum", "new_type"] and length(arguments) == 1) do
     {entries, rest} = located_values(rest, "]", file, opening, [], nil)
@@ -1420,10 +1436,27 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
-  defp declaration_value(tokens, file, _name, _arguments), do: value(tokens, file)
+  defp located_argument_value([{"[", opening} | rest], file, name, _arguments)
+       when is_binary(name) do
+    {entries, rest} = located_values(rest, "]", file, opening, [], nil)
+
+    if Enum.all?(entries, &match?({{:option, _, _}, _, _}, &1)) &&
+         !match?([{operator, _} | _] when operator in ["..", "=>"], rest) do
+      {{:located_keyword_list, entries}, rest}
+    else
+      finish_value(Enum.map(entries, &elem(&1, 0)), rest, file)
+    end
+  end
+
+  defp located_argument_value(tokens, file, name, arguments),
+    do: declaration_value(tokens, file, name, arguments)
 
   defp value(tokens, file) do
     {left, rest} = plain_value(tokens, file)
+    finish_value(left, rest, file)
+  end
+
+  defp finish_value(left, rest, file) do
     {left, rest} = integer_range(left, rest, file)
 
     case rest do
@@ -1722,7 +1755,7 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp located_value([{token, position} | _] = tokens, close, file, line, values, name) do
-    {value, rest} = declaration_value(tokens, file, name, values)
+    {value, rest} = located_argument_value(tokens, file, name, values)
     values = [{value, token, position} | values]
 
     case skip_lines(rest) do

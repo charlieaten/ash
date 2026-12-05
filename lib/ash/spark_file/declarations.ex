@@ -209,7 +209,9 @@ defmodule Ash.SparkFile.Declarations do
   end
 
   defp option_diagnostics(node, entities) do
-    for {key, line, column, end_column} <- node.option_locations,
+    locations = node.option_locations ++ trailing_entity_options(node, entities)
+
+    for {key, line, column, end_column} <- locations,
         key = option_key(key),
         key != "do",
         !Enum.any?(entities, fn entity ->
@@ -225,6 +227,21 @@ defmodule Ash.SparkFile.Declarations do
       }
     end
   end
+
+  defp trailing_entity_options(
+         %Node{option_locations: [], children: nil, trailing_keyword_locations: [_ | _]} = node,
+         entities
+       ) do
+    count = length(node.arguments)
+
+    # A trailing list after the positional slots is the explicit options argument.
+    # Within those slots Spark can interpret the list differently for each entity.
+    if Enum.all?(entities, &(count == length(&1.args) + 1)),
+      do: node.trailing_keyword_locations,
+      else: []
+  end
+
+  defp trailing_entity_options(_node, _entities), do: []
 
   defp option_key({kind, key}) when kind in [:symbol, :string], do: key
   defp option_key(key), do: key
@@ -431,7 +448,14 @@ defmodule Ash.SparkFile.Declarations do
         %Node{name: name, arguments: [value], children: nil} = node ->
           key = identifier!(node, name)
 
-          if key not in keys, do: error!(node, "unknown #{declaration.name} option '#{name}'")
+          if key not in keys do
+            Parser.error!(
+              node.file,
+              {node.line, node.column, node.end_column},
+              "unknown #{declaration.name} option '#{name}'"
+            )
+          end
+
           {key, value!(value, node, bindings)}
 
         node ->

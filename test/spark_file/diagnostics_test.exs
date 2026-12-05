@@ -44,6 +44,23 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            ] = Diagnostics.check([{"use_options.spark", source}])
   end
 
+  test "an invalid explicit named type option highlights its key" do
+    source = """
+    spark 1
+    new_type(Example.Label, [subtype_of: :string, constaints: []])
+    """
+
+    assert [
+             %{
+               line: 2,
+               column: 46,
+               end_column: 56,
+               severity: :error,
+               message: "unknown new_type option 'constaints'"
+             }
+           ] = Diagnostics.check([{"type.spark", source}])
+  end
+
   test "an unfinished option reports a syntax error at the option" do
     source = "spark 1\nnew_type Example.Title subtype_of: "
 
@@ -277,6 +294,42 @@ defmodule Ash.SparkFile.DiagnosticsTest do
                message: "Unknown option 'allow_nill?' on the 'attribute' declaration"
              }
            ] = Diagnostics.check([{"inline.spark", source}])
+  end
+
+  test "unknown options in explicit entity keyword lists highlight each key" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.KeywordOptions do
+      storage embedded
+      attributes do
+        attribute(:title, :string, [description: "café 🍊", requred: true,
+          :"allow_nill?": false])
+        attribute(:payload, :string, [constraints: [min_length: 1]])
+      end
+      actions do
+        read :titled do
+          filter([title: "hello"])
+        end
+      end
+    end
+    """
+
+    assert [
+             %{
+               line: 5,
+               column: 56,
+               end_column: 63,
+               severity: :error,
+               message: "Unknown option 'requred' on the 'attribute' declaration"
+             },
+             %{
+               line: 6,
+               column: 6,
+               end_column: 20,
+               severity: :error,
+               message: "Unknown option 'allow_nill?' on the 'attribute' declaration"
+             }
+           ] = Diagnostics.check([{"keyword_options.spark", source}])
   end
 
   test "unknown inline options on sections retain the key ranges" do
