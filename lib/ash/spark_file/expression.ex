@@ -41,6 +41,8 @@ defmodule Ash.SparkFile.Expression do
     "tenant" => {:tenant, [0]}
   }
 
+  @invalid_pin "expected a static literal, Ash template call, or named implementation after '^'"
+
   @ash_macros ~w(expr calc where or_where)
   @query_calls %{
     "new" => {:new, 1..2, "resource_or_query, optional_options"},
@@ -133,7 +135,14 @@ defmodule Ash.SparkFile.Expression do
     end)
   end
 
-  def parse_inline!(tokens, file, position) do
+  def expr_spelling?("expr"), do: true
+
+  def expr_spelling?(<<initial, _::binary>> = name) when initial in ?A..?Z,
+    do: String.ends_with?(name, ".expr")
+
+  def expr_spelling?(_), do: false
+
+  def parse_inline!(tokens, file, position, spelling \\ "expr") do
     case skip_lines(tokens) do
       [{closer, _} = token | _] when closer in ["end", ")", "]", "}", ";", ","] ->
         Parser.error!(file, token, "expected an expression")
@@ -143,15 +152,15 @@ defmodule Ash.SparkFile.Expression do
 
       tokens ->
         {body, rest} = expression_with_boundary(tokens, file, position, 1)
-        {{:call, "expr", [body]}, rest}
+        {normalize_call(spelling, [body]), rest}
     end
   end
 
-  def parse_block!(tokens, file, position) do
+  def parse_block!(tokens, file, position, spelling \\ "expr") do
     {body, rest} = expression(tokens, file, position, 1)
 
     case rest do
-      [{"end", _} | rest] -> {{:call, "expr", [body]}, rest}
+      [{"end", _} | rest] -> {normalize_call(spelling, [body]), rest}
       [unexpected | _] -> Parser.error!(file, unexpected, "expected 'end' after expression")
       [] -> Parser.error!(file, position, "expected 'end' after expression")
     end
@@ -175,6 +184,9 @@ defmodule Ash.SparkFile.Expression do
 
   defp emit({:constant_expression, value}, {node, _bindings}),
     do: call(:^, [Declarations.emit_static_value(value, node)])
+
+  defp emit({:qualified_pin, _call, file, {line, _column}}, _context),
+    do: raise(CompileError, file: file, line: line, description: @invalid_pin)
 
   defp emit({:pin, value}, {node, _bindings}) do
     call(:^, [Declarations.emit_static_value(value, node)])
@@ -750,6 +762,16 @@ defmodule Ash.SparkFile.Expression do
        when is_map_key(@template_calls, name),
        do: parse_call!(name, rest, file, position)
 
+  defp term(
+         [{"^", position}, {<<initial, _::binary>> = name, call_position}, {"(", _} | rest],
+         file,
+         _
+       )
+       when initial in ?A..?Z and not Literal.is_constructor(name) do
+    {call, rest} = parse_call!(name, rest, file, call_position)
+    {normalize_qualified_pin(call, file, position), rest}
+  end
+
   defp term([{"^", _}, {"@", position} | rest], file, _),
     do: Parser.constant_reference!(rest, file, position, :expression)
 
@@ -760,13 +782,7 @@ defmodule Ash.SparkFile.Expression do
     {value, rest} = term(skip_lines(rest), file, position)
     {value, rest} = access(value, rest, file)
 
-    if !static_pin_value?(value) do
-      Parser.error!(
-        file,
-        {"^", position},
-        "expected a static literal, Ash template call, or named implementation after '^'"
-      )
-    end
+    if !static_pin_value?(value), do: invalid_pin!(file, position)
 
     {{:pin, value}, rest}
   end
@@ -846,22 +862,14 @@ defmodule Ash.SparkFile.Expression do
     parse_call!(name, rest, file, line)
   end
 
-  defp term([{name, position} | rest], file, _) when name in ["expr", "Ash.Expr.expr"] do
-    case skip_lines(rest) do
-      [{"do", _}, {":", _} | body] -> parse_inline!(body, file, position)
-      [{"do", _} | body] -> parse_block!(body, file, position)
-      _ -> {reference_value(name), rest}
-    end
-  end
-
-  defp term([{value, _} = token | rest], file, _) when is_binary(value) do
+  defp term([{value, position} = token | rest], file, _) when is_binary(value) do
     case Parser.number(value) do
       {:ok, number} ->
         {{:literal, number}, rest}
 
       :error ->
         if Identifier.path?(value) do
-          {reference_value(value), rest}
+          reference_term(value, rest, file, position)
         else
           Parser.error!(file, token, "expected an expression, got #{inspect(value)}")
         end
@@ -869,6 +877,28 @@ defmodule Ash.SparkFile.Expression do
   end
 
   defp term(_, file, line), do: Parser.error!(file, line, "expected an expression")
+
+  defp reference_term(name, rest, file, position) do
+    if expr_spelling?(name) do
+      case skip_lines(rest) do
+        [{"do", _}, {":", _} | body] -> parse_inline!(body, file, position, name)
+        [{"do", _} | body] -> parse_block!(body, file, position, name)
+        _ -> {reference_value(name), rest}
+      end
+    else
+      {reference_value(name), rest}
+    end
+  end
+
+  def normalize_qualified_pin({:call, name, _} = call, _file, _position)
+      when is_map_key(@template_calls, name),
+      do: call
+
+  def normalize_qualified_pin(call, file, position) do
+    if static_pin_value?(call), do: {:pin, call}, else: {:qualified_pin, call, file, position}
+  end
+
+  def invalid_pin!(file, position), do: Parser.error!(file, {"^", position}, @invalid_pin)
 
   defp reference_value(value) do
     case Parser.local_module_suffix(value) do

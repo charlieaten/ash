@@ -80,6 +80,10 @@ contexts:
         1: entity.name.function.ash-spark
     - match: '\b(?:Decimal\.new|Duration\.new!|bytes|ci_string|date|decimal|duration|naive_datetime|range|regex|struct|time|utc_datetime)(?=[ \t]*\()'
       scope: support.function.ash-spark
+    - match: '(?<![.:\w])(?:[A-Z][A-Za-z_0-9]*\.)+expr(?=[ \t(]|$)'
+      scope: support.function.ash-spark
+    - match: '(?<![.:\w])(?:[A-Z][A-Za-z_0-9]*\.)+(?:actor|arg|atomic_ref|calc|combinations|context|or_where|ref|tenant|where)(?=[ \t]*\()'
+      scope: support.function.ash-spark
     - match: '\b(?:arg|actor|context|implementation|expr|calc|call|where|or_where|exists|parent|atomic_ref|upsert_conflict|combinations)(?=[ \t]*\()'
       scope: support.function.ash-spark
     - match: '(?<![.:\w])(?:Ash\.Query\.(?:new|build|for_read|filter|filter_input|sort|sort_input|default_sort|distinct|distinct_sort|limit|offset|load|select|deselect|ensure_selected|aggregate|calculate|set_context|set_tenant|as_of|combination_of|Combination\.(?:base|union|union_all|except|intersect))|Ash\.Sort\.expr_sort)(?=[ \t]*\()'

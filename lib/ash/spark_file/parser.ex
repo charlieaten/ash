@@ -1853,31 +1853,29 @@ defmodule Ash.SparkFile.Parser do
     "calculate" => 2
   }
 
-  defp declaration_value([{expr, position} | rest] = tokens, file, name, arguments)
-       when expr in ["expr", "Ash.Expr.expr"] do
-    index = length(arguments)
+  defp declaration_value([{expr, position} | rest] = tokens, file, name, arguments) do
+    if @expression_positions[name] == length(arguments) and Expression.expr_spelling?(expr) do
+      body = skip_lines(rest)
 
-    body = skip_lines(rest)
+      case {block_keyword(body, file, ["do"]), body} do
+        {{"do", _, body}, _} ->
+          Expression.parse_inline!(body, file, position, expr)
 
-    case {@expression_positions[name], block_keyword(body, file, ["do"]), body} do
-      {^index, {"do", _, body}, _} ->
-        Expression.parse_inline!(body, file, position)
+        {nil, [{"do", _} | body]} ->
+          Expression.parse_block!(body, file, position, expr)
 
-      {^index, nil, [{"do", _} | body]} ->
-        Expression.parse_block!(body, file, position)
+        _ ->
+          case rest do
+            [{start, _} | _]
+            when start not in [:end_line, "(", "{", ")", "]", "}", ",", ";", ":", "end"] ->
+              Expression.parse_inline!(rest, file, position, expr)
 
-      {^index, _, _} ->
-        case rest do
-          [{start, _} | _]
-          when start not in [:end_line, "(", "{", ")", "]", "}", ",", ";", ":", "end"] ->
-            Expression.parse_inline!(rest, file, position)
-
-          _ ->
-            value(tokens, file)
-        end
-
-      _ ->
-        value(tokens, file)
+            _ ->
+              value(tokens, file)
+          end
+      end
+    else
+      value(tokens, file)
     end
   end
 

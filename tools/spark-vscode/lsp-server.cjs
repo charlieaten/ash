@@ -130,13 +130,15 @@ async function complete(id, params) {
   }
 
   const precedingLines = lines.slice(0, line * 2).join("");
-  const quotedName = /(?:^|[^\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}.])(?:implementation|(?:Ash\.Expr\.)?arg)[ \t]*\(\s*:?"((?:\\[^\r\n]|[^"\\\r\n])*)$/u.exec(precedingLines + before);
+  const quotedName = /(?:^|[^\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}.])(?:implementation|(?:[A-Z][A-Za-z_0-9]*\.)*arg)[ \t]*\(\s*:?"((?:\\[^\r\n]|[^"\\\r\n])*)$/u.exec(precedingLines + before);
   const relativePath = !quotedName && /(?<![\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}.!?:])__MODULE__(?:\.[A-Z][A-Za-z_0-9]*)*\.[A-Za-z_0-9]*$/u.exec(before);
   const partial = quotedName?.[1] ?? relativePath?.[0] ??
     /(?<![\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}.!?])(?:[A-Z][A-Za-z_0-9]*\.)+[A-Za-z_0-9]*$|(?<![\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}?!"]):[\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}?!]*$|[\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}?!]*$/u.exec(before)[0];
   const symbolPrefix = !quotedName && partial.startsWith(":") ? ":" : "";
   const prefix = precedingLines + before.slice(0, character - partial.length) +
     (relativePath ? "__MODULE__." : symbolPrefix);
+  const argumentSymbol = symbolPrefix &&
+    /(?:^|[^\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}.])(?:[A-Z][A-Za-z_0-9]*\.)*arg[ \t]*\(\s*:$/u.test(prefix);
   const remainder = lines[line * 2].slice(character);
   const quotedSuffix = quotedName && /^(?:\\[^\r\n]|[^"\\\r\n])*(?=")/.exec(remainder);
   const wordSuffix = relativePath || /^[A-Z]/.test(partial || remainder) ?
@@ -169,8 +171,13 @@ async function complete(id, params) {
       const separator = following.startsWith(":") && insertText.endsWith(": ") ? 2 :
         /^[ \t(]/.test(following) && insertText.endsWith(" ") && !insertText.endsWith(": ") ? 1 : 0;
 
-      const newText = quotedName && (item.kind === 18 || item.kind === 6) ?
-        insertText + (quotedSuffix ? "" : '"') : insertText.slice(0, insertText.length - separator);
+      let newText = insertText.slice(0, insertText.length - separator);
+      if (quotedName && (item.kind === 18 || item.kind === 6)) {
+        newText = insertText + (quotedSuffix ? "" : '"');
+      } else if (argumentSymbol && item.kind === 6) {
+        const bareSymbol = /^[\p{Ll}\p{Lo}\p{Lm}\p{Nl}_][\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}]*[?!]?$/u;
+        newText = ":" + (bareSymbol.test(item.label) ? insertText : JSON.stringify(item.label));
+      }
 
       return {...item, textEdit: {range, newText}};
     })});

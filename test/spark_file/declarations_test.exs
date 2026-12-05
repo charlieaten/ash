@@ -1400,6 +1400,7 @@ defmodule Ash.SparkFile.DeclarationsTest do
       domain Demo
       alias Demo.{Related, Identifier}
       alias Ash.Expr, as: E
+      alias Decimal, as: Number
       @id_type Identifier
       alias Demo.Related, as: Identifier
       storage ets
@@ -1414,6 +1415,12 @@ defmodule Ash.SparkFile.DeclarationsTest do
 
       actions do
         defaults [:read, create: []]
+        read :by_slug do
+          argument :value, :string, allow_nil?: false
+          filter E.expr do
+            slug == ^E.arg(:value)
+          end
+        end
       end
 
       relationships do
@@ -1421,8 +1428,14 @@ defmodule Ash.SparkFile.DeclarationsTest do
       end
 
       calculations do
-        calculate :has_related, :boolean, E.expr(exists(Related, true))
-        calculate :slug_size, :integer, expr(string_length(slug))
+        calculate :has_related, :boolean, E.expr do: exists(Related, true)
+        calculate :slug_size, :integer, E.expr string_length(slug)
+        calculate :display_title, :string, expr(
+          E.expr do
+            string_downcase("TITLE: " <> slug)
+          end
+        )
+        calculate :rank, :decimal, expr(^Number.new("1.25"))
         calculate :related_names, {:array, :string},
           {Ash.SparkFile.DeclarationsTest.LoadedTitles, relationship: :related},
           load: [related: Related |> Query.filter(title == "Shown") |> Query.ensure_selected([:title])]
@@ -1481,6 +1494,13 @@ defmodule Ash.SparkFile.DeclarationsTest do
     assert record.slug == "draft"
     assert record.description == "Identifier"
     assert is_binary(record.generated)
+
+    assert [%{id: id}] =
+             resource |> Ash.Query.for_read(:by_slug, %{value: "draft"}) |> Ash.read!()
+
+    assert id == record.id
+    assert Ash.calculate!(record, :display_title) == "title: draft"
+    assert Decimal.equal?(Ash.calculate!(record, :rank), Decimal.new("1.25"))
 
     Ash.create!(target, %{title: "Shown", record_id: record.id})
     Ash.create!(target, %{title: "Hidden", record_id: record.id})

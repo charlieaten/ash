@@ -114,6 +114,13 @@ defmodule Ash.SparkFile.Aliases do
     {:reference, String.split(path, ".")}
   end
 
+  defp expand({:qualified_pin, call, file, position}, aliases, mode) do
+    case call |> expand(aliases, mode) |> Expression.normalize_qualified_pin(file, position) do
+      {:qualified_pin, _, _, _} when mode == :strict -> Expression.invalid_pin!(file, position)
+      resolved -> resolved
+    end
+  end
+
   defp expand({:call, name, arguments}, aliases, mode) do
     Expression.normalize_call(replace_prefix(name, aliases), expand(arguments, aliases, mode))
   end

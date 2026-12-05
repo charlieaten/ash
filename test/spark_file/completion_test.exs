@@ -350,7 +350,10 @@ defmodule Ash.SparkFile.CompletionTest do
     """
 
     sources = fn -> [source] end
-    prefix = "spark 1\nresource Example.Post do\n  actions do\n    read list do\n      "
+
+    prefix =
+      "spark 1\nalias Ash.Expr, as: E\nresource Example.Post do\n  actions do\n    read list do\n      "
+
     candidates = fn suffix -> Completion.items(prefix <> suffix, [], %{}, sources) end
 
     assert Enum.map(candidates.("filter expr("), & &1.label) == [
@@ -375,6 +378,9 @@ defmodule Ash.SparkFile.CompletionTest do
 
     assert candidates.("filter expr ") == candidates.("filter expr(")
     assert candidates.("filter Ash.Expr.expr author.") == candidates.("filter expr(author.")
+    assert candidates.("filter E.expr author.") == candidates.("filter expr(author.")
+    assert candidates.("filter E.expr do: author.") == candidates.("filter expr(author.")
+    assert candidates.("filter E.expr do\n        author.") == candidates.("filter expr(author.")
     assert candidates.("filter expr do: ") == candidates.("filter expr(")
 
     assert [] == candidates.("filter expr(ref(")
@@ -581,6 +587,7 @@ defmodule Ash.SparkFile.CompletionTest do
   test "completes action argument names from both sides of the cursor" do
     prefix = """
     spark 1
+    alias Ash.Expr, as: E
     resource Example.Post do
         dsl do
             actions do
@@ -621,6 +628,7 @@ defmodule Ash.SparkFile.CompletionTest do
     assert suggestions.(~s|^Ash.Expr.arg("|) == suggestions.(~s|arg("|)
 
     assert suggestions.("^Ash.Expr.arg(") == suggestions.("^arg(")
+    assert suggestions.("^E.arg(") == suggestions.("^arg(")
 
     assert [%{label: "search", insertText: "search"}] = suggestions.("arg.")
 

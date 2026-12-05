@@ -6,6 +6,31 @@ defmodule Ash.SparkFile.OperatorParityTest do
   use ExUnit.Case, async: true
   alias Ash.SparkFile.{Expression, Parser}
 
+  test "qualified pins still require a supported constructor or template helper" do
+    error = assert_raise CompileError, fn -> emit(~S|^String.upcase("draft")|) end
+    assert error.file == "operators.spark"
+    assert error.line == 1
+
+    assert error.description =~
+             "expected a static literal, Ash template call, or named implementation after '^'"
+
+    source = """
+    spark 1
+    alias String, as: S
+    resource Example.Entry do
+      storage embedded
+      calculations do
+        calculate :label, :string, expr(^S.upcase("draft"))
+      end
+    end
+    """
+
+    assert [%{line: 6, message: message}] =
+             Ash.SparkFile.Diagnostics.check([{"aliased_pin.spark", source}])
+
+    assert message =~ "expected a static literal, Ash template call, or named implementation"
+  end
+
   test "unparenthesized operator trees match native Ash expression syntax" do
     for source <- [
           "a == b < c",

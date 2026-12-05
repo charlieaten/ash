@@ -950,7 +950,7 @@
     "ash-expression-block": {
       "name": "meta.call.ash-spark",
       "contentName": "meta.expression.ash-spark",
-      "begin": "(?<![\\w.])((?:Ash\\.Expr\\.)?expr)(?=[ \\t]*(?:do(?![\\p{L}\\p{Nl}\\p{M}\\p{Nd}\\p{Pc}.?!:])|#|$))",
+      "begin": "(?<![\\w.])((?:[A-Z][A-Za-z_0-9]*(?:\\.[A-Z][A-Za-z_0-9]*)*\\.)?expr)(?=[ \\t]*(?:do(?![\\p{L}\\p{Nl}\\p{M}\\p{Nd}\\p{Pc}.?!:])|#|$))",
       "end": "(?<=\\bend)|(?=(?!\\bdo(?![\\p{L}\\p{Nl}\\p{M}\\p{Nd}\\p{Pc}.?!:]))[^ \\t#\\r\\n])",
       "beginCaptures": {
         "1": { "name": "support.function.ash-spark" }
@@ -963,7 +963,7 @@
     "ash-expression-call": {
       "name": "meta.call.ash-spark",
       "contentName": "meta.expression.ash-spark",
-      "begin": "(?<![\\w.])(?:((?:Ash\\.Expr\\.)?expr)|((?:Ash\\.Expr\\.)?(?:where|or_where)))[ \\t]*(\\()",
+      "begin": "(?<![\\w.])(?:((?:[A-Z][A-Za-z_0-9]*(?:\\.[A-Z][A-Za-z_0-9]*)*\\.)?expr)|((?:[A-Z][A-Za-z_0-9]*(?:\\.[A-Z][A-Za-z_0-9]*)*\\.)?(?:where|or_where)))[ \\t]*(\\()",
       "end": "\\)",
       "beginCaptures": {
         "1": { "name": "support.function.ash-spark" },
@@ -982,7 +982,7 @@
     "ash-expression-inline": {
       "name": "meta.call.ash-spark",
       "contentName": "meta.expression.ash-spark",
-      "begin": "(?<![\\w.:])((?:Ash\\.Expr\\.)?expr)(?=[ \\t]+(?:-(?=[0-9])|[^ \\t\\r\\n(,;)}\\]#+*/<>!=&|-]))",
+      "begin": "(?<![\\w.:])((?:[A-Z][A-Za-z_0-9]*(?:\\.[A-Z][A-Za-z_0-9]*)*\\.)?expr)(?=[ \\t]+(?:-(?=[0-9])|[^ \\t\\r\\n(,;)}\\]#+*/<>!=&|-]))",
       "end": "$|(?=[;)}\\]])",
       "beginCaptures": {
         "1": { "name": "support.function.ash-spark" }
@@ -993,7 +993,7 @@
     },
     "calc-call": {
       "name": "meta.call.ash-spark",
-      "begin": "(?<![\\w.:])((?:Ash\\.Expr\\.)?calc|Ash\\.Sort\\.expr_sort)[ \\t]*(\\()",
+      "begin": "(?<![\\w.:])((?:[A-Z][A-Za-z_0-9]*(?:\\.[A-Z][A-Za-z_0-9]*)*\\.)?calc|Ash\\.Sort\\.expr_sort)[ \\t]*(\\()",
       "end": "\\)",
       "beginCaptures": {
         "1": { "name": "support.function.expression.ash-spark" },
@@ -1792,7 +1792,7 @@
           "name": "constant.language.ash-spark"
         },
         {
-          "match": "(?<![\\w.])(Ash\\.Expr)(\\.)(actor|arg|atomic_ref|combinations|context|ref|tenant)(?=[ \\t]*\\()",
+          "match": "(?<![\\w.])([A-Z][A-Za-z_0-9]*(?:\\.[A-Z][A-Za-z_0-9]*)*)(\\.)(actor|arg|atomic_ref|combinations|context|ref|tenant)(?=[ \\t]*\\()",
           "captures": {
             "1": { "name": "support.type.ash-spark" },
             "2": { "name": "punctuation.separator.ash-spark" },
