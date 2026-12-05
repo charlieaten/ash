@@ -390,14 +390,11 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
-  @schema_binding_options ~w(manual run error_handler)
-
   defp schema_binding_completion(value, position, path) do
     with {binding, form} <- binding_slot(value),
          {:binding, spelling} <- binding_completion(binding),
-         {entity, option} <- binding_schema_option(position, Enum.reverse(path)),
-         true <- option in @schema_binding_options do
-      {:schema_binding, entity, option, spelling, form}
+         {option, owner_path} <- binding_schema_option(position, path) do
+      {{:schema_binding, option, spelling, form}, owner_path}
     else
       _ -> nil
     end
@@ -410,19 +407,10 @@ defmodule Ash.SparkFile.Parser do
 
   defp binding_slot(_), do: nil
 
-  defp binding_schema_option(
-         {:argument, 0},
-         [%Node{name: option}, %Node{name: entity}, %Node{name: section} | _]
-       )
-       when section in ["actions", "relationships"],
-       do: {entity, option}
+  defp binding_schema_option({:argument, 0}, [_, _ | _] = path),
+    do: {List.last(path).name, Enum.drop(path, -1)}
 
-  defp binding_schema_option(
-         {:option, option},
-         [%Node{name: entity}, %Node{name: section} | _]
-       )
-       when section in ["actions", "relationships"],
-       do: {entity, option_key(option)}
+  defp binding_schema_option({:option, option}, path), do: {option_key(option), path}
 
   defp binding_schema_option(_position, _path), do: nil
 
@@ -2000,7 +1988,7 @@ defmodule Ash.SparkFile.Parser do
     do: take_argument(tokens, file, arguments, name)
 
   defp arguments([{"{", _} | rest] = tokens, file, arguments, name) do
-    if tuple_argument?(skip_lines(rest), file, name) do
+    if tuple_argument?(skip_lines(rest), file) do
       take_argument(tokens, file, arguments, name)
     else
       {Enum.reverse(arguments), tokens}
@@ -2016,10 +2004,10 @@ defmodule Ash.SparkFile.Parser do
 
   # Commas and values that cannot start a declaration distinguish tuples
   # from legacy blocks. Empty braces and a single declaration stay blocks.
-  defp tuple_argument?([], _file, _name), do: false
-  defp tuple_argument?([{"}", _} | _], _file, _name), do: false
+  defp tuple_argument?([], _file), do: false
+  defp tuple_argument?([{"}", _} | _], _file), do: false
 
-  defp tuple_argument?(tokens, file, name) do
+  defp tuple_argument?(tokens, file) do
     {first, rest} = value(tokens, file)
 
     case skip_lines(rest) do
@@ -2028,7 +2016,7 @@ defmodule Ash.SparkFile.Parser do
 
       [{"}", _} | _] ->
         !legacy_declaration_head?(first) ||
-          (name in @schema_binding_options && match?({:binding, _}, binding_completion(first)))
+          match?({:binding, _}, binding_completion(first))
 
       _ ->
         false
@@ -2123,7 +2111,7 @@ defmodule Ash.SparkFile.Parser do
   defp declaration_value(tokens, file, _name, _arguments), do: value(tokens, file)
 
   defp bare_call_or_value([{_, _}, {"{", _} | rest] = tokens, file) do
-    if tuple_argument?(skip_lines(rest), file, nil),
+    if tuple_argument?(skip_lines(rest), file),
       do: Expression.parse_bare_call(tokens, file) || value(tokens, file),
       else: value(tokens, file)
   end

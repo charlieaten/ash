@@ -22,7 +22,7 @@ resource SparkExamples.Interface.Post do
     end
     code_interface do
         namespace Local
-        define_calculation render, calculation:
+        define_calculation render, calculation: # Continue the definition.
             headline, args: [(ref, title), (arg, suffix)]
     end
 end
@@ -46,9 +46,9 @@ fragment SparkExamples.Interface.BlogInterfaces for domain do
                 action create
                 args [title]
             end
-            define_calculation render, namespace: Formatting, # Continue the definition.
-                args: [(ref, title), (arg, suffix)]
-            do
+            define_calculation :render do
+                namespace Formatting
+                args [{:ref, :title}, {:arg, :suffix}]
                 calculation :headline
             end
         end

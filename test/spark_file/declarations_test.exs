@@ -1422,9 +1422,9 @@ defmodule Ash.SparkFile.DeclarationsTest do
                 description "Posts from Spark files"
             }
             resources {
-                resource SparkExamples.Declarations.Post {
+                resource SparkExamples.Declarations.Post do
                     define publish, action: publish
-                }
+                end
             }
         }
     }

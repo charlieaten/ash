@@ -208,6 +208,9 @@ defmodule Ash.SparkFile.Declarations do
     {:count, Ash.Resource.Aggregate},
     {:create, Ash.Resource.Actions.Create},
     {:custom, Ash.Resource.Aggregate},
+    {:custom_input, Ash.Resource.Interface.CustomInput},
+    {:define, Ash.Resource.Interface},
+    {:define_calculation, Ash.Resource.CalculationInterface},
     {:destroy, Ash.Resource.Actions.Destroy},
     {:exists, Ash.Resource.Aggregate},
     {:field_policy, Ash.Policy.FieldPolicy},
@@ -227,7 +230,9 @@ defmodule Ash.SparkFile.Declarations do
     {:policy_group, Ash.Policy.PolicyGroup},
     {:prepare, Ash.Resource.Preparation},
     {:read, Ash.Resource.Actions.Read},
+    {:resource, Ash.Domain.Dsl.ResourceReference},
     {:sum, Ash.Resource.Aggregate},
+    {:transform, Ash.Resource.Interface.CustomInput.Transform},
     {:validate, Ash.Resource.Validation},
     {:update, Ash.Resource.Actions.Update}
   ]

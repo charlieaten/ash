@@ -442,11 +442,16 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
 
   defp bare_entity?(%{target: target})
        when target in [
+              Ash.Domain.Dsl.ResourceReference,
               Ash.Policy.Check,
               Ash.Policy.FieldPolicy,
               Ash.Policy.Policy,
               Ash.Policy.PolicyGroup,
+              Ash.Resource.CalculationInterface,
               Ash.Resource.Change,
+              Ash.Resource.Interface,
+              Ash.Resource.Interface.CustomInput,
+              Ash.Resource.Interface.CustomInput.Transform,
               Ash.Resource.Preparation,
               Ash.Resource.Validation
             ],

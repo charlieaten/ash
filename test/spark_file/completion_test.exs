@@ -9,7 +9,10 @@ defmodule Ash.SparkFile.CompletionTest do
   alias Ash.SparkFile.Completion.Compiled
 
   defmodule LocalExtension do
-    @section %Spark.Dsl.Section{name: :ranking, schema: [threshold: [type: :integer]]}
+    @section %Spark.Dsl.Section{
+      name: :ranking,
+      schema: [threshold: [type: :integer], processor: [type: {:fun, 3}]]
+    }
     @attribute Ash.Resource.Dsl.sections()
                |> Enum.find(&(&1.name == :attributes))
                |> Map.fetch!(:entities)
@@ -2185,6 +2188,43 @@ resource Example.Post do
 
     assert Enum.map(Completion.items(relationship, [], bindings), & &1.label) ==
              ["arity_two", "manual_module", "module_with_options"]
+  end
+
+  test "custom input transforms complete bindings from the active interface schema" do
+    declarations = [
+      "resource Example.Record do\n  code_interface do\n",
+      "domain Example do\n  resources do\n    resource Example.Record do\n"
+    ]
+
+    bindings = %{
+      "trim" => &String.trim/1,
+      "replace" => &String.replace/3,
+      "local" => fn value -> value end,
+      "module" => Example.Transform
+    }
+
+    for declaration <- declarations,
+        name <- ["define", "define_calculation"],
+        transform <- ["transform to: :title, using: ", "transform do using "] do
+      source =
+        "spark 1\n" <>
+          declaration <>
+          "#{name} :render do\n" <>
+          "custom_input :input, :map do\n" <> transform <> "implementation("
+
+      assert [%{label: "trim"}] = Completion.items(source, [], bindings)
+    end
+  end
+
+  test "project extensions define the binding type for their own options" do
+    prefix = "spark 1\nresource Example.Record do\n"
+    bindings = %{"trim" => &String.trim/1, "replace" => &String.replace/3}
+    extensions = [resource: [LocalExtension]]
+
+    for declaration <- ["ranking processor: ", "ranking do processor "] do
+      assert [%{label: "replace"}] =
+               Completion.items(prefix <> declaration <> "implementation(", extensions, bindings)
+    end
   end
 
   test "action hooks complete only remote bindings with the native callback arity" do

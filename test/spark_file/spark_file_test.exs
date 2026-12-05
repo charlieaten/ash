@@ -418,7 +418,8 @@ defmodule Ash.SparkFileTest do
             resource SparkExamples.Repeated.Comment
         end
         resources do
-            resource SparkExamples.Repeated.Post, namespace: Posts do
+            resource SparkExamples.Repeated.Post do
+                namespace Posts
                 define list_posts, action: :read
             end
         end

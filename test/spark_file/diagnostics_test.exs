@@ -635,6 +635,32 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "nested domain interfaces highlight the exact invalid transform option" do
+    source = """
+    spark 1
+    domain SparkDiagnostics.Interface do
+      resources do
+        resource SparkDiagnostics.Interface.Post do
+          define :publish do
+            custom_input :input, :map do
+              transform tos: :title
+            end
+          end
+        end
+      end
+    end
+    """
+
+    assert [
+             %{
+               line: 7,
+               column: 20,
+               end_column: 23,
+               message: "Unknown option 'tos' on the 'transform' declaration"
+             }
+           ] = Diagnostics.check([{"interface.spark", source}])
+  end
+
   test "unknown inline options on sections retain the key ranges" do
     source = """
     spark 1

@@ -23,9 +23,9 @@ defmodule Ash.SparkFile.FragmentTest do
         dsl {
             use_options { fragments [SparkExamples.Fragment.Interface] }
             resources {
-                resource SparkExamples.Fragment.Post {
+                resource SparkExamples.Fragment.Post do
                     define publish
-                }
+                end
             }
         }
     }
@@ -35,9 +35,9 @@ defmodule Ash.SparkFile.FragmentTest do
     spark 1
     fragment SparkExamples.Fragment.Interface for domain {
         resources {
-            resource SparkExamples.Fragment.Post {
+            resource SparkExamples.Fragment.Post do
                 define read_posts, action: read
-            }
+            end
         }
     }
 
@@ -99,6 +99,54 @@ defmodule Ash.SparkFile.FragmentTest do
     assert {:ok, %{title: "Spark"}} = apply(Module.concat(domain, Posts), :publish, ["Spark"])
     assert {:ok, "Spark!"} = apply(Module.concat(domain, Formatting), :render, ["Spark", "!"])
     assert {:ok, "Spark?"} = apply(Module.concat(resource, Local), :render, ["Spark", "?"])
+  end
+
+  def input_title(input), do: Map.fetch!(input, :title)
+
+  test "a domain interface transforms a custom input using a named host function" do
+    source = """
+    spark 1
+    domain SparkExamples.InterfaceInput do
+      resources do
+        resource SparkExamples.InterfaceInput.Post do
+          define :publish do
+            action :create
+            args [:input]
+            custom_input :input, :map do
+              transform to: :title, using: implementation("input_title")
+            end
+          end
+        end
+      end
+    end
+
+    resource SparkExamples.InterfaceInput.Post do
+      domain SparkExamples.InterfaceInput
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string, public?: true, allow_nil?: false
+      end
+      actions do
+        defaults [create: [:title]]
+      end
+    end
+    """
+
+    modules =
+      [{"interface_input.spark", source}]
+      |> Ash.SparkFile.compile!(bindings: %{"input_title" => &__MODULE__.input_title/1})
+      |> Code.compile_string("generated_interface_input.ex")
+
+    on_exit(fn ->
+      Enum.each(modules, fn {module, _binary} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    assert {:ok, %{title: "Spark"}} =
+             apply(SparkExamples.InterfaceInput, :publish, [%{title: "Spark"}])
   end
 
   test "nested fragments can be compiled before their consumer batch" do

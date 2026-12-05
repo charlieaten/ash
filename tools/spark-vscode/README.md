@@ -200,6 +200,9 @@ fragments. `accept` suggests writable attributes.
 Options with a fixed set of values also offer those values, such as `true`,
 `false`, and `:by_default` for `countable`. Inside `implementation(...)`, the
 editor suggests names from the project's `:spark_file_bindings` configuration.
+When a declaration's schema specifies a type for the value, suggestions are
+limited to compatible implementations. For example, the `using` option in a
+code-interface input transform accepts a function of arity one.
 The language server reads Spark DSL schemas from the project’s library, its
 registered extensions, and extensions selected by the current declaration or
 its fragments. The schema for each section and declaration governs its own
