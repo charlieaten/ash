@@ -10,6 +10,8 @@ variables:
   identifier: '[\p{L}\p{Nl}_][\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}]*[?!]?'
   atom: '{{identifier}}(?:\.{{identifier}})*'
   word_end: '(?![\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}?!])'
+  dsl_section: 'actions|aggregates|ash|attributes|authorization|calculations|changes|code_interface|domain|dsl|ets|execution|field_policies|graphql|identities|json_api|middlewares|mnesia|multitenancy|mutations|pagination|pipelines|policies|preparations|pub_sub|queries|reactor|relationships|resource|resources|signals|signals_in|subscriptions|temporal|typed_struct|use_options|validations'
+  ash_type: 'array|atom|binary|boolean|ci_string|date|datetime|decimal|duration|duration_name|file|float|function|integer|keyword|map|module|naive_datetime|range|string|struct|term|time|time_usec|tuple|union|url_encoded_binary|utc_datetime|utc_datetime_usec|uuid|uuid_v7|vector'
 
 contexts:
   main:
@@ -34,16 +36,19 @@ contexts:
       scope: support.function.ash-spark
     - match: '(?<![:\w]):(?:{{atom}}|[*+\-/<>=]+)'
       scope: constant.other.symbol.ash-spark
-    - match: '\bcond(?=[ \t]*(?:\(|\[|do\b))'
-      scope: keyword.control.conditional.ash-spark
-    - match: '\b(?:do|end){{word_end}}'
+    - match: '(?<![.:\w])\bdo{{word_end}}(?![.=])'
       scope: keyword.control.ash-spark
     - match: '(?<![.\w]){{identifier}}(?=[ \t]*:(?![:=]))'
       scope: variable.parameter.option.ash-spark
+    - match: '(?<![.:\w])\b(?:if|cond|else){{word_end}}(?![.:])'
+      scope: keyword.control.conditional.ash-spark
+    - match: '(?<![.:\w])\bend{{word_end}}(?![.:])'
+      scope: keyword.control.ash-spark
     - match: '\b(?:true|false|nil){{word_end}}'
       scope: constant.language.ash-spark
-    - match: '(?:^|(?<=\bdo\s)|(?<=;))[ \t]*(attributes|relationships|actions|aggregates|calculations|identities|code_interface|changes|validations|preparations|policies|multitenancy|resource|resources|ets|mnesia|pub_sub|temporal|use_options|dsl|graphql|json_api){{word_end}}'
-      scope: entity.name.section.ash-spark
+    - match: '(?:^|(?<=[{;])|(?<=\bdo)|(?<=\bdo:))[ \t]*({{dsl_section}}){{word_end}}(?=[ \t]*(?:\(|\{|#|$|\bdo\b)|[ \t]+{{identifier}}[ \t]*:)'
+      captures:
+        1: entity.name.section.ash-spark
     - match: '(?:^|(?<=\bdo\s)|(?<=;))[ \t]*({{identifier}})(?=[ \t(])'
       captures:
         1: entity.name.function.ash-spark
@@ -53,7 +58,7 @@ contexts:
       scope: support.function.ash-spark
     - match: '\b[A-Z][A-Za-z0-9_]*(?:\.[A-Z][A-Za-z0-9_]*)*\b|\b__MODULE__\b'
       scope: entity.name.type.ash-spark
-    - match: '\b(?:array|atom|binary|boolean|ci_string|date|datetime|decimal|duration|float|integer|map|module|range|string|struct|term|time|tuple|union|utc_datetime(?:_usec)?|uuid(?:_v7)?|vector){{word_end}}'
+    - match: '\b(?:{{ash_type}}){{word_end}}'
       scope: support.type.ash-spark
     - match: '(?<![\w.])-?(?:0[xX][\da-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d[\d_]*)?)'
       scope: constant.numeric.ash-spark

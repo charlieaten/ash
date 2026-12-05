@@ -104,6 +104,37 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
     assert shape(attributes) == {:attributes, [], Enum.map(aliases, &{:attribute, [&1, &1], nil})}
   end
 
+  test "the Grok grammar scopes every core DSL section and built-in type" do
+    path = Path.expand("../../.grok/syntaxes/ash-spark.sublime-syntax", __DIR__)
+
+    %{"variables" => variables, "contexts" => %{"tokens" => rules}} =
+      YamlElixir.read_from_file!(path)
+
+    section =
+      Enum.find(rules, &(get_in(&1, ["captures", 1]) == "entity.name.section.ash-spark"))
+
+    type = Enum.find(rules, &(&1["scope"] == "support.type.ash-spark"))
+
+    [section, type] =
+      Enum.map([section, type], fn %{"match" => pattern} ->
+        ~r/\{\{(\w+)\}\}/
+        |> Regex.replace(pattern, fn _, name -> Map.fetch!(variables, name) end)
+        |> Regex.compile!("u")
+      end)
+
+    for {_scope, extension} <- @schemas,
+        name <- sections(extension.sections()),
+        header <- ["    #{name} do", "    #{name}(", "resource do: #{name} do"] do
+      assert List.last(Regex.scan(section, header, capture: [1])) == [to_string(name)],
+             "Missing Grok section scope for #{inspect(extension)}.#{name} in #{inspect(header)}"
+    end
+
+    for name <- [:array | Keyword.keys(Ash.Type.Registry.builtin_short_names())] do
+      assert Regex.run(type, "attribute sample_field, #{name}") == [to_string(name)],
+             "Missing Grok type scope for #{name}"
+    end
+  end
+
   test "the editor grammar scopes named core DSL entities" do
     name_patterns =
       for %{
