@@ -209,6 +209,24 @@ An active extension can offer the same calls on its own declarations. Spark
 reads the expected Ash behavior from the extension's option schema, whether
 the value appears as an entity argument, an inline keyword, or a block option.
 
+An extension can also declare its own behavior module in a
+`{:spark_behaviour, MyLibrary.Formatter}` option. Register implementations
+under that module as the key in `:spark_file_behaviors`.
+
+```elixir
+config :ash, :spark_file_behaviors,
+  [{MyLibrary.Formatter, [
+    with_prefix: [
+      implementation: MyApp.Formatters.Prefix,
+      arguments: [prefix: [type: :string, required: true]]
+    ]
+  ]}]
+```
+
+An option whose schema expects that behavior can then use
+`title with_prefix("Draft: ")`. If the option declares a built-in module,
+Spark checks for name collisions when compiling the option.
+
 Register module implementations for `manual` under `manual_read`, `manual_create`,
 `manual_update`, `manual_destroy`, or `manual_relationship`. The surrounding
 action or relationship determines which kind Spark looks up. For example, register

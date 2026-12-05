@@ -337,7 +337,7 @@ defmodule Ash.SparkFile.Completion do
   defp schema_behavior_context(_prefix, _extensions, _bindings, _sources, _document, []),
     do: nil
 
-  defp schema_behavior_context(prefix, extensions, bindings, sources, document, _registrations) do
+  defp schema_behavior_context(prefix, extensions, bindings, sources, document, registrations) do
     with {{:schema_behavior, position, value}, [root | path]} <-
            Parser.schema_behavior_context(prefix),
          scope when not is_nil(scope) <- scope(root) do
@@ -365,7 +365,9 @@ defmodule Ash.SparkFile.Completion do
             Map.get(Behaviors.entity_schema_positions(entities), position)
         end
 
-      if kind, do: Parser.behavior_cursor(value, kind)
+      if kind = Behaviors.active_kind(kind, behavior_registry(registrations)) do
+        Parser.behavior_cursor(value, kind)
+      end
     end
   end
 

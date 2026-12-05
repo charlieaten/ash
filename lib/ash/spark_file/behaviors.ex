@@ -125,15 +125,17 @@ defmodule Ash.SparkFile.Behaviors do
 
   defp schema_kind({:custom, Ash.Policy.Authorizer, :validate_condition, []}), do: :policy_check
 
-  defp schema_kind({:spark_behaviour, module}),
-    do: @schema_kinds[module]
+  defp schema_kind({:spark_behaviour, module}), do: schema_kind(module, nil)
+  defp schema_kind({:spark_behaviour, module, builtins}), do: schema_kind(module, builtins)
+  defp schema_kind({:spark_function_behaviour, module, _function}), do: schema_kind(module, nil)
 
-  defp schema_kind({tag, module, _})
-       when tag in [:spark_behaviour, :spark_function_behaviour],
-       do: @schema_kinds[module]
+  defp schema_kind({:spark_function_behaviour, module, builtins, _function}),
+    do: schema_kind(module, builtins)
 
-  defp schema_kind({:spark_function_behaviour, module, _, _}), do: @schema_kinds[module]
   defp schema_kind(_type), do: nil
+
+  defp schema_kind(module, builtins),
+    do: Map.get(@schema_kinds, module, {:extension, module, builtins})
 
   def validation_combiner?(:validation, name) do
     function =
@@ -146,15 +148,24 @@ defmodule Ash.SparkFile.Behaviors do
 
   def validation_combiner?(_kind, _name), do: false
 
+  def label({:extension, module, _builtins}), do: "#{inspect(module)} behavior"
   def label(:action_implementation), do: "generic action implementation"
   def label(kind), do: kind |> Atom.to_string() |> String.replace("_", " ")
 
   def new(registrations) when is_list(registrations) do
     Enum.reduce_while(registrations, {:ok, %{}}, fn
-      {kind, entries}, {:ok, registry} when is_map_key(@kinds, kind) and is_list(entries) ->
-        case register(entries, kind, Map.get(registry, kind, %{})) do
-          {:ok, entries} -> {:cont, {:ok, Map.put(registry, kind, entries)}}
-          error -> {:halt, error}
+      {group, entries} = entry, {:ok, registry} when is_atom(group) and is_list(entries) ->
+        case registration_kind(group) do
+          nil ->
+            {:halt, {:error, "invalid Spark behavior group #{inspect(entry)}"}}
+
+          kind ->
+            key = registry_key(kind)
+
+            case register(entries, kind, Map.get(registry, key, %{})) do
+              {:ok, entries} -> {:cont, {:ok, Map.put(registry, key, entries)}}
+              error -> {:halt, error}
+            end
         end
 
       entry, _ ->
@@ -163,6 +174,29 @@ defmodule Ash.SparkFile.Behaviors do
   end
 
   def new(_registrations), do: {:error, "Spark behavior registrations must be a keyword list"}
+
+  defp registration_kind(kind) when is_map_key(@kinds, kind), do: kind
+
+  defp registration_kind(module) do
+    if Code.ensure_loaded?(module) && function_exported?(module, :behaviour_info, 1) do
+      schema_kind(module, nil)
+    end
+  end
+
+  defp registry_key({:extension, module, _builtins}), do: module
+  defp registry_key(kind), do: kind
+
+  defp behavior_module({:extension, module, _builtins}), do: module
+  defp behavior_module(kind), do: @kinds[kind] |> elem(0)
+
+  def builtins_module({:extension, _module, builtins}), do: builtins
+  def builtins_module(kind), do: @kinds[kind] |> elem(1)
+
+  def active_kind({:extension, module, _builtins} = kind, registry) do
+    if Map.has_key?(registry, module), do: kind
+  end
+
+  def active_kind(kind, _registry), do: kind
 
   defp register(entries, kind, existing) do
     Enum.reduce_while(entries, {:ok, existing}, fn
@@ -180,7 +214,7 @@ defmodule Ash.SparkFile.Behaviors do
   end
 
   defp registration(kind, name, options, registry) do
-    {behavior, _builtins} = Map.fetch!(@kinds, kind)
+    behavior = behavior_module(kind)
     implementation = options[:implementation]
     arguments = Keyword.get(options, :arguments, [])
 
@@ -214,23 +248,35 @@ defmodule Ash.SparkFile.Behaviors do
   def builtin?(kind, "expr") when kind in [:policy_check, :calculation], do: true
 
   def builtin?(kind, name) do
-    {_, module} = Map.fetch!(@kinds, kind)
+    module = builtins_module(kind)
     function = String.replace_prefix(name, inspect(module) <> ".", "")
     function in builtin_names(module)
   end
 
   def qualified_builtin_namespace?(kind, name) do
-    {_, module} = Map.fetch!(@kinds, kind)
+    module = builtins_module(kind)
     not is_nil(module) && String.starts_with?(name, inspect(module) <> ".")
   end
 
-  def resolve(registry, kind, name), do: get_in(registry, [kind, name])
+  def resolve(registry, kind, name), do: get_in(registry, [registry_key(kind), name])
 
   def names(registry, kind) do
-    {_, module} = Map.fetch!(@kinds, kind)
+    module = builtins_module(kind)
     extra = if kind in [:policy_check, :calculation], do: ["expr"], else: []
-    Enum.sort(Enum.uniq(builtin_names(module) ++ extra ++ Map.keys(Map.get(registry, kind, %{}))))
+
+    Enum.sort(
+      Enum.uniq(
+        builtin_names(module) ++ extra ++ Map.keys(Map.get(registry, registry_key(kind), %{}))
+      )
+    )
   end
+
+  def extension_builtin_collision({:extension, _, _} = kind, registry) do
+    names = registry |> Map.get(registry_key(kind), %{}) |> Map.keys() |> Enum.sort()
+    Enum.find(names, &builtin?(kind, &1))
+  end
+
+  def extension_builtin_collision(_kind, _registry), do: nil
 
   defp builtin_names(nil), do: []
 

@@ -1591,7 +1591,9 @@ defmodule Ash.SparkFile.Declarations do
       positional
       |> Enum.with_index()
       |> Enum.map(fn {value, index} ->
-        case Map.get(node.behavior_positions, {:argument, index}) do
+        position = {:argument, index}
+
+        case active_behavior!(node, position, [index], behaviors) do
           nil -> value!(value, node, bindings)
           kind -> behavior_value!(value, node, [index], bindings, kind, behaviors)
         end
@@ -1602,7 +1604,9 @@ defmodule Ash.SparkFile.Declarations do
       |> Enum.with_index(length(positional))
       |> Enum.map(fn
         {{:option, key, value} = pair, index} ->
-          case Map.get(node.behavior_positions, {:option, option_key(key)}) do
+          position = {:option, option_key(key)}
+
+          case active_behavior!(node, position, [index], behaviors) do
             nil ->
               pair!(pair, node, bindings)
 
@@ -1627,6 +1631,20 @@ defmodule Ash.SparkFile.Declarations do
 
     arguments = if options == [], do: positional, else: positional ++ [options]
     {name, [spark_range: {node.line, node.column, node.end_column}], arguments}
+  end
+
+  defp active_behavior!(node, position, path, registry) do
+    kind = node.behavior_positions |> Map.get(position) |> Behaviors.active_kind(registry)
+
+    if name = Behaviors.extension_builtin_collision(kind, registry) do
+      behavior_error!(
+        node,
+        path,
+        "Spark #{Behaviors.label(kind)} '#{name}' conflicts with a built-in"
+      )
+    end
+
+    kind
   end
 
   @doc false
@@ -1676,7 +1694,7 @@ defmodule Ash.SparkFile.Declarations do
         declaration_call!(name, [argument], node)
 
       Behaviors.builtin?(kind, name) || Behaviors.qualified_builtin_namespace?(kind, name) ->
-        value!(value, behavior_call_node(node, path), bindings)
+        behavior_builtin!(kind, value, behavior_call_node(node, path), bindings)
 
       true ->
         behavior_error!(node, path, "unknown #{Behaviors.label(kind)} '#{name}'")
@@ -1696,6 +1714,14 @@ defmodule Ash.SparkFile.Declarations do
 
   defp behavior_value!(value, node, _path, bindings, _kind, _registry),
     do: value!(value, node, bindings)
+
+  defp behavior_builtin!({:extension, _, module}, {:call, name, args}, node, bindings) do
+    function = String.replace_prefix(name, inspect(module) <> ".", "")
+    arguments = declaration_arguments!(name, args, node, bindings)
+    builtin_module_call!(module, function, name, arguments, node)
+  end
+
+  defp behavior_builtin!(_kind, value, node, bindings), do: value!(value, node, bindings)
 
   defp static_behavior_argument!(value, node, path, bindings) do
     quoted = value!(value, node, bindings)
@@ -1800,29 +1826,7 @@ defmodule Ash.SparkFile.Declarations do
     do: error!(node, Expression.query_call_message())
 
   defp value!({:call, name, args}, node, bindings) do
-    {positional, options} =
-      Enum.split_while(args, fn value -> !match?({:option, _, _}, value) end)
-
-    positional =
-      case {name, positional} do
-        {"calc", [expression | args]} ->
-          [
-            Expression.emit(expression, node, bindings)
-            | Enum.map(args, &call_arg!(&1, node, bindings))
-          ]
-
-        _ ->
-          Enum.map(positional, &call_arg!(&1, node, bindings))
-      end
-
-    options =
-      Enum.map(options, fn
-        {:option, key, value} -> {option_name!(key, node), call_arg!(value, node, bindings)}
-        _ -> error!(node, "expected an option after a named argument")
-      end)
-
-    arguments = if options == [], do: positional, else: positional ++ [options]
-    declaration_call!(name, arguments, node)
+    declaration_call!(name, declaration_arguments!(name, args, node, bindings), node)
   end
 
   defp value!({:list, values}, node, bindings), do: value!(values, node, bindings)
@@ -1844,6 +1848,31 @@ defmodule Ash.SparkFile.Declarations do
   defp value!("__MODULE__", _node, _bindings), do: {:__MODULE__, [], nil}
   defp value!(name, node, _bindings), do: identifier!(node, name)
 
+  defp declaration_arguments!(name, args, node, bindings) do
+    {positional, options} =
+      Enum.split_while(args, fn value -> !match?({:option, _, _}, value) end)
+
+    positional =
+      case {name, positional} do
+        {"calc", [expression | args]} ->
+          [
+            Expression.emit(expression, node, bindings)
+            | Enum.map(args, &call_arg!(&1, node, bindings))
+          ]
+
+        _ ->
+          Enum.map(positional, &call_arg!(&1, node, bindings))
+      end
+
+    options =
+      Enum.map(options, fn
+        {:option, key, value} -> {option_name!(key, node), call_arg!(value, node, bindings)}
+        _ -> error!(node, "expected an option after a named argument")
+      end)
+
+    if options == [], do: positional, else: positional ++ [options]
+  end
+
   defp declaration_call!(name, arguments, node) do
     if callback = builtin_callback(node.name, name) do
       {index, arity} = callback
@@ -1859,34 +1888,38 @@ defmodule Ash.SparkFile.Declarations do
   defp builtin_call("Ash." <> _ = name, arguments, node) do
     {function, parts} = name |> String.split(".") |> List.pop_at(-1)
 
-    if module = Map.get(@builtin_modules, Enum.join(parts, ".")) do
-      exports =
-        for kind <- [:functions, :macros],
-            {export, arity} <- module.__info__(kind),
-            Atom.to_string(export) == function,
-            do: {export, arity, kind}
-
-      arity = length(arguments)
-
-      case Enum.find(exports, &(elem(&1, 1) == arity)) do
-        {export, ^arity, :functions} ->
-          {{:., [], [module, export]}, [], arguments}
-
-        {export, ^arity, :macros} ->
-          remote_call = {{:., [], [module, export]}, [], arguments}
-          {:__block__, [], [{:require, [], [module]}, remote_call]}
-
-        nil when exports == [] ->
-          error!(node, "unknown Ash DSL built-in #{name}")
-
-        nil ->
-          expected = exports |> Enum.map(&elem(&1, 1)) |> Enum.sort() |> Enum.join(" or ")
-          error!(node, "#{name} expected #{expected} arguments, got #{arity}")
-      end
-    end
+    if module = Map.get(@builtin_modules, Enum.join(parts, ".")),
+      do: builtin_module_call!(module, function, name, arguments, node)
   end
 
   defp builtin_call(_name, _arguments, _node), do: nil
+
+  defp builtin_module_call!(module, function, name, arguments, node) do
+    exports =
+      for kind <- [:functions, :macros],
+          {export, arity} <- module.__info__(kind),
+          Atom.to_string(export) == function,
+          do: {export, arity, kind}
+
+    arity = length(arguments)
+
+    case Enum.find(exports, &(elem(&1, 1) == arity)) do
+      {export, ^arity, :functions} ->
+        {{:., [], [module, export]}, [], arguments}
+
+      {export, ^arity, :macros} ->
+        remote_call = {{:., [], [module, export]}, [], arguments}
+        {:__block__, [], [{:require, [], [module]}, remote_call]}
+
+      nil when exports == [] ->
+        namespace = if Map.has_key?(@builtin_modules, inspect(module)), do: "Ash DSL", else: "DSL"
+        error!(node, "unknown #{namespace} built-in #{name}")
+
+      nil ->
+        expected = exports |> Enum.map(&elem(&1, 1)) |> Enum.sort() |> Enum.join(" or ")
+        error!(node, "#{name} expected #{expected} arguments, got #{arity}")
+    end
+  end
 
   defp validate_hook_arity!(name, callback, arity, node) do
     if not match?({:&, _, [{:/, _, [_, ^arity]}]}, callback),

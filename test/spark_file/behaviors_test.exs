@@ -108,6 +108,34 @@ defmodule Ash.SparkFile.BehaviorsTest do
     ]
   ]
 
+  defmodule TextFormatter do
+    @callback format(String.t(), keyword()) :: String.t()
+  end
+
+  defmodule PrefixFormatter do
+    @behaviour TextFormatter
+
+    @impl true
+    def format(text, opts), do: Keyword.fetch!(opts, :prefix) <> text
+  end
+
+  defmodule TextBuiltins do
+    def plain(), do: {PrefixFormatter, prefix: ""}
+  end
+
+  defmodule TextExtensions do
+    @section %Spark.Dsl.Section{
+      name: :text_formats,
+      imports: [TextBuiltins],
+      schema: [
+        title: [type: {:spark_behaviour, TextFormatter}],
+        subtitle: [type: {:spark_behaviour, TextFormatter, TextBuiltins}]
+      ]
+    }
+
+    use Spark.Dsl.Extension, sections: [@section]
+  end
+
   defmodule ReviewRules do
     defmodule Rule do
       defstruct [:check, :on_pass, __spark_metadata__: nil]
@@ -506,6 +534,90 @@ defmodule Ash.SparkFile.BehaviorsTest do
       assert name in Enum.map(items.(""), & &1.label)
       assert argument in Enum.map(items.(name <> "("), & &1.label)
       refute "actor_is_admin" in Enum.map(items.(""), & &1.label)
+    end
+  end
+
+  test "an extension can register implementations of its own behavior" do
+    resource = SparkExamples.CustomBehavior.Post
+
+    source = """
+    spark 1
+    resource SparkExamples.CustomBehavior.Post do
+      storage embedded
+      use_options do extensions [#{inspect(TextExtensions)}] end
+
+      text_formats do
+        title with_prefix("Draft: ")
+        subtitle plain()
+      end
+    end
+    """
+
+    entry = [
+      implementation: PrefixFormatter,
+      arguments: [prefix: [type: {:in, ["Draft: "]}, required: true]]
+    ]
+
+    registrations = [{TextFormatter, [with_prefix: entry]}]
+
+    modules =
+      [{"custom_behavior.spark", source}]
+      |> SparkFile.compile!(behaviors: registrations)
+      |> Code.compile_string("generated_custom_behavior.ex")
+
+    on_exit(fn ->
+      for {module, _binary} <- modules do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    assert {formatter, opts} = Spark.Dsl.Extension.get_opt(resource, [:text_formats], :title)
+    assert formatter.format("Story", opts) == "Draft: Story"
+
+    assert {PrefixFormatter, [prefix: ""]} =
+             Spark.Dsl.Extension.get_opt(resource, [:text_formats], :subtitle)
+
+    invalid = String.replace(source, ~s|with_prefix("Draft: ")|, "with_prefix(:invalid)")
+
+    assert [%{line: 7, column: 10, message: message}] =
+             Diagnostics.check([{"custom_behavior.spark", invalid}], behaviors: registrations)
+
+    assert message =~ "invalid #{inspect(TextFormatter)} behavior 'with_prefix'"
+
+    assert [%{message: collision}] =
+             Diagnostics.check([{"custom_behavior.spark", source}],
+               behaviors: [{TextFormatter, [with_prefix: entry, plain: entry]}]
+             )
+
+    assert collision =~ "'plain' conflicts with a built-in"
+
+    assert_raise CompileError, ~r/requires a module implementing/, fn ->
+      SparkFile.compile!([{"custom_behavior.spark", source}],
+        behaviors: [{TextFormatter, [with_prefix: [implementation: ActorIsAdmin]]}]
+      )
+    end
+
+    for {marker, expected} <- [
+          {"title ", ["with_prefix"]},
+          {"subtitle ", ["plain", "with_prefix"]}
+        ] do
+      [before, _rest] = String.split(source, marker, parts: 2)
+
+      items = fn suffix ->
+        Completion.items(
+          before <> marker <> suffix,
+          [],
+          %{},
+          fn -> [] end,
+          nil,
+          fn -> %{} end,
+          registrations
+        )
+      end
+
+      assert Enum.map(items.(""), & &1.label) == expected
+      assert ~s|"Draft: "| in Enum.map(items.("with_prefix("), & &1.label)
     end
   end
 
