@@ -949,6 +949,8 @@ defmodule Ash.SparkFile.Declarations do
     )
   end
 
+  defp value!({:list, values}, node, bindings), do: value!(values, node, bindings)
+
   defp value!(values, node, bindings) when is_list(values),
     do: Enum.map(values, &value!(&1, node, bindings))
 
@@ -985,33 +987,37 @@ defmodule Ash.SparkFile.Declarations do
     do: {:{}, [], Enum.map(values, &call_arg!(&1, node, bindings))}
 
   defp call_arg!({:map, entries}, node, bindings),
-    do: {:%{}, [], Enum.map(entries, &call_arg!(&1, node, bindings))}
+    do: {:%{}, [], Enum.map(entries, &call_map_entry!(&1, node, bindings))}
 
   defp call_arg!({:entry, key, value}, node, bindings),
     do: {call_arg!(key, node, bindings), call_arg!(value, node, bindings)}
-
-  defp call_arg!({:option, {:string, key}, value}, node, bindings),
-    do: {key, call_arg!(value, node, bindings)}
 
   defp call_arg!({:option, name, value}, node, bindings),
     do: {option_name!(name, node), call_arg!(value, node, bindings)}
 
   defp call_arg!(value, node, bindings), do: value!(value, node, bindings)
 
+  defp call_map_entry!({:option, {:string, key}, value}, node, bindings),
+    do: {key, call_arg!(value, node, bindings)}
+
+  defp call_map_entry!(entry, node, bindings), do: call_arg!(entry, node, bindings)
+
   defp map_entry!({:map_entry, key, value}, node, bindings),
     do: {value!(key, node, bindings), value!(value, node, bindings)}
 
-  defp map_entry!(entry, node, bindings), do: pair!(entry, node, bindings)
-
-  defp pair!({:option, {:string, key}, value}, node, bindings),
+  defp map_entry!({:option, {:string, key}, value}, node, bindings),
     do: {key, value!(value, node, bindings)}
+
+  defp map_entry!(entry, node, bindings), do: pair!(entry, node, bindings)
 
   defp pair!({:option, key, value}, node, bindings),
     do: {option_name!(key, node), value!(value, node, bindings)}
 
   defp pair!(_entry, node, _bindings), do: error!(node, "expected a named option")
 
-  defp option_name!({:symbol, name}, _node), do: String.to_atom(name)
+  defp option_name!({kind, name}, _node) when kind in [:symbol, :string],
+    do: String.to_atom(name)
+
   defp option_name!(name, node), do: identifier!(node, name)
 
   defp identifier!(node, name) do

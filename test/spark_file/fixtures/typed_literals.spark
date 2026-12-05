@@ -79,9 +79,14 @@ Path C:\scratch and "quotes".
                 balance checkpoints
                 path
             ]a
-            validate match(:path, ~r/^\/root\/\d+$/i)
+            validate {
+                Ash.Resource.Validation.Match,
+                attribute: :path,
+                match: ~r/^\/root\/\d+$/i,
+                message: "must be a numbered root path"
+            }
             change set_context(%{"source-key": "typed literals"})
-            change {Ash.Resource.Change.SetAttribute, [attribute: :capacity, value: 1_000_000]}
+            change {Ash.Resource.Change.SetAttribute, "attribute": :capacity, value: 1_000_000}
         end
     end
     calculations do

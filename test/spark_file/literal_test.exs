@@ -283,7 +283,7 @@ defmodule Ash.SparkFile.LiteralTest do
     assert error.line == 5
   end
 
-  test "single-quoted symbols and keyword keys stay atoms in Ash resources" do
+  test "quoted symbols and keyword keys stay atoms in Ash resources" do
     source = ~S"""
     spark 1
     resource SparkExamples.Literals.SingleQuotedSymbols do
@@ -294,14 +294,15 @@ defmodule Ash.SparkFile.LiteralTest do
             uuid_primary_key :id
             attribute :'review-state', :atom, default: :'ready-for-review'
             attribute :metadata, :map, default: %{'review-state': true, "review-state": false}
-            attribute :keywords, :term, default: ['review-state': :ready]
+            attribute :keywords, :term, default: ["review-state": :ready]
+            attribute(:public_title, :string, ["public?": true, constraints: ["min_length": 1]])
             attribute :escaped, :atom, default: :'it\'s ready'
         end
         calculations do
             calculate :'review-count', :integer, expr(3 * arg(:factor)) do
                 argument :factor, :integer
             end
-            calculate :alias_count, :integer, expr(call(:'review-count', factor: 2))
+            calculate :alias_count, :integer, expr(call(:'review-count', "factor": 2))
             calculate :map_value, :boolean, expr(%{'review-state': true}[:'review-state'])
         end
     end
@@ -329,6 +330,7 @@ defmodule Ash.SparkFile.LiteralTest do
 
     assert Ash.Resource.Info.attribute(resource, :keywords).default == ["review-state": :ready]
     assert Ash.Resource.Info.attribute(resource, :escaped).default == :"it's ready"
+    assert Ash.Resource.Info.attribute(resource, :public_title).public?
 
     assert %{alias_count: 6, map_value: true} =
              resource |> Ash.create!() |> Ash.load!([:alias_count, :map_value])

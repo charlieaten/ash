@@ -1567,13 +1567,28 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
-  defp option_value(tokens, file, position, {:symbol, key}),
+  defp option_value(tokens, file, position, {kind, key}) when kind in [:string, :symbol],
     do: option_value(tokens, file, position, key)
 
   defp option_value(tokens, file, position, key) do
     case skip_lines(tokens) do
       [] -> error!(file, position, "expected a value")
       tokens -> declaration_value(tokens, file, key, [])
+    end
+  end
+
+  @doc false
+  def tuple_value!(values, file, position) do
+    {positional, options} = Enum.split_while(values, &(!match?({:option, _, _}, &1)))
+
+    case options do
+      [] ->
+        {:tuple, positional}
+
+      options ->
+        if Enum.all?(options, &match?({:option, _, _}, &1)),
+          do: {:tuple, positional ++ [{:list, options}]},
+          else: error!(file, position, "keyword options must be last in a tuple")
     end
   end
 
@@ -1587,7 +1602,7 @@ defmodule Ash.SparkFile.Parser do
 
   defp plain_value([{open, line} | rest], file) when open in ["(", "{"] do
     {values, rest} = values(rest, Map.fetch!(@closers, open), file, line)
-    {{:tuple, values}, rest}
+    {tuple_value!(values, file, line), rest}
   end
 
   defp plain_value([{"%", line}, {"{", _} | rest], file) do

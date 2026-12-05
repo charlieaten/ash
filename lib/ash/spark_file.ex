@@ -211,7 +211,9 @@ defmodule Ash.SparkFile do
   for a symbol key. A symbol can also precede the colon, as in
   `:"external-id": value`. Single-quoted atoms such as `:'external-id'`
   and keyword keys such as `'external-id': value` also use symbol keys.
-  These forms work in keyword lists such as an enum’s `values` list.
+  In keyword lists, both single- and double-quoted keys are symbols.
+  A tuple can end in keyword options, as in
+  `{MyApp.Change, enabled?: true}`, which passes the module and its options list.
 
   Share declarations through a Spark fragment. Attach the fragment under
   `use_options do fragments [MyApp.SharedFields] end` in a resource. Attached

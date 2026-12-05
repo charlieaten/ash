@@ -247,10 +247,10 @@ defmodule Ash.SparkFile.Expression do
 
   defp emit({:tuple, values}, context), do: {:{}, [], Enum.map(values, &emit(&1, context))}
 
-  defp emit({:map, entries}, context), do: {:%{}, [], Enum.map(entries, &emit(&1, context))}
-  defp emit({:option, {:string, key}, value}, context), do: {key, emit(value, context)}
+  defp emit({:map, entries}, context),
+    do: {:%{}, [], Enum.map(entries, &emit_map_entry(&1, context))}
 
-  defp emit({:option, {:symbol, key}, value}, context),
+  defp emit({:option, {kind, key}, value}, context) when kind in [:symbol, :string],
     do: {String.to_atom(key), emit(value, context)}
 
   defp emit({:option, key, value}, context), do: {String.to_atom(key), emit(value, context)}
@@ -325,6 +325,9 @@ defmodule Ash.SparkFile.Expression do
     end)
   end
 
+  defp emit_map_entry({:option, {:string, key}, value}, context), do: {key, emit(value, context)}
+  defp emit_map_entry(entry, context), do: emit(entry, context)
+
   defp pinned(function, arguments),
     do: call(:^, [{{:., [], [Ash.Expr, function]}, [], arguments}])
 
@@ -387,7 +390,7 @@ defmodule Ash.SparkFile.Expression do
       options =
         Enum.map(options, fn
           {:option, key, _} = entry when is_binary(key) -> emit(entry, context)
-          {:option, {:symbol, _}, _} = entry -> emit(entry, context)
+          {:option, {kind, _}, _} = entry when kind in [:symbol, :string] -> emit(entry, context)
           _ -> error!(node, "expected a named option")
         end)
 
@@ -599,7 +602,7 @@ defmodule Ash.SparkFile.Expression do
 
   defp term([{"{", line} | rest], file, _) do
     {values, rest} = arguments(rest, "}", file, line)
-    {{:tuple, values}, rest}
+    {Parser.tuple_value!(values, file, line), rest}
   end
 
   defp term([{"%", line}, {"{", _} | rest], file, _), do: map(rest, file, line)
@@ -918,7 +921,7 @@ defmodule Ash.SparkFile.Expression do
 
       {_, [{",", _} | rest]} ->
         {values, rest} = argument_list(skip_lines(rest), ")", file, line, [expression])
-        {{:tuple, values}, rest}
+        {Parser.tuple_value!(values, file, line), rest}
 
       _ ->
         Parser.error!(file, line, "unclosed expression group")

@@ -341,6 +341,8 @@ defmodule Ash.SparkFile.OperatorParityTest do
           "2 in ^[1, 2]",
           "^%{points: [1, 2], status: :draft}",
           "^%{:key => {:limit, 10}}",
+          "^({:limit, low: 1, high: 10})",
+          "^({:limit, [low: 1], high: 10})",
           "^%URI{scheme: \"https\"}",
           "^URI",
           "^~D[2026-12-01]",
@@ -360,12 +362,20 @@ defmodule Ash.SparkFile.OperatorParityTest do
     end
 
     assert evaluate(emit(~s|^decimal("10.25")|)) == Decimal.new("10.25")
+    assert evaluate(emit(~s|^%{"external-id": 42}|)) == %{"external-id" => 42}
+    assert evaluate(emit(~s|^{"external-id": 42}|)) == {["external-id": 42]}
     assert evaluate(emit(~s|^Duration.new!(["day": 1])|)) == Duration.new!(day: 1)
     assert evaluate(emit(~S/^~i|Draft|u/)) == Ash.CiString.new("Draft", :upper)
     regex = evaluate(emit("^~r/^foo/i"))
     assert Regex.source(regex) == "^foo"
     assert Regex.match?(regex, "FOO")
     refute Regex.match?(regex, "seafood")
+  end
+
+  test "tuple keyword options must follow every positional element" do
+    assert_raise CompileError, ~r/keyword options must be last in a tuple/, fn ->
+      emit("{:limit, low: 1, 10}")
+    end
   end
 
   test "pins reject expressions that would require evaluating host code" do
