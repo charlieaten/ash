@@ -5415,6 +5415,70 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert [] = check.(String.replace(source, ":missing", ":id"))
   end
 
+  test "aggregate pagination errors point at the nested query options" do
+    path = Path.join(__DIR__, "fixtures/prepared_aggregate.spark")
+    source = File.read!(path)
+
+    invalid =
+      source
+      |> String.replace(
+        "  relationships do",
+        """
+          calculations do
+            calculate :total, :integer, expr(count(children, [query: ["limit": 1]]))
+          end
+
+          relationships do
+        """
+        |> String.trim_trailing(),
+        global: false
+      )
+      |> String.replace(
+        "query: [filter: expr(label ==",
+        "query: [offset: 1, filter: expr(label ==",
+        global: false
+      )
+      |> String.replace(
+        "    read :ranked do",
+        "    read :ranked do\n      prepare build(limit: 1)"
+      )
+
+    diagnostics = Diagnostics.check([{path, invalid}])
+
+    assert Enum.map(diagnostics, fn diagnostic ->
+             %{line: line, column: first, end_column: last, severity: :error} = diagnostic
+             text = Enum.at(String.split(invalid, "\n"), line - 1)
+             {binary_part(text, first, last - first), diagnostic.message}
+           end) == [
+             {~s("limit"), "Cannot set limit on aggregate query"},
+             {"offset", "Cannot set offset on aggregate query"}
+           ]
+
+    assert_raise CompileError, ~r/Cannot set limit on aggregate query/, fn ->
+      Ash.SparkFile.compile!([{path, invalid}])
+    end
+
+    valid =
+      invalid
+      |> String.replace(~s(query: ["limit": 1]), "query: [limit: nil]")
+      |> String.replace("query: [offset: 1,", "query: [offset: 0,")
+      |> String.replace(
+        "SparkExamples.PreparedAggregate",
+        "SparkExamples.UnpagedPreparedAggregate"
+      )
+
+    assert [] == Diagnostics.check([{path, valid}])
+
+    exists_filter =
+      String.replace(
+        valid,
+        "count(children, [query: [limit: nil]])",
+        "exists(children, [query: [limit: 1]])"
+      )
+
+    assert Ash.SparkFile.compile!([{path, exists_filter}]) =~ "exists(children"
+  end
+
   test "native managed relationship warnings point to the originating pipeline arguments and options" do
     resource = """
     spark 1

@@ -178,7 +178,7 @@ defmodule Ash.SparkFile.Completion.Fields do
         aggregate_options(name, selected)
 
       {{:query_build_options, selected}, _scope} ->
-        option_items(Keyword.keys(Ash.Query.build_opts()), selected)
+        option_items(Keyword.keys(Ash.Query.Aggregate.build_opts()), selected)
 
       {{:aggregate_values, values}, _scope} ->
         Enum.map(values, &%{label: &1, kind: 12, insertText: &1})

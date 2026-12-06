@@ -2555,13 +2555,15 @@ defmodule Ash.SparkFile.CompletionTest do
 
     refute "filter" in labels.("count(comments, query: [], ")
 
-    query_options = items.("count(comments, query: [limit: 1, ")
+    query_options = items.("count(comments, query: [")
 
     assert %{kind: 10, insertText: "filter: "} =
              Enum.find(query_options, &(&1.label == "filter"))
 
     assert "sort" in Enum.map(query_options, & &1.label)
     refute "limit" in Enum.map(query_options, & &1.label)
+    refute "offset" in Enum.map(query_options, & &1.label)
+    refute "load" in Enum.map(query_options, & &1.label)
     refute "field" in Enum.map(query_options, & &1.label)
 
     assert labels.("count(comments, uniq?: ") == ["false", "true"]
@@ -2626,6 +2628,13 @@ defmodule Ash.SparkFile.CompletionTest do
       assert "title" in labels.(prefix <> "label == parent(")
       refute "label" in labels.(prefix <> "label == parent(")
     end
+
+    [prefix, _] = String.split(source, "query: [", parts: 2)
+    options = Completion.items(prefix <> "query: [", [], %{}, fn -> [source] end, source)
+    names = Enum.map(options, & &1.label)
+    assert "filter" in names
+    refute "limit" in names
+    refute "offset" in names
   end
 
   test "structured filters inside inline aggregates suggest keys from the aggregate target" do

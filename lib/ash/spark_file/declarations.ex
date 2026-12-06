@@ -1634,6 +1634,17 @@ defmodule Ash.SparkFile.Declarations do
   @doc false
   def emit_node(node, bindings), do: emit_node(node, bindings, false, %{})
 
+  defp emit_node(%Node{aggregate_pagination_errors: [error | _]}, _bindings, false, _behaviors),
+    do: raise(error)
+
+  defp emit_node(
+         %Node{aggregate_pagination_errors: [_ | _] = errors},
+         _bindings,
+         true,
+         _behaviors
+       ),
+       do: diagnostic_form(Enum.map(errors, &Ash.SparkFile.compile_error_diagnostic/1))
+
   defp emit_node(node, bindings, false, behaviors),
     do: emit_node!(node, bindings, false, behaviors)
 

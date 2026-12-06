@@ -589,17 +589,26 @@ defmodule Ash.Query.Aggregate do
   def default_value(:custom), do: nil
 
   @doc false
+  def build_opts do
+    Keyword.drop(Ash.Query.build_opts(), [:limit, :offset, :load, :strict_load])
+  end
+
+  @doc false
+  def pagination_error(:limit, value) when not is_nil(value),
+    do: "Cannot set limit on aggregate query"
+
+  def pagination_error(:offset, value) when value not in [nil, 0],
+    do: "Cannot set offset on aggregate query"
+
+  def pagination_error(_key, _value), do: nil
+
+  @doc false
   def build_query(resource, _parent, nil), do: Ash.Query.new(resource)
 
   def build_query(resource, parent, build_opts) when is_list(build_opts) do
-    cond do
-      build_opts[:limit] ->
-        Ash.Query.add_error(resource, "Cannot set limit on aggregate query")
-
-      build_opts[:offset] && build_opts[:offset] != 0 ->
-        Ash.Query.add_error(resource, "Cannot set offset on aggregate query")
-
-      true ->
+    case pagination_error(:limit, build_opts[:limit]) ||
+           pagination_error(:offset, build_opts[:offset]) do
+      nil ->
         {filter, build_opts} = Keyword.pop(build_opts, :filter)
 
         case Ash.Query.build(resource, build_opts) do
@@ -611,19 +620,16 @@ defmodule Ash.Query.Aggregate do
           %{valid?: false} = query ->
             query
         end
+
+      error ->
+        Ash.Query.add_error(resource, error)
     end
   end
 
   def build_query(_resource, _parent, %Ash.Query{} = query) do
-    cond do
-      query.limit ->
-        Ash.Query.add_error(query, "Cannot set limit on aggregate query")
-
-      query.offset && query.offset != 0 ->
-        Ash.Query.add_error(query, "Cannot set offset on aggregate query")
-
-      true ->
-        Ash.Query.unset(query, [:load, :limit, :offset])
+    case pagination_error(:limit, query.limit) || pagination_error(:offset, query.offset) do
+      nil -> Ash.Query.unset(query, [:load, :limit, :offset])
+      error -> Ash.Query.add_error(query, error)
     end
   end
 

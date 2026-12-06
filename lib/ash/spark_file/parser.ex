@@ -41,6 +41,7 @@ defmodule Ash.SparkFile.Parser do
       expression_call_tokens: [],
       expression_input_tokens: [],
       expression_reference_tokens: [],
+      aggregate_pagination_errors: [],
       reactor_reference_tokens: [],
       schema_types: %{},
       behavior_registry: %{},
@@ -3165,6 +3166,8 @@ defmodule Ash.SparkFile.Parser do
       expression_call_tokens: expression_calls,
       expression_input_tokens: expression_inputs,
       expression_reference_tokens: expression_references,
+      aggregate_pagination_errors:
+        aggregate_pagination_errors(name, expression_calls, tokens, file),
       reactor_reference_tokens:
         reactor_reference_tokens(name, located_arguments, expression_calls, tokens, file),
       option_locations: option_locations(located_arguments),
@@ -3307,6 +3310,99 @@ defmodule Ash.SparkFile.Parser do
   defp action_helper_argument_tokens([]), do: []
 
   defp at_position(tokens, position), do: Enum.drop_while(tokens, &(elem(&1, 1) != position))
+
+  defp aggregate_pagination_errors(declaration, calls, tokens, file) do
+    for {name, position} <- calls,
+        kind = aggregate_call_kind(declaration, name),
+        [_, {"(", _} | arguments] <- [at_position(tokens, position)],
+        options <- aggregate_options(kind, arguments, file),
+        {"query", _, value} <- aggregate_keyword_entries(options, file),
+        [{"[", _} | query] <- [skip_lines(value)],
+        {key, {spelling, {line, column}}, value} <- aggregate_keyword_entries(query, file),
+        key in ["limit", "offset"],
+        {:ok, value} <- [static_pagination_value(skip_lines(value), file)],
+        message = Ash.Query.Aggregate.pagination_error(String.to_existing_atom(key), value) do
+      Error.exception(
+        file: file,
+        line: line,
+        column: column,
+        end_column: column + utf16_length(spelling),
+        description: message
+      )
+    end
+  end
+
+  defp aggregate_call_kind("prepare", name)
+       when name in [
+              "build",
+              "Ash.Resource.Preparation.Builtins.build",
+              "Elixir.Ash.Resource.Preparation.Builtins.build"
+            ],
+       do: :preparation
+
+  defp aggregate_call_kind(_declaration, name) do
+    # exists/2 takes a filter directly, even when that filter has a :query key.
+    if List.last(String.split(name, ".")) in ((@declared_aggregates -- ["exists"]) ++
+                                                ["custom_aggregate"]),
+       do: :expression
+  end
+
+  defp aggregate_options(:preparation, arguments, file) do
+    for {"aggregate", _, value} <- aggregate_keyword_entries(arguments, file),
+        [{"{", _} | tuple] <- [skip_lines(value)],
+        options when is_list(options) <- [Enum.at(keyword_entries(tuple), 3)],
+        do: options
+  end
+
+  defp aggregate_options(:expression, arguments, _file), do: [next_list_entry(arguments, [])]
+
+  defp aggregate_keyword_entries(tokens, file) do
+    for [{spelling, position} = token, {":", _} | value] <- keyword_entries(tokens),
+        is_binary(spelling) do
+      key =
+        case spelling do
+          "\"" <> _ ->
+            option_key(quoted_key!(spelling, file, position))
+
+          <<prefix, _::binary>> when prefix in [?', ?:] ->
+            option_key(symbol_key!(spelling, file, position))
+
+          _ ->
+            spelling
+        end
+
+      {key, token, value}
+    end
+  end
+
+  defp keyword_entries(tokens) do
+    tokens =
+      case skip_lines(tokens) do
+        [{"[", _} | entries] -> entries
+        entries -> entries
+      end
+
+    Stream.unfold(tokens, fn remaining ->
+      case skip_lines(remaining) do
+        [] -> nil
+        [{close, _} | _] when close in [")", "]", "}"] -> nil
+        entry -> {entry, next_list_entry(entry, [])}
+      end
+    end)
+  end
+
+  defp static_pagination_value([_ | _] = tokens, file) do
+    case value(tokens, file) do
+      {{:literal, value}, _} -> {:ok, value}
+      {{:symbol, _} = symbol, _} -> {:ok, symbol}
+      {number, _} when is_binary(number) -> number(number)
+      _ -> :error
+    end
+  rescue
+    _ in Error -> :error
+  end
+
+  defp static_pagination_value([], _file), do: :error
 
   defp expression_tokens([], _tokens, _children, _rest, _file), do: {[], [], []}
 

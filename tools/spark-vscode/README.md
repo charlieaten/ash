@@ -643,7 +643,7 @@ grammar through the editor's bundled TextMate engine after the extension-host
 checks.
 
 ```sh
-vsix=tools/spark-vscode/ash-spark-0.1.180.vsix
+vsix=$(python3 tools/spark-vscode/package_vsix.py)
 app="/Applications/Visual Studio Code.app"
 node tools/spark-vscode/check_editor.cjs \
   "$app/Contents/MacOS/Code" "$app/Contents/Resources/app/bin/code" "$vsix"
