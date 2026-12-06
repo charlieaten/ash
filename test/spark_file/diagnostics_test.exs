@@ -3487,6 +3487,70 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "Reactor cycle errors underline the dependencies that form each cycle" do
+    root = """
+    spark 1
+    reactor SparkDiagnostics.Cycle.Workflow do
+      collect :first do argument :value, result(:second) end
+      step :second, Reactor.Step.ReturnAllArguments do
+        argument :value, value("Spark")
+        wait_for :first
+      end
+      collect :downstream do argument :value, result(:second) end
+      collect :third do argument :value, result(:fourth) end
+      collect :fourth do argument :value, result(:third) end
+      return downstream
+    end
+    """
+
+    transaction = """
+    spark 1
+    resource SparkDiagnostics.TransactionCycle.Post do
+      domain SparkDiagnostics.TransactionCycle
+      storage mnesia
+      attributes do uuid_primary_key :id end
+    end
+    reactor SparkDiagnostics.TransactionCycle.Workflow do
+      transaction :save, SparkDiagnostics.TransactionCycle.Post do
+        collect :first do argument :value, result(:second) end
+        collect :second do argument :value, result(:first) end
+        return second
+      end
+      return save
+    end
+    """
+
+    map = """
+    spark 1
+    reactor SparkDiagnostics.MapCycle.Workflow do
+      collect :outer do argument :value, result(:each) end
+      map :each do
+        source value(["Spark"])
+        collect :mapped do argument :value, result(:outer) end
+        return mapped
+      end
+      return each
+    end
+    """
+
+    for {source, expected} <- [
+          {root, [{3, ":second"}, {6, ":first"}, {9, ":fourth"}, {10, ":third"}]},
+          {transaction, [{9, ":second"}, {10, ":first"}]},
+          {map, [{3, ":each"}, {6, ":outer"}]}
+        ] do
+      diagnostics = Diagnostics.check([{"cycle.spark", source}])
+
+      assert Enum.map(diagnostics, fn diagnostic ->
+               assert diagnostic.file == "cycle.spark"
+               assert diagnostic.severity == :error
+               assert diagnostic.message == "Reactor contains cyclic dependencies."
+               %{line: line, column: first, end_column: last} = diagnostic
+               text = Enum.at(String.split(source, "\n"), line - 1)
+               {line, binary_part(text, first, last - first)}
+             end) == expected
+    end
+  end
+
   test "missing wait_for dependencies underline the individual step name" do
     source = """
     spark 1

@@ -141,7 +141,7 @@ defmodule Ash.SparkFile.Diagnostics do
 
       {:error, error, stacktrace} ->
         error_line = exception_line(error, generated) || stack_line(stacktrace, generated)
-        {plan_owner, plan_range} = reactor_plan_range(error, error_line, locations)
+        {plan_owner, plan_ranges} = reactor_plan_ranges(error, error_line, locations)
         failed_module = plan_owner || failed_module(error, error_line, locations)
 
         if Enum.any?(diagnostics, &(&1.severity == :error)) do
@@ -149,19 +149,25 @@ defmodule Ash.SparkFile.Diagnostics do
         else
           owner = Enum.find(locations, &(&1.module == failed_module))
 
-          location =
-            plan_range ||
-              reactor_return_range(error, owner, error_line) ||
-              relationship_compile_range(error, owner) ||
-              reactor_compile_range(error, owner, generated) ||
-              location_at(locations, error_line) ||
-              (owner && owner.location) ||
-              List.first(locations).location
+          ranges =
+            case plan_ranges do
+              [] ->
+                location =
+                  reactor_return_range(error, owner, error_line) ||
+                    relationship_compile_range(error, owner) ||
+                    reactor_compile_range(error, owner, generated) ||
+                    location_at(locations, error_line) ||
+                    (owner && owner.location) ||
+                    List.first(locations).location
 
-          location = exception_range(error, location)
+                [exception_range(error, location)]
 
-          {diagnostics ++ [diagnostic(location, :error, compiler_error_message(error))], nil,
-           failed_module}
+              ranges ->
+                ranges
+            end
+
+          message = compiler_error_message(error)
+          {diagnostics ++ Enum.map(ranges, &diagnostic(&1, :error, message)), nil, failed_module}
         end
     end
   end
@@ -761,7 +767,7 @@ defmodule Ash.SparkFile.Diagnostics do
     |> Enum.max_by(& &1.first, fn -> nil end)
   end
 
-  defp reactor_plan_range(
+  defp reactor_plan_ranges(
          %PlanError{step: %Reactor.Step{name: step, arguments: arguments}, message: message},
          line,
          locations
@@ -784,17 +790,100 @@ defmodule Ash.SparkFile.Diagnostics do
 
     case Enum.filter(candidates, fn {owner, _} -> contains_line?(owner.location, line) end) do
       [{owner, range}] ->
-        {owner.module, range}
+        {owner.module, [range]}
 
       _ ->
         case candidates do
-          [{owner, range}] -> {owner.module, range}
-          _ -> {nil, nil}
+          [{owner, range}] -> {owner.module, [range]}
+          _ -> {nil, []}
         end
     end
   end
 
-  defp reactor_plan_range(_error, _line, _locations), do: {nil, nil}
+  defp reactor_plan_ranges(
+         %PlanError{
+           message: "Reactor contains cyclic dependencies.",
+           reactor: %{id: id},
+           graph: graph
+         },
+         line,
+         locations
+       ) do
+    with %{module: module, entries: entries} <- reactor_plan_owner(id, line, locations),
+         scope when not is_nil(scope) <- reactor_plan_scope(id, entries, line) do
+      ranges =
+        for [_, _ | _] = component <- Multigraph.strong_components(graph),
+            members = MapSet.new(component, & &1.ref),
+            from <- component,
+            edge <- Multigraph.out_edges(graph, from),
+            MapSet.member?(members, edge.v2.ref),
+            range <- reactor_cycle_ranges(edge, entries, scope),
+            uniq: true,
+            do: range
+
+      {module, ranges}
+    else
+      _ -> {nil, []}
+    end
+  end
+
+  defp reactor_plan_ranges(_error, _line, _locations), do: {nil, []}
+
+  defp reactor_plan_owner(id, _line, locations) when is_atom(id),
+    do: Enum.find(locations, &(&1.definition == "reactor" and &1.module == inspect(id)))
+
+  defp reactor_plan_owner({Ash.Reactor.TransactionStep, _name}, line, locations)
+       when is_integer(line) do
+    Enum.find(locations, &(&1.definition == "reactor" and contains_line?(&1.location, line)))
+  end
+
+  defp reactor_plan_owner(_id, _line, _locations), do: nil
+
+  defp reactor_plan_scope(id, entries, _line) when is_atom(id), do: reactor_root_scope(entries)
+
+  defp reactor_plan_scope({Ash.Reactor.TransactionStep, name}, entries, line) do
+    entries
+    |> Enum.filter(&(&1.name == "transaction" and &1.declaration_name == name))
+    |> matching_reactor_declaration(line)
+    |> case do
+      nil -> nil
+      declaration -> declaration.scope
+    end
+  end
+
+  defp reactor_cycle_ranges(
+         %{v1: %{name: source}, v2: %{name: target}, label: label},
+         entries,
+         scope
+       )
+       when is_atom(source) do
+    declarations = Enum.filter(entries, &(&1.parent == scope))
+
+    case label do
+      {:argument, _, :for, ^target} ->
+        reactor_step_declarations(declarations, target)
+        |> reactor_ranges_in(entries, "result", Atom.to_string(source))
+
+      {:nested_dependency, step, _, :for, ^target} ->
+        nested_cycle_ranges(declarations, entries, target, step, "result", source)
+
+      {:nested_element_dependency, step, _, ^source, :for, ^target} ->
+        nested_cycle_ranges(declarations, entries, target, step, "element", source)
+
+      _ ->
+        []
+    end
+  end
+
+  defp reactor_cycle_ranges(_edge, _entries, _scope), do: []
+
+  defp nested_cycle_ranges(declarations, entries, container, step, kind, source) do
+    for parent <- reactor_step_declarations(declarations, container),
+        candidate <- reactor_step_declarations(entries, step),
+        parent.first < candidate.first and contains_line?(parent, candidate.first),
+        range <- reactor_ranges_in([candidate], entries, kind, Atom.to_string(source)),
+        do: range
+  end
 
   # Reactor 1.0 can wrap a map verifier's bare DslError in a CaseClauseError.
   # Keep the mapped diagnostic when the wrapper contains the same warning.
@@ -830,13 +919,19 @@ defmodule Ash.SparkFile.Diagnostics do
       maps: MapSet.new()
     }
 
-    root =
-      Enum.find_value(entries, fn
-        %{parent: {:defmodule, _} = scope} -> scope
-        _ -> nil
-      end)
+    reactor_step_diagnostics(
+      Multigraph.vertices(reactor.plan),
+      reactor_root_scope(entries),
+      context,
+      :root
+    )
+  end
 
-    reactor_step_diagnostics(Multigraph.vertices(reactor.plan), root, context, :root)
+  defp reactor_root_scope(entries) do
+    Enum.find_value(entries, fn
+      %{parent: {:defmodule, _} = scope} -> scope
+      _ -> nil
+    end)
   end
 
   defp reactor_step_diagnostics(steps, scope, context, level) do
@@ -1055,7 +1150,12 @@ defmodule Ash.SparkFile.Diagnostics do
   defp unknown_reactor_reference(_argument, _context, _level), do: nil
 
   defp reactor_reference_ranges(entries, step, kind, name) do
-    for %{parent: {:defmodule, _}} = declaration <- reactor_step_declarations(entries, step),
+    declarations = Enum.filter(entries, &match?({:defmodule, _}, &1.parent))
+    reactor_ranges_in(reactor_step_declarations(declarations, step), entries, kind, name)
+  end
+
+  defp reactor_ranges_in(declarations, entries, kind, name) do
+    for declaration <- declarations,
         entry <- entries,
         entry.reactor_reference_tokens != [],
         contains_line?(declaration, entry.first),
