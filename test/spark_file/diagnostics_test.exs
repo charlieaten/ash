@@ -4004,7 +4004,7 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     reactor SparkDiagnostics.MapReturn.Workflow do
       input :items
       collect :outer do argument :items, input(items) end
-      map :eachINLINE do
+      map :each do
         source input(items)
         collect :first do argument :value, element(each) end
         collect :second do argument :value, result(first) end
@@ -4014,15 +4014,12 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
     """
 
-    for {inline, declared_return, expected, reason} <- [
-          {"", "return :outer", ":outer", "does not refer to a direct descendant"},
-          {", return: :outer", "", ":outer", "does not refer to a direct descendant"},
-          {", return: nil", "", ":each", "must specify which step to use as the return value"},
-          {"", "return nil", ":each", "must specify which step to use as the return value"},
-          {"", "", ":each", "must specify which step to use as the return value"}
+    for {declared_return, expected, reason} <- [
+          {"return :outer", ":outer", "does not refer to a direct descendant"},
+          {"return nil", ":each", "must specify which step to use as the return value"},
+          {"", ":each", "must specify which step to use as the return value"}
         ] do
-      source =
-        template |> String.replace("INLINE", inline) |> String.replace("RETURN", declared_return)
+      source = String.replace(template, "RETURN", declared_return)
 
       assert [
                %{
@@ -4044,9 +4041,10 @@ defmodule Ash.SparkFile.DiagnosticsTest do
   end
 
   test "group and around bodies report references outside their declared scope" do
-    for declaration <- [
-          "group :nested, before_all: implementation(before_group), after_all: implementation(after_group)",
-          "around :nested, implementation(around_group)"
+    for {declaration, options} <- [
+          {"group :nested",
+           "before_all implementation(before_group)\n    after_all implementation(after_group)"},
+          {"around :nested, implementation(around_group)", ""}
         ] do
       source = """
       spark 1
@@ -4054,6 +4052,7 @@ defmodule Ash.SparkFile.DiagnosticsTest do
         input :title
         collect :outer do argument :title, input(title) end
         #{declaration} do
+          #{options}
           argument :local, input(title)
           collect :first do argument :value, input(local) end
           collect :second do
@@ -4303,7 +4302,7 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     reactor SparkDiagnostics.Transaction.Workflow do
       input :title
       collect :outer do argument :title, input(title) end
-      transaction :save, SparkDiagnostics.Transaction.PostINLINE do
+      transaction :save, SparkDiagnostics.Transaction.Post do
         collect :payload do
           argument :direct, input(INPUT)
           argument :from_outer, result(RESULT)
@@ -4314,17 +4313,15 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
     """
 
-    for {input, result, inline, return, expected, reason} <- [
-          {":titel", ":outer", "", "return :payload", ":titel", "unknown Reactor input"},
-          {":title", ":outre", "", "return :payload", ":outre", "which cannot be found"},
-          {":title", ":outer", "", "return :paylod", ":paylod", "has no step named"},
-          {":title", ":outer", ", return: :paylod", "", ":paylod", "has no step named"}
+    for {input, result, return, expected, reason} <- [
+          {":titel", ":outer", "return :payload", ":titel", "unknown Reactor input"},
+          {":title", ":outre", "return :payload", ":outre", "which cannot be found"},
+          {":title", ":outer", "return :paylod", ":paylod", "has no step named"}
         ] do
       source =
         template
         |> String.replace("INPUT", input)
         |> String.replace("RESULT", result)
-        |> String.replace("INLINE", inline)
         |> String.replace("RETURN", return)
 
       assert [%{severity: :error, line: line, column: first, end_column: last, message: message}] =

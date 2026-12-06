@@ -52,7 +52,10 @@ defmodule Ash.SparkFile.DeclarationsTest do
 
     use Spark.Dsl.Extension,
       sections: [
-        %Spark.Dsl.Section{name: :payloads, entities: [@payload, %{@payload | name: :attribute}]}
+        %Spark.Dsl.Section{
+          name: :payloads,
+          entities: [@payload, %{@payload | name: :attribute}, %{@payload | name: :action}]
+        }
       ]
   end
 
@@ -679,7 +682,7 @@ defmodule Ash.SparkFile.DeclarationsTest do
     assert message =~ "build queries in a named host implementation"
   end
 
-  test "entity blocks merge trailing keyword options and preserve positional keyword data" do
+  test "entity blocks preserve positional keyword data" do
     source = """
     spark 1
     resource SparkExamples.EntityBlock.Options do
@@ -710,11 +713,15 @@ defmodule Ash.SparkFile.DeclarationsTest do
         payload :first, [key: :data] do
           label "Data"
         end
-        payload(:second, [key: :data], [label: "Options"]) do
+        payload :second, [key: :data] do
+          label "Options"
           enabled? true
         end
-        attribute(:extension_attribute, [scope: :extension]) do
+        attribute :extension_attribute, [scope: :extension] do
           label "Extension"
+        end
+        action :extension_action, [scope: :extension] do
+          label "Action"
         end
       end
     end
@@ -742,7 +749,8 @@ defmodule Ash.SparkFile.DeclarationsTest do
     assert [
              %Payload{data: [key: :data], label: "Data"},
              %Payload{data: [key: :data], label: "Options", enabled?: true},
-             %Payload{name: :extension_attribute, data: [scope: :extension]}
+             %Payload{name: :extension_attribute, data: [scope: :extension]},
+             %Payload{name: :extension_action, data: [scope: :extension], label: "Action"}
            ] = Spark.Dsl.Extension.get_entities(resource, [:payloads])
   end
 

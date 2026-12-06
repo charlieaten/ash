@@ -172,7 +172,8 @@ Use `do` and `end` for module and section blocks. Braces delimit tuple and map v
 Spark follows the layout used in Ash resources. Sections, DSL entities, and
 block options use bare syntax. Calls used as argument values keep their
 parentheses, as in `validate present(:title)` or `change relate_actor(:user)`.
-A zero-argument helper such as `timestamps()` keeps its parentheses.
+A zero-argument helper such as `timestamps()` keeps its parentheses. Active
+extensions use the same bare declarations and `do`/`end` blocks.
 
 Use Ash expressions, changes, validations, preparations, and policy checks to
 describe resource behavior. Keep application logic and programmatic query

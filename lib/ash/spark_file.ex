@@ -68,7 +68,8 @@ defmodule Ash.SparkFile do
   Write core Ash sections directly in a resource or domain. Follow the usual
   Ash DSL layout: call declarations without parentheses, keep parentheses on
   helpers used as values, and use `do` and `end` for blocks. Zero-argument
-  helpers such as `timestamps()` keep their parentheses.
+  helpers such as `timestamps()` keep their parentheses. Registered libraries
+  and active extensions follow the same layout for their DSL declarations.
 
       actions do
           create :publish do

@@ -337,7 +337,8 @@ defmodule Ash.SparkFile.Declarations do
         ResourceSyntax.reject_attribute_shorthand!(node)
       end
     else
-      validate_entity_syntax!(node, matching)
+      Parser.validate_bare_declaration!(node)
+      validate_entity_options!(node, matching)
       validate_entity_paths!(node, matching)
       validate_entity_atoms!(node, matching)
     end
@@ -351,7 +352,6 @@ defmodule Ash.SparkFile.Declarations do
     node = %{node | schema_types: schema_types}
 
     if matching != [] and is_list(children) do
-      node = merge_entity_block_options(node, matching)
       {nested, recursive} = nested_entities(matching, recursive)
       setter_schema = entity_setter_schema(matching)
       behavior_schemas = Enum.map(matching, & &1.schema)
@@ -385,71 +385,7 @@ defmodule Ash.SparkFile.Declarations do
       end
   end
 
-  @bare_entities [
-    {:action, Ash.Resource.Actions.Action},
-    {:argument, Ash.Resource.Actions.Argument},
-    {:argument, Ash.Resource.Calculation.Argument},
-    {:argument, Ash.Signals.Field},
-    {:attribute, Ash.Resource.Attribute},
-    {:authorize_if, Ash.Policy.Check},
-    {:authorize_unless, Ash.Policy.Check},
-    {:avg, Ash.Resource.Aggregate},
-    {:belongs_to, Ash.Resource.Relationships.BelongsTo},
-    {:bypass, Ash.Policy.Policy},
-    {:calculate, Ash.Resource.Calculation},
-    {:change, Ash.Resource.Change},
-    {:count, Ash.Resource.Aggregate},
-    {:create, Ash.Resource.Actions.Create},
-    {:create_timestamp, Ash.Resource.Attribute},
-    {:custom, Ash.Resource.Aggregate},
-    {:custom_input, Ash.Resource.Interface.CustomInput},
-    {:define, Ash.Resource.Interface},
-    {:define_calculation, Ash.Resource.CalculationInterface},
-    {:destroy, Ash.Resource.Actions.Destroy},
-    {:emit, Ash.Resource.Actions.Emit},
-    {:exists, Ash.Resource.Aggregate},
-    {:field, Ash.TypedStruct.Field},
-    {:field_policy, Ash.Policy.FieldPolicy},
-    {:field_policy_bypass, Ash.Policy.FieldPolicy},
-    {:filter, Ash.Resource.Dsl.Filter},
-    {:first, Ash.Resource.Aggregate},
-    {:forbid_if, Ash.Policy.Check},
-    {:forbid_unless, Ash.Policy.Check},
-    {:from, Ash.Resource.SignalSource},
-    {:has_one, Ash.Resource.Relationships.HasOne},
-    {:has_many, Ash.Resource.Relationships.HasMany},
-    {:identity, Ash.Resource.Identity},
-    {:integer_primary_key, Ash.Resource.Attribute},
-    {:join_filter, Ash.Resource.Aggregate.JoinFilter},
-    {:list, Ash.Resource.Aggregate},
-    {:many_to_many, Ash.Resource.Relationships.ManyToMany},
-    {:max, Ash.Resource.Aggregate},
-    {:metadata, Ash.Resource.Actions.Metadata},
-    {:min, Ash.Resource.Aggregate},
-    {:on, Ash.Resource.SignalListener},
-    {:pagination, Ash.Resource.Actions.Read.Pagination},
-    {:pipe_through, Ash.Resource.Actions.PipeThrough},
-    {:pipeline, Ash.Resource.Pipeline},
-    {:policy, Ash.Policy.Policy},
-    {:policy_group, Ash.Policy.PolicyGroup},
-    {:prepare, Ash.Resource.Preparation},
-    {:publish, Ash.Notifier.PubSub.Publication},
-    {:publish_all, Ash.Notifier.PubSub.Publication},
-    {:read, Ash.Resource.Actions.Read},
-    {:resource, Ash.Domain.Dsl.ResourceReference},
-    {:signal, Ash.Signals.Signal},
-    {:sum, Ash.Resource.Aggregate},
-    {:transform, Ash.Resource.Interface.CustomInput.Transform},
-    {:validate, Ash.Resource.Validation},
-    {:update, Ash.Resource.Actions.Update},
-    {:update_timestamp, Ash.Resource.Attribute},
-    {:uuid_primary_key, Ash.Resource.Attribute},
-    {:uuid_v7_primary_key, Ash.Resource.Attribute}
-  ]
-
-  defp validate_entity_syntax!(node, [%{name: name, target: target} = entity | _])
-       when {name, target} in @bare_entities do
-    Parser.validate_bare_declaration!(node)
+  defp validate_entity_options!(node, [%{name: name} = entity | _]) do
     max_positional = length(Spark.Dsl.Entity.arg_names(entity))
 
     {positional, options} =
@@ -460,7 +396,7 @@ defmodule Ash.SparkFile.Declarations do
 
     positional_count =
       if positional_count == max_positional &&
-           wrapped_optional_options?(name, Enum.at(positional, positional_count - 1)) do
+           wrapped_optional_options?(entity, Enum.at(positional, positional_count - 1)) do
         positional_count - 1
       else
         positional_count
@@ -490,8 +426,6 @@ defmodule Ash.SparkFile.Declarations do
         :ok
     end
   end
-
-  defp validate_entity_syntax!(_node, _entities), do: :ok
 
   defp validate_entity_atoms!(node, entities) do
     for {value, index} <- Enum.with_index(node.arguments),
@@ -570,11 +504,7 @@ defmodule Ash.SparkFile.Declarations do
 
   defp validate_path!(_path, _node, _index), do: :ok
 
-  defp entity_setter_schema([%{name: name, target: target, schema: schema} | _])
-       when {name, target} in @bare_entities,
-       do: schema
-
-  defp entity_setter_schema(_entities), do: []
+  defp entity_setter_schema(entities), do: Enum.flat_map(entities, & &1.schema)
 
   defp validate_setter_syntax!(node, schema) do
     if node.call_opener && schema_member?(schema, node.name) do
@@ -587,39 +517,14 @@ defmodule Ash.SparkFile.Declarations do
   end
 
   # A publication topic can be a list, but it cannot be a keyword list.
-  defp wrapped_optional_options?(name, [{:option, _, _} | _])
-       when name in [:publish, :publish_all],
+  defp wrapped_optional_options?(%{target: Ash.Notifier.PubSub.Publication}, [{:option, _, _} | _]),
        do: true
 
-  defp wrapped_optional_options?(name, value) when name in [:action, :calculate],
-    do: is_list(value)
+  defp wrapped_optional_options?(%{target: target}, value)
+       when target in [Ash.Resource.Actions.Action, Ash.Resource.Calculation],
+       do: is_list(value)
 
-  defp wrapped_optional_options?(_name, _value), do: false
-
-  # A separate keyword list after all positional arguments belongs to the
-  # same options argument as the block. A list in a positional slot can be data.
-  defp merge_entity_block_options(%Node{option_locations: []} = node, entities) do
-    {options, positional} = List.pop_at(node.arguments, -1)
-    count = length(positional)
-
-    if is_list(options) &&
-         Enum.all?(entities, &(length(Spark.Dsl.Entity.arg_names(&1)) == count)) &&
-         Enum.all?(options, fn
-           {:option, key, _} -> option_key(key) != "do"
-           _ -> false
-         end) do
-      %{
-        node
-        | arguments: positional ++ options,
-          option_locations: node.trailing_keyword_locations,
-          trailing_keyword_locations: []
-      }
-    else
-      node
-    end
-  end
-
-  defp merge_entity_block_options(node, _entities), do: node
+  defp wrapped_optional_options?(_entity, _value), do: false
 
   # Host use options and named type declarations also accept keywords.
   defp inline_section_options(%Node{arguments: []} = node), do: node

@@ -174,7 +174,7 @@ defmodule Ash.SparkFileTest do
     assert Ash.Resource.Info.attribute(resource, :metadata).default == [do: {:item, :other}]
   end
 
-  test "inline do bodies can precede keyword options without changing keyword data" do
+  test "extension entities use bare declarations while keyword data remains literal" do
     source = """
     spark 1
     resource SparkExamples.ExplicitDo.Ordered do
@@ -186,47 +186,58 @@ defmodule Ash.SparkFileTest do
         end
       end
       examples do
-        example(:parenthesized_list, :string, [do: (description("Grouped"); allow_nil?(false)), public?: true])
-        example(:parenthesized, :string, do: (description("Grouped"); allow_nil?(false)), public?: true)
-        example :bare_list, :string, [do: (description("Grouped"); allow_nil?(false)), public?: true]
-        example :bare, :string, do: (description("Grouped"); allow_nil?(false)), public?: true
-        example(:single, :string, [do: description("Single"), public?: true])
-        example(:quoted_list, :string, ["do": (description("Grouped"); allow_nil?(false)), public?: true])
-        example(:quoted_inline, :string, 'do': (description("Grouped"); allow_nil?(false)), public?: true)
-        example :quoted_bare, :string, "do": (description("Grouped"); allow_nil?(false)), public?: true
+        example :grouped, :string do
+          description "Grouped"
+          allow_nil? false
+          public? true
+        end
+        example :inline, :string, description: "Inline", public?: true
       end
     end
     """
 
     modules = Code.compile_string(SparkFile.compile!([{"ordered_do.spark", source}]))
-
-    on_exit(fn ->
-      Enum.each(modules, fn {module, _} ->
-        :code.purge(module)
-        :code.delete(module)
-      end)
-    end)
+    on_exit(fn -> unload_modules(modules) end)
 
     resource = SparkExamples.ExplicitDo.Ordered
 
-    examples = Spark.Dsl.Extension.get_entities(resource, [:examples])
-
-    for name <- [
-          :parenthesized_list,
-          :parenthesized,
-          :bare_list,
-          :bare,
-          :quoted_list,
-          :quoted_inline,
-          :quoted_bare
-        ] do
-      assert %{description: "Grouped", allow_nil?: false, public?: true} =
-               Enum.find(examples, &(&1.name == name))
-    end
-
-    assert %{description: "Single", public?: true} = Enum.find(examples, &(&1.name == :single))
+    assert [
+             %{name: :grouped, description: "Grouped", allow_nil?: false, public?: true},
+             %{name: :inline, description: "Inline", public?: true}
+           ] = Spark.Dsl.Extension.get_entities(resource, [:examples])
 
     assert Ash.Resource.Info.attribute(resource, :metadata).default == [do: :literal, other: 42]
+  end
+
+  test "the parser underlines noncanonical declaration syntax in extension entities" do
+    for {declaration, token, message} <- [
+          {"example(:draft, :string)", "(", "write example declarations without parentheses"},
+          {~s|example :draft, :string { description "draft" }|, "{",
+           "write example blocks with 'do' and 'end'"},
+          {~s|example :draft, :string, do: description("draft")|, "do",
+           "write example blocks with 'do' and 'end'"},
+          {"example :draft, :string, public?: true do end", "do",
+           "put example options inside the 'do' block"},
+          {"example :draft, :string do\n      description(\"draft\")\n    end", "(",
+           "write the 'description' option without parentheses"}
+        ] do
+      source = """
+      spark 1
+      resource SparkExamples.ExtensionSyntax.Post do
+        storage embedded
+        use_options extensions: [Ash.SparkFileTest.ExampleExtension]
+        examples do
+          #{declaration}
+        end
+      end
+      """
+
+      assert [%{severity: :error, message: ^message, line: line, column: first, end_column: last}] =
+               SparkFile.Diagnostics.check([{"extension_syntax.spark", source}])
+
+      assert binary_part(Enum.at(String.split(source, "\n"), line - 1), first, last - first) ==
+               token
+    end
   end
 
   test "an inline block spelling with no declaration reports its source" do
