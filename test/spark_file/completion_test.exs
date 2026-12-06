@@ -2273,6 +2273,53 @@ defmodule Ash.SparkFile.CompletionTest do
     assert labels.("changing_relationships([:") == [":account"]
   end
 
+  test "domain policy completion uses the resources selected by enclosing conditions" do
+    project = """
+    spark 1
+    resource Example.Post do
+      relationships do
+        belongs_to :account, Example.Account
+        belongs_to :team, Example.Team
+      end
+    end
+    resource Example.Comment do
+      relationships do
+        belongs_to :account, Example.Account
+        belongs_to :post, Example.Post
+      end
+    end
+    resource Example.Account do
+      actions do
+        defaults [:read]
+        read :visible
+        read :by_token do
+          argument :token, :string, allow_nil?: false
+        end
+      end
+    end
+    """
+
+    labels = fn prefix ->
+      Completion.items(prefix, [], %{}, fn -> [project] end) |> Enum.map(& &1.label)
+    end
+
+    domain = "spark 1\ndomain Example.Blog do\n  policies do\n    "
+    group = domain <> "policy_group resource([Example.Post, Example.Comment]) do\n      "
+    shared = group <> "policy always() do\n        authorize_if "
+    narrowed = group <> "policy resource(Example.Post) do\n        authorize_if "
+
+    assert labels.(shared <> "relates_to_actor_via(") == [":account"]
+    assert labels.(shared <> "can_read(:account, action: ") == [":read", ":visible"]
+    assert labels.(narrowed <> "can_read(") == [":account", ":team"]
+    assert labels.(narrowed <> "changing_relationship(") == [":account", ":team"]
+    assert labels.(domain <> "policy always() do\n      authorize_if can_read(") == []
+
+    fragment = "spark 1\nfragment Example.Policies for domain do\n  policies do\n    "
+    compiled = fragment <> "policy resource(Ash.Test.Flow.Org) do\n      authorize_if "
+    assert labels.(compiled <> "can_read(") == [":users"]
+    assert labels.(compiled <> "can_read(:users, action: ") == [":read"]
+  end
+
   test "built-in helper options come from the native Ash schemas" do
     prefix = "spark 1\nresource Example.Post do\n  actions do\n    create :publish do\n      "
     items = fn body -> Completion.items(prefix <> body) end

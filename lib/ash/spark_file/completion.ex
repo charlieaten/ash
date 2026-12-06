@@ -216,7 +216,7 @@ defmodule Ash.SparkFile.Completion do
         end
 
       {{:policy_completion, segments}, [root | path]} ->
-        Fields.items(
+        policy_items(
           root,
           path,
           segments,
@@ -406,15 +406,51 @@ defmodule Ash.SparkFile.Completion do
 
         _ ->
           case behavior_completion(kind, value, position, fallback) do
-            {:behavior_fields, _, _} = context -> {{:expression, [context]}, [root | path]}
-            {:behavior_scope, segments} -> {{:policy_completion, segments}, [root | path]}
-            context -> context
+            {:behavior_fields, _, _} = context when kind == :policy_check ->
+              {{:policy_completion, [context]}, [root | path]}
+
+            {:behavior_fields, _, _} = context ->
+              {{:expression, [context]}, [root | path]}
+
+            {:behavior_scope, segments} ->
+              {{:policy_completion, segments}, [root | path]}
+
+            context ->
+              context
           end
       end
     end
   end
 
   defp schema_behavior_context([], _, _, _, _, _, _, _, _), do: nil
+
+  defp policy_items(root, path, segments, sources, extensions, bindings, compiled_names) do
+    if scope(root) == :domain do
+      selected = Ash.SparkFile.PolicyDiagnostics.selected_resources(path)
+
+      if selected do
+        selected
+        |> Enum.sort()
+        |> Enum.map(
+          &Fields.items(&1, path, segments, sources, extensions, bindings, compiled_names)
+        )
+        |> common_policy_items()
+      else
+        []
+      end
+    else
+      Fields.items(root, path, segments, sources, extensions, bindings, compiled_names)
+    end
+  end
+
+  defp common_policy_items([]), do: []
+
+  defp common_policy_items([items | others]) do
+    Enum.reduce(others, items, fn current, common ->
+      labels = MapSet.new(current, & &1.label)
+      Enum.filter(common, &MapSet.member?(labels, &1.label))
+    end)
+  end
 
   defp behavior_completion(nil, _value, _position, _fallback), do: nil
 

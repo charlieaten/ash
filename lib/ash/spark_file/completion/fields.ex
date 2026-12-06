@@ -152,7 +152,7 @@ defmodule Ash.SparkFile.Completion.Fields do
        ) do
     with {:ok, module} <- resource_name(root),
          {:ok, scope} <- expression_scope(path, scope ++ relationships) do
-      {modules, schemas} = field_inventory(root, module, sources, extensions, bindings)
+      {modules, schemas} = field_inventory(root, sources, extensions, bindings)
 
       related =
         for {name, %{section: "relationships"}} <-
@@ -190,7 +190,7 @@ defmodule Ash.SparkFile.Completion.Fields do
   defp scoped_fields(root, path, scope, sources, extensions, bindings, purpose, selected \\ []) do
     with {:ok, module} <- resource_name(root),
          {:ok, scope} <- expression_scope(path, scope) do
-      {modules, schemas} = field_inventory(root, module, sources, extensions, bindings)
+      {modules, schemas} = field_inventory(root, sources, extensions, bindings)
 
       {mode, sections} =
         case purpose do
@@ -214,7 +214,7 @@ defmodule Ash.SparkFile.Completion.Fields do
   defp scoped_load_entry(root, path, scope, sources, extensions, bindings, name, selected, form) do
     with {:ok, module} <- resource_name(root),
          {:ok, scope} <- expression_scope(path, scope) do
-      {modules, schemas} = field_inventory(root, module, sources, extensions, bindings)
+      {modules, schemas} = field_inventory(root, sources, extensions, bindings)
       fields = fields_at([module], scope, modules, schemas, :filter)
 
       case Map.get(fields, name) do
@@ -247,7 +247,7 @@ defmodule Ash.SparkFile.Completion.Fields do
        ) do
     with {:ok, module} <- resource_name(root),
          {:ok, scope} <- expression_scope(path, scope) do
-      {modules, schemas} = field_inventory(root, module, sources, extensions, bindings)
+      {modules, schemas} = field_inventory(root, sources, extensions, bindings)
       fields = fields_at([module], scope ++ relationships, modules, schemas, :expression)
 
       case Map.get(fields, name) do
@@ -269,7 +269,7 @@ defmodule Ash.SparkFile.Completion.Fields do
   defp scoped_read_actions(root, path, scope, sources, extensions, bindings) do
     with {:ok, module} <- resource_name(root),
          {:ok, scope} <- expression_scope(path, scope) do
-      {modules, schemas} = field_inventory(root, module, sources, extensions, bindings)
+      {modules, schemas} = field_inventory(root, sources, extensions, bindings)
 
       [module]
       |> resource_at(scope, modules, schemas, :expression)
@@ -470,7 +470,7 @@ defmodule Ash.SparkFile.Completion.Fields do
     fields =
       with [_ | _] <- sections,
            {:ok, module} <- resource_name(root) do
-        {modules, schemas} = field_inventory(root, module, sources, extensions, bindings)
+        {modules, schemas} = field_inventory(root, sources, extensions, bindings)
 
         for {name, %{section: section}} <-
               fields_for(module, modules, schemas, MapSet.new(), :filter),
@@ -500,7 +500,7 @@ defmodule Ash.SparkFile.Completion.Fields do
 
     with {:ok, module} <- resource_name(root),
          mode when not is_nil(mode) <- attribute_list_mode(path, position) do
-      {modules, schemas} = field_inventory(root, module, sources, registered_extensions, bindings)
+      {modules, schemas} = field_inventory(root, sources, registered_extensions, bindings)
       selected = MapSet.new(selected, &field_name/1)
 
       for {name, field} <- Enum.sort(fields_for(module, modules, schemas, MapSet.new(), mode)),
@@ -613,7 +613,7 @@ defmodule Ash.SparkFile.Completion.Fields do
   defp field_items(root, path, segments, sources, registered_extensions, bindings) do
     with {:ok, module} <- resource_name(root),
          {:ok, segments} <- expression_scope(path, segments) do
-      {modules, schemas} = field_inventory(root, module, sources, registered_extensions, bindings)
+      {modules, schemas} = field_inventory(root, sources, registered_extensions, bindings)
       expression_field_items(fields_at([module], segments, modules, schemas))
     else
       _ -> []
@@ -629,7 +629,7 @@ defmodule Ash.SparkFile.Completion.Fields do
   defp sort_items(root, path, scope, sources, registered_extensions, bindings) do
     with {:ok, module} <- resource_name(root),
          {:ok, scope} <- expression_scope(path, scope) do
-      {modules, schemas} = field_inventory(root, module, sources, registered_extensions, bindings)
+      {modules, schemas} = field_inventory(root, sources, registered_extensions, bindings)
       fields = fields_at([module], scope, modules, schemas, :sort)
 
       for {name, %{section: section, sortable?: true}} <- Enum.sort(fields),
@@ -654,7 +654,7 @@ defmodule Ash.SparkFile.Completion.Fields do
       ) do
     with {:ok, module} <- resource_name(root),
          {:ok, scope} <- expression_scope(path, segments) do
-      {modules, schemas} = field_inventory(root, module, sources, registered_extensions, bindings)
+      {modules, schemas} = field_inventory(root, sources, registered_extensions, bindings)
       filter_scope([module], scope, selectors, modules, schemas, visibility)
     else
       _ -> []
@@ -725,13 +725,13 @@ defmodule Ash.SparkFile.Completion.Fields do
     %{label: name, kind: kind, insertText: key <> ": "}
   end
 
-  defp field_inventory(root, module, sources, registered_extensions, bindings) do
+  defp field_inventory(root, sources, registered_extensions, bindings) do
     project = Parser.project_declarations(sources.())
 
     modules =
-      for node <- [root | project],
+      for %Node{} = node <- [root | project],
           {:ok, name} <- [resource_name(node)],
-          into: %{module => root},
+          into: %{},
           do: {name, node}
 
     extensions =
@@ -767,6 +767,8 @@ defmodule Ash.SparkFile.Completion.Fields do
 
   defp resource_name(%Node{name: "fragment", arguments: [name, "for", "resource"]}),
     do: {:ok, canonical_module_name(name)}
+
+  defp resource_name(name) when is_binary(name), do: {:ok, canonical_module_name(name)}
 
   defp resource_name(_), do: :error
 

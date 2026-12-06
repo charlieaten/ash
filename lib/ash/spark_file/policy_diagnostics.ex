@@ -10,6 +10,8 @@ defmodule Ash.SparkFile.PolicyDiagnostics do
 
   def references(%Node{children: children}), do: policy_sections(children || [])
 
+  def selected_resources(path), do: Enum.reduce(path, nil, &restrict_resources/2)
+
   defp policy_sections(nodes) do
     Enum.flat_map(nodes, fn
       %Node{name: "dsl", children: children} ->
