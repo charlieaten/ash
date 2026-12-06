@@ -2997,6 +2997,64 @@ defmodule Ash.SparkFile.CompletionTest do
              [":body", ":owner", ":owner_id", ":title"]
   end
 
+  test "action_is completes native actions in validations and conditional guards" do
+    project = """
+    spark 1
+    fragment Example.SharedActions for resource do
+      actions do read :visible end
+    end
+    """
+
+    source = """
+    spark 1
+    alias Ash.Resource.Validation.Builtins, as: Checks
+    resource Example.Post do
+      use_options fragments: [Example.SharedActions]
+      actions do
+        defaults [:read, :create]
+        update :publish do
+    """
+
+    labels = fn suffix ->
+      Completion.items(source <> suffix, [], %{}, fn -> [project] end) |> Enum.map(& &1.label)
+    end
+
+    assert labels.("validate action_is(") == [":create", ":publish", ":read", ":visible"]
+
+    assert labels.("change set_attribute(:title, \"draft\"), where: [Checks.action_is([:read, :") ==
+             [":create", ":publish", ":visible"]
+
+    assert labels.("validate negate(action_is(:") == [":create", ":publish", ":read", ":visible"]
+
+    fragment =
+      """
+      spark 1
+      fragment Example.Checks for resource do
+        validations do
+      """ <> "    validate action_is(["
+
+    consumers = """
+    spark 1
+    fragment Example.Nested for resource do
+      use_options fragments: [Example.Checks]
+    end
+    resource Example.Post do
+      use_options fragments: [Example.Nested]
+      actions do defaults [:read] end
+    end
+    resource Example.Comment do
+      use_options fragments: [Example.Checks]
+      actions do update :revise do end end
+    end
+    resource Example.Unrelated do
+      actions do destroy :remove do end end
+    end
+    """
+
+    assert Completion.items(fragment, [], %{}, fn -> [consumers] end)
+           |> Enum.map(& &1.label) == [":read", ":revise"]
+  end
+
   test "policy helpers complete relationship paths and eligible read actions on the destination" do
     source =
       """

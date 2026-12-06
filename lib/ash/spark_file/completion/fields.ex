@@ -97,6 +97,9 @@ defmodule Ash.SparkFile.Completion.Fields do
       {{:policy_load_path, load_path}, []} ->
         policy_load_fields(root, load_path, sources, registered_extensions, bindings)
 
+      {{:validation_actions, selected}, []} ->
+        validation_action_items(root, selected, sources, registered_extensions, bindings)
+
       {{:policy_actions, types, selected}, []} ->
         action_name_items(root, types, selected, sources, registered_extensions, bindings)
 
@@ -1151,6 +1154,49 @@ defmodule Ash.SparkFile.Completion.Fields do
     else
       _ -> []
     end
+  end
+
+  defp validation_action_items(
+         %Node{name: "fragment"} = root,
+         selected,
+         sources,
+         extensions,
+         bindings
+       ) do
+    with {:ok, fragment} <- resource_name(root) do
+      {modules, _schemas} = field_inventory(root, sources, extensions, bindings)
+
+      consumers =
+        for {module, %Node{name: "resource"} = node} <- modules,
+            attaches_fragment?(node, fragment, modules, MapSet.new()),
+            do: module
+
+      names =
+        for module <- [fragment | consumers],
+            {actions, _} = interface_action_candidates(module, modules, extensions, bindings),
+            action <- actions,
+            action.name not in selected,
+            uniq: true,
+            do: action.name
+
+      names |> Enum.sort() |> Enum.map(&symbol_item/1)
+    else
+      _ -> []
+    end
+  end
+
+  defp validation_action_items(root, selected, sources, extensions, bindings),
+    do: action_name_items(root, :all, selected, sources, extensions, bindings)
+
+  defp attaches_fragment?(node, fragment, modules, seen) do
+    Enum.any?(Parser.resource_fragments(node), fn name ->
+      name = canonical_module_name(name)
+      attached = Map.get(modules, name)
+
+      name == fragment ||
+        (not is_nil(attached) && not MapSet.member?(seen, name) &&
+           attaches_fragment?(attached, fragment, modules, MapSet.put(seen, name)))
+    end)
   end
 
   defp listener_action_names(module, modules, name, kind, fields) do

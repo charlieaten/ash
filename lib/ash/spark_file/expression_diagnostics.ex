@@ -83,6 +83,56 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
     end
   end
 
+  def validation_action_warnings(locations, generated_file) do
+    entries = Map.new(Enum.flat_map(locations, & &1.entries), &{&1.first, &1})
+
+    references =
+      for %{expression_scope: {:resource, resource, _, _}} <- locations,
+          entity <- behavior_entities(resource),
+          {key, validations} <- action_validation_groups(entity),
+          action <- validation_actions(validations),
+          annotation = Entity.property_anno(entity, key) || Entity.anno(entity),
+          source = expression_source(annotation, entries, generated_file),
+          not is_nil(source),
+          {":" <> _ = token, {line, column} = position} <- source.validation_action_tokens,
+          Parser.symbol!(token, source.file, position) == {:symbol, Atom.to_string(action)},
+          uniq: true do
+        location = Map.put(range(line, column, token), :file, source.file)
+        {{action, location}, resource}
+      end
+
+    # A shared fragment can guard a validation for an action only some resources define.
+    for {{action, location}, resources} <-
+          Enum.group_by(references, &elem(&1, 0), &elem(&1, 1)),
+        not Enum.any?(resources, &Info.action(&1, action)) do
+      Map.merge(location, %{
+        severity: :warning,
+        message: "action_is: no action #{inspect(action)} on the resource using this check"
+      })
+    end
+  end
+
+  defp action_validation_groups(%Validation{validation: validation, where: where}),
+    do: [validation: [validation], where: where]
+
+  defp action_validation_groups(entity), do: [where: Map.get(entity, :where, [])]
+
+  defp validation_actions(validations) do
+    Enum.flat_map(List.wrap(validations), fn
+      {Validation.ActionIs, options} ->
+        List.wrap(options[:action])
+
+      {module, options} when module in [Validation.Any, Validation.All] ->
+        validation_actions(options[:validations])
+
+      {Validation.Negate, options} ->
+        validation_actions(options[:validation])
+
+      _ ->
+        []
+    end)
+  end
+
   def sort_errors(locations, generated_file) do
     entries = Map.new(Enum.flat_map(locations, & &1.entries), &{&1.first, &1})
 

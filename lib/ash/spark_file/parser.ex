@@ -35,6 +35,7 @@ defmodule Ash.SparkFile.Parser do
       default_action_tokens: %{},
       behavior_call_tokens: %{},
       policy_action_type_tokens: %{},
+      validation_action_tokens: [],
       managed_relationship_tokens: %{},
       signal_mapping_tokens: %{},
       expression_call_tokens: [],
@@ -882,6 +883,7 @@ defmodule Ash.SparkFile.Parser do
           (Behaviors.builtin?(kind, name) || Behaviors.qualified_builtin_namespace?(kind, name)) ->
         builtin_callback_binding(name, arguments, kind) ||
           builtin_policy_cursor(name, arguments, kind) ||
+          validation_action_cursor(name, arguments, kind) ||
           managed_relationship_attribute_cursor(name, arguments, kind) ||
           reactor_module_cursor(name, arguments, kind) ||
           builtin_argument_cursor(name, arguments, kind)
@@ -1720,6 +1722,16 @@ defmodule Ash.SparkFile.Parser do
 
   defp builtin_policy_cursor(_name, _arguments, _kind), do: nil
 
+  defp validation_action_cursor(name, [target], :validation)
+       when name in [
+              "action_is",
+              "Ash.Resource.Validation.Builtins.action_is",
+              "Elixir.Ash.Resource.Validation.Builtins.action_is"
+            ],
+       do: policy_selector_cursor("action_is", target)
+
+  defp validation_action_cursor(_name, _arguments, _kind), do: nil
+
   defp policy_selector_cursor(name, {:list, entries}), do: policy_selector_cursor(name, entries)
 
   defp policy_selector_cursor(name, argument) do
@@ -1729,6 +1741,9 @@ defmodule Ash.SparkFile.Parser do
       case name do
         "action" ->
           {:behavior_scope, [{:policy_actions, :all, Enum.map(selected, &option_key/1)}]}
+
+        "action_is" ->
+          {:behavior_scope, [{:validation_actions, Enum.map(selected, &option_key/1)}]}
 
         "action_type" ->
           {:policy_reference, {:policy_action_types, Enum.map(selected, &option_key/1)}}
@@ -3115,7 +3130,12 @@ defmodule Ash.SparkFile.Parser do
       interface_argument_tokens: interface_argument_tokens(name, located_arguments, tokens),
       default_action_tokens: default_action_tokens(name, located_arguments, tokens, file),
       behavior_call_tokens: behavior_call_tokens(located_arguments, tokens),
-      policy_action_type_tokens: policy_action_type_tokens(expression_calls, tokens),
+      policy_action_type_tokens: action_helper_tokens(expression_calls, tokens, "action_type"),
+      validation_action_tokens:
+        expression_calls
+        |> action_helper_tokens(tokens, "action_is")
+        |> Map.values()
+        |> List.flatten(),
       managed_relationship_tokens: managed_relationship_tokens(name, located_arguments, tokens),
       signal_mapping_tokens: signal_mapping_tokens(name, located_arguments, tokens, children),
       expression_call_tokens: expression_calls,
@@ -3238,16 +3258,16 @@ defmodule Ash.SparkFile.Parser do
         do: {kind, token}
   end
 
-  defp policy_action_type_tokens(calls, tokens) do
+  defp action_helper_tokens(calls, tokens, helper) do
     for {name, position} <- calls,
-        name == "action_type" or String.ends_with?(name, ".action_type"),
+        name == helper or String.ends_with?(name, "." <> helper),
         [_, {"(", _} | arguments] <- [at_position(tokens, position)],
         into: %{} do
-      {position, action_type_argument_tokens(skip_lines(arguments))}
+      {position, action_helper_argument_tokens(skip_lines(arguments))}
     end
   end
 
-  defp action_type_argument_tokens([{"[", _} | entries]) do
+  defp action_helper_argument_tokens([{"[", _} | entries]) do
     entries
     |> Stream.unfold(fn entries ->
       case skip_lines(entries) do
@@ -3259,8 +3279,8 @@ defmodule Ash.SparkFile.Parser do
     |> Enum.to_list()
   end
 
-  defp action_type_argument_tokens([token | _]), do: [token]
-  defp action_type_argument_tokens([]), do: []
+  defp action_helper_argument_tokens([token | _]), do: [token]
+  defp action_helper_argument_tokens([]), do: []
 
   defp at_position(tokens, position), do: Enum.drop_while(tokens, &(elem(&1, 1) != position))
 

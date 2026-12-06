@@ -54,6 +54,10 @@ and flags references to other relationship types. Unknown relationships in
 `selecting` and `loading` complete field names. In a `loading` path, candidates
 follow relationships and embedded resource attributes. The editor underlines
 an unknown segment at its value.
+The validation and guard helper `action_is(...)` completes resource action
+names, including generated defaults and actions from fragments. In a shared
+fragment, completion includes the resources that use it. The editor underlines
+an action name that none of those resources defines.
 Policy selectors `action`, `action_type`, and `resource` also offer candidates
 in their single-value and list forms. An invalid `action_type` entry is
 underlined at its value.

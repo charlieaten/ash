@@ -1875,6 +1875,74 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert required =~ "read action :private_read requires arguments"
   end
 
+  test "action_is warns on misspelled actions and respects resources sharing a fragment" do
+    source = """
+    spark 1
+    alias Ash.Resource.Validation.Builtins, as: Checks
+
+    fragment SparkDiagnostics.ValidationActions.Checks for resource do
+      validations do
+        validate Checks.action_is([:publish, :publsh]), on: [:update]
+      end
+    end
+
+    resource SparkDiagnostics.ValidationActions.Post do
+      domain SparkDiagnostics.ValidationActions
+      storage ets
+      use_options fragments: [SparkDiagnostics.ValidationActions.Checks]
+
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string
+      end
+
+      actions do
+        defaults [:read]
+        update :publish do
+          change set_attribute(:title, "Published"), where: [action_is(:pbulish)]
+        end
+      end
+    end
+
+    resource SparkDiagnostics.ValidationActions.Note do
+      domain SparkDiagnostics.ValidationActions
+      storage ets
+      use_options fragments: [SparkDiagnostics.ValidationActions.Checks]
+      attributes do uuid_primary_key :id end
+      actions do
+        defaults [:read]
+        update :edit do end
+      end
+    end
+    """
+
+    diagnostics =
+      Diagnostics.check([{"validation_actions.spark", source}]) |> Enum.sort_by(& &1.line)
+
+    lines = String.split(source, "\n")
+
+    assert Enum.map(diagnostics, fn diagnostic ->
+             assert diagnostic.file == "validation_actions.spark"
+             assert diagnostic.severity == :warning
+             line = Enum.at(lines, diagnostic.line - 1)
+             binary_part(line, diagnostic.column, diagnostic.end_column - diagnostic.column)
+           end) == [":publsh", ":pbulish"]
+
+    assert Enum.map(diagnostics, & &1.message) == [
+             "action_is: no action :publsh on the resource using this check",
+             "action_is: no action :pbulish on the resource using this check"
+           ]
+
+    resource = SparkDiagnostics.ValidationActions.Post
+    post = Ash.Seed.seed!(resource, %{title: "Draft"})
+    assert %{title: "Draft"} = Ash.update!(post, %{}, action: :publish)
+
+    corrected = String.replace(source, ":pbulish", ":publish")
+    assert [%{message: message}] = Diagnostics.check([{"validation_actions.spark", corrected}])
+    assert message =~ ":publsh"
+    assert %{title: "Published"} = Ash.update!(post, %{}, action: :publish)
+  end
+
   test "policy selection and loading checks report the unknown field at its path segment" do
     source = """
     spark 1
