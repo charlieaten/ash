@@ -6,6 +6,8 @@ defmodule Ash.SparkFile.Diagnostics do
   @moduledoc false
 
   alias Ash.SparkFile.Parser
+  alias Reactor.Error.Internal.ComposeError
+  alias Spark.Dsl.Entity
 
   @module_diagnostics [
     ~r/\A\*\* \(Spark\.Error\.DslError\) \[([^\]\r\n]+)\]/,
@@ -145,16 +147,28 @@ defmodule Ash.SparkFile.Diagnostics do
 
           location =
             relationship_compile_range(error, owner) ||
+              reactor_compile_range(error, owner, generated) ||
               location_at(locations, error_line) ||
               (owner && owner.location) ||
               List.first(locations).location
 
           location = exception_range(error, location)
 
-          {diagnostics ++ [diagnostic(location, :error, Exception.message(error))], nil,
+          {diagnostics ++ [diagnostic(location, :error, compiler_error_message(error))], nil,
            failed_module}
         end
     end
+  end
+
+  defp compiler_error_message(%ComposeError{message: message, outer_reactor: %{id: module}})
+       when is_binary(message) and is_atom(module),
+       do: String.trim(message)
+
+  defp compiler_error_message(error), do: Exception.message(error)
+
+  defp failed_module(%ComposeError{outer_reactor: %{id: module}}, line, locations) do
+    name = inspect(module)
+    if Enum.any?(locations, &(&1.module == name)), do: name, else: module_at_line(locations, line)
   end
 
   defp failed_module(%Spark.Error.DslError{module: module}, line, locations)
@@ -688,6 +702,68 @@ defmodule Ash.SparkFile.Diagnostics do
   defp line({line, _column}), do: line
   defp line(line), do: line || 1
 
+  defp reactor_compile_range(
+         %ComposeError{inner_reactor: target, arguments: arguments},
+         %{entries: entries},
+         generated
+       )
+       when is_list(arguments) do
+    case Reactor.Builder.Compose.verify_arguments(target, arguments) do
+      {:error, {:extra_args, _inputs, extra}} ->
+        Enum.find_value(arguments, fn
+          %{name: name} = argument ->
+            if name in extra do
+              entries
+              |> reactor_argument_location(argument, generated)
+              |> first_argument_range()
+            end
+
+          _ ->
+            nil
+        end) || reactor_step_range(entries, target, arguments, generated)
+
+      {:error, {:missing_args, _inputs, _missing}} ->
+        reactor_step_range(entries, target, arguments, generated)
+
+      _ ->
+        nil
+    end
+  end
+
+  defp reactor_compile_range(_error, _owner, _generated), do: nil
+
+  defp reactor_step_range(entries, target, arguments, generated) do
+    steps = Enum.filter(entries, &(&1.name in ["compose", "recurse"]))
+    argument = Enum.find_value(arguments, &reactor_argument_location(entries, &1, generated))
+
+    case steps do
+      _ when not is_nil(argument) ->
+        steps
+        |> Enum.find(&contains_line?(&1, argument.first))
+        |> first_argument_range()
+
+      _ ->
+        case Enum.filter(steps, &(&1.reactor_target == target)) do
+          [step] -> first_argument_range(step)
+          _ -> nil
+        end
+    end
+  end
+
+  defp reactor_argument_location(entries, %Reactor.Dsl.Argument{} = argument, generated) do
+    with annotation when not is_nil(annotation) <- Entity.anno(argument),
+         line when not is_nil(line) <- annotation_line(annotation, generated) do
+      Enum.find(entries, &(&1.name == "argument" and contains_line?(&1, line)))
+    end
+  end
+
+  defp reactor_argument_location(_entries, _argument, _generated), do: nil
+
+  defp first_argument_range(%{argument_tokens: [{_, _} = token | _]} = location),
+    do: token_range(location, token)
+
+  defp first_argument_range(location), do: location
+
   defp relationship_compile_range(%ArgumentError{message: message}, %{entries: entries}) do
     with [source, association] <-
            Regex.run(
@@ -779,10 +855,7 @@ defmodule Ash.SparkFile.Diagnostics do
 
   defp exception_line(%Spark.Error.DslError{location: annotation}, generated)
        when not is_nil(annotation) do
-    case :erl_anno.file(annotation) do
-      :undefined -> nil
-      file -> if Path.expand(to_string(file)) == generated, do: :erl_anno.line(annotation)
-    end
+    annotation_line(annotation, generated)
   end
 
   defp exception_line(%{file: file, line: line}, generated) when not is_nil(file) do
@@ -790,6 +863,13 @@ defmodule Ash.SparkFile.Diagnostics do
   end
 
   defp exception_line(_error, _generated), do: nil
+
+  defp annotation_line(annotation, generated) do
+    case :erl_anno.file(annotation) do
+      :undefined -> nil
+      file -> if Path.expand(to_string(file)) == generated, do: :erl_anno.line(annotation)
+    end
+  end
 
   defp stack_line(stacktrace, generated) do
     Enum.find_value(stacktrace, fn {_, _, _, location} ->

@@ -512,6 +512,9 @@ In `run reactor(...)`, `compose`, and `recurse`, completion offers Reactor
 declarations in Spark and Reactor modules compiled in the project. Native
 warnings underline the target when it is invalid or the action is missing a
 required Reactor input.
+Within `compose` and `recurse`, an `argument` declaration suggests child inputs
+that the step has yet to supply. Reactor compiler errors point to the extra
+argument or to the step missing inputs.
 Inside `implementation(...)`, the
 editor suggests names from the project's `:spark_file_bindings` configuration.
 When a declaration's schema specifies a type for the value, suggestions are

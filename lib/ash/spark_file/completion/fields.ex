@@ -642,6 +642,53 @@ defmodule Ash.SparkFile.Completion.Fields do
     end
   end
 
+  def reactor_input_items(target, step, root, project) do
+    target = canonical_module_name(target)
+
+    inputs =
+      case Enum.find(Enum.reverse(project), fn
+             %Node{name: "reactor", arguments: [name]} -> canonical_module_name(name) == target
+             _ -> false
+           end) do
+        nil -> Compiled.reactor_inputs(target)
+        reactor -> reactor_names(reactor.children, "input")
+      end
+
+    current =
+      Enum.find_value(Enum.reverse(project), step, fn
+        %Node{name: "reactor", arguments: arguments, children: children}
+        when arguments == root.arguments ->
+          locate_reactor_step(children, step)
+
+        _ ->
+          nil
+      end)
+
+    supplied =
+      reactor_names(current.children, "argument") ++ reactor_names(step.children, "argument")
+
+    inputs
+    |> Enum.reject(&(&1 in supplied))
+    |> Enum.sort()
+    |> Enum.uniq()
+    |> Enum.map(&symbol_item/1)
+  end
+
+  defp reactor_names(nodes, kind) do
+    for %Node{name: ^kind, arguments: [name | _]} <- List.wrap(nodes),
+        name = field_name(name) do
+      name
+    end
+  end
+
+  defp locate_reactor_step(nodes, step) do
+    Enum.find_value(List.wrap(nodes), fn node ->
+      if {node.name, node.line, node.column} == {step.name, step.line, step.column},
+        do: node,
+        else: locate_reactor_step(node.children, step)
+    end)
+  end
+
   def temporal_key_items(root, relationship, slot, project) do
     modules =
       for node <- [root | project],

@@ -743,6 +743,48 @@ defmodule Ash.SparkFile.CompletionTest do
     end
   end
 
+  test "compose and recurse arguments complete unused inputs from the child Reactor" do
+    project = """
+    spark 1
+    reactor Example.Payload do
+      input :title
+      input :locale
+      collect :result do argument :title, input(title) end
+      return result
+    end
+    """
+
+    for step <- ["compose", "recurse"] do
+      prefix = """
+      spark 1
+      alias Example.Payload, as: Child
+      reactor Example.Parent do
+        input :unrelated
+        #{step} :child, Child do
+          argument :title, input(unrelated)
+          argument :
+      """
+
+      prefix = String.trim_trailing(prefix)
+
+      assert Completion.items(prefix, [], %{}, fn -> [project] end)
+             |> Enum.map(& &1.label) == [":locale"]
+    end
+
+    prefix = """
+    spark 1
+    reactor Example.Parent do
+      compose :child, Example.Payload do
+        argument
+    """
+
+    prefix = String.trim_trailing(prefix) <> " "
+    document = prefix <> "\n    argument :locale, value(:en)\n  end\nend\n"
+
+    assert Completion.items(prefix, [], %{}, fn -> [project] end, document)
+           |> Enum.map(& &1.label) == [":title"]
+  end
+
   test "temporal relationship keys complete each configured period from source and fragments" do
     project = """
     spark 1

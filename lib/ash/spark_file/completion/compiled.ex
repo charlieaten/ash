@@ -95,6 +95,16 @@ defmodule Ash.SparkFile.Completion.Compiled do
     end
   end
 
+  def reactor_inputs(name) do
+    with module when not is_nil(module) <- Aliases.compiled_module(name),
+         true <- Ash.Resource.Actions.RunReactor.reactor?(module),
+         {:ok, reactor} <- Reactor.Info.to_struct(module) do
+      Enum.map(reactor.inputs, &Atom.to_string(&1.name))
+    else
+      _ -> []
+    end
+  end
+
   def temporal_period(name) do
     case resource(name) do
       {:ok, resource} -> {:ok, Ash.Resource.Info.temporal_attribute(resource)}

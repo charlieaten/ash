@@ -435,6 +435,7 @@ defmodule Ash.SparkFile.Parser do
 
     signal_completion(@completion_marker, {:argument, 0}, path) ||
       signal_payload_completion(@completion_marker, {:argument, 0}, path) ||
+      reactor_input_completion(@completion_marker, {:argument, 0}, path) ||
       pipeline_completion(@completion_marker, {:argument, 0}, path) ||
       identity_completion(@completion_marker, {:argument, 0}, path) ||
       interface_completion(@completion_marker, {:argument, 0}, path) ||
@@ -619,6 +620,9 @@ defmodule Ash.SparkFile.Parser do
 
       pipelines = pipeline_completion(value, position, path) ->
         pipelines
+
+      inputs = reactor_input_completion(value, position, path) ->
+        inputs
 
       identity = identity_completion(value, position, path) ->
         identity
@@ -1164,6 +1168,19 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp pipeline_completion(_value, _position, _path), do: nil
+
+  defp reactor_input_completion(value, {:argument, 0}, [%Node{name: "reactor"} | _] = path) do
+    case Enum.take(path, -2) do
+      [%Node{name: kind, arguments: [_, target | _]} = step, %Node{name: "argument"}]
+      when kind in ["compose", "recurse"] and is_binary(target) ->
+        if cursor_placeholder?(value), do: {{:reactor_inputs, target, step}, path}
+
+      _ ->
+        nil
+    end
+  end
+
+  defp reactor_input_completion(_value, _position, _path), do: nil
 
   defp identity_completion(value, position, path) do
     case {position, Enum.reject(path, &(&1.name == "dsl"))} do

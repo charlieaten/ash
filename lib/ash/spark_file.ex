@@ -826,6 +826,7 @@ defmodule Ash.SparkFile do
           first: first,
           last: last,
           name: Atom.to_string(name),
+          reactor_target: if(name in [:compose, :recurse], do: Enum.at(original_args, 1)),
           file: file,
           line: line,
           column: column,

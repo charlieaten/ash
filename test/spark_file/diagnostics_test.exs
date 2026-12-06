@@ -3281,6 +3281,44 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "native Reactor composition errors underline extra arguments and the step missing inputs" do
+    template = """
+    spark 1
+    reactor SparkDiagnostics.ComposeArgs.Child do
+      input :title
+      collect :result do argument :title, input(title) end
+      return result
+    end
+
+    reactor SparkDiagnostics.ComposeArgs.Parent do
+      input :title
+      STEP :child, SparkDiagnostics.ComposeArgs.Child do
+        ARGS
+      end
+      return child
+    end
+    """
+
+    for {step, arguments, token, expected} <- [
+          {"compose", "argument :title, input(title)\n    argument :typo, input(title)", ":typo",
+           "extra arguments"},
+          {"compose", "", ":child", "missing arguments"},
+          {"recurse", "max_iterations 1\n    argument :typo, input(title)", ":child",
+           "missing arguments"}
+        ] do
+      source = template |> String.replace("STEP", step) |> String.replace("ARGS", arguments)
+
+      assert [%{line: line, column: first, end_column: last, severity: :error, message: message}] =
+               Diagnostics.check([{"compose_args.spark", source}])
+               |> Enum.filter(&(&1.severity == :error))
+
+      text = Enum.at(String.split(source, "\n"), line - 1)
+      assert binary_part(text, first, last - first) == token
+      assert message =~ expected
+      refute message =~ "## Arguments"
+    end
+  end
+
   test "native Reactor diagnostics point to every invalid action target" do
     source = """
     spark 1
