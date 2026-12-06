@@ -28,24 +28,68 @@ defmodule Ash.SparkFile.Diagnostics do
   defp check_sources(sources, opts, catalog?) do
     opts = Keyword.merge(opts, check_resource_references?: true, recover_native_checks?: true)
 
-    case Ash.SparkFile.compile_with_locations!(sources, opts) do
-      {:invalid, diagnostics} ->
-        {diagnostics, nil}
-
-      {:partial, source, locations, early_diagnostics} ->
-        {diagnostics, catalog} = compile(source, locations, catalog?)
-
-        {Enum.sort_by(
-           early_diagnostics ++ diagnostics,
-           &{&1.file, &1.line, Map.get(&1, :column, 0)}
-         ), catalog}
-
-      {source, locations} ->
-        compile(source, locations, catalog?)
-    end
+    check_sources(sources, opts, catalog?, MapSet.new(), [])
   rescue
     error in [Ash.SparkFile.Parser.Error, CompileError] ->
       {[Ash.SparkFile.compile_error_diagnostic(error)], nil}
+  end
+
+  defp check_sources(sources, opts, catalog?, failed_modules, previous_errors) do
+    opts = Keyword.put(opts, :failed_native_modules, failed_modules)
+
+    case Ash.SparkFile.compile_with_locations!(sources, opts) do
+      {:invalid, diagnostics} ->
+        {merge_diagnostics(previous_errors, diagnostics), nil}
+
+      {:partial, source, locations, early_diagnostics} ->
+        check_native(
+          {source, locations},
+          sources,
+          opts,
+          catalog?,
+          previous_errors,
+          early_diagnostics
+        )
+
+      {source, locations} ->
+        check_native({source, locations}, sources, opts, catalog?, previous_errors, [])
+    end
+  end
+
+  defp check_native(
+         {source, locations},
+         sources,
+         opts,
+         catalog?,
+         previous_errors,
+         early_diagnostics
+       ) do
+    failed_modules = opts[:failed_native_modules]
+    {diagnostics, catalog, failed_module} = compile(source, locations, catalog?)
+
+    if failed_module && !MapSet.member?(failed_modules, failed_module) do
+      # The native compiler stops at a failing module. Retry independent modules
+      # with the same dependency filtering used for parser and schema failures.
+      errors = Enum.filter(diagnostics, &(&1.severity == :error))
+
+      check_sources(
+        sources,
+        opts,
+        catalog?,
+        MapSet.put(failed_modules, failed_module),
+        merge_diagnostics(previous_errors, errors)
+      )
+    else
+      {merge_diagnostics(previous_errors ++ early_diagnostics, diagnostics), catalog}
+    end
+  end
+
+  defp merge_diagnostics([], diagnostics), do: diagnostics
+
+  defp merge_diagnostics(previous, diagnostics) do
+    (previous ++ diagnostics)
+    |> Enum.uniq()
+    |> Enum.sort_by(&{&1.file, &1.line, Map.get(&1, :column, 0)})
   end
 
   defp compile(source, locations, catalog?) do
@@ -83,23 +127,48 @@ defmodule Ash.SparkFile.Diagnostics do
             Ash.SparkFile.ExpressionDiagnostics.check(Enum.map(locations, & &1.expression_scope)) ++
             Ash.SparkFile.ExpressionDiagnostics.behavior_errors(locations, generated)
 
-        {diagnostics, catalog}
+        {diagnostics, catalog, nil}
 
       {:error, %Ash.SparkFile.Parser.Error{} = error, _stacktrace} ->
-        {diagnostics ++ [Ash.SparkFile.compile_error_diagnostic(error)], nil}
+        {diagnostics ++ [Ash.SparkFile.compile_error_diagnostic(error)], nil, nil}
 
       {:error, error, stacktrace} ->
-        if Enum.any?(diagnostics, &(&1.severity == :error)) do
-          {diagnostics, nil}
-        else
-          error_line =
-            exception_line(error, generated) || stack_line(stacktrace, generated)
+        error_line = exception_line(error, generated) || stack_line(stacktrace, generated)
+        failed_module = failed_module(error, error_line, locations)
 
-          location = location_at(locations, error_line) || List.first(locations).location
+        if Enum.any?(diagnostics, &(&1.severity == :error)) do
+          {diagnostics, nil, failed_module}
+        else
+          location =
+            location_at(locations, error_line) ||
+              Enum.find_value(locations, &if(&1.module == failed_module, do: &1.location)) ||
+              List.first(locations).location
+
           location = exception_range(error, location)
-          {diagnostics ++ [diagnostic(location, :error, Exception.message(error))], nil}
+
+          {diagnostics ++ [diagnostic(location, :error, Exception.message(error))], nil,
+           failed_module}
         end
     end
+  end
+
+  defp failed_module(%Spark.Error.DslError{module: module}, line, locations)
+       when is_atom(module) and not is_nil(module) do
+    name = inspect(module)
+
+    if Enum.any?(locations, &(&1.module == name)),
+      do: name,
+      else: module_at_line(locations, line)
+  end
+
+  defp failed_module(_error, line, locations), do: module_at_line(locations, line)
+
+  defp module_at_line(_locations, nil), do: nil
+
+  defp module_at_line(locations, line) do
+    Enum.find_value(locations, fn entry ->
+      if contains_line?(entry.location, line), do: entry.module
+    end)
   end
 
   defp compile_with_annotations(source, generated) do
@@ -359,10 +428,14 @@ defmodule Ash.SparkFile.Diagnostics do
     end
   end
 
-  defp exception_line(error, _generated), do: Map.get(error, :line)
+  defp exception_line(%{file: file, line: line}, generated) when not is_nil(file) do
+    if Path.expand(to_string(file)) == generated, do: line
+  end
+
+  defp exception_line(_error, _generated), do: nil
 
   defp stack_line(stacktrace, generated) do
-    Enum.find_value(stacktrace, 1, fn {_, _, _, location} ->
+    Enum.find_value(stacktrace, fn {_, _, _, location} ->
       file = location[:file]
       if file && Path.expand(to_string(file)) == generated, do: location[:line]
     end)

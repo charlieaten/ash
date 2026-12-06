@@ -289,6 +289,71 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     refute :code.is_loaded(SparkDiagnostics.SharedDomain.Dependent)
   end
 
+  test "native compile errors preserve feedback for independent modules in the same file" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.NativeRecovery.Broken do
+      domain SparkDiagnostics.NativeRecovery
+      storage ets
+      attributes do uuid_primary_key :id end
+      actions do
+        read :first, primary?: true
+        read :second, primary?: true
+      end
+    end
+
+    resource SparkDiagnostics.NativeRecovery.Ready do
+      domain SparkDiagnostics.NativeRecovery
+      storage ets
+      attributes do uuid_primary_key :id end
+      actions do
+        read :list do
+          primary? true
+          argument :match, :string
+        end
+      end
+    end
+
+    resource SparkDiagnostics.NativeRecovery.Dependent do
+      domain SparkDiagnostics.NativeRecovery
+      storage ets
+      attributes do uuid_primary_key :id end
+      relationships do belongs_to :broken, SparkDiagnostics.NativeRecovery.Broken end
+    end
+    """
+
+    on_exit(fn ->
+      for module <- [
+            SparkDiagnostics.NativeRecovery,
+            SparkDiagnostics.NativeRecovery.Broken,
+            SparkDiagnostics.NativeRecovery.Ready,
+            SparkDiagnostics.NativeRecovery.Dependent
+          ] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    {diagnostics, catalog} =
+      Diagnostics.check_with_expression_catalog([{"native_recovery.spark", source}], [])
+
+    assert [
+             %{file: "native_recovery.spark", line: 8, severity: :error, message: error},
+             %{file: "native_recovery.spark", line: 17, severity: :warning, message: warning}
+           ] = diagnostics
+
+    assert error =~ "Multiple actions of type read"
+    assert warning =~ "Primary read action"
+    assert Map.keys(catalog) == ["SparkDiagnostics.NativeRecovery.Ready"]
+
+    assert Ash.Domain.Info.resources(SparkDiagnostics.NativeRecovery) == [
+             SparkDiagnostics.NativeRecovery.Ready
+           ]
+
+    refute :code.is_loaded(SparkDiagnostics.NativeRecovery.Broken)
+    refute :code.is_loaded(SparkDiagnostics.NativeRecovery.Dependent)
+  end
+
   test "syntax errors preserve independent checks before and after the broken resource" do
     source = """
     spark 1

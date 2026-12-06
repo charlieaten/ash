@@ -62,10 +62,11 @@ Compiler startup failures appear in the **Ash Spark** output channel.
 The server continues checking other files when a document has a parser or DSL
 error. Independent files still get native Ash errors and warnings, plus
 completion for expression functions from their data layers. This also works
-when independent resources share the same inferred domain. Native checks for
-files that reference a declaration in the errored file resume once that file
-passes its parser and DSL checks. A malformed module header leaves sibling
-declarations available for DSL checks. The server reports independent DSL errors together, including bad
+when independent resources share the same inferred domain. When Ash's compiler
+identifies a failing module, the server retries independent modules, including
+those in the same file. Native checks for declarations that depend on the
+failing module resume after the failure is fixed. A malformed module header
+leaves sibling declarations available for DSL checks. The server reports independent DSL errors together, including bad
 resource directives, unknown use options, unknown sections, ambiguous
 extensions, unbound implementations, and invalid static literals.
 Unknown declarations and inline options are underlined at their source. When the Ash type is known, unknown constraint keys

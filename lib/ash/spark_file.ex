@@ -519,7 +519,11 @@ defmodule Ash.SparkFile do
     try do
       declarations
       |> compile_modules!(Keyword.put(opts, :check_declarations?, true))
-      |> render_diagnostics(header_diagnostics, opts[:recover_native_checks?] && sources)
+      |> render_diagnostics(
+        header_diagnostics,
+        opts[:recover_native_checks?] && sources,
+        opts[:failed_native_modules] || MapSet.new()
+      )
     rescue
       error in [Parser.Error, CompileError] ->
         {:invalid, sort_diagnostics([compile_error_diagnostic(error) | header_diagnostics])}
@@ -590,7 +594,7 @@ defmodule Ash.SparkFile do
     )
   end
 
-  defp render_diagnostics(modules, parser_diagnostics, recovery_sources) do
+  defp render_diagnostics(modules, parser_diagnostics, recovery_sources, failed_modules) do
     schema_diagnostics =
       Enum.flat_map(modules, fn {_node, form} ->
         {_, diagnostics} =
@@ -608,13 +612,13 @@ defmodule Ash.SparkFile do
     diagnostics = parser_diagnostics ++ schema_diagnostics
 
     cond do
-      diagnostics == [] ->
+      diagnostics == [] && MapSet.size(failed_modules) == 0 ->
         render_with_locations(modules)
 
       recovery_sources ->
         diagnostics = sort_diagnostics(diagnostics)
 
-        case independent_modules(modules, recovery_sources, diagnostics) do
+        case independent_modules(modules, recovery_sources, diagnostics, failed_modules) do
           [] ->
             {:invalid, diagnostics}
 
@@ -628,12 +632,13 @@ defmodule Ash.SparkFile do
     end
   end
 
-  defp independent_modules(modules, sources, diagnostics) do
+  defp independent_modules(modules, sources, diagnostics, failed_modules) do
     blocked_files = MapSet.new(diagnostics, & &1.file)
 
     {blocked, candidates} =
-      Enum.split_with(modules, fn {node, {:defmodule, meta, _}} ->
-        !meta[:spark_inferred_domain_sources] && MapSet.member?(blocked_files, node.file)
+      Enum.split_with(modules, fn {node, {:defmodule, meta, [module, _]}} ->
+        MapSet.member?(failed_modules, inspect(module)) ||
+          (!meta[:spark_inferred_domain_sources] && MapSet.member?(blocked_files, node.file))
       end)
 
     # The failing declaration may be absent from the generated source altogether.
