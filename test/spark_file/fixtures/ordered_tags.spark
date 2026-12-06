@@ -22,6 +22,14 @@ resource SparkExamples.OrderedTags.Post do
     end
 
     aggregates do
+        first :declared_first_priority_label, [:post_tags, :tag], :label do
+            join_filter :post_tags, expr(position <= 1)
+            filter expr(label != "Apple")
+        end
+
+        count :declared_priority_count, SparkExamples.OrderedTags.PostTag,
+            filter: expr(post_id == parent(id) and position <= 1)
+
         first :declared_latest_position, :post_tags, :position do
             read_action :ordered
             sort [position: :desc]

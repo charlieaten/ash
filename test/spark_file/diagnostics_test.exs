@@ -2380,6 +2380,105 @@ defmodule Ash.SparkFile.DiagnosticsTest do
              "No such function unknown_relation for resource SparkDiagnostics.FilterScope.Comment"
   end
 
+  test "aggregate filter diagnostics resolve target and join expressions in their own scopes" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.AggregateScope.Post do
+      domain SparkDiagnostics.AggregateScope
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string
+      end
+      actions do defaults [:read] end
+      relationships do
+        has_many :comments, SparkDiagnostics.AggregateScope.Comment
+      end
+      aggregates do
+        count :selected, [:comments, :author] do
+          filter expr(name != parent(title) and unknown_target(name))
+          join_filter :comments, expr(text != parent(title) and unknown_join(text))
+          join_filter [:comments, :author], expr(
+            name != parent(text) and name != parent(parent(title)) and unknown_nested(name)
+          )
+        end
+        count :direct, SparkDiagnostics.AggregateScope.Author,
+          filter: expr(name == parent(title) and unknown_direct(name))
+      end
+    end
+    resource SparkDiagnostics.AggregateScope.Comment do
+      domain SparkDiagnostics.AggregateScope
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :post_id, :uuid
+        attribute :text, :string
+      end
+      actions do defaults [:read] end
+      relationships do
+        belongs_to :author, SparkDiagnostics.AggregateScope.Author
+      end
+    end
+    resource SparkDiagnostics.AggregateScope.Author do
+      domain SparkDiagnostics.AggregateScope
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :name, :string
+      end
+      actions do defaults [:read] end
+    end
+    """
+
+    on_exit(fn ->
+      for module <- [
+            SparkDiagnostics.AggregateScope,
+            SparkDiagnostics.AggregateScope.Post,
+            SparkDiagnostics.AggregateScope.Comment,
+            SparkDiagnostics.AggregateScope.Author
+          ] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    expected =
+      for {call, resource} <- [
+            {"unknown_target", "Author"},
+            {"unknown_join", "Comment"},
+            {"unknown_nested", "Author"},
+            {"unknown_direct", "Author"}
+          ] do
+        {line, number} =
+          source
+          |> String.split("\n")
+          |> Enum.with_index(1)
+          |> Enum.find(fn {line, _} -> String.contains?(line, call) end)
+
+        {column, length} = :binary.match(line, call)
+        {number, column, column + length, call, resource}
+      end
+
+    assert diagnostics = Diagnostics.check([{"aggregate_filters.spark", source}])
+
+    assert length(diagnostics) == length(expected)
+
+    for {diagnostic, {line, column, end_column, call, resource}} <-
+          Enum.zip(Enum.sort_by(diagnostics, & &1.line), expected) do
+      assert %{
+               file: "aggregate_filters.spark",
+               line: ^line,
+               column: ^column,
+               end_column: ^end_column,
+               severity: :error,
+               message: message
+             } = diagnostic
+
+      assert message =~
+               "No such function #{call} for resource SparkDiagnostics.AggregateScope.#{resource}"
+    end
+  end
+
   test "the effective base filter reports its unknown function in the overriding fragment" do
     note = """
     spark 1

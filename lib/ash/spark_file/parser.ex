@@ -32,6 +32,7 @@ defmodule Ash.SparkFile.Parser do
       completion_aliases: %{},
       argument_tokens: [],
       behavior_call_tokens: %{},
+      expression_call_tokens: [],
       schema_types: %{},
       behavior_registry: %{},
       collect_diagnostics?: false,
@@ -2384,6 +2385,7 @@ defmodule Ash.SparkFile.Parser do
       argument_tokens:
         Enum.map(located_arguments, fn {_, token, position} -> {token, position} end),
       behavior_call_tokens: behavior_call_tokens(located_arguments, tokens),
+      expression_call_tokens: expression_call_tokens(located_arguments, tokens, children, rest),
       option_locations: option_locations(located_arguments),
       constraint_locations: constraint_locations(name, located_arguments, tokens, file),
       trailing_keyword_locations: trailing_keyword_locations
@@ -2484,6 +2486,35 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp at_position(tokens, position), do: Enum.drop_while(tokens, &(elem(&1, 1) != position))
+
+  defp expression_call_tokens([], _tokens, _children, _rest), do: []
+
+  defp expression_call_tokens(_arguments, tokens, children, rest) do
+    # Only scan the declaration header. Calls in nested DSL declarations belong
+    # to their own nodes, even if a filter expression contains a do/end block.
+    boundary =
+      case children do
+        [%Node{line: line, column: column} | _] ->
+          {line, column}
+
+        _ ->
+          case rest do
+            [{_, position} | _] -> position
+            [] -> nil
+          end
+      end
+
+    tokens
+    |> Enum.take_while(fn {_, position} -> position != boundary end)
+    |> Enum.chunk_every(2, 1, :discard)
+    |> Enum.flat_map(fn
+      [{name, _} = token, {"(", _}] when is_binary(name) ->
+        if Identifier.path?(name), do: [token], else: []
+
+      _ ->
+        []
+    end)
+  end
 
   # Record call tokens separately so alias expansion and expression normalization
   # can keep using the value AST without carrying source metadata.

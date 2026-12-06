@@ -6,6 +6,8 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
   @moduledoc false
 
   alias Ash.Error.Query.NoSuchFunction
+  alias Ash.Resource.Aggregate
+  alias Ash.Resource.Info
   alias Ash.SparkFile.Parser
   alias Ash.SparkFile.Parser.Node
 
@@ -63,6 +65,9 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
       %Node{name: "calculations", children: children} ->
         Enum.filter(children || [], &(&1.name == "calculate"))
 
+      %Node{name: "aggregates"} = node ->
+        [node]
+
       %Node{name: "actions", children: children} ->
         Enum.filter(children || [], &(&1.name == "read"))
 
@@ -78,10 +83,10 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
   end
 
   defp expressions(%Node{name: "base_filter"} = node, resource),
-    do: [{node, Ash.Resource.Info.base_filter(resource), resource, []}]
+    do: [{node, Info.base_filter(resource), resource, []}]
 
   defp expressions(%Node{name: "calculate", arguments: [{:symbol, name} | _]} = node, resource) do
-    case Ash.Resource.Info.calculation(resource, name) do
+    case Info.calculation(resource, name) do
       %{calculation: {Ash.Resource.Calculation.Expression, options}} ->
         [{node, options[:expr], resource, []}]
 
@@ -90,8 +95,11 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
     end
   end
 
+  defp expressions(%Node{name: "aggregates", children: children}, resource),
+    do: Enum.flat_map(children || [], &aggregate_expressions(&1, resource))
+
   defp expressions(%Node{name: "read", arguments: [{:symbol, name} | _]} = node, resource) do
-    case Ash.Resource.Info.action(resource, String.to_existing_atom(name), :read) do
+    case Info.action(resource, String.to_existing_atom(name), :read) do
       %{filters: filters} ->
         filter_expressions(node, filters, resource, [])
 
@@ -101,7 +109,7 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
   end
 
   defp expressions(%Node{arguments: [{:symbol, name} | _]} = node, resource) do
-    case Ash.Resource.Info.relationship(resource, name) do
+    case Info.relationship(resource, name) do
       %{filters: filters, destination: destination} ->
         filter_expressions(node, filters, destination, [resource])
 
@@ -111,6 +119,37 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
   end
 
   defp expressions(_node, _resource), do: []
+
+  defp aggregate_expressions(%Node{arguments: [{:symbol, name} | _]} = node, resource) do
+    with %Aggregate{} = aggregate <- Info.aggregate(resource, name),
+         target when not is_nil(target) <-
+           aggregate.resource || Info.related(resource, aggregate.relationship_path) do
+      children = node.children || []
+      filter_node = Enum.find(children, node, &(&1.name == "filter"))
+      join_nodes = Enum.filter(children, &(&1.name == "join_filter"))
+
+      joins =
+        for {join_node, join} <- Enum.zip(join_nodes, aggregate.join_filters),
+            [target | parents] <- [join_filter_scope(resource, join.relationship_path)] do
+          {join_node, join.filter, target, parents}
+        end
+
+      [{filter_node, aggregate.filter, target, [resource]} | joins]
+    else
+      _ -> []
+    end
+  end
+
+  defp aggregate_expressions(_node, _resource), do: []
+
+  defp join_filter_scope(resource, path) do
+    Enum.reduce_while(path, [resource], fn relationship, [current | _] = stack ->
+      case Info.relationship(current, relationship) do
+        %{destination: destination} -> {:cont, [destination | stack]}
+        nil -> {:halt, []}
+      end
+    end)
+  end
 
   defp filter_expressions(node, filters, resource, parents) do
     children = Enum.filter(node.children || [], &(&1.name == "filter"))
@@ -137,7 +176,7 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
 
     tokens =
       [node | List.wrap(node.children)]
-      |> Enum.flat_map(&Map.values(&1.behavior_call_tokens))
+      |> Enum.flat_map(& &1.expression_call_tokens)
       |> Enum.sort_by(&elem(&1, 1))
 
     case Enum.find(tokens, fn {token, _position} ->
