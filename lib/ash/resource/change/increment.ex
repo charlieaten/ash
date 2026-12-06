@@ -8,6 +8,22 @@ defmodule Ash.Resource.Change.Increment do
   """
   use Ash.Resource.Change
 
+  @opt_schema [
+    amount: [
+      type: {:or, [:number, {:struct, Decimal}]},
+      default: 1,
+      doc: "The amount to add to the attribute."
+    ],
+    overflow_limit: [
+      type: {:or, [:number, {:struct, Decimal}, {:in, [nil]}]},
+      default: nil,
+      doc: "Roll over to the increment amount when the result exceeds this limit."
+    ]
+  ]
+
+  @doc false
+  def opt_schema, do: @opt_schema
+
   @impl true
   def temporal_safe?(_opts), do: true
 

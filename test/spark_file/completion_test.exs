@@ -3708,6 +3708,9 @@ defmodule Ash.SparkFile.CompletionTest do
     assert names.("change relate_actor(:owner, ") == ~w(allow_nil? field)
     assert names.("change relate_actor(:owner, allow_nil?: ") == ~w(true false)
     assert names.("change set_attribute(:title, \"Draft\", ") == ~w(new? set_when_nil?)
+    assert names.("change increment(:version, ") == ~w(amount overflow_limit)
+    assert names.("change increment(:version, amount: 1, ") == ["overflow_limit"]
+    assert names.("change increment(:version, overflow_limit: ") == ["nil"]
 
     manage_types = [:append_and_remove, :append, :remove, :create, :direct_control]
     expected = manage_types |> Enum.map(&inspect/1) |> Enum.sort()

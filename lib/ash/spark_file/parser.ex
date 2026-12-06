@@ -3465,6 +3465,15 @@ defmodule Ash.SparkFile.Parser do
         if Regex.match?(@word, name) do
           locations = Map.put(locations, path, token)
 
+          locations =
+            case skip_lines(rest) do
+              [{"(", _} | argument_tokens] ->
+                behavior_call_option_tokens(arguments, argument_tokens, path, locations)
+
+              _ ->
+                locations
+            end
+
           case {arguments, skip_lines(rest)} do
             {[argument], [{"(", _} | argument_tokens]} ->
               behavior_call_tokens(argument, argument_tokens, [0 | path], locations)
@@ -3489,6 +3498,37 @@ defmodule Ash.SparkFile.Parser do
         locations
     end
   end
+
+  defp behavior_call_option_tokens([argument | args], tokens, path, locations) do
+    case {argument, skip_lines(tokens)} do
+      {{:option, key, _}, [key_token, {":", _} | rest] = entry} ->
+        key = option_key(key)
+
+        locations =
+          case skip_lines(rest) do
+            [value_token | _] ->
+              locations
+              |> Map.put_new([{:option, key, :key} | path], key_token)
+              |> Map.put_new([{:option, key, :value} | path], value_token)
+
+            [] ->
+              locations
+          end
+
+        behavior_call_option_tokens(args, next_list_entry(entry, []), path, locations)
+
+      {{:list, options}, [{"[", _} | rest]} ->
+        behavior_call_option_tokens(options, rest, path, locations)
+
+      {_, [_ | _] = entry} ->
+        behavior_call_option_tokens(args, next_list_entry(entry, []), path, locations)
+
+      _ ->
+        locations
+    end
+  end
+
+  defp behavior_call_option_tokens([], _tokens, _path, locations), do: locations
 
   defp behavior_list_call_tokens(entries, tokens, path, locations) do
     {locations, _tokens} =

@@ -420,7 +420,10 @@ defmodule Ash.SparkFile.Behaviors do
   def comparison_operand?(_kind, _name, _option), do: false
 
   def builtin_options(kind, name) do
-    name = String.replace_prefix(name, inspect(builtins_module(kind)) <> ".", "")
+    name =
+      name
+      |> String.replace_prefix("Elixir.", "")
+      |> String.replace_prefix(inspect(builtins_module(kind)) <> ".", "")
 
     case builtin_option_source(kind, name) do
       {positional, module, function, internal_keys} ->
@@ -467,6 +470,9 @@ defmodule Ash.SparkFile.Behaviors do
 
   defp builtin_option_source(:change, "set_attribute"),
     do: {2, Ash.Resource.Change.SetAttribute, :opt_schema, [:attribute, :value]}
+
+  defp builtin_option_source(:change, "increment"),
+    do: {1, Ash.Resource.Change.Increment, :opt_schema, []}
 
   defp builtin_option_source(:change, "manage_relationship"),
     do: {1..2, Ash.Changeset, :manage_relationship_schema, []}

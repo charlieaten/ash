@@ -1910,7 +1910,7 @@ defmodule Ash.SparkFile.Declarations do
         declaration_call!(name, [argument], node)
 
       Behaviors.builtin?(kind, name) || Behaviors.qualified_builtin_namespace?(kind, name) ->
-        behavior_builtin!(kind, value, behavior_call_node(node, path), bindings)
+        behavior_builtin!(kind, value, behavior_call_node(node, path), path, bindings)
 
       true ->
         behavior_error!(node, path, "unknown #{Behaviors.label(kind)} '#{name}'")
@@ -1927,13 +1927,13 @@ defmodule Ash.SparkFile.Declarations do
 
   defp behavior_value!(value, node, _path, bindings, _kind), do: value!(value, node, bindings)
 
-  defp behavior_builtin!({:extension, _, module}, {:call, name, args}, node, bindings) do
+  defp behavior_builtin!({:extension, _, module}, {:call, name, args}, node, _path, bindings) do
     function = String.replace_prefix(name, inspect(module) <> ".", "")
     arguments = declaration_arguments!(name, args, node, bindings)
     builtin_module_call!(module, function, name, arguments, node)
   end
 
-  defp behavior_builtin!(:policy_check, {:call, name, [_] = args}, node, bindings)
+  defp behavior_builtin!(:policy_check, {:call, name, [_] = args}, node, _path, bindings)
        when name in [
               "action_type",
               "Ash.Policy.Check.Builtins.action_type",
@@ -1953,7 +1953,56 @@ defmodule Ash.SparkFile.Declarations do
     end
   end
 
-  defp behavior_builtin!(kind, {:call, name, args} = value, node, bindings) do
+  defp behavior_builtin!(:change, {:call, name, [_, _ | _] = args}, node, path, bindings)
+       when name in [
+              "increment",
+              "Ash.Resource.Change.Builtins.increment",
+              "Elixir.Ash.Resource.Change.Builtins.increment"
+            ] do
+    arguments = declaration_arguments!(name, args, node, bindings)
+    {_, schema} = Behaviors.builtin_options(:change, name)
+
+    errors =
+      case arguments do
+        [_, options] when is_list(options) ->
+          for {key, value} <- options,
+              {location, message} <- List.wrap(builtin_option_error(schema, key, value)) do
+            key = Atom.to_string(key)
+
+            token = Map.get(node.behavior_call_tokens, [{:option, key, location} | path])
+
+            {line, column, end_column} =
+              case token do
+                {text, {line, column}} -> {line, column, column + Parser.utf16_length(text)}
+                nil -> {node.line, node.column, node.end_column}
+              end
+
+            Parser.Error.exception(
+              file: node.file,
+              line: line,
+              column: column,
+              end_column: end_column,
+              description: "increment: #{message}"
+            )
+          end
+
+        _ ->
+          []
+      end
+
+    case errors do
+      [] ->
+        declaration_call!(name, arguments, node)
+
+      errors when node.collect_diagnostics? ->
+        diagnostic_form(Enum.map(errors, &Ash.SparkFile.compile_error_diagnostic/1))
+
+      [error | _] ->
+        raise error
+    end
+  end
+
+  defp behavior_builtin!(kind, {:call, name, args} = value, node, _path, bindings) do
     case builtin_callback(kind, name) do
       {index, arity} ->
         arguments = declaration_arguments!(name, args, node, bindings)
@@ -1962,6 +2011,23 @@ defmodule Ash.SparkFile.Declarations do
 
       nil ->
         value!(value, node, bindings)
+    end
+  end
+
+  defp builtin_option_error(schema, key, value) do
+    case Keyword.fetch(schema, key) do
+      :error ->
+        {:key, "unknown option #{inspect(key)}"}
+
+      {:ok, definition} ->
+        if Macro.quoted_literal?(value) do
+          {literal, _} = Code.eval_quoted(value)
+
+          case Spark.Options.validate([{key, literal}], [{key, definition}]) do
+            {:ok, _} -> nil
+            {:error, error} -> {:value, Exception.message(error)}
+          end
+        end
     end
   end
 

@@ -5307,6 +5307,45 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            ]
   end
 
+  test "increment reports invalid option names and literals at their tokens" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.IncrementOptions.Counter do
+      domain SparkDiagnostics.IncrementOptions
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :version, :integer, default: 0
+      end
+      pipelines do
+        pipeline :unused do
+          change increment(:version, amuont: 2, overflow_limit: "never")
+          change Ash.Resource.Change.Builtins.increment(:version, [amount: :many])
+        end
+      end
+    end
+    """
+
+    diagnostics = Diagnostics.check([{"increment_options.spark", source}])
+
+    assert Enum.map(diagnostics, fn diagnostic ->
+             %{line: line, column: first, end_column: last, severity: :error} = diagnostic
+             text = Enum.at(String.split(source, "\n"), line - 1)
+             binary_part(text, first, last - first)
+           end) == ["amuont", ~s("never"), ":many"]
+
+    assert [%{message: unknown}, %{message: invalid_limit}, %{message: invalid_amount}] =
+             diagnostics
+
+    assert unknown == "increment: unknown option :amuont"
+    assert invalid_limit =~ "overflow_limit"
+    assert invalid_amount =~ "amount"
+
+    assert_raise CompileError, ~r/increment: unknown option :amuont/, fn ->
+      Ash.SparkFile.compile!([{"increment_options.spark", source}])
+    end
+  end
+
   test "native managed relationship warnings point to the originating pipeline arguments and options" do
     resource = """
     spark 1

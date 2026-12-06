@@ -770,6 +770,46 @@ defmodule Ash.SparkFile.BehaviorsTest do
     end
   end
 
+  test "increment options preserve Ash rollover behavior" do
+    source = """
+    spark 1
+    resource SparkExamples.CounterOptions.Counter do
+      domain SparkExamples.CounterOptions
+      storage ets
+
+      attributes do
+        uuid_primary_key :id
+        attribute :version, :integer, default: 0
+      end
+
+      actions do
+        defaults [read, create]
+
+        update :bump do
+          require_atomic? false
+          change increment(:version, amount: 2, overflow_limit: 3)
+        end
+      end
+    end
+    """
+
+    modules = [{"counter_options.spark", source}] |> SparkFile.compile!() |> Code.compile_string()
+    resource = SparkExamples.CounterOptions.Counter
+
+    on_exit(fn ->
+      Ash.DataLayer.Ets.stop(resource)
+
+      for {module, _binary} <- modules do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    assert %{version: 0} = counter = Ash.create!(resource, %{})
+    assert %{version: 2} = counter = Ash.update!(counter, %{}, action: :bump)
+    assert %{version: 2} = Ash.update!(counter, %{}, action: :bump)
+  end
+
   test "a registered change accepts an Ash expression and validates it as an option" do
     source = """
     spark 1
