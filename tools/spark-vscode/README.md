@@ -461,3 +461,12 @@ declarations and calls with optional arguments omitted.
 SPARK_EDITOR_MODULES="/Applications/Cursor.app/Contents/Resources/app/node_modules" \
   mix test test/spark_file/schema_coverage_test.exs
 ```
+
+For a standalone VS Code installation that packages its libraries in ASAR,
+set `SPARK_EDITOR_EXECUTABLE` to the editor binary to use its bundled runtime.
+For example, on macOS:
+
+```sh
+SPARK_EDITOR_EXECUTABLE="/Applications/Visual Studio Code.app/Contents/MacOS/Code" \
+  mix test test/spark_file/schema_coverage_test.exs
+```

@@ -203,14 +203,22 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
     end
   end
 
-  if System.get_env("SPARK_EDITOR_MODULES") do
+  if System.get_env("SPARK_EDITOR_MODULES") || System.get_env("SPARK_EDITOR_EXECUTABLE") do
     @tag :tmp_dir
     test "the installed TextMate engine highlights core DSL samples", %{tmp_dir: tmp_dir} do
       path = Path.join(tmp_dir, "schema_probes.json")
       File.write!(path, Jason.encode!(editor_probes()))
       script = Path.expand("../../tools/spark-vscode/check_highlighting.cjs", __DIR__)
 
-      {output, status} = System.cmd("node", [script, "--schema", path], stderr_to_stdout: true)
+      {runtime, env} =
+        case System.get_env("SPARK_EDITOR_EXECUTABLE") do
+          nil -> {"node", []}
+          executable -> {executable, [{"ELECTRON_RUN_AS_NODE", "1"}]}
+        end
+
+      {output, status} =
+        System.cmd(runtime, [script, "--schema", path], env: env, stderr_to_stdout: true)
+
       assert status == 0, output
     end
 
