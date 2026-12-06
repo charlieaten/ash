@@ -422,7 +422,7 @@ defmodule Ash.SparkFile.Completion do
         end
 
       {{:filter_keys, selectors}, [root | path]} ->
-        Fields.filter_items(root, path, selectors, sources, extensions, bindings)
+        Fields.filter_items(root, path, selectors, sources, extensions, bindings, compiled_names)
 
       {{:relationship_hops, hops, relationship}, [root | _path]} ->
         Fields.relationship_hop_items(

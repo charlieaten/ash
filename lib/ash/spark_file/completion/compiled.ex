@@ -76,7 +76,12 @@ defmodule Ash.SparkFile.Completion.Compiled do
     functions =
       for module <- Ash.DataLayer.functions(resource),
           name = Atom.to_string(module.name()),
-          do: %{"name" => name, "zero_arity" => module.args() == [[]]}
+          do: %{
+            "name" => name,
+            "zero_arity" => module.args() == [[]],
+            "predicate" => module.predicate?(),
+            "private" => module.private?()
+          }
 
     %{"data_layer" => inspect(layer), "functions" => functions}
   rescue

@@ -29,13 +29,29 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  defmodule PrivateDataLayerPredicate do
+    use Ash.Query.Function, name: :private_match, predicate?: true
+
+    def args, do: [[:string, :string]]
+    def private?, do: true
+  end
+
+  defmodule PlainDataLayerFunction do
+    use Ash.Query.Function, name: :layer_value
+    def args, do: [[]]
+  end
+
   defmodule FunctionDataLayer do
     use Spark.Dsl.Extension
     @behaviour Ash.DataLayer
 
     defdelegate resource_to_query(resource, domain), to: Ash.DataLayer.Simple
     defdelegate can?(resource, feature), to: Ash.DataLayer.Simple
-    defdelegate functions(resource), to: Ash.Test.Manifest.FakeDataLayer
+
+    def functions(resource) do
+      Ash.Test.Manifest.FakeDataLayer.functions(resource) ++
+        [PrivateDataLayerPredicate, PlainDataLayerFunction]
+    end
   end
 
   defmodule CatalogExtension do
@@ -5884,7 +5900,7 @@ defmodule Ash.SparkFile.DiagnosticsTest do
       use_options fragments: [SparkDiagnostics.ExpressionStore]
       attributes do
         uuid_primary_key :id
-        attribute :title, :string
+        attribute :title, :string, public?: true
       end
       relationships do
         belongs_to :control, SparkDiagnostics.OtherExpression
@@ -5898,7 +5914,10 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     resource SparkDiagnostics.OtherExpression do
       domain SparkDiagnostics.ExpressionDomain
       storage ets
-      attributes do uuid_primary_key :id end
+      attributes do
+        uuid_primary_key :id
+        attribute :name, :string
+      end
       actions do defaults [:read] end
     end
     """
@@ -5919,8 +5938,21 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
 
     [prefix, _] = String.split(source, ~s|fake_ilike(title, "first")|)
-    assert %{"SparkDiagnostics.StoredExpression" => %{"functions" => [function]}} = catalog
-    assert function == %{"name" => "fake_ilike", "zero_arity" => false}
+    assert %{"SparkDiagnostics.StoredExpression" => %{"functions" => functions}} = catalog
+
+    assert %{
+             "name" => "fake_ilike",
+             "zero_arity" => false,
+             "predicate" => true,
+             "private" => false
+           } in functions
+
+    assert %{
+             "name" => "private_match",
+             "zero_arity" => false,
+             "predicate" => true,
+             "private" => true
+           } in functions
 
     suggest = fn prefix, document ->
       Ash.SparkFile.Completion.items(prefix, [], %{}, fn -> [document] end, document, fn ->
@@ -5932,6 +5964,20 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert "fake_ilike" in suggest.(prefix, source)
     refute "fake_ilike" in suggest.(prefix <> "exists(control, ", source)
 
+    [filter_prefix, _] = String.split(source, "filter expr(", parts: 2)
+    direct = suggest.(filter_prefix <> "filter [title: [", source)
+    assert "fake_ilike" in direct
+    assert "private_match" in direct
+    refute "layer_value" in direct
+
+    input = suggest.(filter_prefix <> "prepare build(filter_input: [title: [", source)
+    assert "fake_ilike" in input
+    refute "private_match" in input
+    refute "layer_value" in input
+
+    nested = suggest.(filter_prefix <> "filter [control: [name: [", source)
+    refute "fake_ilike" in nested
+
     switched =
       String.replace(
         source,
@@ -5941,6 +5987,8 @@ defmodule Ash.SparkFile.DiagnosticsTest do
 
     [switched_prefix, _] = String.split(switched, ~s|fake_ilike(title, "first")|)
     refute "fake_ilike" in suggest.(switched_prefix, switched)
+    [switched_filter, _] = String.split(switched, "filter expr(", parts: 2)
+    refute "fake_ilike" in suggest.(switched_filter <> "filter [title: [", switched)
   end
 
   test "upsert conditions locate unknown calls in block and inline expressions" do

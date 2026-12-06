@@ -88,6 +88,10 @@ defmodule SparkExamples.NativeAggregateParity.Group do
                    ]}
               )
     end
+
+    read :matching_labels do
+      filter memberships: [label: [ilike: "a%"]]
+    end
   end
 
   aggregates do
@@ -203,6 +207,9 @@ resource SparkExamples.SparkAggregateParity.Group do
         type: :string,
         implementation: join_membership_labels(" / ")
       ]})
+    end
+    read :matching_labels do
+      filter [memberships: [label: [ilike: "a%"]]]
     end
   end
 
@@ -346,6 +353,23 @@ IO.puts(
   "Spark and native Tastebuds Comment Like agree on PostgreSQL metadata, authorization, relationship loads, destroys, cascades, and emitted signal values."
 )
 
+catalog = Ash.SparkFile.Completion.Compiled.expression_catalog([{Membership, nil}])
+[filter_prefix, _] = String.split(spark_aggregate, "ilike: ", parts: 2)
+
+assert %{label: "ilike", insertText: "ilike: "} in Enum.map(
+         Ash.SparkFile.Completion.items(
+           filter_prefix,
+           [],
+           %{},
+           fn -> [spark_aggregate] end,
+           spark_aggregate,
+           fn ->
+             %{expression_functions: catalog}
+           end
+         ),
+         &Map.take(&1, [:label, :insertText])
+       )
+
 empty_group = create.(Group, %{})
 create.(Membership, %{user_id: member.id, group_id: group.id, status: :active, label: "Zebra"})
 create.(Membership, %{user_id: member.id, group_id: group.id, status: :active, label: "Ant"})
@@ -354,6 +378,10 @@ for resource <- [
       SparkExamples.NativeAggregateParity.Group,
       SparkExamples.SparkAggregateParity.Group
     ] do
+  assert Enum.map(Ash.read!(resource, action: :matching_labels, authorize?: false), & &1.id) == [
+           group.id
+         ]
+
   rows =
     resource
     |> Ash.Query.load([:joined_labels, :calculated_labels])

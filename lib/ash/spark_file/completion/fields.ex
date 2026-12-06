@@ -51,7 +51,16 @@ defmodule Ash.SparkFile.Completion.Fields do
         )
 
       {{:filter_keys, selectors}, scope} ->
-        filter_items(root, path, selectors, sources, registered_extensions, bindings, scope)
+        filter_items(
+          root,
+          path,
+          selectors,
+          sources,
+          registered_extensions,
+          bindings,
+          compiled_names,
+          scope
+        )
 
       {{:filter_input_keys, selectors}, scope} ->
         filter_items(
@@ -61,6 +70,7 @@ defmodule Ash.SparkFile.Completion.Fields do
           sources,
           registered_extensions,
           bindings,
+          compiled_names,
           scope,
           :public
         )
@@ -2000,36 +2010,42 @@ defmodule Ash.SparkFile.Completion.Fields do
         sources,
         registered_extensions,
         bindings,
+        compiled_names,
         segments \\ [],
         visibility \\ :all
       ) do
     with {:ok, module} <- resource_name(root),
          {:ok, scope} <- expression_scope(path, segments) do
       {modules, schemas} = field_inventory(root, sources, registered_extensions, bindings)
-      filter_scope([module], scope, selectors, modules, schemas, visibility)
+
+      functions =
+        &data_layer_functions(&1, modules, registered_extensions, bindings, compiled_names)
+
+      filter_scope([module], scope, selectors, modules, schemas, visibility, functions)
     else
       _ -> []
     end
   end
 
-  defp filter_scope(stack, scope, [selector | rest], modules, schemas, visibility) do
+  defp filter_scope(stack, scope, [selector | rest], modules, schemas, visibility, functions) do
     fields = filter_fields(stack, scope, modules, schemas, visibility)
 
     case Map.get(fields, selector) do
       %{section: "relationships", destination: destination} when is_binary(destination) ->
         new_scope = scope ++ [{:enter, {:path, [selector]}}]
-        filter_scope(stack, new_scope, rest, modules, schemas, visibility)
+        filter_scope(stack, new_scope, rest, modules, schemas, visibility, functions)
 
       %{section: section, filterable?: filterable?}
       when section != "relationships" and rest == [] ->
-        predicate_items(visibility, filterable?)
+        target = resource_at(stack, scope, modules, schemas, :filter)
+        predicate_items(visibility, filterable?, functions.(target))
 
       _ ->
         []
     end
   end
 
-  defp filter_scope(stack, scope, [], modules, schemas, visibility) do
+  defp filter_scope(stack, scope, [], modules, schemas, visibility, _functions) do
     fields = filter_fields(stack, scope, modules, schemas, visibility)
 
     if map_size(fields) == 0 do
@@ -2049,11 +2065,11 @@ defmodule Ash.SparkFile.Completion.Fields do
     end)
   end
 
-  defp predicate_items(_visibility, filterable?)
+  defp predicate_items(_visibility, filterable?, _layer_functions)
        when filterable? in [:simple_equality, {:symbol, "simple_equality"}],
        do: Enum.map(["eq", "equals"], &filter_item(&1, 14))
 
-  defp predicate_items(visibility, _filterable?) do
+  defp predicate_items(visibility, _filterable?, layer_functions) do
     operators =
       for module <- Ash.Filter.builtin_predicate_operators(), do: Atom.to_string(module.name())
 
@@ -2065,7 +2081,15 @@ defmodule Ash.SparkFile.Completion.Fields do
 
     aliases = Enum.filter(~w(equals not_equals gt gte lt lte), &Ash.Filter.get_operator/1)
 
-    (operators ++ predicates ++ aliases ++ ["not"])
+    builtin_names = MapSet.new(Ash.Filter.builtin_functions(), &Atom.to_string(&1.name()))
+
+    layer_predicates =
+      for %{"name" => name, "predicate" => true, "private" => private?} <- layer_functions,
+          not MapSet.member?(builtin_names, name),
+          visibility == :all or not private?,
+          do: name
+
+    (operators ++ predicates ++ layer_predicates ++ aliases ++ ["not"])
     |> Enum.uniq()
     |> Enum.sort()
     |> Enum.map(&filter_item(&1, 14))
