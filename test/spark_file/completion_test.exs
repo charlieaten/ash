@@ -796,6 +796,43 @@ defmodule Ash.SparkFile.CompletionTest do
              [":local", ":outer"]
 
     assert labels(prefix <> "    return :") == [":local"]
+
+    inline = """
+    spark 1
+    reactor Example.Workflow do
+      transaction :save, Example.Post, return: :
+    """
+
+    prefix = String.trim_trailing(inline)
+    document = prefix <> "local do\n    collect :local do end\n  end\nend\n"
+
+    assert Enum.map(Completion.items(prefix, [], %{}, fn -> [] end, document), & &1.label) ==
+             [":local"]
+  end
+
+  test "wait_for completes visible step dependencies and omits selected list entries" do
+    prefix = """
+    spark 1
+    reactor Example.Dependencies do
+      input :title
+      collect :outer do argument :title, input(title) end
+      collect :other do argument :title, input(title) end
+      step :next, Reactor.Step.ReturnAllArguments do
+    """
+
+    assert labels(prefix <> "    wait_for :") == [":other", ":outer"]
+    assert labels(prefix <> "    wait_for [:outer, :") == [":other"]
+
+    group = """
+    spark 1
+    reactor Example.Group do
+      collect :outer do argument :title, value("Spark") end
+      group :isolated do
+        collect :local do argument :title, value("Spark") end
+        step :next, Reactor.Step.ReturnAllArguments do
+    """
+
+    assert labels(group <> "      wait_for :") == [":local"]
   end
 
   test "switch references complete in the selected branch only" do

@@ -519,6 +519,8 @@ When sibling steps reuse a child Reactor, Spark points to the first failing
 step. A recursion step without a termination condition is underlined at its
 name.
 Reactor templates complete input names, step results, and enclosing map names.
+`wait_for` completes visible step names in single and list forms. A missing
+dependency is underlined at its name.
 Steps inside an Ash `transaction` can use inputs and results from the enclosing
 workflow. Errors underline unknown input and result names or an invalid
 transaction return value. A `group` or `around` step has its own scope. Its nested steps complete

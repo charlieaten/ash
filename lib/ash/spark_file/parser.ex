@@ -1180,8 +1180,12 @@ defmodule Ash.SparkFile.Parser do
       {{:argument, 0}, "return"} ->
         if cursor_placeholder?(value), do: {{:reactor_reference, "return"}, Enum.drop(path, -1)}
 
-      {{:option, "return"}, owner} when owner in ["map", "matches?", "default"] ->
+      {{:option, "return"}, owner} when owner in ["map", "matches?", "default", "transaction"] ->
         if cursor_placeholder?(value), do: {{:reactor_reference, "return"}, path}
+
+      {{:argument, 0}, "wait_for"} ->
+        {cursor, selected} = Enum.split_with(List.wrap(value), &cursor_placeholder?/1)
+        if cursor != [], do: {{:reactor_reference, {:wait_for, selected}}, path}
 
       _ ->
         if kind = reactor_template_cursor(value),
@@ -3041,7 +3045,8 @@ defmodule Ash.SparkFile.Parser do
       expression_call_tokens: expression_calls,
       expression_input_tokens: expression_inputs,
       expression_reference_tokens: expression_references,
-      reactor_reference_tokens: reactor_reference_tokens(expression_calls, tokens),
+      reactor_reference_tokens:
+        reactor_reference_tokens(name, located_arguments, expression_calls, tokens, file),
       option_locations: option_locations(located_arguments),
       constraint_locations: constraint_locations(name, located_arguments, tokens, file),
       trailing_keyword_locations: trailing_keyword_locations
@@ -3144,7 +3149,11 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
-  defp reactor_reference_tokens(calls, tokens) do
+  defp reactor_reference_tokens("wait_for", [{_, _, position} | _], _calls, tokens, file) do
+    for token <- list_argument_tokens(at_position(tokens, position), file), do: {"result", token}
+  end
+
+  defp reactor_reference_tokens(_name, _arguments, calls, tokens, _file) do
     for {kind, position} <- calls,
         kind in ["input", "result", "element"],
         [_, {"(", _} | arguments] <- [at_position(tokens, position)],
@@ -3486,7 +3495,7 @@ defmodule Ash.SparkFile.Parser do
         for {{:option, type, _}, _, position} <- values,
             [_, {":", _} | fields] <- [at_position(entries, position)],
             into: %{} do
-          {type, default_input_tokens(skip_lines(fields), file)}
+          {type, list_argument_tokens(skip_lines(fields), file)}
         end
 
       _ ->
@@ -3496,13 +3505,13 @@ defmodule Ash.SparkFile.Parser do
 
   defp default_action_tokens(_name, _arguments, _tokens, _file), do: %{}
 
-  defp default_input_tokens([{"[", opening} | fields], file) do
+  defp list_argument_tokens([{"[", opening} | fields], file) do
     {values, _rest} = located_values(fields, "]", file, opening, [], nil)
     Enum.map(values, fn {_, token, position} -> {token, position} end)
   end
 
-  defp default_input_tokens([token | _], _file), do: [token]
-  defp default_input_tokens([], _file), do: []
+  defp list_argument_tokens([token | _], _file), do: [token]
+  defp list_argument_tokens([], _file), do: []
 
   defp interface_argument_tokens("args", [{_, _, position}], tokens),
     do: interface_argument_list(at_position(tokens, position))

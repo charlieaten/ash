@@ -3487,6 +3487,30 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "missing wait_for dependencies underline the individual step name" do
+    source = """
+    spark 1
+    reactor SparkDiagnostics.Dependencies.Workflow do
+      collect :outer do argument :title, value("Spark") end
+      step :next, Reactor.Step.ReturnAllArguments do
+        wait_for DEPENDENCIES
+      end
+      return next
+    end
+    """
+
+    for dependencies <- [":outre", "[:outer, :outre]", "[\n      :outer,\n      :outre\n    ]"] do
+      broken = String.replace(source, "DEPENDENCIES", dependencies)
+
+      assert [%{line: line, column: first, end_column: last, severity: :error, message: message}] =
+               Diagnostics.check([{"wait_for.spark", broken}])
+
+      text = Enum.at(String.split(broken, "\n"), line - 1)
+      assert binary_part(text, first, last - first) == ":outre"
+      assert message =~ "which cannot be found"
+    end
+  end
+
   test "transaction errors underline unknown templates and return targets" do
     template = """
     spark 1

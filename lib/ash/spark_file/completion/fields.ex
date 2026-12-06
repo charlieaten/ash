@@ -689,6 +689,10 @@ defmodule Ash.SparkFile.Completion.Fields do
 
         "result" ->
           visible_reactor_results(scopes, path)
+
+        {:wait_for, selected} ->
+          selected = Enum.map(selected, &field_name/1)
+          Enum.reject(visible_reactor_results(scopes, path), &(&1 in selected))
       end
 
     names |> Enum.uniq() |> Enum.sort() |> Enum.map(&symbol_item/1)
