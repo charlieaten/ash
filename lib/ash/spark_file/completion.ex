@@ -668,6 +668,9 @@ defmodule Ash.SparkFile.Completion do
             {:policy_reference, context} ->
               {context, [root | path]}
 
+            {:builtin_schema_binding, type, spelling} ->
+              {:typed_binding, [type], spelling, :value}
+
             :comparison_reference ->
               groups =
                 case path do

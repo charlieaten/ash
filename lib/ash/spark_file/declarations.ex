@@ -1971,6 +1971,7 @@ defmodule Ash.SparkFile.Declarations do
   end
 
   defp behavior_builtin!(kind, {:call, name, args} = value, node, path, bindings) do
+    validate_builtin_bindings!(kind, name, args, node, path, bindings)
     callback = builtin_callback(kind, name)
     schema = Behaviors.builtin_options(kind, name, :diagnostics)
 
@@ -1995,6 +1996,37 @@ defmodule Ash.SparkFile.Declarations do
     else
       value!(value, node, bindings)
     end
+  end
+
+  defp validate_builtin_bindings!(kind, name, arguments, node, path, bindings) do
+    arguments
+    |> Enum.with_index()
+    |> Enum.each(fn
+      {{:call, "implementation", [argument]}, index} ->
+        if type = Behaviors.builtin_binding_type(kind, name, index) do
+          call_node = behavior_call_node(node, [index | path])
+          {binding_name, value} = Expression.resolve_binding!(argument, call_node, bindings)
+
+          case Spark.Options.validate_single_value(type, :implementation, value) do
+            {:ok, _} ->
+              :ok
+
+            {:error, error} ->
+              location =
+                Map.get(node.behavior_call_tokens, [{:argument, index} | path]) ||
+                  {call_node.line, call_node.column, call_node.end_column}
+
+              Parser.error!(
+                node.file,
+                location,
+                "invalid implementation '#{binding_name}' for #{name}: #{Exception.message(error)}"
+              )
+          end
+        end
+
+      _ ->
+        :ok
+    end)
   end
 
   defp builtin_arguments!(:preparation, name, [{:list, options}], node, path, bindings)

@@ -1460,6 +1460,94 @@ defmodule Ash.SparkFile.BehaviorsTest do
     assert options.([]) == ["plain"]
   end
 
+  def action_title, do: "Published"
+
+  def write_context(%Ash.Changeset{}, origin), do: {:ok, %{origin: origin}}
+  def read_context(%Ash.Query{}, title), do: {:ok, %{title: title}}
+
+  test "built-in context helpers and lazy values validate their host bindings" do
+    source = """
+    spark 1
+    resource SparkExamples.ActionBindings.Post do
+      domain SparkExamples.ActionBindings
+      storage ets
+      ets do private? true end
+
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string
+      end
+
+      actions do
+        defaults [:read, create: []]
+
+        create :publish do
+          change set_context(implementation(write_context))
+          change set_attribute(:title, implementation(action_title))
+        end
+
+        read :published do
+          prepare Ash.Resource.Preparation.Builtins.set_context(implementation(read_context))
+          filter expr(title == ^context(:title))
+        end
+      end
+    end
+    """
+
+    bindings = %{
+      "write_context" => {__MODULE__, :write_context, [:publish]},
+      "read_context" => {__MODULE__, :read_context, ["Published"]},
+      "static_context" => %{title: "Other"},
+      "wrong_mfa" => {__MODULE__, :write_context, []},
+      "action_title" => &__MODULE__.action_title/0,
+      "wrong_arity" => &String.trim/1
+    }
+
+    resource = SparkExamples.ActionBindings.Post
+    sources = [{"action_bindings.spark", source}]
+
+    on_exit(fn ->
+      for module <- [resource, SparkExamples.ActionBindings] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    assert [] = Diagnostics.check(sources, bindings: bindings)
+
+    assert %{context: %{origin: :publish}} =
+             changeset = Ash.Changeset.for_create(resource, :publish)
+
+    assert %{title: "Published", id: id} = Ash.create!(changeset)
+    assert [%{id: ^id}] = Ash.read!(resource, action: :published)
+
+    for {valid, invalid, expected} <- [
+          {"write_context", "wrong_arity", "expected a context map"},
+          {"read_context", "wrong_mfa", "write_context/1 to accept the subject"},
+          {"action_title", "wrong_arity", "only 0 argument functions are supported"}
+        ] do
+      replacement = "implementation(#{invalid})"
+      bad_source = String.replace(source, "implementation(#{valid})", replacement)
+
+      assert [%{message: message} = diagnostic] =
+               Diagnostics.check([{"action_bindings.spark", bad_source}], bindings: bindings)
+
+      assert highlighted_text(bad_source, diagnostic) == replacement
+      assert message =~ expected
+    end
+
+    binding_labels = fn name ->
+      [prefix, _rest] = String.split(source, "implementation(#{name})", parts: 2)
+      items = Completion.items(prefix <> "implementation(", [], bindings)
+      Enum.map(items, & &1.label)
+    end
+
+    assert binding_labels.("write_context") == ["read_context", "static_context", "write_context"]
+    assert binding_labels.("read_context") == ["read_context", "static_context", "write_context"]
+    assert "action_title" in binding_labels.("action_title")
+    refute "wrong_arity" in binding_labels.("action_title")
+  end
+
   test "built-in callback completions follow extension change slots without a registry" do
     source = """
     spark 1

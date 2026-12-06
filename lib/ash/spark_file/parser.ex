@@ -884,6 +884,7 @@ defmodule Ash.SparkFile.Parser do
       kind &&
           (Behaviors.builtin?(kind, name) || Behaviors.qualified_builtin_namespace?(kind, name)) ->
         builtin_callback_binding(name, arguments, kind) ||
+          builtin_schema_binding(name, arguments, kind) ||
           builtin_policy_cursor(name, arguments, kind) ||
           validation_action_cursor(name, arguments, kind) ||
           managed_relationship_attribute_cursor(name, arguments, kind) ||
@@ -1638,6 +1639,23 @@ defmodule Ash.SparkFile.Parser do
          {:binding, spelling} <- binding_completion(callback) do
       {:binding, spelling, arity}
     end
+  end
+
+  defp builtin_schema_binding(name, arguments, kind) do
+    arguments
+    |> Enum.with_index()
+    |> Enum.find_value(fn
+      {{:call, "implementation", _} = value, index} ->
+        with {:binding, spelling} <- binding_completion(value),
+             type when not is_nil(type) <- Behaviors.builtin_binding_type(kind, name, index) do
+          {:builtin_schema_binding, type, spelling}
+        else
+          _ -> nil
+        end
+
+      _ ->
+        nil
+    end)
   end
 
   defp builtin_field_cursor(name, arguments, kind) do

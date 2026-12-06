@@ -407,6 +407,41 @@ defmodule Ash.SparkFile.Behaviors do
 
   defp builtin_field_arguments(_kind, _name), do: []
 
+  def builtin_binding_type(kind, name, index) do
+    name =
+      name
+      |> String.replace_prefix("Elixir.", "")
+      |> String.replace_prefix(inspect(builtins_module(kind)) <> ".", "")
+
+    case {kind, name, index} do
+      {kind, "set_context", 0} when kind in [:change, :preparation] ->
+        {:custom, __MODULE__, :validate_context_binding, []}
+
+      {:change, name, 1} when name in ["set_attribute", "set_new_attribute"] ->
+        {:custom, Ash.Resource.Change.SetAttribute, :validate_value, []}
+
+      _ ->
+        nil
+    end
+  end
+
+  def validate_context_binding(context) when is_map(context), do: {:ok, context}
+
+  def validate_context_binding({module, function, args} = value)
+      when is_atom(module) and is_atom(function) and is_list(args) do
+    arity = length(args) + 1
+
+    if Code.ensure_loaded?(module) and not function_exported?(module, function, arity) do
+      {:error,
+       "expected #{inspect(module)}.#{function}/#{arity} to accept the subject followed by the bound arguments"}
+    else
+      {:ok, value}
+    end
+  end
+
+  def validate_context_binding(_value),
+    do: {:error, "expected a context map or a {module, function, arguments} tuple"}
+
   def comparison_operand?(:validation, name, option) do
     name = String.replace_prefix(name, "Ash.Resource.Validation.Builtins.", "")
 
