@@ -2895,6 +2895,46 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert pipeline.message =~ "no pipeline named `foobar` exists"
   end
 
+  test "increment rejects a string attribute inside an unused pipeline" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.IncrementTypes.Post do
+      domain SparkDiagnostics.IncrementTypes
+      storage mnesia
+      pipelines do
+        pipeline :count do
+          change increment(:version)
+        end
+        pipeline :unused do
+          change increment(:name)
+        end
+      end
+      actions do
+        defaults [read]
+        update :count do
+          pipe_through :count
+        end
+      end
+      attributes do
+        uuid_primary_key :id
+        attribute :name, :string
+        attribute :version, :integer, default: 0
+      end
+    end
+    """
+
+    assert [
+             %{
+               file: "increment_types.spark",
+               line: 10,
+               column: 23,
+               end_column: 28,
+               severity: :error,
+               message: "increment cannot add to attribute :name of type :string."
+             }
+           ] = Diagnostics.check([{"increment_types.spark", source}])
+  end
+
   test "policy expressions report source calls across local, fragment, and domain policies" do
     post = """
     spark 1

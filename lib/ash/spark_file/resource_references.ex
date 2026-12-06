@@ -5,9 +5,28 @@
 defmodule Ash.SparkFile.ResourceReferences do
   @moduledoc false
 
-  alias Ash.SparkFile.{Declarations, Parser}
+  alias Ash.SparkFile.{Declarations, Parser, Types}
 
-  def diagnostics(sections, fragments, known, extensions) do
+  @non_arithmetic_types [
+    Ash.Type.Atom,
+    Ash.Type.Binary,
+    Ash.Type.Boolean,
+    Ash.Type.CiString,
+    Ash.Type.File,
+    Ash.Type.Function,
+    Ash.Type.Keyword,
+    Ash.Type.Map,
+    Ash.Type.Module,
+    Ash.Type.String,
+    Ash.Type.Struct,
+    Ash.Type.Tuple,
+    Ash.Type.UUID,
+    Ash.Type.UUIDv7,
+    Ash.Type.Union,
+    Ash.Type.UrlEncodedBinary
+  ]
+
+  def diagnostics(sections, fragments, known, extensions, types) do
     # An extension transformer can add declarations that aren't visible in source.
     # In that case defer to the native compiler's view of the resource.
     with true <- Enum.all?(extensions, &source_inventory?/1),
@@ -21,12 +40,7 @@ defmodule Ash.SparkFile.ResourceReferences do
       pipeline_names =
         MapSet.new(pipeline_names ++ compiled_names(compiled, &Ash.Resource.Info.pipelines/1))
 
-      attribute_names =
-        MapSet.new(
-          attribute_names(sections) ++
-            compiled_names(compiled, &Ash.Resource.Info.attributes/1) ++
-            Enum.flat_map(compiled, &relationship_attributes/1)
-        )
+      attributes = attribute_types(sections, compiled)
 
       action_diagnostics =
         for %{arguments: [{:symbol, action} | _], children: children} <-
@@ -40,12 +54,16 @@ defmodule Ash.SparkFile.ResourceReferences do
         entries(sections, "changes") ++
           Enum.flat_map(pipelines ++ entries(sections, "actions"), &List.wrap(&1.children))
 
+      # Core temporal transforms may add attributes missing from the source inventory.
+      complete_attributes? =
+        !Enum.any?(sections, &(&1.name == "temporal")) &&
+          !Enum.any?(compiled, &Ash.Resource.Info.temporal?/1)
+
       increment_diagnostics =
-        if Enum.any?(sections, &(&1.name == "temporal")) do
-          []
-        else
-          Enum.flat_map(changes, &increment_diagnostics(&1, attribute_names))
-        end
+        Enum.flat_map(
+          changes,
+          &increment_diagnostics(&1, attributes, types, complete_attributes?)
+        )
 
       Enum.uniq(action_diagnostics ++ increment_diagnostics)
     else
@@ -98,15 +116,23 @@ defmodule Ash.SparkFile.ResourceReferences do
     Enum.flat_map(configs, fn config -> Enum.map(entities.(config), &Atom.to_string(&1.name)) end)
   end
 
-  defp attribute_names(sections) do
+  defp attribute_types(sections, compiled) do
+    schemas =
+      Ash.Resource.Dsl.sections()
+      |> Enum.find(&(&1.name == :attributes))
+      |> Map.fetch!(:entities)
+      |> Map.new(&{Atom.to_string(&1.name), &1})
+
     attributes =
       Enum.flat_map(entries(sections, "attributes"), fn
         %{name: "timestamps"} ->
-          ["inserted_at", "updated_at"]
+          [{"inserted_at", :utc_datetime_usec}, {"updated_at", :utc_datetime_usec}]
 
-        %{name: declaration, arguments: [{:symbol, name} | _]}
-        when declaration in ~w(attribute create_timestamp update_timestamp integer_primary_key uuid_primary_key uuid_v7_primary_key) ->
-          [name]
+        %{name: declaration, arguments: [{:symbol, name} | _]} = node ->
+          case Map.fetch(schemas, declaration) do
+            {:ok, schema} -> [{name, Types.declaration_type(node, schema)}]
+            :error -> []
+          end
 
         _ ->
           []
@@ -116,19 +142,31 @@ defmodule Ash.SparkFile.ResourceReferences do
       for %{name: "belongs_to", arguments: [{:symbol, name} | _]} = node <-
             entries(sections, "relationships"),
           option(node, "define_attribute?") not in [false, "false"] do
-        case option(node, "source_attribute") do
-          {:symbol, source} -> source
-          _ -> name <> "_id"
-        end
+        source =
+          case option(node, "source_attribute") do
+            {:symbol, source} -> source
+            _ -> name <> "_id"
+          end
+
+        {source, option(node, "attribute_type")}
       end
 
-    attributes ++ generated
+    compiled_attributes =
+      for config <- compiled, attribute <- Ash.Resource.Info.attributes(config) do
+        {Atom.to_string(attribute.name), attribute.type}
+      end
+
+    Map.new(
+      Enum.flat_map(compiled, &relationship_attributes/1) ++
+        generated ++
+        compiled_attributes ++ attributes
+    )
   end
 
   defp relationship_attributes(config) do
-    for %{type: :belongs_to, define_attribute?: true, source_attribute: name} <-
+    for %{type: :belongs_to, define_attribute?: true, source_attribute: name} = relationship <-
           Ash.Resource.Info.relationships(config),
-        do: Atom.to_string(name)
+        do: {Atom.to_string(name), relationship.attribute_type}
   end
 
   defp option(node, key) do
@@ -170,18 +208,42 @@ defmodule Ash.SparkFile.ResourceReferences do
   end
 
   defp increment_diagnostics(
-         %{name: "change", arguments: [{:call, "increment", [{:symbol, name} | _]} | _]} = node,
-         known
-       ) do
-    with false <- MapSet.member?(known, name),
-         [{{:symbol, ^name}, token} | _] <- symbol_tokens(node) do
-      [diagnostic(node, token, "Unknown attribute :#{name} in increment.")]
+         %{name: "change", arguments: [{:call, helper, [{:symbol, name} | _]} | _]} = node,
+         attributes,
+         types,
+         complete?
+       )
+       when helper in ["increment", "Ash.Resource.Change.Builtins.increment"] do
+    with [{{:symbol, ^name}, token} | _] <- symbol_tokens(node),
+         message when is_binary(message) <- increment_error(name, attributes, types, complete?) do
+      [diagnostic(node, token, message)]
     else
       _ -> []
     end
   end
 
-  defp increment_diagnostics(_node, _known), do: []
+  defp increment_diagnostics(_node, _attributes, _types, _complete?), do: []
+
+  defp increment_error(name, attributes, types, complete?) do
+    case Map.fetch(attributes, name) do
+      :error ->
+        if complete?, do: "Unknown attribute :#{name} in increment."
+
+      {:ok, reference} ->
+        if unsupported_increment_type?(Types.resolve(reference, types)) do
+          "increment cannot add to attribute :#{name} of type #{type_name(reference)}."
+        end
+    end
+  end
+
+  defp unsupported_increment_type?({:new_type, subtype}), do: unsupported_increment_type?(subtype)
+  defp unsupported_increment_type?({:array, _type}), do: true
+  defp unsupported_increment_type?(type), do: type in @non_arithmetic_types
+
+  defp type_name({:symbol, name}), do: ":" <> name
+  defp type_name({:tuple, [_, element]}), do: "{:array, " <> type_name(element) <> "}"
+  defp type_name(type) when is_binary(type), do: type
+  defp type_name(type), do: inspect(type)
 
   defp symbol_tokens(node) do
     for {":" <> _ = text, position} = token <- node.expression_reference_tokens do

@@ -231,7 +231,13 @@ defmodule Ash.SparkFile.Declarations do
 
   defp resource_reference_diagnostics(:resource, sections, options, fragments, config, extensions) do
     if config.check_resource_references? && !options[:of] && config.sections == %{} do
-      ResourceReferences.diagnostics(sections, fragments, config.fragments, extensions)
+      ResourceReferences.diagnostics(
+        sections,
+        fragments,
+        config.fragments,
+        extensions,
+        config.catalogs.types
+      )
     else
       []
     end

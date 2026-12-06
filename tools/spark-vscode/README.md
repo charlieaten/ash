@@ -353,8 +353,9 @@ Pipelines and signals use the same declaration style, for example
 `emit MyApp.Events, :published, fields: [article_id: :id]`.
 The editor suggests pipeline names from the resource and its attached fragments
 and omits names already in the current list. Unknown pipeline names are
-underlined at the atom. When the resource's declarations are available, a
-misspelled attribute passed to `increment(...)` is also underlined at its atom.
+underlined at the atom. When the resource's declarations are available,
+`increment(...)` underlines unknown attributes and attributes whose type
+cannot be incremented, even in an unused pipeline.
 For signal emitters and listeners, the editor suggests signal modules and then the
 events from the selected module and its fragments. It underlines unknown event
 names when the module's declarations are available. In `emit` payload mappings,
