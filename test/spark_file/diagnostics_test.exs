@@ -13,6 +13,22 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     def expression(_data_layer, _arguments), do: :unknown
   end
 
+  defmodule CheckExpression do
+    use Ash.Resource.Validation
+
+    @impl true
+    def validate(_subject, _options, _context), do: :ok
+  end
+
+  defmodule RunExpression do
+    use Ash.Resource.Actions.Implementation
+
+    @impl true
+    def run(input, options, _context) do
+      Ash.Expr.eval(options[:expression], resource: input.resource)
+    end
+  end
+
   defmodule FunctionDataLayer do
     use Spark.Dsl.Extension
     @behaviour Ash.DataLayer
@@ -2452,6 +2468,109 @@ defmodule Ash.SparkFile.DiagnosticsTest do
              Diagnostics.check([{"identity.spark", source}])
 
     assert message =~ "refers to a non-existent identity missing"
+  end
+
+  test "expression diagnostics locate native and registered action behavior options" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.StepExpression.Post do
+      domain SparkDiagnostics.StepExpression
+      storage ets
+      use_options fragments: [SparkDiagnostics.StepExpression.Shared]
+      attributes do
+        uuid_primary_key :id
+        attribute :points, :integer
+      end
+      actions do
+        defaults [:read]
+        read :recent do
+          prepare build(filter: expr(unknown_prepare(points)))
+        end
+        action :preview, :integer do
+          run run_expression(expr(unknown_generic(1)))
+        end
+        update :score do
+          require_atomic? false
+          argument :amount, :integer
+          change atomic_update(:points, expr(unknown_atomic(points, arg(:amount))))
+          change filter(expr(unknown_filter(points))) do
+            where check_expression(expr(unknown_guard(points)))
+          end
+          validate check_expression(expr(unknown_validation(points)))
+          pipe_through [:review]
+        end
+      end
+    end
+    """
+
+    fragment = """
+    spark 1
+    fragment SparkDiagnostics.StepExpression.Shared for resource do
+      pipelines do
+        pipeline :review do
+          validate check_expression(expr(unknown_fragment(points)))
+        end
+      end
+    end
+    """
+
+    on_exit(fn ->
+      for module <- [
+            SparkDiagnostics.StepExpression.Post,
+            SparkDiagnostics.StepExpression.Shared,
+            SparkDiagnostics.StepExpression
+          ] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    options = [
+      behaviors: [
+        validation: [
+          check_expression: [
+            implementation: CheckExpression,
+            arguments: [expression: [type: :any, required: true]]
+          ]
+        ],
+        action_implementation: [
+          run_expression: [
+            implementation: RunExpression,
+            arguments: [expression: [type: :any, required: true]]
+          ]
+        ]
+      ]
+    ]
+
+    sources = %{"steps.spark" => source, "review.spark" => fragment}
+    diagnostics = Diagnostics.check(Enum.to_list(sources), options)
+
+    assert length(diagnostics) == 7
+
+    assert Enum.sort(
+             for diagnostic <- diagnostics do
+               assert diagnostic.severity == :error
+
+               line =
+                 sources[diagnostic.file] |> String.split("\n") |> Enum.at(diagnostic.line - 1)
+
+               name =
+                 binary_part(line, diagnostic.column, diagnostic.end_column - diagnostic.column)
+
+               assert diagnostic.message =~
+                        "No such function #{name} for resource SparkDiagnostics.StepExpression.Post"
+
+               {diagnostic.file, name}
+             end
+           ) == [
+             {"review.spark", "unknown_fragment"},
+             {"steps.spark", "unknown_atomic"},
+             {"steps.spark", "unknown_filter"},
+             {"steps.spark", "unknown_generic"},
+             {"steps.spark", "unknown_guard"},
+             {"steps.spark", "unknown_prepare"},
+             {"steps.spark", "unknown_validation"}
+           ]
   end
 
   test "policy expressions report source calls across local, fragment, and domain policies" do

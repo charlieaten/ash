@@ -71,8 +71,10 @@ warnings point to the affected Spark entry when the compiler provides a
 location, or to the originating declaration otherwise.
 The language server also reports unresolved function names detected by Ash in
 expression calculations, resource base filters, read filters, relationship
-filters, aggregate filters, upsert conditions, and policy expressions. This
-covers conditions and checks supplied through resource and domain fragments. Functions
+filters, aggregate filters, upsert conditions, policy expressions, and
+expressions supplied to action behavior helpers. This includes changes,
+validations, and preparations declared in reusable pipelines, and policies
+supplied through resource and domain fragments. Functions
 registered in the project's `:ash, :custom_expressions` configuration appear
 in expression completion. The editor also completes functions from the selected
 data layer once Ash has compiled the resource for diagnostics. For example,

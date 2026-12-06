@@ -63,7 +63,8 @@ defmodule Ash.SparkFile.Diagnostics do
           diagnostics ++
             Ash.SparkFile.PolicyDiagnostics.check(Enum.map(locations, & &1.policy_scope)) ++
             Ash.SparkFile.PolicyDiagnostics.expression_errors(locations, generated) ++
-            Ash.SparkFile.ExpressionDiagnostics.check(Enum.map(locations, & &1.expression_scope))
+            Ash.SparkFile.ExpressionDiagnostics.check(Enum.map(locations, & &1.expression_scope)) ++
+            Ash.SparkFile.ExpressionDiagnostics.behavior_errors(locations, generated)
 
         {diagnostics, catalog}
 

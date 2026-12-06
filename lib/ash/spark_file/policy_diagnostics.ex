@@ -183,7 +183,7 @@ defmodule Ash.SparkFile.PolicyDiagnostics do
         section <- policy_sections_for(kind),
         policy <- Spark.Dsl.Extension.get_entities(owner, section),
         {annotation, expression} <- policy_expressions(policy, resource),
-        source = expression_source(annotation, entries, generated_file),
+        source = ExpressionDiagnostics.expression_source(annotation, entries, generated_file),
         diagnostic = ExpressionDiagnostics.unknown_function(source, expression, resource),
         uniq: true,
         do: diagnostic
@@ -222,14 +222,6 @@ defmodule Ash.SparkFile.PolicyDiagnostics do
     do: resource in options[:resource]
 
   defp applies_to_resource?(_condition, _resource), do: true
-
-  defp expression_source(nil, _entries, _generated_file), do: nil
-
-  defp expression_source(annotation, entries, generated_file) do
-    if to_string(:erl_anno.file(annotation)) == generated_file do
-      Map.get(entries, :erl_anno.line(annotation))
-    end
-  end
 
   defp candidates(:resource, resource, selected) do
     if is_nil(selected) || MapSet.member?(selected, inspect(resource)), do: [resource], else: []

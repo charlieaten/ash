@@ -6,8 +6,8 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
   @moduledoc false
 
   alias Ash.Error.Query.NoSuchFunction
-  alias Ash.Resource.Aggregate
-  alias Ash.Resource.Info
+  alias Ash.Resource.{Aggregate, Change, Info, Preparation, Validation}
+  alias Ash.Resource.Actions.{Action, Emit}
   alias Ash.SparkFile.Parser
   alias Ash.SparkFile.Parser.Node
 
@@ -45,6 +45,78 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
       _ ->
         nil
     end
+  end
+
+  def behavior_errors(locations, generated_file) do
+    entries = Map.new(Enum.flat_map(locations, & &1.entries), &{&1.first, &1})
+
+    for %{expression_scope: {:resource, resource, _, _}} <- locations,
+        entity <- behavior_entities(resource),
+        {key, options} <- behavior_options(entity),
+        annotation = Spark.Dsl.Entity.property_anno(entity, key) || Spark.Dsl.Entity.anno(entity),
+        source = expression_source(annotation, entries, generated_file),
+        source.expression_call_tokens != [],
+        expression <- expression_values(options),
+        {:error, %NoSuchFunction{function: function} = error} <- [
+          hydrate(expression, resource, [])
+        ],
+        range = call_range(source, function),
+        uniq: true do
+      Map.merge(range, %{file: source.file, severity: :error, message: Exception.message(error)})
+    end
+  end
+
+  def expression_source(nil, _entries, _generated_file), do: nil
+
+  def expression_source(annotation, entries, generated_file) do
+    if to_string(:erl_anno.file(annotation)) == generated_file do
+      Map.get(entries, :erl_anno.line(annotation))
+    end
+  end
+
+  defp behavior_entities(resource) do
+    global =
+      Info.changes(resource) ++
+        Info.validations(resource) ++ Spark.Dsl.Extension.get_entities(resource, [:preparations])
+
+    scoped =
+      Enum.flat_map(Info.actions(resource) ++ Info.pipelines(resource), fn entity ->
+        [
+          entity
+          | Enum.flat_map(
+              [:changes, :validations, :preparations, :emits],
+              &Map.get(entity, &1, [])
+            )
+        ]
+      end)
+
+    global ++ scoped
+  end
+
+  defp behavior_options(%Change{change: {_, options}, where: where}),
+    do: [change: options, where: where]
+
+  defp behavior_options(%Validation{opts: options, where: where}),
+    do: [validation: options, where: where]
+
+  defp behavior_options(%Preparation{preparation: {_, options}, where: where}),
+    do: [preparation: options, where: where]
+
+  defp behavior_options(%Action{run: {_, options}}), do: [run: options]
+  defp behavior_options(%Emit{where: where}), do: [where: where]
+  defp behavior_options(_entity), do: []
+
+  defp expression_values(values) when is_list(values),
+    do: Enum.flat_map(values, &expression_values/1)
+
+  defp expression_values(values) when is_map(values) and not is_struct(values),
+    do: values |> Map.to_list() |> expression_values()
+
+  defp expression_values(values) when is_tuple(values),
+    do: values |> Tuple.to_list() |> expression_values()
+
+  defp expression_values(value) do
+    if Ash.Expr.expr?(value), do: [value], else: []
   end
 
   defp sourced_nodes(resource, nodes, attachments, fragments) do
@@ -191,6 +263,10 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
   end
 
   defp call_location(source, function) do
+    call_range(source, function) || Map.take(source, [:line, :column, :end_column])
+  end
+
+  defp call_range(source, function) do
     name = to_string(function)
 
     tokens =
@@ -205,7 +281,7 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
         %{line: line, column: column, end_column: column + Parser.utf16_length(token)}
 
       nil ->
-        Map.take(source, [:line, :column, :end_column])
+        nil
     end
   end
 end
