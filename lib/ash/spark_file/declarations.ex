@@ -2041,6 +2041,26 @@ defmodule Ash.SparkFile.Declarations do
     builtin_module_call!(module, function, name, arguments, node)
   end
 
+  defp behavior_builtin!(:policy_check, {:call, name, [_] = args}, node, bindings)
+       when name in [
+              "action_type",
+              "Ash.Policy.Check.Builtins.action_type",
+              "Elixir.Ash.Policy.Check.Builtins.action_type"
+            ] do
+    [argument] = declaration_arguments!(name, args, node, bindings)
+
+    case policy_action_type_errors(argument, node) do
+      [] ->
+        declaration_call!(name, [argument], node)
+
+      errors when node.collect_diagnostics? ->
+        diagnostic_form(Enum.map(errors, &Ash.SparkFile.compile_error_diagnostic/1))
+
+      [error | _] ->
+        raise error
+    end
+  end
+
   defp behavior_builtin!(kind, {:call, name, args} = value, node, bindings) do
     case builtin_callback(kind, name) do
       {index, arity} ->
@@ -2050,6 +2070,32 @@ defmodule Ash.SparkFile.Declarations do
 
       nil ->
         value!(value, node, bindings)
+    end
+  end
+
+  defp policy_action_type_errors(argument, node) do
+    if Macro.quoted_literal?(argument) do
+      {value, _bindings} = Code.eval_quoted(argument)
+      types = Ash.Resource.Actions.types()
+      tokens = Map.get(node.policy_action_type_tokens, {node.line, node.column}, [])
+
+      for {type, index} <- Enum.with_index(List.wrap(value)), type not in types do
+        {line, column, end_column} =
+          case Enum.at(tokens, index) do
+            {token, {line, column}} -> {line, column, column + Parser.utf16_length(token)}
+            nil -> {node.line, node.column, node.end_column}
+          end
+
+        Parser.Error.exception(
+          file: node.file,
+          line: line,
+          column: column,
+          end_column: end_column,
+          description: "Invalid action type: #{inspect(type)}"
+        )
+      end
+    else
+      []
     end
   end
 

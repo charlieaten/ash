@@ -277,7 +277,8 @@ defmodule Ash.SparkFile.Completion do
         |> Enum.sort_by(& &1.label)
 
       {{:policy_action_types, selected}, [_root | _path]} ->
-        for type <- ~w(action create destroy read update),
+        for action_type <- Ash.Resource.Actions.types(),
+            type = Atom.to_string(action_type),
             type not in selected,
             do: item(":" <> type, 12, ":" <> type)
 

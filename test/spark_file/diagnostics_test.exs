@@ -1875,6 +1875,69 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert required =~ "read action :private_read requires arguments"
   end
 
+  test "invalid action types point to each argument and preserve independent native warnings" do
+    source = """
+    spark 1
+    alias Ash.Policy.Check.Builtins, as: Checks
+    resource SparkDiagnostics.ActionTypes.Post do
+      domain SparkDiagnostics.ActionTypes
+      storage ets
+      attributes do uuid_primary_key :id end
+      actions do defaults [:read] end
+      policies do
+        policy Checks.action_type([
+          :read,
+          :reed,
+          :publsh,
+          42
+        ]) do
+          authorize_if action_type(:creat)
+        end
+      end
+    end
+    """
+
+    ready = """
+    spark 1
+    resource SparkDiagnostics.ActionTypes.Ready do
+      domain SparkDiagnostics.ActionTypes
+      storage ets
+      attributes do uuid_primary_key :id end
+      actions do
+        read :list do
+          primary? true
+          argument :page, :integer
+        end
+      end
+    end
+    """
+
+    sources = [{"action_types.spark", source}, {"ready.spark", ready}]
+    {errors, warnings} = Enum.split_with(Diagnostics.check(sources), &(&1.severity == :error))
+
+    assert Enum.map(errors, fn diagnostic ->
+             assert diagnostic.file == "action_types.spark"
+             text = Enum.at(String.split(source, "\n"), diagnostic.line - 1)
+
+             token =
+               binary_part(text, diagnostic.column, diagnostic.end_column - diagnostic.column)
+
+             {token, diagnostic.message}
+           end) == [
+             {":reed", "Invalid action type: :reed"},
+             {":publsh", "Invalid action type: :publsh"},
+             {"42", "Invalid action type: 42"},
+             {":creat", "Invalid action type: :creat"}
+           ]
+
+    assert [%{file: "ready.spark", severity: :warning, message: message}] = warnings
+    assert message =~ "has arguments"
+
+    assert_raise CompileError, ~r/Invalid action type: :reed/, fn ->
+      Ash.SparkFile.compile!(sources)
+    end
+  end
+
   test "domain policies accept actions defined on any applicable resource and locate unknown names" do
     source = """
     spark 1

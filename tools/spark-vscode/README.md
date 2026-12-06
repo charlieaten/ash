@@ -50,7 +50,8 @@ named resource. `just_created_with_action(action)` completes create actions
 in the policy's resource scope. Invalid references are underlined at the
 offending argument.
 Policy selectors `action`, `action_type`, and `resource` also offer candidates
-in their single-value and list forms.
+in their single-value and list forms. An invalid `action_type` entry is
+underlined at its value.
 Domain policies use the domain's explicit, inferred, and inherited resource
 registrations for action-name completion. A `resource(...)` condition narrows
 that scope. Unknown action names are underlined in the policy.

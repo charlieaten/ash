@@ -8,4 +8,7 @@ defmodule Ash.Resource.Actions do
 
   @type action :: Action.t() | Create.t() | Read.t() | Update.t() | Destroy.t()
   @type action_type :: :action | :read | :create | :update | :destroy
+
+  @doc false
+  def types, do: [:action, :create, :destroy, :read, :update]
 end

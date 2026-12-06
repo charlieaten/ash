@@ -34,6 +34,7 @@ defmodule Ash.SparkFile.Parser do
       interface_argument_tokens: %{},
       default_action_tokens: %{},
       behavior_call_tokens: %{},
+      policy_action_type_tokens: %{},
       managed_relationship_tokens: %{},
       signal_mapping_tokens: %{},
       expression_call_tokens: [],
@@ -3102,6 +3103,7 @@ defmodule Ash.SparkFile.Parser do
       interface_argument_tokens: interface_argument_tokens(name, located_arguments, tokens),
       default_action_tokens: default_action_tokens(name, located_arguments, tokens, file),
       behavior_call_tokens: behavior_call_tokens(located_arguments, tokens),
+      policy_action_type_tokens: policy_action_type_tokens(expression_calls, tokens),
       managed_relationship_tokens: managed_relationship_tokens(name, located_arguments, tokens),
       signal_mapping_tokens: signal_mapping_tokens(name, located_arguments, tokens, children),
       expression_call_tokens: expression_calls,
@@ -3223,6 +3225,30 @@ defmodule Ash.SparkFile.Parser do
         is_binary(name) and (Identifier.path?(name) or String.starts_with?(name, ":")),
         do: {kind, token}
   end
+
+  defp policy_action_type_tokens(calls, tokens) do
+    for {name, position} <- calls,
+        name == "action_type" or String.ends_with?(name, ".action_type"),
+        [_, {"(", _} | arguments] <- [at_position(tokens, position)],
+        into: %{} do
+      {position, action_type_argument_tokens(skip_lines(arguments))}
+    end
+  end
+
+  defp action_type_argument_tokens([{"[", _} | entries]) do
+    entries
+    |> Stream.unfold(fn entries ->
+      case skip_lines(entries) do
+        [] -> nil
+        [{"]", _} | _] -> nil
+        [token | _] = remaining -> {token, next_list_entry(remaining, [])}
+      end
+    end)
+    |> Enum.to_list()
+  end
+
+  defp action_type_argument_tokens([token | _]), do: [token]
+  defp action_type_argument_tokens([]), do: []
 
   defp at_position(tokens, position), do: Enum.drop_while(tokens, &(elem(&1, 1) != position))
 
