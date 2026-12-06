@@ -6,6 +6,8 @@ defimpl Reactor.Dsl.Build, for: Ash.Reactor.Dsl.Transaction do
   @moduledoc false
 
   alias Reactor.{Builder, Dsl.Build}
+  alias Spark.Dsl.Entity
+  alias Spark.Error.DslError
   import Reactor.Utils
 
   @doc false
@@ -18,7 +20,7 @@ defimpl Reactor.Dsl.Build, for: Ash.Reactor.Dsl.Transaction do
          {:ok, sources} <- extract_inner_sources(sub_reactor, inner_step_names),
          {:ok, arguments} <- build_transaction_arguments(sources),
          {:ok, sub_reactor} <- build_sub_reactor_inputs(sub_reactor, arguments),
-         {:ok, sub_reactor} <- maybe_add_return(sub_reactor, transaction),
+         {:ok, sub_reactor} <- set_return(sub_reactor, transaction, reactor.id),
          {:ok, sub_reactor} <- rewrite_inner_step_arguments(sub_reactor, inner_step_names),
          {:ok, sub_reactor} <- Reactor.Planner.plan(sub_reactor) do
       arguments =
@@ -127,17 +129,30 @@ defimpl Reactor.Dsl.Build, for: Ash.Reactor.Dsl.Transaction do
     end)
   end
 
-  defp maybe_add_return(sub_reactor, transaction) when is_nil(transaction.return) do
-    last_step_name =
-      transaction.steps
-      |> Enum.map(& &1.name)
-      |> List.last()
+  defp set_return(sub_reactor, transaction, reactor_id) do
+    last_step = List.last(transaction.steps, %{name: nil})
+    target = if is_nil(transaction.return), do: last_step.name, else: transaction.return
 
-    Builder.return(sub_reactor, last_step_name)
+    case Builder.return(sub_reactor, target) do
+      {:ok, sub_reactor} ->
+        {:ok, sub_reactor}
+
+      {:error, _error} ->
+        message =
+          if is_nil(target),
+            do: "Transaction #{inspect(transaction.name)} has no steps to return.",
+            else:
+              "Transaction #{inspect(transaction.name)} has no step named #{inspect(target)} to return."
+
+        {:error,
+         DslError.exception(
+           module: if(is_atom(reactor_id), do: reactor_id),
+           path: [:reactor, :transaction, transaction.name, :return, target],
+           message: message,
+           location: Entity.property_anno(transaction, :return) || Entity.anno(transaction)
+         )}
+    end
   end
-
-  defp maybe_add_return(sub_reactor, transaction),
-    do: Builder.return(sub_reactor, transaction.return)
 
   defp rewrite_inner_step_arguments(sub_reactor, inner_step_names) do
     steps =

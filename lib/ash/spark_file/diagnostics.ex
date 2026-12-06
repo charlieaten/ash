@@ -151,7 +151,7 @@ defmodule Ash.SparkFile.Diagnostics do
 
           location =
             plan_range ||
-              reactor_return_range(error, owner) ||
+              reactor_return_range(error, owner, error_line) ||
               relationship_compile_range(error, owner) ||
               reactor_compile_range(error, owner, generated) ||
               location_at(locations, error_line) ||
@@ -172,6 +172,12 @@ defmodule Ash.SparkFile.Diagnostics do
 
   defp compiler_error_message(%PlanError{message: message}) when is_binary(message),
     do: String.trim(message)
+
+  defp compiler_error_message(%Spark.Error.DslError{
+         path: [:reactor, :transaction, _, :return, _],
+         message: message
+       }),
+       do: message
 
   defp compiler_error_message(error), do: Exception.message(error)
 
@@ -718,14 +724,42 @@ defmodule Ash.SparkFile.Diagnostics do
 
   defp reactor_return_range(
          %Spark.Error.DslError{path: [:reactor], message: "Return value " <> _},
-         %{definition: "reactor", entries: entries}
+         %{definition: "reactor", entries: entries},
+         _line
        ) do
     entries
     |> Enum.find(&match?(%{name: "return", parent: {:defmodule, _}}, &1))
     |> first_argument_range()
   end
 
-  defp reactor_return_range(_error, _owner), do: nil
+  defp reactor_return_range(
+         %Spark.Error.DslError{path: [:reactor, :transaction, name, :return, target]},
+         %{definition: "reactor", entries: entries},
+         line
+       ) do
+    entries
+    |> Enum.filter(&(&1.name == "transaction" and &1.declaration_name == name))
+    |> matching_reactor_declaration(line)
+    |> case do
+      nil ->
+        nil
+
+      declaration ->
+        context = %{entries: Enum.group_by(entries, & &1.parent)}
+        nested_return_range(declaration, context, target) || first_argument_range(declaration)
+    end
+  end
+
+  defp reactor_return_range(_error, _owner, _line), do: nil
+
+  defp matching_reactor_declaration([entry], _line), do: entry
+  defp matching_reactor_declaration(_entries, nil), do: nil
+
+  defp matching_reactor_declaration(entries, line) do
+    entries
+    |> Enum.filter(&contains_line?(&1, line))
+    |> Enum.max_by(& &1.first, fn -> nil end)
+  end
 
   defp reactor_plan_range(
          %PlanError{step: %Reactor.Step{name: step, arguments: arguments}, message: message},
@@ -824,6 +858,10 @@ defmodule Ash.SparkFile.Diagnostics do
         do: diagnostic
   end
 
+  # Ash action builders resolve each inputs map with a generated Reactor step.
+  defp reactor_step_declarations(entries, {:__input__, action, keys}) when is_list(keys),
+    do: reactor_step_declarations(entries, action)
+
   defp reactor_step_declarations(entries, name) do
     Enum.filter(entries, &(&1.declaration_name == name and &1.name not in ["input", "return"]))
   end
@@ -880,6 +918,15 @@ defmodule Ash.SparkFile.Diagnostics do
     }
 
     reactor_step_diagnostics(options[:steps], declaration.scope, context, :nested)
+  end
+
+  defp nested_reactor_diagnostics(
+         %{impl: {Ash.Reactor.TransactionStep, options}},
+         declaration,
+         context
+       ) do
+    steps = Multigraph.vertices(options[:sub_reactor].plan)
+    reactor_step_diagnostics(steps, declaration.scope, context, :nested)
   end
 
   defp nested_reactor_diagnostics(_step, _declaration, _context), do: []
@@ -960,7 +1007,8 @@ defmodule Ash.SparkFile.Diagnostics do
         {^kind, token} <- source.reactor_reference_tokens,
         range = reference_token_range([token], [reference], source),
         range != source,
-        do: diagnostic(range, severity, "Step #{inspect(step.name)} #{message}")
+        do:
+          diagnostic(range, severity, "Step #{inspect(declaration.declaration_name)} #{message}")
   end
 
   defp unknown_reactor_reference(
@@ -1007,7 +1055,7 @@ defmodule Ash.SparkFile.Diagnostics do
   defp unknown_reactor_reference(_argument, _context, _level), do: nil
 
   defp reactor_reference_ranges(entries, step, kind, name) do
-    for %{declaration_name: ^step, parent: {:defmodule, _}} = declaration <- entries,
+    for %{parent: {:defmodule, _}} = declaration <- reactor_step_declarations(entries, step),
         entry <- entries,
         entry.reactor_reference_tokens != [],
         contains_line?(declaration, entry.first),

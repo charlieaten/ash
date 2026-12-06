@@ -3487,6 +3487,83 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "transaction errors underline unknown templates and return targets" do
+    template = """
+    spark 1
+    resource SparkDiagnostics.Transaction.Post do
+      domain SparkDiagnostics.Transaction
+      storage mnesia
+      attributes do uuid_primary_key :id end
+    end
+    reactor SparkDiagnostics.Transaction.Workflow do
+      input :title
+      collect :outer do argument :title, input(title) end
+      transaction :save, SparkDiagnostics.Transaction.PostINLINE do
+        collect :payload do
+          argument :direct, input(INPUT)
+          argument :from_outer, result(RESULT)
+        end
+        RETURN
+      end
+      return save
+    end
+    """
+
+    for {input, result, inline, return, expected, reason} <- [
+          {":titel", ":outer", "", "return :payload", ":titel", "unknown Reactor input"},
+          {":title", ":outre", "", "return :payload", ":outre", "which cannot be found"},
+          {":title", ":outer", "", "return :paylod", ":paylod", "has no step named"},
+          {":title", ":outer", ", return: :paylod", "", ":paylod", "has no step named"}
+        ] do
+      source =
+        template
+        |> String.replace("INPUT", input)
+        |> String.replace("RESULT", result)
+        |> String.replace("INLINE", inline)
+        |> String.replace("RETURN", return)
+
+      assert [%{severity: :error, line: line, column: first, end_column: last, message: message}] =
+               Diagnostics.check([{"transaction.spark", source}])
+
+      text = Enum.at(String.split(source, "\n"), line - 1)
+      assert binary_part(text, first, last - first) == expected
+      assert message =~ reason
+    end
+  end
+
+  test "Reactor errors map generated Ash action inputs to the source action step" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.TransactionAction.Post do
+      domain SparkDiagnostics.TransactionAction
+      storage mnesia
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string
+      end
+      actions do defaults [read, create: [:title]] end
+    end
+    reactor SparkDiagnostics.TransactionAction.Workflow do
+      input :title
+      ash do default_domain SparkDiagnostics.TransactionAction end
+      transaction :save, SparkDiagnostics.TransactionAction.Post do
+        create :post, SparkDiagnostics.TransactionAction.Post, :create do
+          inputs %{title: input(:titel)}
+        end
+        return post
+      end
+      return save
+    end
+    """
+
+    assert [%{severity: :error, line: line, column: first, end_column: last, message: message}] =
+             Diagnostics.check([{"transaction_action.spark", source}])
+
+    text = Enum.at(String.split(source, "\n"), line - 1)
+    assert binary_part(text, first, last - first) == ":titel"
+    assert message == "Step :post references unknown Reactor input :titel."
+  end
+
   test "native Reactor composition errors underline extra arguments and the step missing inputs" do
     template = """
     spark 1

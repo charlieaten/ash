@@ -520,7 +520,8 @@ step. A recursion step without a termination condition is underlined at its
 name.
 Reactor templates complete input names, step results, and enclosing map names.
 Steps inside an Ash `transaction` can use inputs and results from the enclosing
-workflow. A `group` or `around` step has its own scope. Its nested steps complete
+workflow. Errors underline unknown input and result names or an invalid
+transaction return value. A `group` or `around` step has its own scope. Its nested steps complete
 the container's declared arguments and local results. Unknown names there
 produce warnings because host callbacks can supply additional inputs or steps.
 For a map `return`, completion offers its direct child steps. For a switch
