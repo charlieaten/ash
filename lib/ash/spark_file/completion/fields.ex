@@ -539,6 +539,24 @@ defmodule Ash.SparkFile.Completion.Fields do
         do: %{label: name, kind: 10, insertText: name <> ": "}
   end
 
+  defp argument_items(root, [%Node{name: "dsl"} | path], sources, spelling),
+    do: argument_items(root, path, sources, spelling)
+
+  defp argument_items(
+         root,
+         [%Node{name: "pipelines"}, %Node{name: "pipeline", arguments: [name]}, step | _],
+         sources,
+         spelling
+       ) do
+    root
+    |> pipeline_argument_names(
+      field_name(name),
+      step.name,
+      Parser.project_declarations(sources.())
+    )
+    |> Enum.flat_map(&argument_item(&1, spelling))
+  end
+
   defp argument_items(root, path, sources, spelling) do
     with {:ok, module} <- resource_name(root),
          %Node{} = owner <- argument_owner(path) do
@@ -563,7 +581,69 @@ defmodule Ash.SparkFile.Completion.Fields do
     end
   end
 
-  defp argument_owner([%Node{name: "dsl"} | rest]), do: argument_owner(rest)
+  defp pipeline_argument_names(root, pipeline, step, project) do
+    callers =
+      for consumer <- pipeline_consumers(root, project),
+          action <-
+            resource_declarations(
+              consumer,
+              project,
+              "actions",
+              :all,
+              &Ash.Resource.Info.actions/1
+            ),
+          {type, names, arguments} <- [pipeline_action(action)],
+          pipeline in names,
+          pipeline_step_runs?(step, type),
+          do: MapSet.new(arguments)
+
+    case callers do
+      [first | rest] ->
+        rest |> Enum.reduce(first, &MapSet.intersection/2) |> Enum.sort()
+
+      [] ->
+        []
+    end
+  end
+
+  defp pipeline_consumers(%Node{name: "fragment", arguments: [name, "for", "resource"]}, project) do
+    modules =
+      for node <- project, {:ok, module} <- [resource_name(node)], into: %{}, do: {module, node}
+
+    for %Node{name: "resource"} = node <- project,
+        attaches_fragment?(node, canonical_module_name(name), modules, MapSet.new()),
+        do: node
+  end
+
+  defp pipeline_consumers(root, _project), do: [root]
+
+  defp pipeline_action(%Node{name: type} = action) do
+    names =
+      for %Node{name: "pipe_through", arguments: [names | _]} <- action.children || [],
+          name <- pipeline_names(names),
+          do: name
+
+    {type, names, argument_names(action)}
+  end
+
+  defp pipeline_action(%{type: type, arguments: arguments} = action) do
+    steps = Map.get(action, :changes, []) ++ Map.get(action, :preparations, [])
+
+    names =
+      for %Ash.Resource.Actions.PipeThrough{names: names} <- steps,
+          name <- names,
+          do: Atom.to_string(name)
+
+    {Atom.to_string(type), names, Enum.map(arguments, &Atom.to_string(&1.name))}
+  end
+
+  defp pipeline_names({:list, values}), do: pipeline_names(values)
+  defp pipeline_names(values), do: Enum.flat_map(List.wrap(values), &List.wrap(field_name(&1)))
+
+  defp pipeline_step_runs?("change", type), do: type in ~w(create update destroy)
+  defp pipeline_step_runs?("prepare", type), do: type in ~w(read action)
+  defp pipeline_step_runs?("validate", type), do: type in @actions
+  defp pipeline_step_runs?(_, _), do: false
 
   defp argument_owner([%Node{name: "actions"}, %Node{name: name} = owner | _])
        when name in @actions,
@@ -1588,7 +1668,9 @@ defmodule Ash.SparkFile.Completion.Fields do
         section_declarations(children, section, entity)
 
       %Node{name: ^section, children: declarations} ->
-        for %Node{name: ^entity} = declaration <- declarations || [], do: declaration
+        for %Node{name: name} = declaration <- declarations || [],
+            name == entity or entity == :all,
+            do: declaration
 
       _ ->
         []

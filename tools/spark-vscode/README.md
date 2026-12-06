@@ -116,8 +116,10 @@ filters, aggregate filters, upsert conditions, policy expressions, and
 expressions supplied to action behavior helpers. This includes changes,
 validations, and preparations declared in reusable pipelines, guards on
 `pipe_through` calls, and policies supplied through resource and domain
-fragments. Functions
-registered in the project's `:ash, :custom_expressions` configuration appear
+fragments. Inside a reusable pipeline, argument completion offers the
+arguments shared by the actions that run the current step. For example, a
+read action can supply arguments to preparations and validations.
+Functions registered in the project's `:ash, :custom_expressions` configuration appear
 in expression completion. The editor also completes functions from the selected
 data layer once Ash has compiled the resource for diagnostics. For example,
 AshPostgres offers `ilike(...)` and, when the configured repo enables `pg_trgm`,

@@ -269,6 +269,7 @@ defmodule Ash.SparkFile.Diagnostics do
     |> managed_relationship_range(message)
     |> signal_mapping_range(signal_path(path))
     |> comparison_range(path)
+    |> validation_reference_range(message)
     |> publication_range(path)
     |> calculation_option_range(path)
     |> relationship_option_range(path)
@@ -396,6 +397,49 @@ defmodule Ash.SparkFile.Diagnostics do
   end
 
   defp comparison_range(location, _path), do: location
+
+  defp validation_reference_range(%{expression_call_tokens: calls} = location, message) do
+    with true <-
+           String.contains?(
+             message,
+             "Ash.Resource.Verifiers.ValidateAttributeArgumentValidations."
+           ),
+         [helper, spelling] <-
+           Regex.run(~r/^[ \t]+`([a-z_?!]+)` refers to `(:[^`]+)`, but/m, message,
+             capture: :all_but_first
+           ),
+         false <- helper == "compare",
+         {:symbol, name} <-
+           Parser.symbol!(spelling, location.file, {location.line, location.column}) do
+      matches =
+        calls
+        |> Enum.chunk_every(2, 1, [nil])
+        |> Enum.flat_map(fn [{call, position}, next] ->
+          if call == helper or String.ends_with?(call, "." <> helper) do
+            location.expression_reference_tokens
+            |> positions_between(position, next && elem(next, 1))
+            |> Enum.filter(fn
+              {":" <> _ = token, position} ->
+                Parser.symbol!(token, location.file, position) == {:symbol, name}
+
+              _ ->
+                false
+            end)
+          else
+            []
+          end
+        end)
+
+      case matches do
+        [token] -> token_range(location, token)
+        _ -> location
+      end
+    else
+      _ -> location
+    end
+  end
+
+  defp validation_reference_range(location, _message), do: location
 
   defp publication_range(%{publication_action_token: {_, _} = token} = location, [
          "pub_sub",

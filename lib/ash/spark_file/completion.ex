@@ -181,6 +181,8 @@ defmodule Ash.SparkFile.Completion do
         Enum.map(Map.keys(@scopes) ++ ~w(spark fragment), &item(&1, 9, &1 <> " "))
 
       {{:expression, segments}, [root | path]} ->
+        sources = pipeline_completion_sources(root, dsl_path(path), document, prefix, sources)
+
         case List.last(segments) do
           {:behavior_names, kind} ->
             behavior_name_items(registry, kind)
@@ -855,13 +857,38 @@ defmodule Ash.SparkFile.Completion do
     if matching_declarations(root, nodes) == [] && String.starts_with?(document, prefix) do
       # An incomplete reference can keep declarations below it out of
       # the inventory. Ignore that line for this lookup and keep the cursor context.
-      leading = prefix |> String.split("\n") |> Enum.drop(-1)
-      suffix = String.replace_prefix(document, prefix, "")
-      trailing = suffix |> String.split("\n", parts: 2) |> Enum.drop(1)
-      nodes ++ Parser.project_declarations([Enum.join(leading ++ trailing, "\n")])
+      nodes ++ Parser.project_declarations([without_cursor_line(document, prefix)])
     else
       nodes
     end
+  end
+
+  defp pipeline_completion_sources(
+         root,
+         [%Parser.Node{name: "pipelines"} | _],
+         document,
+         prefix,
+         sources
+       )
+       when is_binary(document) do
+    fn ->
+      nodes = Parser.project_declarations([document])
+
+      if matching_declarations(root, nodes) == [] && String.starts_with?(document, prefix) do
+        [without_cursor_line(document, prefix), document | sources.()]
+      else
+        [document | sources.()]
+      end
+    end
+  end
+
+  defp pipeline_completion_sources(_root, _path, _document, _prefix, sources), do: sources
+
+  defp without_cursor_line(document, prefix) do
+    leading = prefix |> String.split("\n") |> Enum.drop(-1)
+    suffix = String.replace_prefix(document, prefix, "")
+    trailing = suffix |> String.split("\n", parts: 2) |> Enum.drop(1)
+    Enum.join(leading ++ trailing, "\n")
   end
 
   defp matching_declarations(root, nodes) do

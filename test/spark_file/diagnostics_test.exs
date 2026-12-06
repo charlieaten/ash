@@ -4914,6 +4914,60 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            ]
   end
 
+  test "native pipeline argument validation follows each caller" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.PipelineInputs.Post do
+      domain SparkDiagnostics.PipelineInputs
+      storage ets
+
+      attributes do uuid_primary_key :id end
+
+      pipelines do
+        pipeline :require_reason do
+          validate argument_equals(:reason, "reviewed")
+        end
+      end
+
+      actions do
+        defaults [:read]
+        update :publish do
+          argument :reason, :string
+          pipe_through :require_reason
+        end
+        update :revise do
+          argument :reason, :string
+          pipe_through [:require_reason]
+        end
+        update :unrelated do end
+      end
+    end
+    """
+
+    assert [] = Diagnostics.check([{"pipeline_inputs.spark", source}])
+
+    resource = SparkDiagnostics.PipelineInputs.Post
+    post = Ash.Seed.seed!(resource, %{})
+    assert {:ok, _post} = Ash.update(post, %{reason: "reviewed"}, action: :publish)
+    assert {:error, %Ash.Error.Invalid{}} = Ash.update(post, %{reason: "draft"}, action: :publish)
+
+    missing =
+      String.replace(
+        source,
+        "argument :reason, :string\n      pipe_through [:require_reason]",
+        "pipe_through [:require_reason]"
+      )
+
+    assert [%{severity: :warning, message: message, line: line, column: column, end_column: last}] =
+             Diagnostics.check([{"pipeline_inputs.spark", missing}])
+
+    assert message =~ "revise"
+    assert message =~ ":reason"
+
+    assert binary_part(Enum.at(String.split(missing, "\n"), line - 1), column, last - column) ==
+             ":reason"
+  end
+
   test "pipe_through guards and pipeline guards keep distinct source ranges" do
     source = """
     spark 1

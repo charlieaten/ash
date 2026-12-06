@@ -348,6 +348,91 @@ defmodule Ash.SparkFile.CompletionTest do
     refute "field_policy" in labels(policy)
   end
 
+  test "pipeline arguments come from the actions that run the current step" do
+    fragment = """
+    spark 1
+    fragment Example.SharedSteps for resource do
+      pipelines do
+        pipeline :review do
+    """
+
+    project = """
+    spark 1
+    fragment Example.NestedSteps for resource do
+      use_options fragments: [Example.SharedSteps]
+      actions do
+        update :edit do
+          argument :common, :string
+          argument :writer_only, :integer
+          pipe_through [:review]
+        end
+      end
+    end
+
+    resource Example.Post do
+      use_options fragments: [Example.NestedSteps]
+      actions do
+        read :list do
+          argument :common, :string
+          argument :reader_only, :integer
+          pipe_through :review
+        end
+      end
+    end
+
+    resource Example.Comment do
+      use_options fragments: [Example.SharedSteps]
+      actions do
+        update :publish do
+          argument :common, :string
+          argument :writer_only, :integer
+          argument :publish_only, :integer
+          pipe_through :review
+        end
+        update :unrelated do
+          argument :unused, :string
+        end
+      end
+    end
+    """
+
+    labels = fn suffix ->
+      Completion.items(fragment <> suffix, [], %{}, fn -> [project] end)
+      |> Enum.map(& &1.label)
+    end
+
+    assert labels.("    validate argument_equals(") == [":common"]
+    assert labels.("    change manage_relationship(") == [":common", ":writer_only"]
+    assert labels.("    prepare build(filter: expr(arg(:") == ["common", "reader_only"]
+    assert labels.("    validate argument_in(") == [":common"]
+
+    prefix =
+      """
+      spark 1
+      resource Example.Direct do
+        pipelines do
+          pipeline :review do
+      """ <> "      validate argument_equals("
+
+    document =
+      prefix <>
+        """
+
+            end
+          end
+          actions do
+            update :revise do
+              argument :common, :string
+              pipe_through :review
+            end
+          end
+        end
+        """
+
+    assert Completion.items(prefix, [], %{}, fn -> [document] end, document)
+           |> Enum.map(& &1.label) == [":common"]
+  end
+
   test "pipe_through completes pipelines from the resource and its attached fragments" do
     prefix = """
     spark 1
