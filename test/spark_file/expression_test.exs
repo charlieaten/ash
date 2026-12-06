@@ -491,6 +491,43 @@ defmodule Ash.SparkFile.ExpressionTest do
     end
   end
 
+  test "calculation inputs filled at runtime do not produce editor errors" do
+    source = """
+    spark 1
+    resource SparkExamples.ExpressionInputs.Post do
+      domain SparkExamples.ExpressionInputs
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string
+      end
+      calculations do
+        calculate :render, :string, expr(title) do
+          argument :limit, :integer, allow_nil?: false, allow_expr?: false
+        end
+
+        calculate :composed, :string, expr(render(limit: arg(:limit))) do
+          argument :limit, :integer, allow_nil?: false
+        end
+      end
+    end
+    """
+
+    resource = SparkExamples.ExpressionInputs.Post
+
+    on_exit(fn ->
+      for module <- [resource, SparkExamples.ExpressionInputs] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    assert [] = Ash.SparkFile.Diagnostics.check([{"expression_inputs.spark", source}])
+
+    assert {:ok, "Hello"} =
+             Ash.calculate(struct!(resource, title: "Hello"), :composed, args: %{limit: 2})
+  end
+
   test "native cast expressions and inferred calculation types run through Ash" do
     load_score!()
     score = save!(%{id: 30, points: 12})

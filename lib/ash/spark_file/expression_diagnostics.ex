@@ -5,7 +5,15 @@
 defmodule Ash.SparkFile.ExpressionDiagnostics do
   @moduledoc false
 
-  alias Ash.Error.Query.{NoSuchField, NoSuchFunction, NoSuchRelationship}
+  alias Ash.Error.Invalid.NoSuchInput
+
+  alias Ash.Error.Query.{
+    InvalidCalculationArgument,
+    NoSuchField,
+    NoSuchFunction,
+    NoSuchRelationship
+  }
+
   alias Ash.Resource.{Aggregate, Change, Info, Preparation, Validation}
   alias Ash.Resource.Actions.{Action, Emit, PipeThrough}
   alias Ash.SparkFile.Parser
@@ -37,10 +45,16 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
 
   def check_expression(source, expression, resource, parents \\ []) do
     case hydrate(expression, resource, parents) do
-      {:error, %type{} = error} when type in [NoSuchFunction, NoSuchField, NoSuchRelationship] ->
-        range = error_range(source, error) || Map.take(source, [:line, :column, :end_column])
+      {:error, error} ->
+        if editor_error?(error) do
+          range = error_range(source, error) || Map.take(source, [:line, :column, :end_column])
 
-        Map.merge(range, %{file: source.file, severity: :error, message: Exception.message(error)})
+          Map.merge(range, %{
+            file: source.file,
+            severity: :error,
+            message: Exception.message(error)
+          })
+        end
 
       _ ->
         nil
@@ -56,13 +70,31 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
         annotation = Spark.Dsl.Entity.property_anno(entity, key) || Spark.Dsl.Entity.anno(entity),
         source = expression_source(annotation, entries, generated_file),
         expression <- expression_values(options),
-        {:error, %type{} = error} when type in [NoSuchFunction, NoSuchField, NoSuchRelationship] <-
-          [hydrate(expression, resource, [])],
+        {:error, error} <- [hydrate(expression, resource, [])],
+        editor_error?(error),
         range = error_range(source, error),
         uniq: true do
       Map.merge(range, %{file: source.file, severity: :error, message: Exception.message(error)})
     end
   end
+
+  defp editor_error?(%NoSuchInput{calculation: name}), do: is_atom(name) and not is_nil(name)
+
+  defp editor_error?(%InvalidCalculationArgument{value: value}) do
+    # Ash fills runtime inputs before validating calculation arguments. A
+    # captured template can become a literal even when allow_expr? is false.
+    not Ash.Expr.template_references?(value, fn
+      {tag, _} when tag in [:_actor, :_arg, :_context, :_atomic_ref] -> true
+      :_tenant -> true
+      _ -> false
+    end)
+  end
+
+  defp editor_error?(%type{})
+       when type in [NoSuchFunction, NoSuchField, NoSuchRelationship],
+       do: true
+
+  defp editor_error?(_error), do: false
 
   def expression_source(nil, _entries, _generated_file), do: nil
 
@@ -282,6 +314,12 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
     end)
   end
 
+  defp error_range(source, %NoSuchInput{calculation: name, input: key}),
+    do: calculation_input_range(source, name, key)
+
+  defp error_range(source, %InvalidCalculationArgument{calculation: name, field: key}),
+    do: calculation_input_range(source, name, key)
+
   defp error_range(source, %NoSuchField{field: field, relationship_path: path}),
     do: reference_range(source, field, path, :exact)
 
@@ -290,6 +328,46 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
          relationship_path: path
        }),
        do: reference_range(source, relationship, path, :prefix)
+
+  defp calculation_input_range(source, name, key) do
+    calls =
+      [source | List.wrap(Map.get(source, :children))]
+      |> Enum.flat_map(&Map.fetch!(&1, :expression_input_tokens))
+      |> Enum.filter(fn {call, _, _} -> call == to_string(name) end)
+
+    arguments =
+      for {_, _call, keys} <- calls,
+          {spelling, position} = token <- keys,
+          input_key(spelling, position, source.file) == to_string(key),
+          do: token
+
+    case {arguments, calls} do
+      {[{spelling, {line, column}}], _} ->
+        range(line, column, spelling)
+
+      {[], [{_, {spelling, {line, column}}, _}]} ->
+        range(line, column, spelling)
+
+      {[], [{_, {_spelling, _position, parts}, _}]} ->
+        {part, {line, column}} = List.last(parts)
+        range(line, column, part)
+
+      {[], []} ->
+        reference_range(source, name, [], :exact)
+
+      _ ->
+        nil
+    end
+  end
+
+  defp input_key(":" <> _ = key, position, file), do: elem(Parser.symbol!(key, file, position), 1)
+
+  defp input_key("'" <> _ = key, position, file),
+    do: elem(Parser.symbol_key!(key, file, position), 1)
+
+  defp input_key("\"" <> _ = key, position, file), do: Parser.string!(key, file, position)
+
+  defp input_key(key, _position, _file), do: String.normalize(key, :nfc)
 
   defp reference_range(source, name, path, match) do
     name = to_string(name)

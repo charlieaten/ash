@@ -35,6 +35,7 @@ defmodule Ash.SparkFile.Parser do
       managed_relationship_tokens: %{},
       signal_mapping_tokens: %{},
       expression_call_tokens: [],
+      expression_input_tokens: [],
       expression_reference_tokens: [],
       schema_types: %{},
       behavior_registry: %{},
@@ -2526,6 +2527,11 @@ defmodule Ash.SparkFile.Parser do
         | expression_call_tokens: locate_continued_tokens(node.expression_call_tokens, paths),
           expression_reference_tokens:
             locate_continued_tokens(node.expression_reference_tokens, paths),
+          expression_input_tokens:
+            Enum.map(node.expression_input_tokens, fn {name, token, keys} ->
+              [token] = locate_continued_tokens([token], paths)
+              {name, token, keys}
+            end),
           children: node.children && record_continued_paths(node.children, paths)
       }
     end)
@@ -2824,8 +2830,8 @@ defmodule Ash.SparkFile.Parser do
         _ -> []
       end
 
-    {expression_calls, expression_references} =
-      expression_tokens(located_arguments, tokens, children, rest)
+    {expression_calls, expression_references, expression_inputs} =
+      expression_tokens(located_arguments, tokens, children, rest, file)
 
     node = %Node{
       name: String.normalize(name, :nfc),
@@ -2844,6 +2850,7 @@ defmodule Ash.SparkFile.Parser do
       managed_relationship_tokens: managed_relationship_tokens(name, located_arguments, tokens),
       signal_mapping_tokens: signal_mapping_tokens(name, located_arguments, tokens, children),
       expression_call_tokens: expression_calls,
+      expression_input_tokens: expression_inputs,
       expression_reference_tokens: expression_references,
       option_locations: option_locations(located_arguments),
       constraint_locations: constraint_locations(name, located_arguments, tokens, file),
@@ -2949,9 +2956,9 @@ defmodule Ash.SparkFile.Parser do
 
   defp at_position(tokens, position), do: Enum.drop_while(tokens, &(elem(&1, 1) != position))
 
-  defp expression_tokens([], _tokens, _children, _rest), do: {[], []}
+  defp expression_tokens([], _tokens, _children, _rest, _file), do: {[], [], []}
 
-  defp expression_tokens(_arguments, tokens, children, rest) do
+  defp expression_tokens(_arguments, tokens, children, rest, file) do
     # Only scan the declaration header. Calls in nested DSL declarations belong
     # to their own nodes, even if a filter expression contains a do/end block.
     boundary =
@@ -2966,8 +2973,9 @@ defmodule Ash.SparkFile.Parser do
           end
       end
 
-    tokens
-    |> Enum.take_while(fn {_, position} -> position != boundary end)
+    header = Enum.take_while(tokens, fn {_, position} -> position != boundary end)
+
+    header
     |> Enum.chunk_every(2, 1, [nil])
     |> Enum.reduce({[], []}, fn
       [{name, _} = token, {"(", _}], {calls, references} when is_binary(name) ->
@@ -2983,8 +2991,80 @@ defmodule Ash.SparkFile.Parser do
       _, acc ->
         acc
     end)
-    |> then(fn {calls, references} -> {Enum.reverse(calls), Enum.reverse(references)} end)
+    |> then(fn {calls, references} ->
+      {Enum.reverse(calls), Enum.reverse(references), expression_inputs(header, file)}
+    end)
   end
+
+  defp expression_inputs(tokens, file) do
+    case tokens do
+      [{name, _} = token, {"(", _} | rest] when is_binary(name) ->
+        call = expression_input_call(name, token, skip_lines(rest), file)
+        if call, do: [call | expression_inputs(rest, file)], else: expression_inputs(rest, file)
+
+      [_ | rest] ->
+        expression_inputs(rest, file)
+
+      [] ->
+        []
+    end
+  end
+
+  defp expression_input_call("call", _callee, [{":" <> _ = text, pos} = target | rest], file)
+       when text != ":" do
+    {:symbol, name} = symbol!(text, file, pos)
+
+    name =
+      if String.starts_with?(text, ~s(:")), do: name, else: List.last(String.split(name, "."))
+
+    arguments =
+      case skip_lines(rest) do
+        [{",", _} | rest] -> skip_lines(rest)
+        rest -> rest
+      end
+
+    {name, target, expression_input_keys(arguments)}
+  end
+
+  defp expression_input_call(name, token, arguments, _file) do
+    if Identifier.path?(name) do
+      {List.last(String.split(name, ".")), token, expression_input_keys(arguments)}
+    end
+  end
+
+  defp expression_input_keys([{"[", _} | rest]), do: expression_input_keys(skip_lines(rest), "]")
+  defp expression_input_keys(arguments), do: expression_input_keys(arguments, ")")
+
+  defp expression_input_keys([{key, _}, {":", _} | _] = arguments, close) when is_binary(key),
+    do: expression_input_keys(arguments, [close], [], true)
+
+  defp expression_input_keys(_arguments, _close), do: []
+
+  defp expression_input_keys([], _stack, keys, _at_key), do: Enum.reverse(keys)
+
+  defp expression_input_keys([{close, _} | _], [close], keys, _at_key),
+    do: Enum.reverse(keys)
+
+  defp expression_input_keys([{close, _} | rest], [close | stack], keys, _at_key),
+    do: expression_input_keys(rest, stack, keys, false)
+
+  defp expression_input_keys([{key, _} = token, {":", _} | rest], [close], keys, true)
+       when is_binary(key),
+       do: expression_input_keys(rest, [close], [token | keys], false)
+
+  defp expression_input_keys([{word, _}, {":", _} | rest], stack, keys, _at_key)
+       when word in ["do", "end"],
+       do: expression_input_keys(rest, stack, keys, false)
+
+  defp expression_input_keys([{open, _} | rest], stack, keys, _at_key)
+       when is_map_key(@closers, open),
+       do: expression_input_keys(rest, [Map.fetch!(@closers, open) | stack], keys, false)
+
+  defp expression_input_keys([{",", _} | rest], [close], keys, _at_key),
+    do: expression_input_keys(skip_lines(rest), [close], keys, true)
+
+  defp expression_input_keys([_ | rest], stack, keys, _at_key),
+    do: expression_input_keys(rest, stack, keys, false)
 
   # Record call tokens separately so alias expansion and expression normalization
   # can keep using the value AST without carrying source metadata.

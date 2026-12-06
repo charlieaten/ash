@@ -400,6 +400,10 @@ suggests constraints for the declared `returns` type.
 
 ## Autocomplete
 
+Calculation calls inside Ash expressions report unknown or invalid inputs at the
+input name. A missing required input is reported on the call. Ash's warning
+about using `load` on an expression calculation points to the option.
+
 Use **Trigger Suggest** in a Spark file to see the declarations or options
 available in the current block, including types in casts such as
 `type(points, :integer)` and `:auto` for inferred calculation types.

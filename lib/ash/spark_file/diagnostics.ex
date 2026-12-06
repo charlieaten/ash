@@ -227,6 +227,7 @@ defmodule Ash.SparkFile.Diagnostics do
     |> signal_mapping_range(signal_path(path))
     |> comparison_range(path)
     |> publication_range(path)
+    |> calculation_option_range(path)
   end
 
   defp reported_location(
@@ -294,8 +295,8 @@ defmodule Ash.SparkFile.Diagnostics do
   end
 
   defp verifier_path(message) do
-    with ["** (Spark.Error.DslError) [" <> _, header | _] <-
-           String.split(message, "\n", parts: 3),
+    with [module, header | _] <- String.split(message, "\n", parts: 3),
+         true <- String.starts_with?(module, ["** (Spark.Error.DslError) [", "["]),
          [path | _] <- String.split(header, " defined in ", parts: 2) do
       path
       |> String.trim_trailing()
@@ -370,6 +371,23 @@ defmodule Ash.SparkFile.Diagnostics do
   end
 
   defp publication_range(location, _path), do: location
+
+  defp calculation_option_range(%{option_locations: options} = location, [
+         "calculations",
+         _name,
+         "load"
+       ]) do
+    Enum.find_value(options, location, fn
+      {key, line, column, end_column}
+      when key in ["load", {:symbol, "load"}, {:string, "load"}] ->
+        %{location | line: line, column: column, end_column: end_column}
+
+      _ ->
+        nil
+    end)
+  end
+
+  defp calculation_option_range(location, _path), do: location
 
   defp signal_mapping_range(
          %{signal_mapping_tokens: tokens} = location,

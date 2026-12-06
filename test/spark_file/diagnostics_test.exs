@@ -2641,6 +2641,88 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     refute Enum.any?(Ash.SparkFile.Completion.items(prefix), &(&1.label == "has_text"))
   end
 
+  test "native calculation argument errors and load warnings use the authored input ranges" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.CalculationArguments.Author do
+      storage ets
+      domain SparkDiagnostics.CalculationArguments
+      attributes do uuid_primary_key :id end
+      calculations do
+        calculate :render, :string, expr(arg(:locale)) do
+          argument :locale, :string, allow_nil?: false
+          argument :limit, :integer
+        end
+      end
+    end
+
+    resource SparkDiagnostics.CalculationArguments.Post do
+      storage ets
+      domain SparkDiagnostics.CalculationArguments
+      attributes do
+        uuid_primary_key :id
+        attribute :load, :string
+      end
+      relationships do belongs_to :author, SparkDiagnostics.CalculationArguments.Author end
+      calculations do
+        calculate :unknown, :string, expr(author.render([lcoale: "en"]))
+        calculate :invalid, :string, expr(call(:author.render, locale: "en", limit: "unlimited"))
+        calculate :missing, :string, expr(author.render([]))
+        calculate :inline_load, :string, expr(load), load: [:load]
+        calculate :block_load, :string, expr(load) do
+          load [:load]
+        end
+      end
+    end
+    """
+
+    on_exit(fn ->
+      for module <- [
+            SparkDiagnostics.CalculationArguments,
+            SparkDiagnostics.CalculationArguments.Author,
+            SparkDiagnostics.CalculationArguments.Post
+          ] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    lines = String.split(source, "\n")
+
+    assert diagnostics =
+             Diagnostics.check([{"calculation_inputs.spark", source}])
+             |> Enum.sort_by(& &1.line)
+
+    assert [
+             %{message: unknown},
+             %{message: invalid},
+             %{message: missing},
+             %{message: inline_warning},
+             %{message: block_warning}
+           ] = diagnostics
+
+    assert unknown =~ "No such input `lcoale` for calculation render"
+    assert invalid =~ "calculation argument limit in render: is invalid"
+    assert missing =~ "calculation argument locale in render: is required"
+    assert inline_warning =~ "The `load` option is used on expression calculation"
+    assert block_warning =~ "The `load` option is used on expression calculation"
+
+    assert Enum.map(diagnostics, fn diagnostic ->
+             line = Enum.at(lines, diagnostic.line - 1)
+
+             token =
+               binary_part(line, diagnostic.column, diagnostic.end_column - diagnostic.column)
+
+             {diagnostic.line, diagnostic.severity, token, diagnostic.column}
+           end) == [
+             {23, :error, "lcoale", 53},
+             {24, :error, "limit", 73},
+             {25, :error, "author.render", 38},
+             {26, :warning, "load", 49},
+             {28, :warning, "load", 6}
+           ]
+  end
+
   test "read filters and fragment calculations report unknown functions in their own source" do
     resource = """
     spark 1

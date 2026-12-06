@@ -11,6 +11,7 @@ defmodule Ash.Resource.Verifiers.VerifyCalculations do
   """
   use Spark.Dsl.Verifier
 
+  alias Spark.Dsl.Entity
   alias Spark.Error.DslError
 
   def verify(dsl) do
@@ -23,7 +24,7 @@ defmodule Ash.Resource.Verifiers.VerifyCalculations do
         verify_load_with_expression(calculation, module)
       end)
 
-    {:warn, Enum.map(warnings, &Exception.message/1)}
+    {:warn, Enum.map(warnings, &{Exception.message(&1), &1.location})}
   end
 
   defp verify_load_with_expression(calculation, module) do
@@ -46,7 +47,8 @@ defmodule Ash.Resource.Verifiers.VerifyCalculations do
           Expression calculations automatically determine their dependencies. \
           If you need to use the `load` option, convert this to an Elixir calculation module.
           """,
-          path: [:calculations, calculation.name]
+          path: [:calculations, calculation.name, :load],
+          location: Entity.property_anno(calculation, :load) || Entity.anno(calculation)
         )
       ]
     else
