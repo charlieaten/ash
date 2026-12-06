@@ -1959,6 +1959,15 @@ defmodule Ash.SparkFile.DeclarationsTest do
         has_many :children, __MODULE__, destination_attribute: :parent_id
       end
 
+      actions do
+        defaults [:read]
+        read :with_titles do
+          prepare build(aggregate: {:query_titles, :custom, :children, [
+            implementation: join_titles(" / "), type: :string
+          ]})
+        end
+      end
+
       aggregates do
         custom :titles, :children, :string do
           implementation join_titles(", ")
@@ -2018,12 +2027,49 @@ defmodule Ash.SparkFile.DeclarationsTest do
       assert {JoinTitles, [delimiter: ^delimiter]} = arguments[:implementation]
     end
 
+    assert %{
+             valid?: true,
+             aggregates: %{query_titles: %{implementation: {JoinTitles, [delimiter: " / "]}}}
+           } =
+             Ash.Query.for_read(resource, :with_titles)
+
+    [prefix, _] = String.split(source, ~s|join_titles(" / ")|, parts: 2)
+
+    candidates =
+      Ash.SparkFile.Completion.items(
+        prefix,
+        [],
+        opts[:bindings],
+        fn -> [source] end,
+        source,
+        fn -> %{} end,
+        opts[:behaviors]
+      )
+
+    assert Enum.any?(candidates, &(&1.label == "join_titles"))
+
     invalid = String.replace(source, ~s|join_titles(", ")|, "join_titles(:wrong)")
 
-    assert [%{line: 19, column: 21, message: message}] =
+    assert [%{line: line, column: first, end_column: last, message: message}] =
              Ash.SparkFile.Diagnostics.check([{"registered_aggregate.spark", invalid}], opts)
 
     assert message =~ "invalid custom aggregate 'join_titles'"
+
+    assert binary_part(Enum.at(String.split(invalid, "\n"), line - 1), first, last - first) ==
+             "join_titles"
+
+    invalid_query = String.replace(source, ~s|join_titles(" / ")|, "missing_join()")
+
+    assert [%{line: line, column: first, end_column: last, message: message}] =
+             Ash.SparkFile.Diagnostics.check(
+               [{"invalid_query_aggregate.spark", invalid_query}],
+               opts
+             )
+
+    assert message == "unknown custom aggregate 'missing_join'"
+
+    assert binary_part(Enum.at(String.split(invalid_query, "\n"), line - 1), first, last - first) ==
+             "missing_join"
 
     invalid = String.replace(source, ~s|join_titles("/")|, "unknown_join(:wrong)")
 

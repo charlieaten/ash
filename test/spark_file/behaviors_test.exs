@@ -1008,6 +1008,77 @@ defmodule Ash.SparkFile.BehaviorsTest do
     end
   end
 
+  test "build resolves registered calculations with query options and explicit keyword lists" do
+    source = """
+    spark 1
+    resource SparkExamples.QueryCalculation.Post do
+      domain SparkExamples.QueryCalculation
+      storage ets
+
+      attributes do uuid_primary_key :id end
+
+      actions do
+        defaults [:read, create: []]
+
+        read :labeled do
+          prepare build(offset: nil, calculate: {:label, :string, display_label("Post")})
+        end
+
+        read :alternate_label do
+          prepare build([calculate: {:label, :string, display_label(text: "Blog"), %{}}])
+        end
+      end
+    end
+    """
+
+    resource = SparkExamples.QueryCalculation.Post
+
+    on_exit(fn ->
+      Ash.DataLayer.Ets.stop(resource)
+
+      for module <- [resource, SparkExamples.QueryCalculation] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    assert [] = Diagnostics.check([{"query_calculation.spark", source}], behaviors: @behaviors)
+
+    Ash.create!(resource, %{})
+    assert [%{calculations: %{label: "Post"}}] = Ash.read!(resource, action: :labeled)
+    assert [%{calculations: %{label: "Blog"}}] = Ash.read!(resource, action: :alternate_label)
+
+    [prefix, _] = String.split(source, ~s|display_label("Post")|, parts: 2)
+
+    complete = fn suffix ->
+      Completion.items(
+        prefix <> suffix,
+        [],
+        %{},
+        fn -> [source] end,
+        source,
+        fn -> %{} end,
+        @behaviors
+      )
+      |> Enum.map(& &1.label)
+    end
+
+    assert "display_label" in complete.("")
+    refute "normalize_title" in complete.("")
+    assert ~s("Post") in complete.("display_label(")
+
+    invalid = String.replace(source, ~s|display_label("Post")|, "display_label(:invalid)")
+
+    assert [%{line: line, column: first, end_column: last, severity: :error, message: message}] =
+             Diagnostics.check([{"invalid_query_calculation.spark", invalid}],
+               behaviors: @behaviors
+             )
+
+    assert message =~ "invalid calculation 'display_label'"
+    text = Enum.at(String.split(invalid, "\n"), line - 1)
+    assert binary_part(text, first, last - first) == "display_label"
+  end
+
   test "each invalid custom aggregate reference inside an expression has its own diagnostic" do
     source = """
     spark 1

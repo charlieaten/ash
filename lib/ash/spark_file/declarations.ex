@@ -55,6 +55,12 @@ defmodule Ash.SparkFile.Declarations do
     :policy_check => {Ash.Policy.Check.Builtins, %{"matches" => {1, 2}}}
   }
 
+  @query_build_names [
+    "build",
+    "Ash.Resource.Preparation.Builtins.build",
+    "Elixir.Ash.Resource.Preparation.Builtins.build"
+  ]
+
   @doc false
   def builtin_callback(kind, name) do
     case Map.get(@builtin_callbacks, kind) do
@@ -1969,7 +1975,7 @@ defmodule Ash.SparkFile.Declarations do
     schema = Behaviors.builtin_options(kind, name, :diagnostics)
 
     if callback || schema do
-      arguments = declaration_arguments!(name, args, node, bindings)
+      arguments = builtin_arguments!(kind, name, args, node, path, bindings)
 
       if callback do
         {index, arity} = callback
@@ -1990,6 +1996,105 @@ defmodule Ash.SparkFile.Declarations do
       value!(value, node, bindings)
     end
   end
+
+  defp builtin_arguments!(:preparation, name, [{:list, options}], node, path, bindings)
+       when name in @query_build_names do
+    [query_build_options!(options, node, [0 | path], bindings)]
+  end
+
+  defp builtin_arguments!(
+         :preparation,
+         name,
+         [{:option, _, _} | _] = options,
+         node,
+         path,
+         bindings
+       )
+       when name in @query_build_names do
+    [query_build_options!(options, node, path, bindings)]
+  end
+
+  defp builtin_arguments!(_kind, name, arguments, node, _path, bindings),
+    do: declaration_arguments!(name, arguments, node, bindings)
+
+  defp query_build_options!(options, node, path, bindings) do
+    options
+    |> Enum.with_index()
+    |> Enum.map(fn
+      {{:option, key, value}, index} ->
+        key = option_name!(key, node)
+        {key, query_build_option!(key, value, node, [1, index | path], bindings)}
+
+      {value, _index} ->
+        call_arg!(value, node, bindings)
+    end)
+  end
+
+  defp query_build_option!(
+         :calculate,
+         {:tuple, [name, type, implementation | arguments]},
+         node,
+         path,
+         bindings
+       )
+       when length(arguments) <= 1 do
+    implementation =
+      emit_schema_value!(
+        implementation,
+        node,
+        [2 | path],
+        bindings,
+        [{:spark_behaviour, Ash.Resource.Calculation}],
+        :calculation
+      )
+
+    {:{}, [],
+     [
+       call_arg!(name, node, bindings),
+       call_arg!(type, node, bindings),
+       implementation
+       | Enum.map(arguments, &call_arg!(&1, node, bindings))
+     ]}
+  end
+
+  defp query_build_option!(
+         :aggregate,
+         {:tuple, [name, {:symbol, "custom"}, target, {:list, options}]},
+         node,
+         path,
+         bindings
+       ) do
+    options =
+      options
+      |> Enum.with_index()
+      |> Enum.map(fn
+        {{:option, key, value}, index} ->
+          case option_name!(key, node) do
+            :implementation ->
+              {:implementation,
+               emit_schema_value!(
+                 value,
+                 node,
+                 [1, index, 3 | path],
+                 bindings,
+                 [{:spark_behaviour, Ash.Resource.Aggregate.CustomAggregate}],
+                 :custom_aggregate
+               )}
+
+            key ->
+              {key, call_arg!(value, node, bindings)}
+          end
+
+        {value, _index} ->
+          call_arg!(value, node, bindings)
+      end)
+
+    {:{}, [],
+     [call_arg!(name, node, bindings), :custom, call_arg!(target, node, bindings), options]}
+  end
+
+  defp query_build_option!(_key, value, node, _path, bindings),
+    do: call_arg!(value, node, bindings)
 
   defp builtin_option_errors(_name, nil, _arguments, _node, _path), do: []
 

@@ -492,6 +492,7 @@ defmodule Ash.SparkFile.Parser do
   defp behavior_candidate?(value) do
     behavior_cursor(value, nil) || behavior_cursor(value, :validation) ||
       behavior_cursor(value, :change) || behavior_cursor(value, :policy_check) ||
+      behavior_cursor(value, :preparation) ||
       binding_completion(value)
   end
 
@@ -1827,10 +1828,11 @@ defmodule Ash.SparkFile.Parser do
               "Ash.Resource.Preparation.Builtins.build",
               "Elixir.Ash.Resource.Preparation.Builtins.build"
             ] do
-    case query_build_cursor(arguments) do
-      nil -> builtin_option_cursor(name, arguments, :preparation)
-      segments -> {:behavior_scope, segments}
-    end
+    query_build_behavior_cursor(arguments) ||
+      case query_build_cursor(arguments) do
+        nil -> builtin_option_cursor(name, arguments, :preparation)
+        segments -> {:behavior_scope, segments}
+      end
   end
 
   defp builtin_argument_cursor(name, arguments, kind) do
@@ -1844,6 +1846,24 @@ defmodule Ash.SparkFile.Parser do
       {fields, options} ->
         fields || options
     end
+  end
+
+  defp query_build_behavior_cursor(arguments) do
+    arguments
+    |> builtin_option_entries()
+    |> Enum.find_value(fn
+      {:option, "calculate", {:tuple, [_, _, implementation | _]}} ->
+        behavior_cursor(implementation, :calculation)
+
+      {:option, "aggregate", {:tuple, [_, {:symbol, "custom"}, _, {:list, options}]}} ->
+        case inline_aggregate_implementation_cursor("custom_aggregate", options) do
+          [cursor] -> cursor
+          nil -> nil
+        end
+
+      _ ->
+        nil
+    end)
   end
 
   defp builtin_option_cursor(name, arguments, kind) do
@@ -3597,8 +3617,8 @@ defmodule Ash.SparkFile.Parser do
             end
 
           case {arguments, skip_lines(rest)} do
-            {[argument], [{"(", _} | argument_tokens]} ->
-              behavior_call_tokens(argument, argument_tokens, [0 | path], locations)
+            {arguments, [{"(", _} | argument_tokens]} ->
+              behavior_list_call_tokens(arguments, argument_tokens, path, locations)
 
             {[argument], argument_tokens} ->
               behavior_call_tokens(argument, argument_tokens, [0 | path], locations)

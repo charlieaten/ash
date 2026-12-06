@@ -266,6 +266,16 @@ Names are scoped to their behavior kind. Registrations that conflict with
 Ash built-ins fail, and the editor suggests names and schema values in the
 corresponding declaration.
 
+A registered calculation can also supply the implementation of a query-local
+calculation. A registered custom aggregate can supply the `implementation:`
+option when its data layer supports custom aggregates.
+
+```spark
+read :labeled do
+  prepare build(calculate: {:label, :string, display_label("Post")})
+end
+```
+
 Arguments whose schema accepts an Ash expression can use `expr(...)`.
 For instance, a change that accepts a filter expression can be called
 as `change only_where(expr(state == :ready))`. Spark lowers the expression
