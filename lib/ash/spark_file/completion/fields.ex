@@ -690,9 +690,38 @@ defmodule Ash.SparkFile.Completion.Fields do
     with {:ok, module} <- resource_name(root),
          {:ok, segments} <- expression_scope(path, segments) do
       {modules, schemas} = field_inventory(root, sources, registered_extensions, bindings)
-      expression_field_items(fields_at([module], segments, modules, schemas))
+      target = resource_at([module], segments, modules, schemas, :expression)
+
+      if target do
+        fields =
+          expression_field_items(fields_for(target, modules, schemas, MapSet.new(), :expression))
+
+        if Enum.all?(segments, &match?({:enter, _}, &1)) do
+          Enum.uniq_by(fields ++ custom_expression_items(), & &1.label)
+        else
+          fields
+        end
+      else
+        []
+      end
     else
       _ -> []
+    end
+  end
+
+  defp custom_expression_items do
+    names =
+      for module <- Application.get_env(:ash, :custom_expressions, []),
+          is_atom(module),
+          Code.ensure_loaded?(module),
+          function_exported?(module, :name, 0),
+          name = Atom.to_string(module.name()),
+          Identifier.field?(name),
+          uniq: true,
+          do: name
+
+    for name <- Enum.sort(names) do
+      %{label: name, kind: 3, insertText: name <> "($0)", insertTextFormat: 2}
     end
   end
 

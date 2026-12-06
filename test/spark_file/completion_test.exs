@@ -195,7 +195,7 @@ defmodule Ash.SparkFile.CompletionTest do
                 filter expr(
     """
 
-    assert ["rank"] == labels(source)
+    assert ["rank"] == item_labels(Completion.items(source), 5)
   end
 
   test "suggests the declarations in an unfinished core DSL block" do
@@ -620,7 +620,7 @@ defmodule Ash.SparkFile.CompletionTest do
 
     candidates = fn suffix -> Completion.items(prefix <> suffix, [], %{}, sources) end
 
-    assert Enum.map(candidates.("filter expr("), & &1.label) == [
+    assert item_labels(candidates.("filter expr("), 5) == [
              "author",
              "authors",
              "display",
@@ -638,7 +638,7 @@ defmodule Ash.SparkFile.CompletionTest do
              candidates.("filter expr(author.profile.")
 
     assert [%{label: "name"}, %{label: "profile"}] =
-             candidates.("filter expr(exists(author, ")
+             Enum.filter(candidates.("filter expr(exists(author, "), &(&1.kind == 5))
 
     assert candidates.("filter expr ") == candidates.("filter expr(")
     assert candidates.("filter Ash.Expr.expr author.") == candidates.("filter expr(author.")
@@ -1179,7 +1179,7 @@ defmodule Ash.SparkFile.CompletionTest do
                 filter expr do
     """
 
-    assert labels(prefix <> "                ") == ["title"]
+    assert item_labels(Completion.items(prefix <> "                "), 5) == ["title"]
   end
 
   test "relationship filter suggestions distinguish the destination and its parent" do
@@ -1210,7 +1210,7 @@ defmodule Ash.SparkFile.CompletionTest do
 
     candidates = fn suffix ->
       Completion.items(prefix <> "        filter expr(" <> suffix, [], %{}, sources)
-      |> Enum.map(& &1.label)
+      |> item_labels(5)
     end
 
     assert candidates.("") == ["author", "text"]
@@ -1249,7 +1249,7 @@ defmodule Ash.SparkFile.CompletionTest do
     unrelated = prefix <> "        count :matching, Example.Author do\n            "
 
     candidates = fn text ->
-      Completion.items(text, [], %{}, sources) |> Enum.map(& &1.label)
+      Completion.items(text, [], %{}, sources) |> item_labels(5)
     end
 
     assert candidates.(related <> "filter expr(") == ["name"]
@@ -1304,7 +1304,7 @@ defmodule Ash.SparkFile.CompletionTest do
         ] do
       candidates = fn suffix ->
         Completion.items(prefix <> "    filter expr(" <> expr <> suffix, [], %{}, sources)
-        |> Enum.map(& &1.label)
+        |> item_labels(5)
       end
 
       assert candidates.("") == ["name"]
@@ -1357,7 +1357,7 @@ defmodule Ash.SparkFile.CompletionTest do
     assert labels.("comments.exists([:author, ") == [":team"]
     assert labels.("comments.author.exists(") == ["team"]
     assert labels.("exists(comments, author.exists(") == ["team"]
-    assert labels.("comments.author.exists(team, ") == ["team_name"]
+    assert "team_name" in labels.("comments.author.exists(team, ")
     assert labels.("unknown.exists(") == []
   end
 
@@ -1643,9 +1643,15 @@ defmodule Ash.SparkFile.CompletionTest do
       Completion.items(prefix <> suffix, [], %{}, sources) |> Enum.map(& &1.label)
     end
 
-    assert labels.("    actions do\n      read :list do\n        filter expr(") == [
-             "current_title"
-           ]
+    assert item_labels(
+             Completion.items(
+               prefix <> "    actions do\n      read :list do\n        filter expr(",
+               [],
+               %{},
+               sources
+             ),
+             5
+           ) == ["current_title"]
 
     assert labels.("    aggregates do\n      count :total, Example.Post, read_action: ") == [
              ":current_read"
@@ -2949,6 +2955,8 @@ resource Example.Post do
     refute "collect" in labels(root <> "switch :choose do\n    ")
     refute "create" in labels(root <> "step :compute do\n    ")
   end
+
+  defp item_labels(items, kind), do: for(item <- items, item.kind == kind, do: item.label)
 
   defp labels(prefix), do: Enum.map(Completion.items(prefix), & &1.label)
 end

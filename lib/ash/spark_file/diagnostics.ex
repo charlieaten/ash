@@ -49,7 +49,8 @@ defmodule Ash.SparkFile.Diagnostics do
     cond do
       is_nil(failure) ->
         diagnostics ++
-          Ash.SparkFile.PolicyDiagnostics.check(Enum.map(locations, & &1.policy_scope))
+          Ash.SparkFile.PolicyDiagnostics.check(Enum.map(locations, & &1.policy_scope)) ++
+          Ash.SparkFile.ExpressionDiagnostics.check(Enum.map(locations, & &1.calculation_scope))
 
       match?({%Ash.SparkFile.Parser.Error{}, _}, failure) ->
         {error, _stacktrace} = failure

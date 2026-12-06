@@ -69,6 +69,9 @@ other Spark files before the generated Elixir modules are compiled.
 Once these checks pass, Ash compiler errors and
 warnings point to the affected Spark entry when the compiler provides a
 location, or to the originating declaration otherwise.
+For expression calculations, the language server also reports unresolved
+function names detected by Ash. Functions registered in the project's
+`:ash, :custom_expressions` configuration appear in expression completion.
 Diagnostics compile the modules in a separate Mix process without writing
 generated source files into the project.
 

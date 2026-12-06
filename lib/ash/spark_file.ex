@@ -640,6 +640,7 @@ defmodule Ash.SparkFile do
               location: location,
               module: inspect(module),
               entries: entries,
+              calculation_scope: Ash.SparkFile.ExpressionDiagnostics.scope(node, module),
               policy_scope: policy_scope
             }
             | locations

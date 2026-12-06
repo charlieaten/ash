@@ -7,6 +7,12 @@ defmodule Ash.SparkFile.DiagnosticsTest do
 
   alias Ash.SparkFile.Diagnostics
 
+  defmodule HasText do
+    use Ash.CustomExpression, name: :has_text, arguments: [[:string]]
+
+    def expression(_data_layer, _arguments), do: :unknown
+  end
+
   defmodule CatalogExtension do
     @queries %Spark.Dsl.Section{name: :queries, schema: [limit: [type: :non_neg_integer]]}
     @catalog %Spark.Dsl.Section{name: :catalog, sections: [@queries]}
@@ -2086,6 +2092,70 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            ] = Diagnostics.check([{"invalid_type.spark", source}])
 
     assert message =~ ":not_a_real_type"
+  end
+
+  test "expression calculations report unknown functions at their call site" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.CalculationCall do
+      storage embedded
+      attributes do attribute :title, :string end
+      calculations do
+        calculate :similarity, :float, expr(jaro_distance(title, "Edition"))
+        calculate :broken, :string, expr(unknown_format(title))
+      end
+    end
+    """
+
+    on_exit(fn ->
+      :code.purge(SparkDiagnostics.CalculationCall)
+      :code.delete(SparkDiagnostics.CalculationCall)
+    end)
+
+    line = source |> String.split("\n") |> Enum.at(6)
+    {column, length} = :binary.match(line, "unknown_format")
+    end_column = column + length
+
+    assert [
+             %{
+               file: "calculation_call.spark",
+               line: 7,
+               column: ^column,
+               end_column: ^end_column,
+               severity: :error,
+               message: message
+             }
+           ] = Diagnostics.check([{"calculation_call.spark", source}])
+
+    assert message =~ "No such function unknown_format"
+  end
+
+  test "expression completion includes configured custom functions alongside fields" do
+    previous = Application.fetch_env(:ash, :custom_expressions)
+    Application.put_env(:ash, :custom_expressions, [HasText])
+
+    on_exit(fn ->
+      case previous do
+        {:ok, value} -> Application.put_env(:ash, :custom_expressions, value)
+        :error -> Application.delete_env(:ash, :custom_expressions)
+      end
+    end)
+
+    prefix = """
+    spark 1
+    resource SparkDiagnostics.CalculationCompletion do
+      storage embedded
+      attributes do attribute :title, :string end
+      calculations do
+    """
+
+    items = Ash.SparkFile.Completion.items(prefix <> "    calculate :named, :boolean, expr(")
+
+    assert %{insertText: "has_text($0)", insertTextFormat: 2} =
+             Enum.find(items, &(&1.label == "has_text"))
+
+    assert Enum.any?(items, &(&1.label == "title"))
+    refute Enum.any?(Ash.SparkFile.Completion.items(prefix), &(&1.label == "has_text"))
   end
 
   test "compiler warnings retain their severity and identify the originating Spark file" do
