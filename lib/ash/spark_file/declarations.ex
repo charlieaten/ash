@@ -22,6 +22,11 @@ defmodule Ash.SparkFile.Declarations do
 
   require Literal
 
+  @host_call_names for module <- [Kernel, Kernel.SpecialForms],
+                       {name, _arity} <- module.__info__(:functions) ++ module.__info__(:macros),
+                       into: MapSet.new(),
+                       do: Atom.to_string(name)
+
   @builtin_modules Map.new(
                      [
                        Ash.Resource.Actions.Implementation.Builtins,
@@ -286,6 +291,10 @@ defmodule Ash.SparkFile.Declarations do
 
     if matching == [] do
       validate_setter_syntax!(node, schema)
+
+      if !schema_member?(schema, node.name) && MapSet.member?(@host_call_names, node.name) do
+        host_call_error!(node, node.name)
+      end
 
       if path == [:attributes] and !schema_member?(schema, node.name) do
         ResourceSyntax.reject_attribute_shorthand!(node)
@@ -1769,12 +1778,14 @@ defmodule Ash.SparkFile.Declarations do
   end
 
   defp emit_schema_value!(value, node, path, bindings, types, kind) do
-    diagnostic_value(behavior_call_node(node, path), fn ->
+    call_node = behavior_call_node(node, path)
+
+    diagnostic_value(call_node, fn ->
       validate_host_bindings!(value, node, path, bindings, types)
 
       if kind,
         do: behavior_value!(value, node, path, bindings, kind),
-        else: value!(value, node, bindings)
+        else: value!(value, call_node, bindings)
     end)
   end
 
@@ -2094,7 +2105,25 @@ defmodule Ash.SparkFile.Declarations do
   end
 
   defp declaration_call!(name, arguments, node) do
-    builtin_call(name, arguments, node) || call(identifier!(node, name), arguments)
+    case builtin_call(name, arguments, node) do
+      nil ->
+        if MapSet.member?(@host_call_names, name) || String.contains?(name, ".") do
+          host_call_error!(node, name)
+        end
+
+        call(identifier!(node, name), arguments)
+
+      builtin ->
+        builtin
+    end
+  end
+
+  defp host_call_error!(node, name) do
+    Parser.error!(
+      node.file,
+      {node.line, node.column, node.end_column},
+      "move '#{name}' to a named host implementation and refer to it with implementation(name)"
+    )
   end
 
   defp builtin_call("Elixir.Ash." <> name, arguments, node),

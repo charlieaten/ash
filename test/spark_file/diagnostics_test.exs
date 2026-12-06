@@ -1195,6 +1195,35 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "host calls in declarations direct authors to named bindings" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.HostValues do
+      storage embedded
+      attributes do
+        attribute :title, :string, default: to_string(123)
+        attribute :body, :string, default: String.upcase("draft")
+        to_string(456)
+      end
+    end
+    """
+
+    assert [
+             %{line: 5, column: 40, end_column: 49, message: first},
+             %{line: 6, column: 39, end_column: 52, message: second},
+             %{line: 7, column: 4, end_column: 13, message: third}
+           ] = Diagnostics.check([{"host_values.spark", source}])
+
+    assert first =~ "'to_string'"
+    assert second =~ "'String.upcase'"
+    assert third =~ "'to_string'"
+    assert Enum.all?([first, second, third], &String.contains?(&1, "implementation(name)"))
+
+    assert_raise CompileError, ~r/refer to it with implementation\(name\)/, fn ->
+      Ash.SparkFile.compile!([{"host_values.spark", source}])
+    end
+  end
+
   test "resource directives use bare syntax and helper calls use parentheses" do
     prefix = "spark 1\nresource SparkDiagnostics.CallStyle do\n"
 

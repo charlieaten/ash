@@ -928,9 +928,7 @@ defmodule Ash.SparkFile.LiteralTest do
       end
       """
 
-      line = if String.starts_with?(literal, "Regex.compile!"), do: 5, else: 6
-
-      assert [%{file: "regex.spark", line: ^line, severity: :error, message: message}] =
+      assert [%{file: "regex.spark", line: 6, severity: :error, message: message}] =
                Ash.SparkFile.Diagnostics.check([{"regex.spark", source}])
 
       assert message =~ error
