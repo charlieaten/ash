@@ -3574,6 +3574,36 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert layer_error.message =~ "unavailable on data layer `Ash.DataLayer.Mnesia`"
   end
 
+  test "custom expressions validate typed references and nested expressions in Spark" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.CustomTypedArguments do
+      storage embedded
+      attributes do
+        attribute :title, :string
+        attribute :views, :integer
+      end
+      calculations do
+        calculate :valid, :float, expr(jaro_distance(title, "Edition"))
+        calculate :field_type, :float, expr(jaro_distance(views, "Edition"))
+        calculate :nested_type, :float, expr(jaro_distance(string_length(title), "Edition"))
+      end
+    end
+    """
+
+    diagnostics = Diagnostics.check([{"custom_typed_arguments.spark", source}])
+
+    assert Enum.map(diagnostics, &{&1.line, &1.severity}) == [{10, :error}, {11, :error}]
+
+    for diagnostic <- diagnostics do
+      assert diagnostic.message =~ "expects arguments matching [:string, :string]"
+      line = Enum.at(String.split(source, "\n"), diagnostic.line - 1)
+
+      assert binary_part(line, diagnostic.column, diagnostic.end_column - diagnostic.column) ==
+               "jaro_distance"
+    end
+  end
+
   test "native calculation argument errors and load warnings use the authored input ranges" do
     source = """
     spark 1

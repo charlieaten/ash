@@ -4535,129 +4535,137 @@ defmodule Ash.Filter do
            }}
         end
 
-      custom_expression =
-          custom_expression(name, args) ->
-        {module, arguments} = custom_expression
+      module = custom_expression_module(name) ->
+        with {:ok, typed_args} <- hydrate_refs(args, context) do
+          case cast_custom_arguments(module, typed_args) do
+            nil ->
+              resolve_function_call(call, context, module, {:ok, typed_args})
 
-        data_layer =
-          if resource do
-            Ash.Resource.Info.data_layer(resource)
-          else
-            Ash.DataLayer.Simple
+            casted ->
+              # Callbacks still receive authored expressions. Hydrated types
+              # only determine which signatures match.
+              callback_args =
+                Enum.zip_with(args, casted, fn original, cast ->
+                  if Ash.Expr.expr?(original), do: original, else: cast
+                end)
+
+              resolve_custom_call(module, call, callback_args, casted, context)
           end
-
-        with {:ok, expr} <- Ash.CustomExpression.expression(module, data_layer, arguments),
-             {:ok, expr} <- hydrate_refs(expr, context) do
-          if data_layer == Ash.DataLayer.Simple do
-            {:ok,
-             %Ash.CustomExpression{
-               arguments: arguments,
-               expression: expr,
-               simple_expression: {:ok, expr}
-             }}
-          else
-            with {:ok, simple_expr} <-
-                   Ash.CustomExpression.expression(module, Ash.DataLayer.Simple, arguments),
-                 {:ok, simple_expr} <- hydrate_refs(simple_expr, context) do
-              {:ok,
-               %Ash.CustomExpression{
-                 arguments: arguments,
-                 expression: expr,
-                 simple_expression: {:ok, simple_expr}
-               }}
-            else
-              {:error, error} ->
-                {:error, error}
-
-              :unknown ->
-                {:ok,
-                 %Ash.CustomExpression{
-                   arguments: arguments,
-                   expression: expr,
-                   simple_expression: :unknown
-                 }}
-            end
-          end
-        else
-          {:error, error} ->
-            {:error, error}
-
-          :unknown ->
-            {:error,
-             Ash.Error.Query.InvalidExpression.exception(
-               expression: call,
-               message:
-                 "Custom expression `#{inspect(module)}` is unavailable on data layer `#{inspect(data_layer)}`."
-             )}
         end
 
       true ->
-        with :ok <- validate_datalayer_supports_nested_expressions(args, context.resource),
-             {:ok, args} <- hydrate_refs(args, context),
-             refs <- list_refs(args),
-             :ok <- validate_refs(refs, context.root_resource, call),
-             {:func, function_module} when not is_nil(function_module) <-
-               {:func, get_function(name, context.resource, context.public?)},
-             {:ok, function} <- Function.new(function_module, args) do
-          if Ash.Expr.expr?(function) and not is_struct(function, function_module) do
-            hydrate_refs(function, context)
-          else
-            if can_filter_expr?(context, function) do
-              {:ok, function}
-            else
-              function.arguments
-              |> List.wrap()
-              |> Enum.reduce_while({:ok, []}, fn arg, {:ok, acc} ->
-                case Ash.Expr.eval(arg, unknown_on_unknown_refs?: true) do
-                  {:ok, value} ->
-                    {:cont, {:ok, [value | acc]}}
+        resolve_function_call(call, context, nil)
+    end
+  end
 
-                  _ ->
-                    {:halt,
-                     {:error,
-                      "data layer `#{inspect(context[:data_layer] || Ash.DataLayer.data_layer(context.resource))}` does not support the function #{inspect(function)}"}}
-                end
-              end)
-              |> case do
-                {:ok, arguments} ->
-                  function = %{function | arguments: Enum.reverse(arguments)}
+  defp resolve_custom_call(module, call, args, typed_args, context) do
+    data_layer =
+      if context.resource,
+        do: Ash.Resource.Info.data_layer(context.resource),
+        else: Ash.DataLayer.Simple
 
-                  case function_module.evaluate(function) do
-                    {:known, result} ->
-                      {:ok, result}
+    with {:ok, expression} <- Ash.CustomExpression.expression(module, data_layer, args),
+         {:ok, expression} <- hydrate_refs(expression, context),
+         {:ok, simple_expression} <-
+           simple_custom_expression(module, data_layer, args, expression, context) do
+      {:ok,
+       %Ash.CustomExpression{
+         module: module,
+         arguments: typed_args,
+         expression: expression,
+         simple_expression: simple_expression
+       }}
+    else
+      :unknown ->
+        {:error,
+         Ash.Error.Query.InvalidExpression.exception(
+           expression: call,
+           message:
+             "Custom expression `#{inspect(module)}` is unavailable on data layer `#{inspect(data_layer)}`."
+         )}
 
-                    _ ->
-                      {:error,
-                       "data layer `#{inspect(context[:data_layer] || Ash.DataLayer.data_layer(context.resource))}` does not support the function #{inspect(function)}"}
-                  end
+      {:error, error} ->
+        {:error, error}
+    end
+  end
 
-                {:error, error} ->
-                  {:error, error}
-              end
-            end
-          end
+  defp simple_custom_expression(_module, Ash.DataLayer.Simple, _args, expression, _context),
+    do: {:ok, {:ok, expression}}
+
+  defp simple_custom_expression(module, _data_layer, args, _expression, context) do
+    with {:ok, simple} <- Ash.CustomExpression.expression(module, Ash.DataLayer.Simple, args),
+         {:ok, simple} <- hydrate_refs(simple, context) do
+      {:ok, {:ok, simple}}
+    else
+      :unknown -> {:ok, :unknown}
+      {:error, error} -> {:error, error}
+    end
+  end
+
+  defp resolve_function_call(
+         %Call{name: name, args: args} = call,
+         context,
+         custom_module,
+         hydrated \\ nil
+       ) do
+    with :ok <- validate_datalayer_supports_nested_expressions(args, context.resource),
+         {:ok, args} <- hydrated || hydrate_refs(args, context),
+         refs <- list_refs(args),
+         :ok <- validate_refs(refs, context.root_resource, call),
+         {:func, function_module} when not is_nil(function_module) <-
+           {:func, get_function(name, context.resource, context.public?)},
+         {:ok, function} <- Function.new(function_module, args) do
+      if Ash.Expr.expr?(function) and not is_struct(function, function_module) do
+        hydrate_refs(function, context)
+      else
+        if can_filter_expr?(context, function) do
+          {:ok, function}
         else
-          {:func, nil} ->
-            if module = custom_expression_module(name) do
-              signatures = Enum.map_join(module.arguments(), " or ", &inspect/1)
+          function.arguments
+          |> List.wrap()
+          |> Enum.reduce_while({:ok, []}, fn arg, {:ok, acc} ->
+            case Ash.Expr.eval(arg, unknown_on_unknown_refs?: true) do
+              {:ok, value} ->
+                {:cont, {:ok, [value | acc]}}
 
-              {:error,
-               Ash.Error.Query.InvalidExpression.exception(
-                 expression: call,
-                 message: "Custom expression `#{name}` expects arguments matching #{signatures}."
-               )}
-            else
-              {:error,
-               NoSuchFunction.exception(
-                 function: name,
-                 resource: context.resource,
-                 could_be_calculation?: !!calculation(%{context | resource: resource}, name)
-               )}
+              _ ->
+                {:halt,
+                 {:error,
+                  "data layer `#{inspect(context[:data_layer] || Ash.DataLayer.data_layer(context.resource))}` does not support the function #{inspect(function)}"}}
             end
+          end)
+          |> case do
+            {:ok, arguments} ->
+              function = %{function | arguments: Enum.reverse(arguments)}
 
-          other ->
-            other
+              case function_module.evaluate(function) do
+                {:known, result} ->
+                  {:ok, result}
+
+                _ ->
+                  {:error,
+                   "data layer `#{inspect(context[:data_layer] || Ash.DataLayer.data_layer(context.resource))}` does not support the function #{inspect(function)}"}
+              end
+
+            {:error, error} ->
+              {:error, error}
+          end
         end
+      end
+    else
+      {:func, nil} when not is_nil(custom_module) ->
+        invalid_custom_arguments(custom_module, call)
+
+      {:func, nil} ->
+        {:error,
+         NoSuchFunction.exception(
+           function: name,
+           resource: context.resource,
+           could_be_calculation?: !!calculation(context, name)
+         )}
+
+      other ->
+        other
     end
   end
 
@@ -4802,17 +4810,50 @@ defmodule Ash.Filter do
 
   def custom_expression(name, args) do
     with module when not is_nil(module) <- custom_expression_module(name),
-         casted when not is_nil(casted) <-
-           Enum.find_value(module.arguments(), fn signature ->
-             if length(signature) == length(args) do
-               Ash.Query.Function.try_cast_arguments(signature, args)
-             end
-           end) do
+         casted when not is_nil(casted) <- cast_custom_arguments(module, args) do
       {module, casted}
     end
   end
 
+  defp cast_custom_arguments(module, args) do
+    Enum.find_value(module.arguments(), fn signature ->
+      if length(signature) == length(args) do
+        Ash.Query.Function.try_cast_arguments(signature, args, validate_expression_types?: true)
+      end
+    end)
+  end
+
+  defp invalid_custom_arguments(module, call) do
+    signatures = Enum.map_join(module.arguments(), " or ", &inspect/1)
+
+    {:error,
+     Ash.Error.Query.InvalidExpression.exception(
+       expression: call,
+       message: "Custom expression `#{call.name}` expects arguments matching #{signatures}."
+     )}
+  end
+
   defp custom_expression_module(name), do: Enum.find(@custom_expressions, &(&1.name() == name))
+
+  defp validate_custom_parent_arguments(
+         %Ash.CustomExpression{module: module, arguments: arguments},
+         %{parent_stack: [_ | _]} = context
+       )
+       when not is_nil(module) do
+    if has_parent_expr?(arguments) do
+      with {:ok, arguments} <- hydrate_refs(arguments, context) do
+        if cast_custom_arguments(module, arguments) do
+          :ok
+        else
+          invalid_custom_arguments(module, %Call{name: module.name(), args: arguments})
+        end
+      end
+    else
+      :ok
+    end
+  end
+
+  defp validate_custom_parent_arguments(_custom, _context), do: :ok
 
   def hydrate_refs(value, context) do
     context =
@@ -4825,7 +4866,8 @@ defmodule Ash.Filter do
   end
 
   def do_hydrate_refs(%Ash.CustomExpression{} = custom, context) do
-    with {:ok, expression} <- do_hydrate_refs(custom.expression, context),
+    with :ok <- validate_custom_parent_arguments(custom, context),
+         {:ok, expression} <- do_hydrate_refs(custom.expression, context),
          {:ok, simple_expression} <- do_hydrate_refs(custom.simple_expression, context) do
       {:ok, %{custom | expression: expression, simple_expression: simple_expression}}
     end

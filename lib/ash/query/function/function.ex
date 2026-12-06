@@ -164,9 +164,12 @@ defmodule Ash.Query.Function do
 
   With `exact?: true`, a value only fits a declared type if casting leaves it
   unchanged, so signatures are matched on the type the value already has.
+  With `validate_expression_types?: true`, known function and operator result
+  types must match the declared argument type.
   """
   def try_cast_arguments(configured_args, args, opts \\ []) do
     exact? = Keyword.get(opts, :exact?, false)
+    validate_expression_types? = Keyword.get(opts, :validate_expression_types?, false)
 
     args
     |> Enum.zip(configured_args)
@@ -189,7 +192,7 @@ defmodule Ash.Query.Function do
           {:cont, {:ok, [arg | args]}}
         end
 
-      {%{__predicate__?: _} = arg, _}, {:ok, args} ->
+      {%{__predicate__?: _} = arg, _}, {:ok, args} when not validate_expression_types? ->
         {:cont, {:ok, [arg | args]}}
 
       {arg, {type, constraints}}, {:ok, args} when type != :array ->

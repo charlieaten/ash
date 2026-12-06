@@ -2130,6 +2130,12 @@ defmodule Ash.Expr do
       %{__struct__: Ash.Query.Parent, expr: expr} ->
         determine_type(expr)
 
+      %Ash.CustomExpression{expression: expression} ->
+        case determine_type(expression) do
+          :error -> literal_type(expression)
+          type -> type
+        end
+
       %{__struct__: Ash.Query.UpsertConflict, attribute: attribute, resource: resource}
       when not is_nil(resource) ->
         case Ash.Resource.Info.attribute(resource, attribute) do

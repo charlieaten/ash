@@ -152,6 +152,36 @@ defmodule Ash.CustomExpressionTest do
     end
   end
 
+  test "custom expressions check resolved fields and deferred parent types" do
+    assert {:error, %Ash.Error.Query.InvalidExpression{message: message}} =
+             Ash.Filter.hydrate_refs(expr(jaro_distance(score, name)), %{
+               resource: ExampleResource
+             })
+
+    assert message =~ "expects arguments matching [:string, :string]"
+
+    nested = %Ash.CustomExpression{
+      expression: expr(string_length(name)),
+      simple_expression: :unknown
+    }
+
+    call = %Ash.Query.Call{name: :jaro_distance, args: [nested, "bar"]}
+
+    assert {:error, %Ash.Error.Query.InvalidExpression{message: ^message}} =
+             Ash.Filter.hydrate_refs(call, %{resource: ExampleResource})
+
+    assert {:ok, %Ash.CustomExpression{} = deferred} =
+             Ash.Filter.hydrate_refs(expr(jaro_distance(name, parent(score))), %{
+               resource: ExampleAuthor
+             })
+
+    assert {:error, %Ash.Error.Query.InvalidExpression{message: ^message}} =
+             Ash.Filter.hydrate_refs(deferred, %{
+               resource: ExampleAuthor,
+               parent_stack: [ExampleResource]
+             })
+  end
+
   test "custom expressions work the same in calculations and without" do
     Ash.create!(ExampleResource, %{name: "foo"})
 
