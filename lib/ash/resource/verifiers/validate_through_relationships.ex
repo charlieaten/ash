@@ -11,6 +11,7 @@ defmodule Ash.Resource.Verifiers.ValidateThroughRelationships do
 
   alias Spark.Dsl.Entity
   alias Spark.Dsl.Verifier
+  alias Spark.Error.DslError
 
   @impl true
   def verify(dsl) do
@@ -21,47 +22,68 @@ defmodule Ash.Resource.Verifiers.ValidateThroughRelationships do
       |> Ash.Resource.Info.relationships()
       |> Enum.filter(&is_non_empty_list(&1))
 
-    if through_relationships != [] &&
-         not Ash.DataLayer.data_layer_can?(dsl, :through_relationship) do
-      raise Spark.Error.DslError,
-        module: module,
-        path: [:relationships],
-        message: """
-        The data layer for `#{inspect(module)}` does not support `through` relationships.
+    errors =
+      case through_relationships do
+        [] ->
+          []
 
-        Through relationships require data layer support. If you are using `ash_postgres`,
-        make sure you have a version that includes through relationship support.
-        """
-    end
+        [first | _] ->
+          if Ash.DataLayer.data_layer_can?(dsl, :through_relationship) do
+            Enum.flat_map(through_relationships, fn relationship ->
+              List.wrap(
+                through_error(relationship.source, relationship.through, relationship, module)
+              )
+            end)
+          else
+            [
+              DslError.exception(
+                module: module,
+                location: through_annotation(first),
+                path: [:relationships, first.name, :through],
+                message: """
+                The data layer for `#{inspect(module)}` does not support `through` relationships.
 
-    Enum.each(through_relationships, &validate_through_path(&1.source, &1.through, &1, module))
-  end
-
-  defp validate_through_path(resource, [step | rest], relationship, module) do
-    step_relationship = Ash.Resource.Info.relationship(resource, step)
-
-    if is_nil(step_relationship) do
-      raise Spark.Error.DslError,
-        module: module,
-        location: Entity.anno(relationship),
-        path: [:relationships, relationship.name],
-        message:
-          "Relationship `#{relationship.name}` has through path #{inspect(relationship.through)}, but relationship `#{step}` does not exist on #{inspect(resource)}"
-    end
-
-    if rest == [] do
-      if step_relationship.destination != relationship.destination do
-        raise Spark.Error.DslError,
-          module: module,
-          location: Entity.anno(relationship),
-          path: [:relationships, relationship.name],
-          message:
-            "Relationship `#{relationship.name}` has through path #{inspect(relationship.through)} which resolves to #{inspect(step_relationship.destination)}, but the declared destination is #{inspect(relationship.destination)}"
+                Through relationships require data layer support. If you are using `ash_postgres`,
+                make sure you have a version that includes through relationship support.
+                """
+              )
+            ]
+          end
       end
-    else
-      validate_through_path(step_relationship.destination, rest, relationship, module)
+
+    if errors == [], do: :ok, else: {:error, errors}
+  end
+
+  defp through_error(resource, [step | rest], relationship, module) do
+    case Ash.Resource.Info.relationship(resource, step) do
+      nil ->
+        DslError.exception(
+          module: module,
+          location: through_annotation(relationship),
+          path: [:relationships, relationship.name, :through, step],
+          message:
+            "Relationship `#{relationship.name}` has through path #{inspect(relationship.through)}, but relationship `#{step}` does not exist on #{inspect(resource)}"
+        )
+
+      %{destination: destination} when rest == [] and destination != relationship.destination ->
+        DslError.exception(
+          module: module,
+          location: Entity.property_anno(relationship, :destination) || Entity.anno(relationship),
+          path: [:relationships, relationship.name, :destination, relationship.destination],
+          message:
+            "Relationship `#{relationship.name}` has through path #{inspect(relationship.through)} which resolves to #{inspect(destination)}, but the declared destination is #{inspect(relationship.destination)}"
+        )
+
+      _step when rest == [] ->
+        nil
+
+      %{destination: destination} ->
+        through_error(destination, rest, relationship, module)
     end
   end
+
+  defp through_annotation(relationship),
+    do: Entity.property_anno(relationship, :through) || Entity.anno(relationship)
 
   defp is_non_empty_list(%{through: through}) when is_list(through), do: through != []
   defp is_non_empty_list(_relationship), do: false

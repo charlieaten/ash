@@ -388,6 +388,16 @@ defmodule Ash.SparkFile.Completion do
       {{:filter_keys, selectors}, [root | path]} ->
         Fields.filter_items(root, path, selectors, sources, extensions, bindings)
 
+      {{:relationship_hops, hops, relationship}, [root | _path]} ->
+        Fields.relationship_hop_items(
+          root,
+          relationship,
+          hops,
+          fn -> sources.() ++ [document || prefix] end,
+          extensions,
+          bindings
+        )
+
       {{:relationship_attributes, target, relationship}, [root | _path]} ->
         Fields.relationship_attribute_items(
           root,

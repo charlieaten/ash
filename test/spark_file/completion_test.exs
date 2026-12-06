@@ -1310,6 +1310,36 @@ defmodule Ash.SparkFile.CompletionTest do
     end
   end
 
+  test "through paths complete each hop on the resource reached so far" do
+    prefix = """
+    spark 1
+    resource Example.ThroughTag do
+      attributes do attribute :label, :string end
+    end
+    resource Example.ThroughLink do
+      relationships do
+        belongs_to :tag, Example.ThroughTag
+        belongs_to :post, Example.ThroughPost
+      end
+    end
+    resource Example.ThroughPost do
+      relationships do
+        has_many :links, Example.ThroughLink
+    """
+
+    labels = fn rest -> Enum.map(Completion.items(prefix <> rest), & &1.label) end
+
+    assert labels.("    has_many :tags, Example.ThroughTag, through: [:") == [":links"]
+
+    assert labels.("    has_one :tag, Example.ThroughTag do\n      through [:links, :") ==
+             [":post", ":tag"]
+
+    assert labels.("    has_many :tags, Example.ThroughTag, through: [:links, :post, :") ==
+             [":links"]
+
+    assert labels.("    has_many :tags, Example.ThroughTag, through: [:missing, :") == []
+  end
+
   test "sorts complete calculation inputs in nested and related resource scopes" do
     source = """
     spark 1

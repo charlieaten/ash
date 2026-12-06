@@ -1224,13 +1224,50 @@ defmodule Ash.SparkFile.Parser do
   }
 
   defp relationship_attribute_completion(value, position, path) do
-    if cursor_placeholder?(value) do
-      case {position, Enum.reject(path, &(&1.name == "dsl"))} do
-        {{:option, key}, [_root, %Node{name: "relationships"}, relationship]} ->
-          relationship_attribute_slot(option_key(key), relationship, path)
+    case {position, Enum.reject(path, &(&1.name == "dsl"))} do
+      {{:option, key}, [_root, %Node{name: "relationships"}, relationship]} ->
+        relationship_attribute_slot(option_key(key), value, relationship, path)
 
-        {{:argument, 0}, [_root, %Node{name: "relationships"}, relationship, %Node{name: key}]} ->
-          relationship_attribute_slot(key, relationship, path)
+      {{:argument, 0}, [_root, %Node{name: "relationships"}, relationship, %Node{name: key}]} ->
+        relationship_attribute_slot(key, value, relationship, path)
+
+      _ ->
+        nil
+    end
+  end
+
+  defp relationship_attribute_slot("through", value, %Node{name: kind} = relationship, path)
+       when kind in ["has_one", "has_many"] do
+    values =
+      case value do
+        {:list, values} -> values
+        value -> List.wrap(value)
+      end
+
+    {prefix, cursor} = Enum.split_while(values, &(!cursor_placeholder?(&1)))
+
+    if cursor != [] do
+      case prefix do
+        [] ->
+          {{:relationship_hops, [], relationship}, path}
+
+        _ ->
+          with {:path, hops} <- expression_target(prefix) do
+            {{:relationship_hops, hops, relationship}, path}
+          end
+      end
+    end
+  end
+
+  defp relationship_attribute_slot(key, value, %Node{name: kind} = relationship, path)
+       when kind in ~w(belongs_to has_one has_many many_to_many) do
+    if cursor_placeholder?(value) do
+      case Map.get(@relationship_attribute_options, key) do
+        :join when kind == "many_to_many" ->
+          {{:relationship_attributes, :join, relationship}, path}
+
+        scope when scope in [:source, :destination] ->
+          {{:relationship_attributes, scope, relationship}, path}
 
         _ ->
           nil
@@ -1238,21 +1275,7 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
-  defp relationship_attribute_slot(key, %Node{name: kind} = relationship, path)
-       when kind in ~w(belongs_to has_one has_many many_to_many) do
-    case Map.get(@relationship_attribute_options, key) do
-      :join when kind == "many_to_many" ->
-        {{:relationship_attributes, :join, relationship}, path}
-
-      scope when scope in [:source, :destination] ->
-        {{:relationship_attributes, scope, relationship}, path}
-
-      _ ->
-        nil
-    end
-  end
-
-  defp relationship_attribute_slot(_key, _relationship, _path), do: nil
+  defp relationship_attribute_slot(_key, _value, _relationship, _path), do: nil
 
   @declared_aggregates Enum.map(Ash.Expr.aggregate_kinds(), &Atom.to_string/1)
   @positional_aggregate_fields ~w(first sum list max min avg)

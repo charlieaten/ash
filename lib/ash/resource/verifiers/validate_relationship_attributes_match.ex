@@ -8,6 +8,9 @@ defmodule Ash.Resource.Verifiers.ValidateRelationshipAttributesMatch do
   """
   use Spark.Dsl.Verifier
 
+  alias Spark.Dsl.Entity
+  alias Spark.Error.DslError
+
   def verify(dsl) do
     module = Spark.Dsl.Verifier.get_persisted(dsl, :module)
 
@@ -53,7 +56,14 @@ defmodule Ash.Resource.Verifiers.ValidateRelationshipAttributesMatch do
   end
 
   defp warning(rel, module, source, dest, resource) do
-    """
+    option =
+      if Entity.property_anno(rel, :destination_attribute),
+        do: :destination_attribute,
+        else: :source_attribute
+
+    location = Entity.property_anno(rel, option) || Entity.anno(rel)
+
+    message = """
     Source attribute may not be compatible with destination attribute for #{inspect(module)}.#{rel.name} to #{inspect(resource)}
 
     `source_attribute` type: `#{inspect(source.type)}`
@@ -73,6 +83,16 @@ defmodule Ash.Resource.Verifiers.ValidateRelationshipAttributesMatch do
         {#{inspect(source.type)}, #{inspect(dest.type)}}
       ]
     """
+
+    error =
+      DslError.exception(
+        module: module,
+        path: [:relationships, rel.name, option, Map.fetch!(rel, option)],
+        location: location,
+        message: message
+      )
+
+    {Exception.message(error), location}
   end
 
   defp compatible_types?(%{type: source, constraints: source_constraints}, %{

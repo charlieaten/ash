@@ -141,9 +141,12 @@ defmodule Ash.SparkFile.Diagnostics do
         if Enum.any?(diagnostics, &(&1.severity == :error)) do
           {diagnostics, nil, failed_module}
         else
+          owner = Enum.find(locations, &(&1.module == failed_module))
+
           location =
-            location_at(locations, error_line) ||
-              Enum.find_value(locations, &if(&1.module == failed_module, do: &1.location)) ||
+            relationship_compile_range(error, owner) ||
+              location_at(locations, error_line) ||
+              (owner && owner.location) ||
               List.first(locations).location
 
           location = exception_range(error, location)
@@ -230,6 +233,7 @@ defmodule Ash.SparkFile.Diagnostics do
     |> comparison_range(path)
     |> publication_range(path)
     |> calculation_option_range(path)
+    |> relationship_option_range(path)
   end
 
   defp reported_location(
@@ -391,6 +395,67 @@ defmodule Ash.SparkFile.Diagnostics do
 
   defp calculation_option_range(location, _path), do: location
 
+  @relationship_options ~w(source_attribute destination_attribute source_attribute_on_join_resource destination_attribute_on_join_resource through)
+
+  defp relationship_option_range(%{argument_tokens: [_, {_, _} = destination | _]} = location, [
+         "relationships",
+         _name,
+         "destination",
+         _module
+       ]),
+       do: token_range(location, destination)
+
+  defp relationship_option_range(%{name: declaration, option_locations: options} = location, [
+         "relationships",
+         _name,
+         option | reference
+       ])
+       when option in @relationship_options do
+    tokens = location.expression_reference_tokens
+
+    case Enum.split_while(options, &(elem(&1, 0) != option)) do
+      {_, [{_option, line, column, end_column} | rest]} ->
+        before =
+          case rest do
+            [{_, line, column, _} | _] -> {line, column}
+            [] -> nil
+          end
+
+        value_tokens =
+          Enum.filter(tokens, fn token ->
+            position = elem(token, 1)
+            position >= {line, end_column} and (is_nil(before) or position < before)
+          end)
+
+        fallback = %{location | line: line, column: column, end_column: end_column}
+        relationship_reference_range(value_tokens, reference, fallback)
+
+      {_, []} when declaration == option ->
+        relationship_reference_range(tokens, reference, location)
+
+      _ ->
+        location
+    end
+  end
+
+  defp relationship_option_range(location, _path), do: location
+
+  defp relationship_reference_range(tokens, [name], location) do
+    Enum.find_value(tokens, location, fn
+      {":" <> _ = spelling, position} = token ->
+        if Parser.symbol!(spelling, location.file, position) == {:symbol, name},
+          do: token_range(location, token)
+
+      {^name, _} = token ->
+        token_range(location, token)
+
+      _ ->
+        nil
+    end)
+  end
+
+  defp relationship_reference_range(_tokens, _reference, location), do: location
+
   defp signal_mapping_range(
          %{signal_mapping_tokens: tokens} = location,
          {_, [option, index, side]}
@@ -458,6 +523,45 @@ defmodule Ash.SparkFile.Diagnostics do
 
   defp line({line, _column}), do: line
   defp line(line), do: line || 1
+
+  defp relationship_compile_range(%ArgumentError{message: message}, %{entries: entries}) do
+    with [source, association] <-
+           Regex.run(
+             ~r/\Aschema does not have the field (:\S+) used by association (:\S+), please set the :references option accordingly\z/,
+             message,
+             capture: :all_but_first
+           ),
+         relationship when not is_nil(relationship) <-
+           Enum.find(entries, &association_declaration?(&1, association)) do
+      {:symbol, name} =
+        Parser.symbol!(source, relationship.file, {relationship.line, relationship.column})
+
+      location =
+        Enum.find(entries, relationship, fn entry ->
+          entry.name == "source_attribute" && contains_line?(relationship, entry.first)
+        end)
+
+      relationship_option_range(location, ["relationships", association, "source_attribute", name])
+    end
+  end
+
+  defp relationship_compile_range(_error, _owner), do: nil
+
+  defp association_declaration?(
+         %{name: kind, argument_tokens: [{token, position} | _], file: file},
+         association
+       )
+       when kind in ~w(belongs_to has_one has_many many_to_many) do
+    {:symbol, expected} = Parser.symbol!(association, file, position)
+
+    case token do
+      ":" <> _ -> Parser.symbol!(token, file, position) == {:symbol, expected}
+      ^expected -> true
+      _ -> false
+    end
+  end
+
+  defp association_declaration?(_entry, _association), do: false
 
   defp exception_range(
          %Spark.Error.DslError{path: [:actions, _, _, :pipe_through, name]},

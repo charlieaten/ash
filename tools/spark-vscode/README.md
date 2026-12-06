@@ -476,6 +476,11 @@ Options with a fixed set of values also offer those values, such as `true`,
 For `compare(...)` and `numericality(...)`, completion suggests attributes
 and arguments as comparison operands, including inside `{:ref, :field}`.
 Native validation warnings underline unknown field references.
+Through paths such as `through [:post_tags, :tag]` offer the next
+relationships from the resource reached by the preceding hops. Native
+relationship feedback points to the missing hop, destination module, join
+field, or incompatible field when it appears in the source.
+
 In `manage_relationship(...)`, completion offers relationship names and Ash's
 native options. The values of `value_is_key:` and `order_is_key:` come from
 the destination resource. Native managed relationship warnings point to the

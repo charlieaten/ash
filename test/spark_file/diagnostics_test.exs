@@ -2880,6 +2880,108 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     refute_received :calculation_load_called
   end
 
+  test "native relationship warnings point at each missing field, incompatible field, or hop" do
+    source = """
+    spark 1
+    alias SparkDiagnostics.RelationPaths.Point, as: Point
+
+    resource SparkDiagnostics.RelationPaths.Point do
+      domain SparkDiagnostics.RelationPaths
+      storage ets
+      attributes do uuid_primary_key :id end
+    end
+
+    resource SparkDiagnostics.RelationPaths.Link do
+      domain SparkDiagnostics.RelationPaths
+      storage ets
+      attributes do uuid_primary_key :id end
+      relationships do
+        belongs_to :point, Point
+        belongs_to :owner, SparkDiagnostics.RelationPaths.Owner
+      end
+    end
+
+    resource SparkDiagnostics.RelationPaths.Owner do
+      domain SparkDiagnostics.RelationPaths
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :external_id, :integer
+      end
+      relationships do
+        has_many :links, SparkDiagnostics.RelationPaths.Link
+        has_many :bad_hop, Point, through: [:links, :ponit]
+        has_one :bad_block_hop, Point do
+          through [:links, :typo]
+        end
+        has_many :wrong_target, Point, through: [:links]
+        has_many :invalid, SparkDiagnostics.RelationPaths.Link, destination_attribute: :owenr_id
+        has_one :incompatible, Point, source_attribute: :external_id, destination_attribute: :id
+        many_to_many :invalid_join, Point do
+          through SparkDiagnostics.RelationPaths.Link
+          source_attribute_on_join_resource :owner_iid
+          destination_attribute_on_join_resource :point_iid
+        end
+      end
+    end
+    """
+
+    on_exit(fn ->
+      for module <- [
+            SparkDiagnostics.RelationPaths,
+            SparkDiagnostics.RelationPaths.Point,
+            SparkDiagnostics.RelationPaths.Link,
+            SparkDiagnostics.RelationPaths.Owner
+          ] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    diagnostics =
+      Diagnostics.check([{"relationship_paths.spark", source}]) |> Enum.sort_by(& &1.line)
+
+    assert Enum.all?(diagnostics, &(&1.severity == :warning))
+
+    assert Enum.map(diagnostics, fn item ->
+             line = Enum.at(String.split(source, "\n"), item.line - 1)
+             binary_part(line, item.column, item.end_column - item.column)
+           end) == [
+             ":ponit",
+             ":typo",
+             "Point",
+             ":owenr_id",
+             ":external_id",
+             ":owner_iid",
+             ":point_iid"
+           ]
+  end
+
+  test "a missing relationship source rejected by Ecto points to the source field" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.RelationSource.Post do
+      storage ets
+      domain SparkDiagnostics.RelationSource
+      attributes do uuid_primary_key :id end
+      relationships do
+        has_one :related, SparkDiagnostics.RelationSource.Post do
+          source_attribute :id_typo
+        end
+      end
+    end
+    """
+
+    diagnostics = Diagnostics.check([{"relationship_source.spark", source}])
+
+    assert [%{line: 8, severity: :error, message: message, column: column, end_column: last}] =
+             diagnostics
+
+    assert message =~ "schema does not have the field :id_typo"
+    line = Enum.at(String.split(source, "\n"), 7)
+    assert binary_part(line, column, last - column) == ":id_typo"
+  end
+
   test "read filters and fragment calculations report unknown functions in their own source" do
     resource = """
     spark 1

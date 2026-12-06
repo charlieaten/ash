@@ -624,6 +624,24 @@ defmodule Ash.SparkFile.Completion.Fields do
     end
   end
 
+  def relationship_hop_items(root, relationship, hops, sources, extensions, bindings) do
+    with {:ok, module} <- resource_name(root) do
+      {modules, schemas} = field_inventory(root, sources, extensions, bindings)
+      current_name = field_name(List.first(relationship.arguments))
+
+      if target = related_module(module, hops, modules, schemas, :expression) do
+        for {name, %{section: "relationships"}} <-
+              Enum.sort(fields_for(target, modules, schemas, MapSet.new(), :expression)),
+            target != module or name != current_name,
+            do: symbol_item(name)
+      else
+        []
+      end
+    else
+      _ -> []
+    end
+  end
+
   def relationship_attribute_items(root, relationship, target, sources, extensions, bindings) do
     with {:ok, module} <- resource_name(root),
          {modules, schemas} <- field_inventory(root, sources, extensions, bindings),
