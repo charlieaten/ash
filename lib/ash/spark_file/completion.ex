@@ -246,21 +246,36 @@ defmodule Ash.SparkFile.Completion do
       {:signal_previous_helper, [_root | _path]} ->
         [call_snippet("previous", "${1::field}")]
 
+      {{:listener_signal_fields, module, signal}, [root | _path]} ->
+        if scope(root) == :resource do
+          signal_catalog(sources.() ++ [document || prefix])
+          |> then(&Signals.argument_names(module, signal, &1))
+          |> Enum.map(&signal_symbol_item/1)
+        else
+          []
+        end
+
+      {{:listener_mapping_keys, module, signal, key, listener, spelling, selected},
+       [root | _path]} ->
+        if scope(root) == :resource do
+          sources = fn -> sources.() ++ [document || prefix] end
+          signal_fields = Signals.argument_names(module, signal, signal_catalog(sources.()))
+
+          names =
+            Fields.listener_mapping_names(root, listener, key, sources, extensions, bindings) --
+              selected
+
+          signal_key_items(names, spelling) ++
+            (names |> Enum.filter(&(&1 in signal_fields)) |> Enum.map(&signal_symbol_item/1))
+        else
+          []
+        end
+
       {{:signal_payload_keys, module, signal, key, action, spelling, selected}, [root | path]} ->
         if scope(root) == :resource do
           sources = fn -> sources.() ++ [document || prefix] end
-          catalog = sources.() |> Parser.project_declarations() |> Signals.catalog()
+          catalog = signal_catalog(sources.())
           names = Signals.argument_names(module, signal, catalog) -- selected
-
-          keys =
-            if spelling == :entry do
-              for name <- names do
-                text = if Identifier.field?(name), do: name, else: Jason.encode!(name)
-                item(text, 10, text <> ": ")
-              end
-            else
-              []
-            end
 
           fields =
             if key == "fields" && action in ["create", "update", "destroy"] do
@@ -283,7 +298,7 @@ defmodule Ash.SparkFile.Completion do
               []
             end
 
-          keys ++ fields
+          signal_key_items(names, spelling) ++ fields
         else
           []
         end
@@ -385,6 +400,22 @@ defmodule Ash.SparkFile.Completion do
     |> relative_modules(context, relative?)
     |> alias_modules(context, relative?)
   end
+
+  defp signal_catalog(sources), do: sources |> Parser.project_declarations() |> Signals.catalog()
+
+  defp signal_symbol_item(name) do
+    symbol = ":" <> if(Identifier.field?(name), do: name, else: Jason.encode!(name))
+    item(symbol, 12, symbol)
+  end
+
+  defp signal_key_items(names, :entry) do
+    for name <- names do
+      text = if Identifier.field?(name), do: name, else: Jason.encode!(name)
+      item(text, 10, text <> ": ")
+    end
+  end
+
+  defp signal_key_items(_names, :symbol), do: []
 
   defp dsl_path(path), do: Enum.reject(path, &(&1.name == "dsl"))
 

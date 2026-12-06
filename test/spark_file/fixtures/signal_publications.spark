@@ -76,6 +76,7 @@ resource SparkExamples.Workflow.Log do
         from SparkExamples.Workflow.Events do
             on :published, # Store the published article.
                 :record
+            on :renamed, :record_rename, action: :record, inputs: [title: :new_title]
         end
     end
     actions do

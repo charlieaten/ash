@@ -535,6 +535,137 @@ defmodule Ash.SparkFile.Completion.Fields do
     end
   end
 
+  def listener_mapping_names(root, listener, key, sources, extensions, bindings) do
+    with {:ok, module} <- resource_name(root) do
+      {modules, schemas} = field_inventory(root, sources, extensions, bindings)
+      fields = fields_for(module, modules, schemas, MapSet.new(), :attributes)
+      listener = argument_owner_at(Map.fetch!(modules, module).children, listener) || listener
+
+      case key do
+        "get_by" ->
+          Map.keys(fields)
+
+        "args" ->
+          name = field_name(option(listener, "read_action", nil))
+          listener_action_names(module, modules, name, :read, fields)
+
+        "inputs" ->
+          [_, name | _] = listener.arguments
+          name = field_name(option(listener, "action", name))
+          listener_action_names(module, modules, name, :write, fields)
+      end
+      |> Enum.uniq()
+      |> Enum.sort()
+    else
+      _ -> []
+    end
+  end
+
+  defp listener_action_names(module, modules, name, kind, fields) do
+    candidates =
+      module
+      |> listener_actions(modules, MapSet.new())
+      |> Enum.filter(fn {action, _section} -> action_kind?(action.name, kind) end)
+
+    chosen =
+      if name do
+        Enum.find(candidates, fn {action, _section} ->
+          field_name(List.first(action.arguments)) == name
+        end)
+      else
+        Enum.find(candidates, List.first(candidates), fn {action, _section} ->
+          option(action, "primary?", false) in [true, "true"]
+        end)
+      end
+
+    case chosen do
+      {action, section} when kind == :write ->
+        argument_names(action) ++ accepted_listener_fields(action, section, fields)
+
+      {action, _section} ->
+        argument_names(action)
+
+      nil ->
+        []
+    end
+  end
+
+  defp action_kind?("read", :read), do: true
+  defp action_kind?(action, :write), do: action in @write_actions
+  defp action_kind?(_action, _kind), do: false
+
+  defp listener_actions(module, modules, visited) do
+    if node = Map.get(modules, module) do
+      if MapSet.member?(visited, module) do
+        []
+      else
+        visited = MapSet.put(visited, module)
+
+        section_actions(node.children || []) ++
+          Enum.flat_map(Parser.resource_fragments(node), fn fragment ->
+            listener_actions(canonical_module_name(fragment), modules, visited)
+          end)
+      end
+    else
+      []
+    end
+  end
+
+  defp section_actions(nodes) do
+    Enum.flat_map(nodes, fn
+      %Node{name: "dsl", children: children} ->
+        section_actions(children || [])
+
+      %Node{name: "actions", children: children} = section ->
+        explicit = for action <- children || [], action.name in @actions, do: {action, section}
+
+        defaults =
+          for entry <- List.wrap(option(section, "defaults", [])),
+              action = listener_default_action(entry) do
+            {action, section}
+          end
+
+        defaults ++ explicit
+
+      _ ->
+        []
+    end)
+  end
+
+  defp listener_default_action({:option, name, accept}) when is_binary(name) do
+    %Node{name: name, arguments: [{:symbol, name}, {:option, "accept", accept}]}
+  end
+
+  defp listener_default_action(entry) do
+    if name = field_name(entry), do: %Node{name: name, arguments: [{:symbol, name}]}
+  end
+
+  defp accepted_listener_fields(%Node{name: "destroy"} = action, section, fields) do
+    if option(action, "soft?", false) in [true, "true"],
+      do: expand_listener_accept(action, section, fields),
+      else: []
+  end
+
+  defp accepted_listener_fields(action, section, fields),
+    do: expand_listener_accept(action, section, fields)
+
+  defp expand_listener_accept(action, section, fields) do
+    default = option(section, "default_accept", [])
+    accept = action |> option("accept", default) |> List.wrap() |> Enum.map(&field_name/1)
+    reject = action |> option("reject", []) |> List.wrap() |> Enum.map(&field_name/1)
+
+    expanded =
+      Enum.flat_map(accept, fn
+        "*" ->
+          for {name, %{public?: true, writable?: true}} <- fields, do: name
+
+        name ->
+          if Map.has_key?(fields, name), do: [name], else: []
+      end)
+
+    expanded -- reject
+  end
+
   defp relationship_attribute_target(:source, _relationship, module, _modules, _schemas),
     do: module
 

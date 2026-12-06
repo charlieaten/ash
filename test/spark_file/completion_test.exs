@@ -822,6 +822,75 @@ defmodule Ash.SparkFile.CompletionTest do
              []
   end
 
+  test "listener mappings complete action inputs and signal fields in separate slots" do
+    prefix = """
+    spark 1
+    resource Example.Article do
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string, public?: true
+        attribute :hidden, :string
+      end
+      actions do
+        read :by_title do argument :search, :string end
+        update :store do
+          accept [:title]
+          argument :tag, :string
+        end
+      end
+      signals_in do
+        from Example.Events do
+    """
+
+    project = """
+    spark 1
+    signals Example.Events do
+      use_options fragments: [Example.RenameEvents]
+    end
+    fragment Example.RenameEvents for signals do
+      signals do
+        signal :renamed do
+          argument :new_title, :string
+          argument :tag, :string
+        end
+      end
+    end
+    """
+
+    listen = prefix <> "      on :renamed, :handle_rename, action: :store, read_action: :by_title"
+
+    items = fn suffix -> Completion.items(listen <> suffix, [], %{}, fn -> [project] end) end
+    labels = fn suffix -> Enum.map(items.(suffix), & &1.label) end
+
+    assert labels.(", inputs: [") == ["tag", "title", ":tag"]
+    assert labels.(", inputs: [:") == [":tag"]
+    assert labels.(", inputs: [:tag, ") == ["title"]
+    assert labels.(", inputs: [title: :") == [":new_title", ":tag"]
+    assert labels.(", args: [") == ["search"]
+    assert labels.(", args: [search: ") == [":new_title", ":tag"]
+    assert labels.(", get_by: [") == ["hidden", "id", "title"]
+    assert labels.(", get_by: [title: :") == [":new_title", ":tag"]
+
+    default_actions =
+      String.replace(
+        prefix,
+        "    read :by_title",
+        "    defaults [create: [:title]]\n    read :by_title"
+      )
+
+    default_listener = default_actions <> "      on :renamed, :create, inputs: ["
+    assert [%{label: "title"}] = Completion.items(default_listener, [], %{}, fn -> [project] end)
+
+    before_override = prefix <> "      on :renamed, :handle_rename, inputs: ["
+    document = before_override <> "title: :new_title], action: :store\n    end\n  end\nend"
+
+    assert ["tag", "title", ":tag"] ==
+             before_override
+             |> Completion.items([], %{}, fn -> [project] end, document)
+             |> Enum.map(& &1.label)
+  end
+
   test "signal mappings complete payload keys and record attributes in separate slots" do
     prefix = """
     spark 1

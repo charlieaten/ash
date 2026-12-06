@@ -70,6 +70,8 @@ defmodule Ash.SparkFile.WorkflowTest do
       %{new_title: "Revised", previous_title: "Spark"},
       fn -> Ash.update!(result, %{title: "Revised"}, action: :rename) end
     )
+
+    assert Enum.any?(Ash.read!(SparkExamples.Workflow.Log), &(&1.title == "Revised"))
   end
 
   test "generic actions call Reactors defined in the same batch" do

@@ -721,6 +721,24 @@ defmodule Ash.SparkFile.Parser do
   defp signal_payload_completion(value, position, path) do
     case {position, Enum.reverse(path)} do
       {{:option, key},
+       [
+         %Node{name: "on"} = listener,
+         %Node{name: "from", arguments: [module | _]},
+         %Node{name: "signals_in"} | _
+       ]} ->
+        listener_mapping_cursor(option_key(key), value, module, listener, path)
+
+      {{:argument, 0},
+       [
+         %Node{name: key},
+         %Node{name: "on"} = listener,
+         %Node{name: "from", arguments: [module | _]},
+         %Node{name: "signals_in"} | _
+       ]}
+      when key in ["inputs", "args", "get_by"] ->
+        listener_mapping_cursor(key, value, module, listener, path)
+
+      {{:option, key},
        [%Node{name: "emit"} = emit, %Node{name: action}, %Node{name: "actions"} | _]} ->
         signal_payload_cursor(option_key(key), value, emit, action, path)
 
@@ -738,6 +756,36 @@ defmodule Ash.SparkFile.Parser do
         nil
     end
   end
+
+  defp listener_mapping_cursor(key, {:list, entries}, module, listener, path),
+    do: listener_mapping_cursor(key, entries, module, listener, path)
+
+  defp listener_mapping_cursor(
+         key,
+         entries,
+         module,
+         %Node{arguments: [signal, _ | _]} = listener,
+         path
+       )
+       when key in ["inputs", "args", "get_by"] and is_list(entries) do
+    case Enum.split_with(entries, &cursor_placeholder?/1) do
+      {[cursor | _], selected} ->
+        selected = for entry <- selected, name = signal_payload_key(entry), do: name
+        spelling = if match?({:symbol, _}, cursor), do: :symbol, else: :entry
+        {{:listener_mapping_keys, module, signal, key, listener, spelling, selected}, path}
+
+      {[], entries} ->
+        Enum.find_value(entries, fn
+          {:option, _key, value} ->
+            if cursor_placeholder?(value), do: {{:listener_signal_fields, module, signal}, path}
+
+          _ ->
+            nil
+        end)
+    end
+  end
+
+  defp listener_mapping_cursor(_key, _entries, _module, _listener, _path), do: nil
 
   defp signal_payload_cursor(key, {:list, values}, emit, action, path),
     do: signal_payload_cursor(key, values, emit, action, path)
