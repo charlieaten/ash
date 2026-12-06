@@ -2402,6 +2402,9 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
+  defp aggregate_option_cursor({:option, "implementation", value}),
+    do: expression_completion(value)
+
   defp aggregate_option_cursor({:option, "expr", expression}), do: field_cursor(expression)
   defp aggregate_option_cursor({:option, "expr_type", type}), do: sort_type_cursor(type)
 

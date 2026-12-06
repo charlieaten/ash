@@ -19,7 +19,7 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
   }
 
   alias Ash.Resource.{Aggregate, Calculation, Change, Info, Preparation, Validation}
-  alias Ash.Resource.Actions.{Action, Emit, PipeThrough, Read}
+  alias Ash.Resource.Actions.{Action, Create, Destroy, Emit, PipeThrough, Read, Update}
   alias Ash.Resource.Preparation.Build
   alias Ash.SparkFile.{Parser, Types}
   alias Ash.SparkFile.Parser.Node
@@ -524,7 +524,10 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
     global =
       Info.changes(resource) ++
         Info.validations(resource) ++
-        Info.calculations(resource) ++ Spark.Dsl.Extension.get_entities(resource, [:preparations])
+        Info.calculations(resource) ++
+        Info.relationships(resource) ++
+        Info.aggregates(resource) ++
+        Spark.Dsl.Extension.get_entities(resource, [:preparations])
 
     scoped =
       Enum.flat_map(Info.actions(resource) ++ Info.pipelines(resource), fn entity ->
@@ -555,6 +558,10 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
        do: [calculation: options]
 
   defp behavior_options(%Action{run: {_, options}}), do: [run: options]
+
+  defp behavior_options(%kind{manual: {_, options}}) when kind in [Create, Read, Update, Destroy],
+    do: [manual: options]
+
   defp behavior_options(%kind{where: where}) when kind in [Emit, PipeThrough], do: [where: where]
   defp behavior_options(_entity), do: []
 
@@ -564,6 +571,21 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
           do: {:preparation, expression, target, parents}
 
     preparation ++ Enum.map(expression_values(where), &{:where, &1, resource, []})
+  end
+
+  defp behavior_expressions(%{manual: {_, options}, destination: destination}, resource) do
+    for expression <- expression_values(options) do
+      {:manual, expression, destination, [resource]}
+    end
+  end
+
+  defp behavior_expressions(%Aggregate{implementation: implementation} = aggregate, resource) do
+    target = aggregate.resource || Info.related(resource, aggregate.relationship_path)
+
+    for {expression, target, parents} <-
+          aggregate_implementation_expressions(implementation, target, resource) do
+      {:implementation, expression, target, parents}
+    end
   end
 
   defp behavior_expressions(entity, resource) do
@@ -596,8 +618,17 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
 
     query = if related, do: query_expressions(options[:query], related, [resource]), else: []
 
-    query ++ aggregate_join_expressions(options[:join_filters], resource)
+    query ++
+      aggregate_implementation_expressions(options[:implementation], related, resource) ++
+      aggregate_join_expressions(options[:join_filters], resource)
   end
+
+  defp aggregate_implementation_expressions({_, options}, target, parent)
+       when not is_nil(target) do
+    for expression <- expression_values(options), do: {expression, target, [parent]}
+  end
+
+  defp aggregate_implementation_expressions(_, _target, _parent), do: []
 
   defp aggregate_join_expressions(filters, resource) when is_map(filters) or is_list(filters) do
     for {path, filter} <- filters,

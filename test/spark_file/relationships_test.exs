@@ -34,6 +34,148 @@ defmodule Ash.SparkFile.RelationshipsTest do
     def load_first_two(posts, context), do: load(posts, [max_position: 2], context)
   end
 
+  defmodule FilteredChildren do
+    use Ash.Resource.ManualRelationship
+    require Ash.Query
+
+    @impl true
+    def load(parents, options, context) do
+      ids = Enum.map(parents, & &1.id)
+
+      context.query
+      |> Ash.Query.filter(parent_id in ^ids)
+      |> Ash.Query.do_filter(Keyword.fetch!(options, :filter))
+      |> Ash.read!()
+      |> then(&{:ok, Enum.group_by(&1, fn child -> child.parent_id end)})
+    end
+  end
+
+  defmodule FilteredRead do
+    use Ash.Resource.ManualRead
+
+    @impl true
+    def read(query, _data_layer_query, options, _context) do
+      query.resource
+      |> Ash.Query.do_filter(Keyword.fetch!(options, :filter))
+      |> Ash.read()
+    end
+  end
+
+  test "manual action and relationship expressions use their compiled resource scopes" do
+    source = """
+    spark 1
+    resource SparkExamples.ManualExpressions.Parent do
+      domain SparkExamples.ManualExpressions
+      storage ets
+      ets do private? true end
+
+      attributes do
+        uuid_primary_key :id
+        attribute :name, :string
+      end
+
+      relationships do
+        has_many :visible_children, SparkExamples.ManualExpressions.Child do
+          manual filtered_children(expr(visible? == true))
+        end
+      end
+
+      actions do
+        defaults [:read, create: [:name]]
+        read :visible_parents, manual: filtered_read(expr(name == "Visible"))
+      end
+    end
+
+    resource SparkExamples.ManualExpressions.Child do
+      domain SparkExamples.ManualExpressions
+      storage ets
+      ets do private? true end
+
+      attributes do
+        uuid_primary_key :id
+        attribute :parent_id, :uuid
+        attribute :visible?, :boolean
+      end
+
+      actions do
+        defaults [:read, create: [:parent_id, :visible?]]
+      end
+    end
+    """
+
+    behaviors = [
+      manual_read: [
+        filtered_read: [
+          implementation: FilteredRead,
+          arguments: [filter: [type: :any, required: true]]
+        ]
+      ],
+      manual_relationship: [
+        filtered_children: [
+          implementation: FilteredChildren,
+          arguments: [filter: [type: :any, required: true]]
+        ]
+      ]
+    ]
+
+    file = "manual_expressions.spark"
+    parent_resource = SparkExamples.ManualExpressions.Parent
+    child_resource = SparkExamples.ManualExpressions.Child
+
+    on_exit(fn ->
+      for module <- [parent_resource, child_resource, SparkExamples.ManualExpressions] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    assert [] = Ash.SparkFile.Diagnostics.check([{file, source}], behaviors: behaviors)
+
+    parent = Ash.create!(parent_resource, %{name: "Visible"})
+    Ash.create!(parent_resource, %{name: "Hidden"})
+    visible = Ash.create!(child_resource, %{parent_id: parent.id, visible?: true})
+    Ash.create!(child_resource, %{parent_id: parent.id, visible?: false})
+
+    assert [%{id: parent_id}] = Ash.read!(parent_resource, action: :visible_parents)
+    assert parent_id == parent.id
+    assert %{visible_children: [child]} = Ash.load!(parent, :visible_children)
+    assert child.id == visible.id
+
+    for {marker, included, excluded} <- [
+          {"filtered_children(expr(", "visible?", "name"},
+          {"filtered_read(expr(", "name", "visible?"}
+        ] do
+      [prefix, _] = String.split(source, marker, parts: 2)
+
+      labels =
+        Ash.SparkFile.Completion.items(
+          prefix <> marker,
+          [],
+          %{},
+          fn -> [source] end,
+          source,
+          fn -> %{} end,
+          behaviors
+        )
+        |> Enum.map(& &1.label)
+
+      assert included in labels
+      refute excluded in labels
+    end
+
+    invalid =
+      source
+      |> String.replace("expr(visible? == true)", "expr(name == true)")
+      |> String.replace(~s|expr(name == "Visible")|, ~s|expr(visible? == "Visible")|)
+
+    errors = Ash.SparkFile.Diagnostics.check([{file, invalid}], behaviors: behaviors)
+
+    assert Enum.map(errors, fn error ->
+             text = invalid |> String.split("\n") |> Enum.at(error.line - 1)
+             {error.severity, binary_part(text, error.column, error.end_column - error.column)}
+           end) == [{:error, "name"}, {:error, "visible?"}]
+  end
+
   setup_all do
     fixture = Path.join([__DIR__, "fixtures", "ordered_tags.spark"])
 

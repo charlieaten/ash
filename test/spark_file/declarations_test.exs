@@ -1953,6 +1953,7 @@ defmodule Ash.SparkFile.DeclarationsTest do
       attributes do
         uuid_primary_key :id
         attribute :parent_id, :uuid
+        attribute :title, :string
       end
 
       relationships do
@@ -1963,14 +1964,14 @@ defmodule Ash.SparkFile.DeclarationsTest do
         defaults [:read]
         read :with_titles do
           prepare build(aggregate: {:query_titles, :custom, :children, [
-            implementation: join_titles(" / "), type: :string
+            implementation: join_titles(" / ", select: expr(title)), type: :string
           ]})
         end
       end
 
       aggregates do
         custom :titles, :children, :string do
-          implementation join_titles(", ")
+          implementation join_titles(", ", select: expr(title))
         end
 
         custom :inline_titles, :children, :string, implementation: join_titles(delimiter: " | ")
@@ -1995,7 +1996,7 @@ defmodule Ash.SparkFile.DeclarationsTest do
         custom_aggregate: [
           join_titles: [
             implementation: JoinTitles,
-            arguments: [delimiter: [type: :string, required: true]]
+            arguments: [delimiter: [type: :string, required: true], select: [type: :any]]
           ]
         ]
       ],
@@ -2015,8 +2016,28 @@ defmodule Ash.SparkFile.DeclarationsTest do
     end)
 
     for {name, delimiter} <- [titles: ", ", inline_titles: " | ", explicit_titles: "."] do
-      assert %{kind: :custom, implementation: {JoinTitles, [delimiter: ^delimiter]}} =
+      assert %{kind: :custom, implementation: {JoinTitles, options}} =
                Ash.Resource.Info.aggregate(resource, name)
+
+      assert options[:delimiter] == delimiter
+    end
+
+    invalid_expression =
+      String.replace(source, "select: expr(title)", "select: expr(missing_title)")
+
+    assert [query_expression, declared_expression] =
+             Ash.SparkFile.Diagnostics.check(
+               [{"registered_aggregate.spark", invalid_expression}],
+               opts
+             )
+
+    for diagnostic <- [query_expression, declared_expression] do
+      assert diagnostic.severity == :error
+      assert diagnostic.message =~ "missing_title"
+      line = invalid_expression |> String.split("\n") |> Enum.at(diagnostic.line - 1)
+
+      assert binary_part(line, diagnostic.column, diagnostic.end_column - diagnostic.column) ==
+               "missing_title"
     end
 
     for {name, delimiter} <- [inline_call: "~", list_call: "/"] do
@@ -2029,11 +2050,13 @@ defmodule Ash.SparkFile.DeclarationsTest do
 
     assert %{
              valid?: true,
-             aggregates: %{query_titles: %{implementation: {JoinTitles, [delimiter: " / "]}}}
+             aggregates: %{query_titles: %{implementation: {JoinTitles, query_options}}}
            } =
              Ash.Query.for_read(resource, :with_titles)
 
-    [prefix, _] = String.split(source, ~s|join_titles(" / ")|, parts: 2)
+    assert query_options[:delimiter] == " / "
+
+    [prefix, _] = String.split(source, ~s|join_titles(" / ",|, parts: 2)
 
     candidates =
       Ash.SparkFile.Completion.items(
@@ -2048,7 +2071,7 @@ defmodule Ash.SparkFile.DeclarationsTest do
 
     assert Enum.any?(candidates, &(&1.label == "join_titles"))
 
-    invalid = String.replace(source, ~s|join_titles(", ")|, "join_titles(:wrong)")
+    invalid = String.replace(source, ~s|join_titles(", ",|, "join_titles(:wrong,")
 
     assert [%{line: line, column: first, end_column: last, message: message}] =
              Ash.SparkFile.Diagnostics.check([{"registered_aggregate.spark", invalid}], opts)
@@ -2071,7 +2094,8 @@ defmodule Ash.SparkFile.DeclarationsTest do
     assert binary_part(Enum.at(String.split(invalid_inline, "\n"), line - 1), first, last - first) ==
              ":wrong"
 
-    invalid_query = String.replace(source, ~s|join_titles(" / ")|, "missing_join()")
+    invalid_query =
+      String.replace(source, ~s|join_titles(" / ", select: expr(title))|, "missing_join()")
 
     assert [%{line: line, column: first, end_column: last, message: message}] =
              Ash.SparkFile.Diagnostics.check(
