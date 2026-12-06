@@ -1916,6 +1916,46 @@ defmodule Ash.Test.SignalsTest do
     end
   end
 
+  test "native signal modules reject conflicting payloads after merging fragments" do
+    fragment = Ash.Test.SignalsTest.PublicationFragment
+    module = Ash.Test.SignalsTest.ConflictingSignals
+
+    Code.compile_string("""
+    defmodule #{inspect(fragment)} do
+      use Spark.Dsl.Fragment, of: Ash.Signals
+
+      signals do
+        signal :post_published do
+          argument :title, :string
+        end
+      end
+    end
+    """)
+
+    on_exit(fn ->
+      :code.purge(fragment)
+      :code.delete(fragment)
+    end)
+
+    for name <- [:post_published, :post__published] do
+      assert_raise Spark.Error.DslError, ~r/ConflictingSignals.PostPublished/, fn ->
+        Code.compile_string("""
+        defmodule #{inspect(module)} do
+          use Ash.Signals, fragments: [#{inspect(fragment)}]
+
+          signals do
+            signal #{inspect(name)} do
+              argument :version, :integer
+            end
+          end
+        end
+        """)
+      end
+
+      refute Code.ensure_loaded?(Module.concat(module, PostPublished))
+    end
+  end
+
   describe "signal_path" do
     @started %{
       signal_module: PathSignals,

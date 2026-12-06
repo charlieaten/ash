@@ -706,6 +706,47 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "repeating a signal name under the host and a fragment marks both names" do
+    events = """
+    spark 1
+    signals SparkDiagnostics.DuplicateSignal.Events do
+      use_options fragments: [SparkDiagnostics.DuplicateSignal.Fragment]
+      signals do
+        signal :published do argument :title, :string end
+      end
+    end
+    """
+
+    fragment = """
+    spark 1
+    fragment SparkDiagnostics.DuplicateSignal.Fragment for signals do
+      signals do
+        signal :published do argument :version, :integer end
+      end
+    end
+    """
+
+    sources = [{"events.spark", events}, {"fragment.spark", fragment}]
+    diagnostics = Diagnostics.check(sources)
+
+    assert Enum.map(diagnostics, &{&1.file, &1.line, &1.severity}) == [
+             {"events.spark", 5, :error},
+             {"fragment.spark", 4, :error}
+           ]
+
+    for {diagnostic, {_file, source}} <- Enum.zip(diagnostics, sources) do
+      assert diagnostic.message =~ "Events.Published is generated more than once"
+      line = Enum.at(String.split(source, "\n"), diagnostic.line - 1)
+
+      assert binary_part(line, diagnostic.column, diagnostic.end_column - diagnostic.column) ==
+               ":published"
+    end
+
+    assert_raise CompileError, ~r/Events.Published is generated more than once/, fn ->
+      Ash.SparkFile.compile!(sources)
+    end
+  end
+
   test "resource Inspect collisions use Ash's native schema decision after fragments" do
     resource = """
     spark 1

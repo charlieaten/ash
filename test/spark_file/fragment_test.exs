@@ -218,6 +218,55 @@ defmodule Ash.SparkFile.FragmentTest do
              Ash.Signals.Info.signal(SparkExamples.Fragment.Events, :published)
   end
 
+  test "a signal inherited through two branches generates one payload type" do
+    source = """
+    spark 1
+    typed_struct SparkExamples.Fragment.SignalEnvelope do
+        typed_struct do
+            field :payload, SparkExamples.Fragment.BranchedEvents.Published, allow_nil?: false
+        end
+    end
+    signals SparkExamples.Fragment.BranchedEvents do
+        use_options fragments: [SparkExamples.Fragment.Left, SparkExamples.Fragment.Right]
+    end
+    fragment SparkExamples.Fragment.Left for signals do
+        use_options fragments: [SparkExamples.Fragment.Publication]
+    end
+    fragment SparkExamples.Fragment.Right for signals do
+        use_options fragments: [SparkExamples.Fragment.Publication]
+    end
+    fragment SparkExamples.Fragment.Publication for signals do
+        signals do
+            signal :published do
+                argument :title, :string, allow_nil?: false
+            end
+        end
+    end
+    """
+
+    modules =
+      [{"branched_signals.spark", source}]
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string("generated_branched_signals.ex")
+
+    on_exit(fn ->
+      Enum.each(modules, fn {module, _binary} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    events = SparkExamples.Fragment.BranchedEvents
+    payload_type = SparkExamples.Fragment.BranchedEvents.Published
+
+    assert [%{name: :published, struct: ^payload_type}] = Ash.Signals.Info.signals(events)
+
+    attrs = %{title: "Fragment payload", signal_id: Ash.UUIDv7.generate()}
+
+    assert {:ok, %{payload: %{__struct__: ^payload_type, title: "Fragment payload"}}} =
+             apply(SparkExamples.Fragment.SignalEnvelope, :new, [%{payload: attrs}])
+  end
+
   test "typed structs inherit nested fields and their constraints from fragments" do
     source = """
     spark 1

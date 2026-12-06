@@ -32,17 +32,17 @@ defmodule Ash.SparkFile.Signals do
   end
 
   def names(reference, catalog) do
-    {signals, _complete?} = lookup(reference, :module, catalog, MapSet.new())
+    {signals, _complete?} = lookup(reference, catalog)
     signals |> Map.keys() |> Enum.sort()
   end
 
   def argument_names(reference, signal, catalog) do
-    {signals, _complete?} = lookup(reference, :module, catalog, MapSet.new())
+    {signals, _complete?} = lookup(reference, catalog)
     signals |> get_in([reference_name(signal), :arguments]) |> List.wrap() |> Enum.sort()
   end
 
   def listener_field_names(reference, signal, catalog) do
-    {signals, _complete?} = lookup(reference, :module, catalog, MapSet.new())
+    {signals, _complete?} = lookup(reference, catalog)
 
     case Map.fetch(signals, reference_name(signal)) do
       {:ok, %{arguments: fields}} -> Enum.sort(Enum.uniq(["signal_id" | fields]))
@@ -51,7 +51,7 @@ defmodule Ash.SparkFile.Signals do
   end
 
   def phases(reference, signal, catalog) do
-    {signals, _complete?} = lookup(reference, :module, catalog, MapSet.new())
+    {signals, _complete?} = lookup(reference, catalog)
 
     case get_in(signals, [reference_name(signal), :phase]) do
       nil -> @phases
@@ -67,7 +67,7 @@ defmodule Ash.SparkFile.Signals do
     catalog = catalog(declarations)
 
     for {{:module, module}, _} <- catalog,
-        {signals, _complete?} = lookup(module, :module, catalog, MapSet.new()),
+        {signals, _complete?, _seen} = inventory(module, :module, catalog, MapSet.new()),
         {signal, metadata} <- signals,
         type = module <> "." <> Macro.camelize(signal),
         Parser.module_name?(type) do
@@ -139,7 +139,7 @@ defmodule Ash.SparkFile.Signals do
   defp reference_diagnostics(module, signal, node, index, catalog, emit?) do
     with module when is_binary(module) <- reference_name(module),
          signal when is_binary(signal) <- reference_name(signal),
-         {signals, true} <- lookup(module, :module, catalog, MapSet.new()) do
+         {signals, true} <- lookup(module, catalog) do
       case Map.fetch(signals, signal) do
         {:ok, %{phase: expected}} when emit? and is_binary(expected) ->
           check_phase(node, signal, expected)
@@ -236,18 +236,26 @@ defmodule Ash.SparkFile.Signals do
   defp diagnostic(node, nil, message),
     do: Map.merge(source_location(node), %{severity: :error, message: message})
 
-  defp lookup(reference, kind, catalog, seen) do
+  defp lookup(reference, catalog) do
+    {signals, complete?, _seen} = inventory(reference, :module, catalog, MapSet.new())
+    {Map.new(signals), complete?}
+  end
+
+  defp inventory(reference, kind, catalog, seen) do
     name = reference |> reference_name() |> canonical_name()
     key = {kind, name}
 
     cond do
-      is_nil(name) or MapSet.member?(seen, key) ->
-        {%{}, false}
+      is_nil(name) ->
+        {[], false, seen}
+
+      MapSet.member?(seen, key) ->
+        {[], true, seen}
 
       node = catalog[key] ->
         attachments = Parser.resource_fragments(node)
-        source = {source_signals(node.children), source_complete?(node.children)}
-        collect(source, attachments, catalog, MapSet.put(seen, key))
+        signals = {source_signals(node.children), source_complete?(node.children)}
+        collect(signals, attachments, catalog, MapSet.put(seen, key))
 
       true ->
         compiled(name, kind, catalog, MapSet.put(seen, key))
@@ -255,31 +263,24 @@ defmodule Ash.SparkFile.Signals do
   end
 
   defp source_signals(nodes) do
-    Enum.reduce(nodes || [], %{}, fn
-      %{name: "dsl", children: children}, signals ->
-        Map.merge(signals, source_signals(children))
+    Enum.flat_map(nodes || [], fn
+      %{name: "dsl", children: children} ->
+        source_signals(children)
 
-      %{name: "signals", children: nodes}, signals ->
-        Enum.reduce(nodes || [], signals, fn
-          %{name: "signal", arguments: [name | _], children: arguments} = node, signals ->
-            if name = reference_name(name) do
-              fields =
-                for %{name: "argument", arguments: [argument | _]} <- arguments || [],
-                    field = reference_name(argument),
-                    do: field
+      %{name: "signals", children: nodes} ->
+        for %{name: "signal", arguments: [name | _], children: arguments} = node <- nodes || [],
+            name = reference_name(name) do
+          fields =
+            for %{name: "argument", arguments: [argument | _]} <- arguments || [],
+                field = reference_name(argument),
+                do: field
 
-              {phase, _location} = phase_option(node)
-              Map.put(signals, name, %{arguments: fields, phase: phase, node: node})
-            else
-              signals
-            end
+          {phase, _location} = phase_option(node)
+          {name, %{arguments: fields, phase: phase, node: node}}
+        end
 
-          _, signals ->
-            signals
-        end)
-
-      _, signals ->
-        signals
+      _ ->
+        []
     end)
   end
 
@@ -317,19 +318,22 @@ defmodule Ash.SparkFile.Signals do
 
   defp fragment_names?(value), do: Enum.all?(List.wrap(value), &Parser.module_name?/1)
 
-  defp collect(initial, attachments, catalog, seen) do
-    Enum.reduce(attachments, initial, fn attachment, {signals, complete?} ->
-      {inherited, inherited_complete?} = lookup(attachment, :fragment, catalog, seen)
-      {Map.merge(signals, inherited), complete? && inherited_complete?}
-    end)
+  defp collect({signals, complete?}, attachments, catalog, seen) do
+    {inherited, {complete?, seen}} =
+      Enum.map_reduce(attachments, {complete?, seen}, fn attachment, {complete?, seen} ->
+        {entries, inherited_complete?, seen} = inventory(attachment, :fragment, catalog, seen)
+        {entries, {complete? and inherited_complete?, seen}}
+      end)
+
+    {Enum.concat([signals | inherited]), complete?, seen}
   end
 
-  defp compiled(name, :module, _catalog, _seen) do
+  defp compiled(name, :module, _catalog, seen) do
     with module when not is_nil(module) <- Aliases.compiled_module(name),
          true <- Code.ensure_loaded?(module) && Spark.Dsl.is?(module, Ash.Signals) do
-      {compiled_signals(module), true}
+      {compiled_signals(module), true, seen}
     else
-      _ -> {%{}, false}
+      _ -> {[], false, seen}
     end
   end
 
@@ -339,18 +343,18 @@ defmodule Ash.SparkFile.Signals do
       attachments = Declarations.loaded_fragment_attachments(module, Ash.Signals)
       collect({compiled_signals(module.spark_dsl_config()), true}, attachments, catalog, seen)
     else
-      _ -> {%{}, false}
+      _ -> {[], false, seen}
     end
   end
 
   defp compiled_signals(module) do
-    Map.new(Ash.Signals.Info.signals(module), fn signal ->
+    for signal <- Ash.Signals.Info.signals(module) do
       {Atom.to_string(signal.name),
        %{
          arguments: Enum.map(signal.arguments, &Atom.to_string(&1.name)),
          phase: Atom.to_string(signal.phase)
        }}
-    end)
+    end
   end
 
   defp reference_name({:symbol, name}), do: name

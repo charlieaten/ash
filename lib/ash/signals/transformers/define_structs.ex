@@ -9,38 +9,71 @@ defmodule Ash.Signals.Transformers.DefineStructs do
 
   alias Spark.Dsl.Transformer
 
-  # sobelow_skip ["DOS.ModuleConcat"]
   def transform(dsl_state) do
     module = Transformer.get_persisted(dsl_state, :module)
 
     dsl_state = Transformer.eval(dsl_state, [], define_index_module(module))
 
-    dsl_state
-    |> Transformer.get_entities([:signals])
-    |> Enum.reduce_while({:ok, dsl_state}, fn signal, {:ok, dsl_state} ->
-      if field = Enum.find(signal.arguments, &(&1.name == :signal_id)) do
-        {:halt,
-         {:error,
-          Spark.Error.DslError.exception(
-            module: module,
-            path: [:signals, :signal, signal.name, :argument, :signal_id],
-            location: Spark.Dsl.Entity.anno(field),
-            message:
-              "`signal_id` is reserved: every signal has a `signal_id`, generated when it is emitted."
-          )}}
-      else
-        struct = Module.concat(module, Macro.camelize(to_string(signal.name)))
-        signal = %{signal | struct: struct}
+    signals = Transformer.get_entities(dsl_state, [:signals])
 
-        dsl_state =
-          dsl_state
-          |> Transformer.replace_entity([:signals], signal, &(&1.name == signal.name))
-          |> Transformer.eval([], define_struct(struct, signal.arguments, signal))
+    with :ok <- validate_payload_modules(signals, module) do
+      Enum.reduce_while(signals, {:ok, dsl_state}, fn signal, {:ok, dsl_state} ->
+        if field = Enum.find(signal.arguments, &(&1.name == :signal_id)) do
+          {:halt,
+           {:error,
+            Spark.Error.DslError.exception(
+              module: module,
+              path: [:signals, :signal, signal.name, :argument, :signal_id],
+              location: Spark.Dsl.Entity.anno(field),
+              message:
+                "`signal_id` is reserved: every signal has a `signal_id`, generated when it is emitted."
+            )}}
+        else
+          signal = %{signal | struct: payload_module(module, signal)}
 
-        {:cont, {:ok, dsl_state}}
-      end
-    end)
+          dsl_state =
+            dsl_state
+            |> Transformer.replace_entity([:signals], signal, &(&1.name == signal.name))
+            |> Transformer.eval([], define_struct(signal.struct, signal.arguments, signal))
+
+          {:cont, {:ok, dsl_state}}
+        end
+      end)
+    end
   end
+
+  defp validate_payload_modules(signals, module) do
+    result =
+      Enum.reduce_while(signals, %{}, fn signal, claims ->
+        payload = payload_module(module, signal)
+
+        case Map.fetch(claims, payload) do
+          {:ok, first} ->
+            error =
+              Spark.Error.DslError.exception(
+                module: module,
+                path: [:signals, :signal, signal.name],
+                location: Spark.Dsl.Entity.anno(signal),
+                message:
+                  "Signals #{inspect(first)} and #{inspect(signal.name)} both generate #{inspect(payload)}."
+              )
+
+            {:halt, {:error, error}}
+
+          :error ->
+            {:cont, Map.put(claims, payload, signal.name)}
+        end
+      end)
+
+    case result do
+      {:error, _} = error -> error
+      _ -> :ok
+    end
+  end
+
+  # sobelow_skip ["DOS.ModuleConcat"]
+  defp payload_module(module, signal),
+    do: Module.concat(module, Macro.camelize(to_string(signal.name)))
 
   # Lets `Ash.Signals.Registry.signal_modules/0` find this module.
   defp define_index_module(module) do
