@@ -627,10 +627,19 @@ defmodule Ash.SparkFile do
         }
 
         entries = entry_locations(form, parsed, node.file)
+        policy_checks = Ash.SparkFile.PolicyDiagnostics.references(node, module)
 
         {source,
          {first + size + 1,
-          [%{location: location, module: inspect(module), entries: entries} | locations]}}
+          [
+            %{
+              location: location,
+              module: inspect(module),
+              entries: entries,
+              policy_checks: policy_checks
+            }
+            | locations
+          ]}}
       end)
 
     {@header <> Enum.join(forms, "\n\n") <> "\n", Enum.reverse(locations)}

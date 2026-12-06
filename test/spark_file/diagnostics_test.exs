@@ -1195,6 +1195,48 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "invalid static policy paths and read actions point to their individual checks" do
+    source = """
+    spark 1
+    alias Ash.Policy.Check.Builtins, as: Checks
+
+    resource SparkDiagnostics.PolicyPath.Account do
+      domain SparkDiagnostics.PolicyPath
+      attributes do uuid_primary_key :id end
+      actions do
+        defaults [:read]
+        read :private_read do
+          argument :token, :string, allow_nil?: false
+        end
+      end
+    end
+
+    resource SparkDiagnostics.PolicyPath.Post do
+      domain SparkDiagnostics.PolicyPath
+      attributes do uuid_primary_key :id end
+      relationships do belongs_to :account, SparkDiagnostics.PolicyPath.Account end
+      policies do
+        policy [can_read(:account), Checks.relates_to_actor_via([:account, :missing])] do
+          authorize_if can_read(:account, action: :typo)
+          authorize_if can_read(:account, action: :private_read)
+        end
+      end
+    end
+    """
+
+    diagnostics = Diagnostics.check([{"policy_paths.spark", source}])
+
+    assert [
+             %{line: 20, column: 32, message: relationship},
+             %{line: 21, column: 19, message: action},
+             %{line: 22, column: 19, message: required}
+           ] = diagnostics
+
+    assert relationship =~ "unknown relationship :missing on SparkDiagnostics.PolicyPath.Account"
+    assert action =~ "no read action :typo on SparkDiagnostics.PolicyPath.Account"
+    assert required =~ "read action :private_read requires arguments"
+  end
+
   test "host calls in declarations direct authors to named bindings" do
     source = """
     spark 1

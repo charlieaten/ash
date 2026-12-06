@@ -46,13 +46,19 @@ defmodule Ash.SparkFile.Diagnostics do
       end)
       |> Enum.uniq()
 
-    if failure && !Enum.any?(diagnostics, &(&1.severity == :error)) do
-      {error, stacktrace} = failure
-      error_line = Map.get(error, :line) || stack_line(stacktrace, generated)
-      location = location_at(locations, error_line) || List.first(locations).location
-      diagnostics ++ [diagnostic(location, :error, Exception.message(error))]
-    else
-      diagnostics
+    cond do
+      is_nil(failure) ->
+        checks = Enum.flat_map(locations, & &1.policy_checks)
+        diagnostics ++ Ash.SparkFile.PolicyDiagnostics.check(checks)
+
+      !Enum.any?(diagnostics, &(&1.severity == :error)) ->
+        {error, stacktrace} = failure
+        error_line = Map.get(error, :line) || stack_line(stacktrace, generated)
+        location = location_at(locations, error_line) || List.first(locations).location
+        diagnostics ++ [diagnostic(location, :error, Exception.message(error))]
+
+      true ->
+        diagnostics
     end
   end
 
