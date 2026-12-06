@@ -1973,6 +1973,7 @@ defmodule Ash.Resource.Dsl do
     Ash.Resource.Verifiers.ValidateAccept,
     Ash.Resource.Verifiers.ValidateAttributeArgumentValidations,
     Ash.Resource.Verifiers.ValidateActionTypesSupported,
+    Ash.Resource.Verifiers.ValidateActionReferences,
     Ash.Resource.Verifiers.ValidateAggregatesSupported,
     Ash.Resource.Verifiers.ValidateEagerIdentities,
     Ash.Resource.Verifiers.ValidateManagedRelationshipOpts,

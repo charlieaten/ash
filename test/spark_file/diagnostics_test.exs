@@ -3281,6 +3281,58 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "upsert and action selection warnings underline invalid references" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.ActionReferences.Post do
+      domain SparkDiagnostics.ActionReferences
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string, public?: true
+      end
+      actions do
+        defaults [:read]
+        create :overwrite do
+          accept [:title]
+          upsert? true
+          upsert_identity :by_titel
+          upsert_fields [:plain_typo]
+          action_select [:title, :create_typo]
+        end
+        create :keep, upsert_fields: {:replace_all_except, [:excluded_typo]}
+        create :replace do
+          upsert_fields {:replace, [:replace]}
+        end
+        update :edit, action_select: [:update_typo]
+      end
+    end
+    """
+
+    diagnostics = Diagnostics.check([{"action_references.spark", source}])
+
+    actual =
+      diagnostics
+      |> Enum.sort_by(&{&1.line, &1.column})
+      |> Enum.map(fn diagnostic ->
+        %{line: line, column: first, end_column: last, severity: :warning} = diagnostic
+        text = Enum.at(String.split(source, "\n"), line - 1)
+        token = binary_part(text, first, last - first)
+        {index, _size} = List.last(:binary.matches(text, token))
+        assert index == first
+        token
+      end)
+
+    assert actual == [
+             ":by_titel",
+             ":plain_typo",
+             ":create_typo",
+             ":excluded_typo",
+             ":replace",
+             ":update_typo"
+           ]
+  end
+
   test "native interfaces report every invalid positional binding at its source" do
     source =
       [__DIR__, "fixtures", "domain_interfaces.spark"]

@@ -481,7 +481,8 @@ suggest attributes accepted by the action, including via an inherited default.
 Compiler feedback points to the individual field in an `accept`,
 `default_accept`, `defaults`, `require_attributes`, or `allow_nil_input` list.
 `upsert_fields` also completes the attribute lists inside `:replace` and
-`:replace_all_except` tuples.
+`:replace_all_except` tuples. Native warnings underline unknown attributes in
+`upsert_fields` and `action_select`, and unknown identities in `upsert_identity`.
 Options with a fixed set of values also offer those values, such as `true`,
 `false`, and `:by_default` for `countable`.
 For `compare(...)` and `numericality(...)`, completion suggests attributes

@@ -482,8 +482,13 @@ defmodule Ash.SparkFile.Diagnostics do
   end
 
   defp action_input_range(location, ["actions", _action, option, field])
-       when option in ~w(accept default_accept require_attributes allow_nil_input) do
+       when option in ~w(accept default_accept require_attributes allow_nil_input action_select upsert_identity upsert_fields) do
     option_reference_range(location, option, [field]) || location
+  end
+
+  defp action_input_range(location, ["actions", _action, "upsert_fields", mode, field])
+       when mode in ["replace", "replace_all_except"] do
+    option_reference_range(location, "upsert_fields", [mode, field]) || location
   end
 
   defp action_input_range(location, _path), do: location
@@ -555,6 +560,12 @@ defmodule Ash.SparkFile.Diagnostics do
         nil
     end)
   end
+
+  # The first reference in a tagged upsert tuple is the mode, which can share
+  # its spelling with the misspelled field.
+  defp reference_token_range([_mode | tokens], [mode, field], location)
+       when mode in ["replace", "replace_all_except"],
+       do: reference_token_range(tokens, [field], location)
 
   defp reference_token_range(_tokens, _reference, location), do: location
 

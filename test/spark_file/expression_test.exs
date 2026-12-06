@@ -420,6 +420,12 @@ defmodule Ash.SparkFile.ExpressionTest do
           upsert_identity :active_title
           upsert_fields [:note]
         end
+        create :save_replacement do
+          accept [:title, :note, :active?]
+          upsert? true
+          upsert_identity :active_title
+          upsert_fields {:replace, [:note]}
+        end
         create :save_except_note do
           accept [:title, :note, :active?]
           upsert? true
@@ -478,7 +484,12 @@ defmodule Ash.SparkFile.ExpressionTest do
                action: :save_except_note
              )
 
-    assert Enum.sort(Enum.map(Ash.read!(resource), & &1.note)) == ["Archived", "Updated"]
+    assert %{id: ^active, note: "Replaced"} =
+             Ash.create!(resource, %{title: "Shared", note: "Replaced", active?: true},
+               action: :save_replacement
+             )
+
+    assert Enum.sort(Enum.map(Ash.read!(resource), & &1.note)) == ["Archived", "Replaced"]
   end
 
   test "a declarative atomic update uses the action argument and the preceding atomic value" do
