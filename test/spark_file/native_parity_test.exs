@@ -129,6 +129,148 @@ defmodule Ash.SparkFile.NativeParityTest do
     end
   end
 
+  defmodule PublishPolicyPost do
+    use Ash.Resource,
+      domain: Ash.Test.Domain,
+      data_layer: Ash.DataLayer.Ets,
+      authorizers: [Ash.Policy.Authorizer]
+
+    ets do
+      private? true
+    end
+
+    attributes do
+      uuid_primary_key :id
+      attribute :title, :string
+      attribute :status, :atom
+    end
+
+    actions do
+      defaults [:read, create: [:title, :status]]
+
+      update :publish do
+        require_atomic? false
+        accept [:title, :status]
+      end
+    end
+
+    policies do
+      policy action_type([:read, :create]) do
+        authorize_if always()
+      end
+
+      policy action(:publish) do
+        authorize_if changing_attributes([:title, status: [from: :draft, to: :published]])
+      end
+    end
+  end
+
+  test "changing_attributes enforces the same transitions in Spark and native policies" do
+    source = """
+    spark 1
+    resource SparkExamples.NativeParity.PublishPolicyPost do
+      domain SparkExamples.TransitionParity
+      storage ets
+
+      ets do
+        private? true
+      end
+
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string
+        attribute :status, :atom
+      end
+
+      actions do
+        defaults [:read, create: [:title, :status]]
+
+        update :publish do
+          require_atomic? false
+          accept [:title, :status]
+        end
+      end
+
+      policies do
+        policy action_type([:read, :create]) do
+          authorize_if always()
+        end
+
+        policy action(:publish) do
+          authorize_if changing_attributes([:title, status: [from: :draft, to: :published]])
+        end
+      end
+    end
+    """
+
+    spark = SparkExamples.NativeParity.PublishPolicyPost
+    files = [{"publish.spark", source}]
+
+    assert [] = Ash.SparkFile.Diagnostics.check(files)
+
+    on_exit(fn ->
+      for module <- [spark, SparkExamples.TransitionParity] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    for resource <- [PublishPolicyPost, spark] do
+      draft = Ash.create!(resource, %{title: "Draft", status: :draft}, authorize?: true)
+      archived = Ash.create!(resource, %{title: "Archived", status: :archived}, authorize?: true)
+
+      for {record, attrs} <- [
+            {draft, %{title: "Ready"}},
+            {draft, %{status: :published}},
+            {draft, %{title: "Ready", status: :archived}},
+            {archived, %{title: "Ready", status: :published}}
+          ] do
+        assert {:error, %Ash.Error.Forbidden{}} =
+                 Ash.update(record, attrs, action: :publish, authorize?: true)
+      end
+
+      assert {:ok, %{title: "Ready", status: :published}} =
+               Ash.update(draft, %{title: "Ready", status: :published},
+                 action: :publish,
+                 authorize?: true
+               )
+    end
+
+    for {original, replacement, token, message} <- [
+          {":title, status:", ":titel, status:", ":titel", "unknown attribute :titel"},
+          {"status: [from:", "staus: [from:", "staus", "unknown attribute :staus"},
+          {"status: [from:", "status: [form:", "form", "unknown option :form"}
+        ] do
+      invalid = String.replace(source, original, replacement)
+
+      assert [%{severity: :error} = item] =
+               Ash.SparkFile.Diagnostics.check([{"publish.spark", invalid}])
+
+      line = Enum.at(String.split(invalid, "\n"), item.line - 1)
+      assert binary_part(line, item.column, item.end_column - item.column) == token
+      assert item.message =~ message
+    end
+
+    [prefix, _] = String.split(source, "changing_attributes(", parts: 2)
+
+    labels = fn tail ->
+      Ash.SparkFile.Completion.items(
+        prefix <> "changing_attributes(" <> tail,
+        [],
+        %{},
+        fn -> [source] end,
+        source
+      )
+      |> Enum.map(& &1.label)
+    end
+
+    assert labels.("[:") == [":id", ":status", ":title"]
+    assert labels.("[:title, :") == [":id", ":status"]
+    assert "status" in labels.("[:title, ")
+    assert labels.("status: [") == ["from", "to"]
+    assert labels.("[:title, status: [from: :draft, ") == ["to"]
+  end
+
   test "native temporal resources preserve each version across actions and history reads", %{
     names: names
   } do

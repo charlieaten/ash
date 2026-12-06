@@ -505,6 +505,13 @@ defmodule Ash.SparkFile.Behaviors do
 
   defp builtin_option_source(_kind, _name), do: nil
 
+  def changing_attributes_options do
+    [
+      from: [doc: "The attribute's previous value."],
+      to: [doc: "The attribute's new value."]
+    ]
+  end
+
   def resolve(registry, kind, name) do
     entries = Map.get(registry, registry_key(kind), %{})
 

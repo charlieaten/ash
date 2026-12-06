@@ -7,7 +7,7 @@ defmodule Ash.SparkFile.PolicyDiagnostics do
 
   alias Ash.Policy.{Check, FieldPolicy, Policy, PolicyGroup}
   alias Ash.Resource.Info
-  alias Ash.SparkFile.{Aliases, ExpressionDiagnostics, Parser, Types}
+  alias Ash.SparkFile.{Aliases, Behaviors, ExpressionDiagnostics, Parser, Types}
   alias Ash.SparkFile.Parser.Node
 
   def references(%Node{children: children}), do: policy_sections(children || [])
@@ -121,6 +121,9 @@ defmodule Ash.SparkFile.PolicyDiagnostics do
       when name in ["relating_to_actor", "changing_relationship", "changing_relationships"] ->
         relationship_reference_calls(name, target, options, path, node)
 
+      "changing_attributes" ->
+        changing_attribute_calls([target | options], path, node)
+
       name when name in ["selecting", "loading"] ->
         field_reference_call(name, target, options, path, node)
 
@@ -174,6 +177,63 @@ defmodule Ash.SparkFile.PolicyDiagnostics do
     for {name, token} <- Enum.zip(names, reference_tokens(node, path)),
         do: {token_location(node, token), helper, [name], nil}
   end
+
+  defp changing_attribute_calls([{:list, entries}], path, node),
+    do: changing_attribute_calls(entries, [0 | path], node)
+
+  defp changing_attribute_calls(entries, path, node) do
+    entries
+    |> Enum.with_index()
+    |> Enum.flat_map(fn
+      {{:symbol, name}, index} ->
+        case Map.get(node.behavior_call_tokens, [{:argument, index} | path]) do
+          {line, column, end_column} ->
+            location = %{file: node.file, line: line, column: column, end_column: end_column}
+            [{location, "changing_attributes", [name], nil}]
+
+          _ ->
+            []
+        end
+
+      {{:option, key, options}, index} ->
+        entry_path = [index | path]
+        name = attribute_option_name(key)
+
+        case Map.get(node.behavior_call_tokens, [:key | entry_path]) do
+          nil ->
+            []
+
+          token ->
+            [
+              {token_location(node, token), "changing_attributes", [name], nil}
+              | changing_attribute_options(options, [1 | entry_path], node)
+            ]
+        end
+
+      _ ->
+        []
+    end)
+  end
+
+  defp changing_attribute_options({:list, options}, path, node),
+    do: changing_attribute_options(options, path, node)
+
+  defp changing_attribute_options(options, path, node) when is_list(options) do
+    allowed =
+      Enum.map(Behaviors.changing_attributes_options(), fn {name, _} -> Atom.to_string(name) end)
+
+    for {{:option, key, _}, index} <- Enum.with_index(options),
+        name = attribute_option_name(key),
+        name not in allowed,
+        token = Map.get(node.behavior_call_tokens, [:key, index | path]) do
+      {:changing_attribute_option, name, token_location(node, token)}
+    end
+  end
+
+  defp changing_attribute_options(_options, _path, _node), do: []
+
+  defp attribute_option_name({kind, name}) when kind in [:symbol, :string], do: name
+  defp attribute_option_name(name), do: name
 
   defp field_reference_call("selecting", {:symbol, field}, [], path, node),
     do: field_reference_tokens("selecting", [field], path, node)
@@ -276,7 +336,18 @@ defmodule Ash.SparkFile.PolicyDiagnostics do
         Map.merge(location, %{severity: :error, message: "#{name}: #{error}#{context}"})
       end
 
-    module_reference_diagnostics(scopes) ++
+    changing_attribute_option_diagnostics =
+      for scope <- scopes,
+          {_, {:changing_attribute_option, name, location}} <- scope_checks(scope),
+          uniq: true do
+        Map.merge(location, %{
+          severity: :error,
+          message: "changing_attributes: unknown option :#{name}; use from: or to:"
+        })
+      end
+
+    changing_attribute_option_diagnostics ++
+      module_reference_diagnostics(scopes) ++
       action_reference_diagnostics(scopes, fragments) ++
       field_reference_diagnostics(scopes, fragments) ++ references
   end
@@ -487,6 +558,12 @@ defmodule Ash.SparkFile.PolicyDiagnostics do
 
   defp reference_error(_resource, _name, [], _action),
     do: "expected a non-empty relationship path"
+
+  defp reference_error(resource, "changing_attributes", [name], nil) do
+    if !Enum.any?(Info.attributes(resource), &(Atom.to_string(&1.name) == name)) do
+      "unknown attribute :#{name} on #{inspect(resource)}"
+    end
+  end
 
   defp reference_error(resource, helper, [name], nil)
        when helper in ["relating_to_actor", "changing_relationship", "changing_relationships"] do

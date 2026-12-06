@@ -1694,6 +1694,9 @@ defmodule Ash.SparkFile.Parser do
         if options == [] and cursor_placeholder?(target),
           do: {:behavior_scope, [{:query_fields, :load, []}]}
 
+      "changing_attributes" ->
+        changing_attributes_cursor(builtin_option_entries([target | options]))
+
       "loading" ->
         with [] <- options,
              [{:aggregate_target, path, _spelling}] <- declared_path_cursor(target) do
@@ -1723,6 +1726,33 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp builtin_policy_cursor(_name, _arguments, _kind), do: nil
+
+  defp changing_attributes_cursor(entries) do
+    case Enum.find(entries, &(cursor_placeholder?(&1) || filter_key_placeholder?(&1))) do
+      nil ->
+        Enum.find_value(entries, fn
+          {:option, _, {:list, options}} ->
+            if Enum.any?(options, &filter_key_placeholder?/1) do
+              {:builtin_options, Behaviors.changing_attributes_options(),
+               {:keys, named_option_keys(options)}}
+            end
+
+          _ ->
+            nil
+        end)
+
+      cursor ->
+        selected =
+          Enum.flat_map(entries -- [cursor], fn
+            {:symbol, name} -> [name]
+            {:option, key, _} -> [option_key(key)]
+            _ -> []
+          end)
+
+        spelling = if match?({:symbol, _}, cursor), do: :symbol, else: :both
+        {:behavior_scope, [{:policy_changing_attributes, selected, spelling}]}
+    end
+  end
 
   defp validation_action_cursor(name, [target], :validation)
        when name in [
@@ -3590,8 +3620,13 @@ defmodule Ash.SparkFile.Parser do
       {{:map, entries}, [{"%", _}, {"{", _} | rest]} ->
         behavior_list_call_tokens(entries, rest, path, locations)
 
-      {{:option, _, value}, [_, {":", _} | rest]} ->
-        behavior_call_tokens(value, rest, [1 | path], locations)
+      {{:option, _, value}, [key_token, {":", _} | rest]} ->
+        behavior_call_tokens(
+          value,
+          rest,
+          [1 | path],
+          Map.put_new(locations, [:key | path], key_token)
+        )
 
       {{kind, key, value}, tokens} when kind in [:entry, :map_entry] ->
         locations = behavior_call_tokens(key, tokens, [0 | path], locations)

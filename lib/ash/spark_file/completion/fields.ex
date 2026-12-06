@@ -94,6 +94,27 @@ defmodule Ash.SparkFile.Completion.Fields do
       {:aggregate_field, scope} ->
         scoped_fields(root, path, scope, sources, registered_extensions, bindings, :aggregate)
 
+      {{:policy_changing_attributes, selected, spelling}, []} ->
+        fields =
+          behavior_field_items(
+            root,
+            path,
+            [:attributes],
+            selected,
+            sources,
+            registered_extensions,
+            bindings
+          )
+
+        if spelling == :both do
+          fields ++
+            Enum.map(fields, fn %{label: ":" <> key} ->
+              %{label: key, kind: 10, insertText: key <> ": ["}
+            end)
+        else
+          fields
+        end
+
       {{:policy_load_path, load_path}, []} ->
         policy_load_fields(root, load_path, sources, registered_extensions, bindings)
 
