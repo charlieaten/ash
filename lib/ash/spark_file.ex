@@ -515,7 +515,7 @@ defmodule Ash.SparkFile do
     try do
       declarations
       |> compile_modules!(Keyword.put(opts, :check_declarations?, true))
-      |> render_diagnostics(header_diagnostics)
+      |> render_diagnostics(header_diagnostics, opts[:recover_native_checks?] && sources)
     rescue
       error in [Parser.Error, CompileError] ->
         {:invalid, sort_diagnostics([compile_error_diagnostic(error) | header_diagnostics])}
@@ -586,7 +586,7 @@ defmodule Ash.SparkFile do
     )
   end
 
-  defp render_diagnostics(modules, parser_diagnostics) do
+  defp render_diagnostics(modules, parser_diagnostics, recovery_sources) do
     schema_diagnostics =
       Enum.flat_map(modules, fn {_node, form} ->
         {_, diagnostics} =
@@ -603,10 +603,90 @@ defmodule Ash.SparkFile do
 
     diagnostics = parser_diagnostics ++ schema_diagnostics
 
-    if diagnostics == [] do
-      render_with_locations(modules)
-    else
-      {:invalid, sort_diagnostics(diagnostics)}
+    cond do
+      diagnostics == [] ->
+        render_with_locations(modules)
+
+      recovery_sources ->
+        diagnostics = sort_diagnostics(diagnostics)
+
+        case independent_modules(modules, recovery_sources, diagnostics) do
+          [] ->
+            {:invalid, diagnostics}
+
+          independent ->
+            {source, locations} = render_with_locations(independent)
+            {:partial, source, locations, diagnostics}
+        end
+
+      true ->
+        {:invalid, sort_diagnostics(diagnostics)}
+    end
+  end
+
+  defp independent_modules(modules, sources, diagnostics) do
+    blocked_files = MapSet.new(diagnostics, & &1.file)
+
+    {blocked, candidates} =
+      Enum.split_with(modules, &MapSet.member?(blocked_files, elem(&1, 0).file))
+
+    # The failing declaration may be absent from the generated source altogether.
+    # Include names from its original header to avoid secondary errors from
+    # references to an edited module that didn't make it through parsing.
+    unavailable =
+      Enum.reduce(sources, module_names(blocked), fn {file, text}, names ->
+        if MapSet.member?(blocked_files, file) do
+          Enum.reduce(Parser.diagnostic_module_names(text), names, &MapSet.put(&2, &1))
+        else
+          names
+        end
+      end)
+
+    owner_by_type = generated_signal_type_owners(Enum.map(modules, &elem(&1, 0)))
+    project = MapSet.union(module_names(modules), unavailable)
+
+    candidates
+    |> Enum.map(fn {node, {:defmodule, _, [name, _]} = form} ->
+      dependencies = diagnostic_dependencies(form, name, project, owner_by_type)
+      {{node, form}, name, dependencies}
+    end)
+    |> exclude_dependents(unavailable)
+  end
+
+  defp diagnostic_dependencies(form, name, project, owner_by_type) do
+    # The ordering graph omits relationships and other runtime references.
+    # Native verifiers can depend on those modules too.
+    {_, dependencies} =
+      Macro.prewalk(form, MapSet.new(), fn
+        value, dependencies when is_atom(value) ->
+          owner = Map.get(owner_by_type, value, value)
+
+          if owner != name && MapSet.member?(project, owner) do
+            {value, MapSet.put(dependencies, owner)}
+          else
+            {value, dependencies}
+          end
+
+        value, dependencies ->
+          {value, dependencies}
+      end)
+
+    dependencies
+  end
+
+  defp exclude_dependents(candidates, unavailable) do
+    {eligible, excluded} =
+      Enum.split_with(candidates, fn {_, _, dependencies} ->
+        MapSet.disjoint?(dependencies, unavailable)
+      end)
+
+    case excluded do
+      [] ->
+        Enum.map(eligible, &elem(&1, 0))
+
+      _ ->
+        unavailable = Enum.reduce(excluded, unavailable, &MapSet.put(&2, elem(&1, 1)))
+        exclude_dependents(eligible, unavailable)
     end
   end
 
@@ -827,10 +907,7 @@ defmodule Ash.SparkFile do
     reactor_modules = Enum.map(reactors, &{&1, emit_other(&1, config)})
 
     # Ash creates each signal type while compiling its enclosing signals module.
-    signal_type_owners =
-      Map.new(Signals.generated_type_owners(declarations), fn {type, signals} ->
-        {Module.concat([type]), Module.concat([signals])}
-      end)
+    signal_type_owners = generated_signal_type_owners(declarations)
 
     # Types and fragments can need compile-time expansion. Persisted resource
     # names normally resolve at runtime, but a struct literal needs its module.
@@ -867,6 +944,12 @@ defmodule Ash.SparkFile do
 
     modules ++
       order_modules(reactor_modules, &reactor_dependencies/3, :reactors)
+  end
+
+  defp generated_signal_type_owners(declarations) do
+    Map.new(Signals.generated_type_owners(declarations), fn {type, signals} ->
+      {Module.concat([type]), Module.concat([signals])}
+    end)
   end
 
   defp render_form(form) do

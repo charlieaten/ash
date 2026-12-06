@@ -57,9 +57,12 @@ The server runs Mix non-interactively. When Mix cannot find Hex and Hex is
 already installed under `~/.mix/archives`, it retries with that archive path.
 Compiler startup failures appear in the **Ash Spark** output channel.
 
-The server continues checking other files when a document has a parser error.
-When a file parses, a malformed module header leaves sibling modules available
-for checking. The server reports independent DSL errors together, including bad
+The server continues checking other files when a document has a parser or DSL
+error. Independent files still get native Ash errors and warnings, plus
+completion for expression functions from their data layers. Native checks for
+files that reference a declaration in the errored file resume once that file
+passes its parser and DSL checks. A malformed module header leaves sibling
+declarations available for DSL checks. The server reports independent DSL errors together, including bad
 resource directives, unknown use options, unknown sections, ambiguous
 extensions, unbound implementations, and invalid static literals.
 Unknown declarations and inline options are underlined at their source. When the Ash type is known, unknown constraint keys

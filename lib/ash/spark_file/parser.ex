@@ -1847,6 +1847,38 @@ defmodule Ash.SparkFile.Parser do
   def project_declarations(sources),
     do: Enum.flat_map(sources, fn source -> source |> tokens() |> type_inventory() end)
 
+  def diagnostic_module_names(source) do
+    tokens = tokens(source)
+
+    headings =
+      for [{kind, {line, column}}, {name, _} | _] <- root_starts(tokens), module_name?(name) do
+        %Node{name: kind, arguments: [name], line: line, column: column}
+      end
+
+    declarations = diagnostic_declarations(tokens, headings)
+
+    names =
+      for %Node{name: kind, arguments: [name | _]} <- declarations,
+          kind in @root_declarations,
+          module_name?(name),
+          do: name
+
+    Enum.map(names ++ Map.keys(Signals.generated_type_owners(declarations)), &Module.concat([&1]))
+  end
+
+  defp diagnostic_declarations(tokens, headings) do
+    {nodes, _errors} = recover_declarations(tokens, "diagnostics.spark", [], [])
+
+    (nodes ++ headings)
+    |> Enum.uniq_by(&{&1.line, &1.column})
+    |> Enum.sort_by(&{&1.line, &1.column})
+    |> resolve_declarations(tokens, :editor)
+  rescue
+    # This inventory only protects the partial native compile. The original
+    # parse has already reported source errors with the real file location.
+    _ in [Error, CompileError] -> headings
+  end
+
   def resource_fragments(%Node{children: children}) when is_list(children),
     do: List.wrap(resource_options(children, %{})["fragments"])
 

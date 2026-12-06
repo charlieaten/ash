@@ -147,6 +147,75 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            ] = Diagnostics.check([{"unfinished.spark", unfinished}, {"ready.spark", complete}])
   end
 
+  test "a parser error preserves native diagnostics from independent files" do
+    broken = """
+    spark 1
+    alias SparkDiagnostics.Independent.Incomplete, as: Incomplete
+    resource Incomplete do
+    """
+
+    dependent = """
+    spark 1
+    resource SparkDiagnostics.Independent.Dependent do
+      storage embedded
+      relationships do
+        belongs_to :incomplete, SparkDiagnostics.Independent.Incomplete
+      end
+      calculations do
+        calculate :broken, :string, expr(missing_dependent)
+      end
+    end
+    """
+
+    ready = """
+    spark 1
+    resource SparkDiagnostics.Independent.Ready do
+      storage embedded
+      attributes do attribute :title, :string end
+      actions do
+        read :list do
+          primary? true
+          argument :match, :string
+          filter expr(title == ^arg(:match))
+        end
+      end
+      calculations do
+        calculate :broken, :string, expr(missing_ready)
+      end
+    end
+    """
+
+    on_exit(fn ->
+      :code.purge(SparkDiagnostics.Independent.Ready)
+      :code.delete(SparkDiagnostics.Independent.Ready)
+    end)
+
+    {diagnostics, catalog} =
+      Diagnostics.check_with_expression_catalog(
+        [{"broken.spark", broken}, {"dependent.spark", dependent}, {"ready.spark", ready}],
+        []
+      )
+
+    assert [%{severity: :error, message: "unclosed block; expected 'end'"}] =
+             Enum.filter(diagnostics, &(&1.file == "broken.spark"))
+
+    refute Enum.any?(diagnostics, &(&1.file == "dependent.spark"))
+    refute :code.is_loaded(SparkDiagnostics.Independent.Dependent)
+
+    assert Enum.any?(diagnostics, fn diagnostic ->
+             diagnostic.file == "ready.spark" && diagnostic.line == 6 &&
+               diagnostic.severity == :warning &&
+               String.starts_with?(diagnostic.message, "Primary read action")
+           end)
+
+    assert Enum.any?(diagnostics, fn diagnostic ->
+             diagnostic.file == "ready.spark" && diagnostic.line == 13 &&
+               diagnostic.severity == :error && diagnostic.message =~ "missing_ready"
+           end)
+
+    assert Map.has_key?(catalog, "SparkDiagnostics.Independent.Ready")
+  end
+
   test "syntax errors preserve independent checks before and after the broken resource" do
     source = """
     spark 1

@@ -26,11 +26,22 @@ defmodule Ash.SparkFile.Diagnostics do
   end
 
   defp check_sources(sources, opts, catalog?) do
-    opts = Keyword.put(opts, :check_resource_references?, true)
+    opts = Keyword.merge(opts, check_resource_references?: true, recover_native_checks?: true)
 
     case Ash.SparkFile.compile_with_locations!(sources, opts) do
-      {:invalid, diagnostics} -> {diagnostics, nil}
-      {source, locations} -> compile(source, locations, catalog?)
+      {:invalid, diagnostics} ->
+        {diagnostics, nil}
+
+      {:partial, source, locations, early_diagnostics} ->
+        {diagnostics, catalog} = compile(source, locations, catalog?)
+
+        {Enum.sort_by(
+           early_diagnostics ++ diagnostics,
+           &{&1.file, &1.line, Map.get(&1, :column, 0)}
+         ), catalog}
+
+      {source, locations} ->
+        compile(source, locations, catalog?)
     end
   rescue
     error in [Ash.SparkFile.Parser.Error, CompileError] ->
@@ -92,13 +103,13 @@ defmodule Ash.SparkFile.Diagnostics do
   defp compile_with_annotations(source, generated) do
     # Spark uses this compiler option to attach entity and option locations.
     # The diagnostic Mix task runs in its own VM.
-    previous = Code.get_compiler_option(:debug_info)
-    Code.put_compiler_option(:debug_info, true)
+    # A buffer can also replace a generated module already loaded from disk.
+    previous = Code.compiler_options(debug_info: true, ignore_module_conflict: true)
 
     try do
       Code.compile_string(source, generated)
     after
-      Code.put_compiler_option(:debug_info, previous)
+      Code.compiler_options(Map.take(previous, [:debug_info, :ignore_module_conflict]))
     end
   end
 
