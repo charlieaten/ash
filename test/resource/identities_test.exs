@@ -47,12 +47,24 @@ defmodule Ash.Test.Resource.IdentitiesTest do
         end
 
         identities do
-          identity :foobar, [:name, :contents], pre_check_with: Domain
+          identity :foobar, [:name, :contents],
+            eager_check?: true,
+            eager_check_with: Domain,
+            pre_check?: true,
+            pre_check_with: Domain
         end
       end
 
-      assert [%Ash.Resource.Identity{name: :foobar, keys: [:name, :contents]}] =
-               Ash.Resource.Info.identities(Post)
+      assert [
+               %Ash.Resource.Identity{
+                 name: :foobar,
+                 keys: [:name, :contents],
+                 eager_check?: true,
+                 eager_check_with: Domain,
+                 pre_check?: true,
+                 pre_check_with: Domain
+               }
+             ] = Ash.Resource.Info.identities(Post)
     end
 
     test "eager_check_with requires a primary read action" do

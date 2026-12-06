@@ -3466,6 +3466,42 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "native identity verification reports each invalid key at its source" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.IdentityKeys.Post do
+      domain SparkDiagnostics.IdentityKeys
+      storage ets
+
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string
+      end
+
+      actions do defaults [:read] end
+
+      identities do
+        identity :by_title, [
+          :title,
+          :missing,
+          :other
+        ] do
+          pre_check? true
+        end
+        identity :by_name, :unknown, pre_check?: true
+      end
+    end
+    """
+
+    diagnostics = Diagnostics.check([{"identity_keys.spark", source}])
+
+    assert Enum.map(diagnostics, fn diagnostic ->
+             %{line: line, column: first, end_column: last, severity: :warning} = diagnostic
+             text = Enum.at(String.split(source, "\n"), line - 1)
+             binary_part(text, first, last - first)
+           end) == [":missing", ":other", ":unknown"]
+  end
+
   test "unknown pipeline and increment targets are both reported on their atoms" do
     source = """
     spark 1

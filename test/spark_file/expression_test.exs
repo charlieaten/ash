@@ -405,7 +405,10 @@ defmodule Ash.SparkFile.ExpressionTest do
       identities do
         identity :active_title, :title do
           where expr(active? == true)
+          eager_check? true
+          eager_check_with SparkExamples.FilteredIdentity
           pre_check? true
+          pre_check_with SparkExamples.FilteredIdentity
         end
       end
 
@@ -433,6 +436,16 @@ defmodule Ash.SparkFile.ExpressionTest do
       |> Code.compile_string()
 
     resource = SparkExamples.FilteredIdentity.Note
+
+    assert [
+             %{
+               eager_check?: true,
+               eager_check_with: SparkExamples.FilteredIdentity,
+               pre_check?: true,
+               pre_check_with: SparkExamples.FilteredIdentity
+             }
+           ] =
+             Ash.Resource.Info.identities(resource)
 
     on_exit(fn ->
       Ash.DataLayer.Ets.stop(resource)

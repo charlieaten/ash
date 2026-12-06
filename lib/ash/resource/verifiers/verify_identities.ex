@@ -8,20 +8,26 @@ defmodule Ash.Resource.Verifiers.VerifyIdentityFields do
   """
   use Spark.Dsl.Verifier
 
+  alias Ash.Resource.Info
+  alias Spark.Dsl.{Entity, Verifier}
+  alias Spark.Error.DslError
+
+  @impl true
   def verify(dsl) do
-    identities = Ash.Resource.Info.identities(dsl)
+    module = Verifier.get_persisted(dsl, :module)
 
-    for identity <- identities do
-      for key <- identity.keys do
-        if !(Ash.Resource.Info.attribute(dsl, key) || Ash.Resource.Info.calculation(dsl, key)) do
-          raise Spark.Error.DslError,
-            module: Spark.Dsl.Verifier.get_persisted(dsl, :module),
-            message: "All identity keys must be attributes or calculations. Got: #{inspect(key)}",
-            path: [:identities, identity.name]
-        end
+    errors =
+      for identity <- Info.identities(dsl),
+          {key, index} <- Enum.with_index(identity.keys),
+          !(Info.attribute(dsl, key) || Info.calculation(dsl, key)) do
+        DslError.exception(
+          module: module,
+          location: Entity.property_anno(identity, :keys) || Entity.anno(identity),
+          message: "All identity keys must be attributes or calculations. Got: #{inspect(key)}",
+          path: [:identities, identity.name, :keys, key, index]
+        )
       end
-    end
 
-    :ok
+    if errors == [], do: :ok, else: {:error, errors}
   end
 end

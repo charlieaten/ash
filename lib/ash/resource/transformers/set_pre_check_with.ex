@@ -12,7 +12,6 @@ defmodule Ash.Resource.Transformers.SetPreCheckWith do
 
     dsl_state
     |> Ash.Resource.Info.identities()
-    |> Enum.reject(&(&1.pre_check? == false && &1.pre_check_with == nil))
     |> Enum.reduce({:ok, dsl_state}, fn
       %{pre_check?: true, pre_check_with: nil} = identity, {:ok, dsl_state} ->
         if !domain do
@@ -34,7 +33,8 @@ defmodule Ash.Resource.Transformers.SetPreCheckWith do
 
         {:ok, new_dsl_state}
 
-      %{pre_check?: false} = identity, {:ok, dsl_state} ->
+      %{pre_check?: false, pre_check_with: check_domain} = identity, {:ok, dsl_state}
+      when not is_nil(check_domain) ->
         new_dsl_state =
           Transformer.replace_entity(
             dsl_state,
@@ -44,6 +44,9 @@ defmodule Ash.Resource.Transformers.SetPreCheckWith do
           )
 
         {:ok, new_dsl_state}
+
+      _identity, acc ->
+        acc
     end)
   end
 end

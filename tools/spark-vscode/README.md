@@ -470,7 +470,9 @@ from the current resource, or from the destination when you supply a
 relationship list. In that list, each segment suggests the next relationship.
 `atomic_ref(...)` suggests attributes. Action options such as
 `accept` and identity keys suggest attributes from the resource and its
-fragments. `accept`, `default_accept`, and the input lists in `defaults`
+fragments. Identity keys also suggest calculations. Native warnings underline
+each key that references an unknown field or a field of the wrong kind.
+`accept`, `default_accept`, and the input lists in `defaults`
 suggest writable attributes. `require_attributes` and `allow_nil_input`
 suggest attributes accepted by the action, including via an inherited default.
 `upsert_fields` also completes the attribute lists inside `:replace` and

@@ -235,6 +235,7 @@ defmodule Ash.SparkFile.Diagnostics do
     |> calculation_option_range(path)
     |> relationship_option_range(path)
     |> aggregate_reference_range(path)
+    |> identity_key_range(path)
   end
 
   defp reported_location(
@@ -439,6 +440,17 @@ defmodule Ash.SparkFile.Diagnostics do
        do: reference_token_range(positional_reference_tokens(location, 2), [field], location)
 
   defp aggregate_argument_range(_location, _option, _reference), do: nil
+
+  defp identity_key_range(location, ["identities", _name, "keys", key, index]) do
+    with {index, ""} <- Integer.parse(index),
+         {_, _} = token <- location |> positional_reference_tokens(1) |> Enum.at(index) do
+      reference_token_range([token], [key], location)
+    else
+      _ -> location
+    end
+  end
+
+  defp identity_key_range(location, _path), do: location
 
   defp positional_reference_tokens(%{argument_tokens: arguments} = location, index) do
     case Enum.at(arguments, index) do
