@@ -328,6 +328,12 @@ defmodule Ash.SparkFile.Behaviors do
        when name in ~w(set_attribute set_new_attribute update_change atomic_set atomic_update increment optimistic_lock prevent_change),
        do: [{[:attributes], :single}]
 
+  defp builtin_field_arguments(:policy_check, "changing_relationship"),
+    do: [{[:relationships], :single}]
+
+  defp builtin_field_arguments(:policy_check, "changing_relationships"),
+    do: [{[:relationships], :list}]
+
   defp builtin_field_arguments(_kind, _name), do: []
 
   def builtin_options(kind, name) do

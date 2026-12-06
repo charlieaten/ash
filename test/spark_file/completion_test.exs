@@ -2228,6 +2228,51 @@ defmodule Ash.SparkFile.CompletionTest do
              [":body", ":owner", ":owner_id", ":title"]
   end
 
+  test "policy helpers complete relationship paths and eligible read actions on the destination" do
+    source =
+      """
+      spark 1
+      alias Ash.Policy.Check.Builtins, as: Checks
+
+      resource Example.Account do
+        relationships do
+          belongs_to :owner, Example.User
+        end
+        actions do
+          defaults [:read]
+          read :visible
+          read :by_token do
+            argument :token, :string, allow_nil?: false
+          end
+          create :secret
+        end
+      end
+
+      resource Example.User do
+        actions do
+          read :public_profile
+        end
+      end
+
+      resource Example.Post do
+        relationships do
+          belongs_to :account, Example.Account
+        end
+        policies do
+          policy always() do
+      """ <> "      authorize_if "
+
+    labels = fn suffix -> Completion.items(source <> suffix) |> Enum.map(& &1.label) end
+
+    assert labels.("relates_to_actor_via(") == [":account"]
+    assert labels.("Checks.relates_to_actor_via([:account, :") == [":owner"]
+    assert labels.("can_read(:account, action: ") == [":read", ":visible"]
+    assert labels.("can_read([:account, :owner], action: ") == [":public_profile"]
+    assert labels.("can_read([:account, :") == [":owner"]
+    assert labels.("can_read([:missing, :") == []
+    assert labels.("changing_relationships([:") == [":account"]
+  end
+
   test "built-in helper options come from the native Ash schemas" do
     prefix = "spark 1\nresource Example.Post do\n  actions do\n    create :publish do\n      "
     items = fn body -> Completion.items(prefix <> body) end

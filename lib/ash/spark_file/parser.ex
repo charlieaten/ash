@@ -384,7 +384,7 @@ defmodule Ash.SparkFile.Parser do
 
   defp schema_behavior_at(value, position, node, parents) do
     if behavior_cursor(value, nil) || behavior_cursor(value, :validation) ||
-         behavior_cursor(value, :change) ||
+         behavior_cursor(value, :change) || behavior_cursor(value, :policy_check) ||
          binding_completion(value) do
       {{position, value}, Enum.reverse([node | parents])}
     end
@@ -497,6 +497,7 @@ defmodule Ash.SparkFile.Parser do
       kind &&
           (Behaviors.builtin?(kind, name) || Behaviors.qualified_builtin_namespace?(kind, name)) ->
         builtin_callback_binding(name, arguments, kind) ||
+          builtin_policy_cursor(name, arguments, kind) ||
           builtin_field_cursor(name, arguments, kind) ||
           builtin_option_cursor(name, arguments, kind)
 
@@ -911,6 +912,44 @@ defmodule Ash.SparkFile.Parser do
           nil
       end
     end)
+  end
+
+  defp builtin_policy_cursor(name, [target | options], :policy_check) do
+    name = String.replace_prefix(name, "Ash.Policy.Check.Builtins.", "")
+
+    if name in ["relates_to_actor_via", "can_read"] do
+      case aggregate_target_cursor(target) do
+        [{:aggregate_target, [], _}] ->
+          {:behavior_scope, [{:relationship_target, [], :symbol}]}
+
+        [{:aggregate_target, path, :list}] ->
+          {:behavior_scope, [{:relationship_target, path, :list}]}
+
+        _ when name == "can_read" ->
+          policy_read_action_cursor(target, options)
+
+        _ ->
+          nil
+      end
+    end
+  end
+
+  defp builtin_policy_cursor(_name, _arguments, _kind), do: nil
+
+  defp policy_read_action_cursor(target, [{:list, options}]),
+    do: policy_read_action_cursor(target, options)
+
+  defp policy_read_action_cursor(target, options) do
+    with {:path, [_ | _] = relationships} <- expression_target(target),
+         true <-
+           Enum.any?(options, fn
+             {:option, key, value} -> option_key(key) == "action" && cursor_placeholder?(value)
+             _ -> false
+           end) do
+      {:behavior_scope, relationships ++ [:aggregate_read_action]}
+    else
+      _ -> nil
+    end
   end
 
   defp builtin_option_cursor(name, arguments, kind) do

@@ -215,6 +215,17 @@ defmodule Ash.SparkFile.Completion do
           []
         end
 
+      {{:policy_completion, segments}, [root | path]} ->
+        Fields.items(
+          root,
+          path,
+          segments,
+          fn -> sources.() ++ [document || prefix] end,
+          extensions,
+          bindings,
+          compiled_names
+        )
+
       {{:declared_aggregate_target, relationships, spelling}, [root | _path]} ->
         Fields.items(
           root,
@@ -396,6 +407,7 @@ defmodule Ash.SparkFile.Completion do
         _ ->
           case behavior_completion(kind, value, position, fallback) do
             {:behavior_fields, _, _} = context -> {{:expression, [context]}, [root | path]}
+            {:behavior_scope, segments} -> {{:policy_completion, segments}, [root | path]}
             context -> context
           end
       end
