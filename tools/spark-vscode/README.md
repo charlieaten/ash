@@ -358,7 +358,9 @@ underlined at the atom. When the resource's declarations are available,
 cannot be incremented, even in an unused pipeline.
 For signal emitters and listeners, the editor suggests signal modules and then the
 events from the selected module and its fragments. It underlines unknown event
-names when the module's declarations are available. In `emit` payload mappings,
+names when the module's declarations are available. An `emit` suggests the
+selected signal's phase and underlines a mismatched phase value. If the signal
+uses a non-default phase, the editor flags an `emit` that omits it. In `emit` payload mappings,
 completion uses the selected signal's arguments for keys and resource
 attributes for the source side of `fields` mappings. On update and destroy
 actions, `emit` values support `previous(:field)` to use the attribute's

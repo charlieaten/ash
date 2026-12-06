@@ -407,6 +407,7 @@ defmodule Ash.SparkFile.Parser do
     path = Enum.reverse([node | parents])
 
     signal_completion(@completion_marker, {:argument, 0}, path) ||
+      signal_payload_completion(@completion_marker, {:argument, 0}, path) ||
       pipeline_completion(@completion_marker, {:argument, 0}, path) ||
       identity_completion(@completion_marker, {:argument, 0}, path) ||
       interface_completion(@completion_marker, {:argument, 0}, path) ||
@@ -502,7 +503,8 @@ defmodule Ash.SparkFile.Parser do
 
   defp option_completion(key, @completion_marker, path),
     do:
-      identity_completion(@completion_marker, {:option, key}, path) ||
+      signal_payload_completion(@completion_marker, {:option, key}, path) ||
+        identity_completion(@completion_marker, {:option, key}, path) ||
         interface_completion(@completion_marker, {:option, key}, path) ||
         relationship_attribute_completion(@completion_marker, {:option, key}, path) ||
         declared_aggregate_completion(@completion_marker, {:option, key}, path) ||
@@ -845,7 +847,7 @@ defmodule Ash.SparkFile.Parser do
          %Node{name: action},
          %Node{name: "actions"} | _
        ]}
-      when key in ["fields", "values"] ->
+      when key in ["fields", "values", "phase"] ->
         signal_payload_cursor(key, value, emit, action, path)
 
       _ ->
@@ -882,6 +884,16 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp listener_mapping_cursor(_key, _entries, _module, _listener, _path), do: nil
+
+  defp signal_payload_cursor(
+         "phase",
+         value,
+         %Node{arguments: [module, signal | _]},
+         _action,
+         path
+       ) do
+    if cursor_placeholder?(value), do: {{:signal_phase, module, signal}, path}
+  end
 
   defp signal_payload_cursor(key, {:list, values}, emit, action, path),
     do: signal_payload_cursor(key, values, emit, action, path)

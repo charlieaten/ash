@@ -7,6 +7,10 @@ defmodule Ash.SparkFile.Signals do
 
   alias Ash.SparkFile.{Aliases, Declarations, Parser}
 
+  @phase_schema Ash.Signals.Signal.schema()[:phase]
+  @default_phase @phase_schema[:default]
+  @phases Enum.map(elem(@phase_schema[:type], 1), &Atom.to_string/1)
+
   def catalog(declarations) do
     Enum.reduce(declarations, %{}, fn
       %{name: "signals", arguments: [name]} = node, catalog when is_binary(name) ->
@@ -34,15 +38,24 @@ defmodule Ash.SparkFile.Signals do
 
   def argument_names(reference, signal, catalog) do
     {signals, _complete?} = lookup(reference, :module, catalog, MapSet.new())
-    signals |> Map.get(reference_name(signal), []) |> Enum.sort()
+    signals |> get_in([reference_name(signal), :arguments]) |> List.wrap() |> Enum.sort()
   end
 
   def listener_field_names(reference, signal, catalog) do
     {signals, _complete?} = lookup(reference, :module, catalog, MapSet.new())
 
     case Map.fetch(signals, reference_name(signal)) do
-      {:ok, fields} -> Enum.sort(Enum.uniq(["signal_id" | fields]))
+      {:ok, %{arguments: fields}} -> Enum.sort(Enum.uniq(["signal_id" | fields]))
       :error -> []
+    end
+  end
+
+  def phases(reference, signal, catalog) do
+    {signals, _complete?} = lookup(reference, :module, catalog, MapSet.new())
+
+    case get_in(signals, [reference_name(signal), :phase]) do
+      nil -> @phases
+      phase -> [phase]
     end
   end
 
@@ -92,7 +105,7 @@ defmodule Ash.SparkFile.Signals do
     case Enum.uniq_by(entities, & &1.target) do
       [%{target: Ash.Resource.Actions.Emit}] ->
         case node.arguments do
-          [module, signal | _] -> reference_diagnostics(module, signal, node, 1, catalog)
+          [module, signal | _] -> reference_diagnostics(module, signal, node, 1, catalog, true)
           _ -> []
         end
 
@@ -101,7 +114,7 @@ defmodule Ash.SparkFile.Signals do
           [module | _] ->
             Enum.flat_map(node.children || [], fn
               %{name: "on", arguments: [signal | _]} = listener ->
-                reference_diagnostics(module, signal, listener, 0, catalog)
+                reference_diagnostics(module, signal, listener, 0, catalog, false)
 
               _ ->
                 []
@@ -116,26 +129,105 @@ defmodule Ash.SparkFile.Signals do
     end
   end
 
-  defp reference_diagnostics(module, signal, node, index, catalog) do
+  defp reference_diagnostics(module, signal, node, index, catalog, emit?) do
     with module when is_binary(module) <- reference_name(module),
          signal when is_binary(signal) <- reference_name(signal),
-         {signals, true} <- lookup(module, :module, catalog, MapSet.new()),
-         false <- Map.has_key?(signals, signal),
-         {token, {line, column}} <- Enum.at(node.argument_tokens, index) do
-      [
-        %{
-          file: node.file,
-          line: line,
-          column: column,
-          end_column: column + Parser.utf16_length(token),
-          severity: :error,
-          message: "Unknown signal '#{signal}' in '#{canonical_name(module)}'"
-        }
-      ]
+         {signals, true} <- lookup(module, :module, catalog, MapSet.new()) do
+      case Map.fetch(signals, signal) do
+        {:ok, %{phase: expected}} when emit? and is_binary(expected) ->
+          check_phase(node, signal, expected)
+
+        {:ok, _} ->
+          []
+
+        :error ->
+          location = Enum.at(node.argument_tokens, index)
+          message = "Unknown signal '#{signal}' in '#{canonical_name(module)}'"
+          [diagnostic(node, location, message)]
+      end
     else
       _ -> []
     end
   end
+
+  defp check_phase(node, signal, expected) do
+    case phase_option(node) do
+      {phase, location} when is_binary(phase) and phase != expected ->
+        [
+          diagnostic(
+            node,
+            location,
+            "Signal :#{signal} requires phase: :#{expected}, got: :#{phase}."
+          )
+        ]
+
+      _ ->
+        []
+    end
+  end
+
+  defp phase_option(node) do
+    case Enum.find(node.children || [], &(&1.name == "phase")) do
+      %{arguments: [phase], argument_tokens: [token]} ->
+        {valid_phase(phase), token}
+
+      nil ->
+        inline_phase(node)
+
+      _ ->
+        {nil, nil}
+    end
+  end
+
+  defp inline_phase(node) do
+    options =
+      case List.last(node.arguments) do
+        list when is_list(list) -> list
+        _ -> node.arguments
+      end
+
+    case Enum.find(
+           options,
+           &match?(
+             {:option, key, _} when key in ["phase", {:symbol, "phase"}, {:string, "phase"}],
+             &1
+           )
+         ) do
+      {:option, _, value} ->
+        phase = valid_phase(value)
+
+        token =
+          with {_, line, column, _} <- Enum.find(node.option_locations, &(elem(&1, 0) == "phase")) do
+            Enum.find(node.expression_reference_tokens, fn {text, position} ->
+              position > {line, column} && text in [phase, ":" <> to_string(phase)]
+            end)
+          end
+
+        {phase, token}
+
+      nil ->
+        {Atom.to_string(@default_phase), nil}
+    end
+  end
+
+  defp valid_phase(value) do
+    phase = reference_name(value)
+    if phase in @phases, do: phase
+  end
+
+  defp diagnostic(node, {token, {line, column}}, message) do
+    %{
+      file: node.file,
+      line: line,
+      column: column,
+      end_column: column + Parser.utf16_length(token),
+      severity: :error,
+      message: message
+    }
+  end
+
+  defp diagnostic(node, nil, message),
+    do: Map.merge(source_location(node), %{severity: :error, message: message})
 
   defp lookup(reference, kind, catalog, seen) do
     name = reference |> reference_name() |> canonical_name()
@@ -162,14 +254,15 @@ defmodule Ash.SparkFile.Signals do
 
       %{name: "signals", children: nodes}, signals ->
         Enum.reduce(nodes || [], signals, fn
-          %{name: "signal", arguments: [name | _], children: arguments}, signals ->
+          %{name: "signal", arguments: [name | _], children: arguments} = node, signals ->
             if name = reference_name(name) do
               fields =
                 for %{name: "argument", arguments: [argument | _]} <- arguments || [],
                     field = reference_name(argument),
                     do: field
 
-              Map.put(signals, name, fields)
+              {phase, _location} = phase_option(node)
+              Map.put(signals, name, %{arguments: fields, phase: phase})
             else
               signals
             end
@@ -245,7 +338,11 @@ defmodule Ash.SparkFile.Signals do
 
   defp compiled_signals(module) do
     Map.new(Ash.Signals.Info.signals(module), fn signal ->
-      {Atom.to_string(signal.name), Enum.map(signal.arguments, &Atom.to_string(&1.name))}
+      {Atom.to_string(signal.name),
+       %{
+         arguments: Enum.map(signal.arguments, &Atom.to_string(&1.name)),
+         phase: Atom.to_string(signal.phase)
+       }}
     end)
   end
 

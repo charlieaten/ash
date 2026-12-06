@@ -315,6 +315,17 @@ defmodule Ash.SparkFile.Completion do
           []
         end
 
+      {{:signal_phase, module, signal}, [root | _path]} ->
+        if scope(root) == :resource do
+          sources.()
+          |> Kernel.++([document || prefix])
+          |> signal_catalog()
+          |> then(&Signals.phases(module, signal, &1))
+          |> Enum.map(&signal_symbol_item/1)
+        else
+          []
+        end
+
       {{:signal_names, signal_module}, [root | _path]} ->
         if scope(root) == :resource do
           catalog =

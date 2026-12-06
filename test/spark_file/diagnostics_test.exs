@@ -1803,6 +1803,55 @@ defmodule Ash.SparkFile.DiagnosticsTest do
              )
   end
 
+  test "emit phase mismatches point to the supplied phase or the emit when omitted" do
+    signals = """
+    spark 1
+    signals SparkDiagnostics.SignalPhases.Events do
+      use_options fragments: [SparkDiagnostics.SignalPhases.Definitions]
+    end
+    fragment SparkDiagnostics.SignalPhases.Definitions for signals do
+      signals do
+        signal :queued, phase: :after_transaction
+      end
+    end
+    """
+
+    source = """
+    spark 1
+    resource SparkDiagnostics.SignalPhases.Post do
+      domain SparkDiagnostics.SignalPhases
+      storage ets
+      attributes do uuid_primary_key :id end
+      actions do
+        create :inline do
+          emit SparkDiagnostics.SignalPhases.Events, :queued, phase: :before_action
+        end
+        create :block do
+          emit SparkDiagnostics.SignalPhases.Events, :queued do
+            phase :before_action
+          end
+        end
+        create :implicit do
+          emit SparkDiagnostics.SignalPhases.Events, :queued
+        end
+      end
+    end
+    """
+
+    diagnostics = Diagnostics.check([{"events.spark", signals}, {"post.spark", source}])
+
+    tokens =
+      for diagnostic <- diagnostics do
+        assert diagnostic.file == "post.spark"
+        assert diagnostic.severity == :error
+        assert diagnostic.message =~ "requires phase: :after_transaction"
+        line = Enum.at(String.split(source, "\n"), diagnostic.line - 1)
+        binary_part(line, diagnostic.column, diagnostic.end_column - diagnostic.column)
+      end
+
+    assert tokens == [":before_action", ":before_action", "emit"]
+  end
+
   test "invalid previous signal values report native errors at the emit declaration" do
     for {action, field, expected} <- [
           {"create", "title", "only for update and destroy actions"},

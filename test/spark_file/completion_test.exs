@@ -938,6 +938,38 @@ defmodule Ash.SparkFile.CompletionTest do
              |> Enum.map(& &1.label)
   end
 
+  test "emit phase completion follows the selected signal, including fragment declarations" do
+    declarations = """
+    spark 1
+    signals Example.Events do
+      use_options fragments: [Example.EventDefinitions]
+    end
+    fragment Example.EventDefinitions for signals do
+      signals do
+        signal :created
+        signal :queued do
+          phase :after_transaction
+        end
+      end
+    end
+    """
+
+    prefix =
+      "spark 1\nresource Example.Post do\n  actions do\n    create :publish do\n      emit Example.Events, "
+
+    candidates = fn suffix ->
+      Completion.items(prefix <> suffix, [], %{}, fn -> [declarations] end)
+      |> Enum.map(& &1.label)
+    end
+
+    assert candidates.(":queued, phase: :") == [":after_transaction"]
+    assert candidates.(":queued do\n        phase ") == [":after_transaction"]
+    assert candidates.(":created, phase: ") == [":after_action"]
+
+    assert candidates.(":unknown, phase: ") ==
+             [":before_action", ":after_action", ":after_transaction"]
+  end
+
   test "signal mappings complete payload keys and record attributes in separate slots" do
     prefix = """
     spark 1

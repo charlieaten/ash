@@ -19,6 +19,16 @@ defmodule Ash.SparkFile.WorkflowTest do
     end
   end
 
+  defmodule RecordingSignalDelivery do
+    @behaviour Ash.Signals.Delivery
+
+    @impl true
+    def deliver(signals, listeners, opts, context) do
+      send(self(), {:delivered_batch, opts[:queue], length(signals)})
+      Ash.Signals.Delivery.Inline.deliver(signals, listeners, [], context)
+    end
+  end
+
   test "generic listeners receive a batch of generated signal types" do
     source = """
     spark 1
@@ -33,7 +43,7 @@ defmodule Ash.SparkFile.WorkflowTest do
     fragment SparkExamples.SignalBatch.EventsFragment for signals do
       signals do
         signal :published do
-          phase :after_action
+          phase :after_transaction
           argument :title, :string, allow_nil?: false
         end
       end
@@ -45,7 +55,8 @@ defmodule Ash.SparkFile.WorkflowTest do
         action :publish do
           argument :titles, {:array, :string}
           run implementation(acknowledge)
-          emit SparkExamples.SignalBatch.Events, :published, dynamic?: true
+          emit SparkExamples.SignalBatch.Events, :published,
+            phase: :after_transaction, dynamic?: true
         end
       end
     end
@@ -54,7 +65,8 @@ defmodule Ash.SparkFile.WorkflowTest do
       storage ets
       signals_in do
         from SparkExamples.SignalBatch.Events do
-          on :published, :log, batch?: true, argument: :batch
+          on :published, :log, batch?: true, argument: :batch,
+            delivery: record_delivery(queue: :audit)
         end
       end
       actions do
@@ -73,13 +85,39 @@ defmodule Ash.SparkFile.WorkflowTest do
              &(&1.label == "SparkExamples.SignalBatch.Events.Published")
            )
 
+    registrations = [
+      {Ash.Signals.Delivery,
+       [
+         record_delivery: [
+           implementation: RecordingSignalDelivery,
+           arguments: [queue: [type: {:one_of, [:audit, :mail]}, required: true]]
+         ]
+       ]}
+    ]
+
+    [prefix, _rest] = String.split(source, "record_delivery(queue:", parts: 2)
+
+    items =
+      Ash.SparkFile.Completion.items(
+        prefix,
+        [],
+        %{},
+        fn -> [source] end,
+        source,
+        fn -> %{} end,
+        registrations
+      )
+
+    assert Enum.any?(items, &(&1.label == "record_delivery"))
+
     modules =
       [{"signal_batch.spark", source}]
       |> Ash.SparkFile.compile!(
         bindings: %{
           "acknowledge" => &__MODULE__.acknowledge/2,
           "collect_batch" => CollectSignalBatch
-        }
+        },
+        behaviors: registrations
       )
       |> Code.compile_string()
 
@@ -99,11 +137,13 @@ defmodule Ash.SparkFile.WorkflowTest do
 
     SparkExamples.SignalBatch.Publisher
     |> Ash.ActionInput.for_action(:publish, %{titles: ["First", "Second"]})
-    |> Ash.ActionInput.after_action(fn input, _result ->
+    |> Ash.ActionInput.after_transaction(fn input, result ->
       payloads = Enum.map(input.arguments.titles, &%{title: &1})
-      Ash.Signals.emit_many(input, signals, :published, payloads)
+      with :ok <- Ash.Signals.emit_many(input, signals, :published, payloads), do: result
     end)
     |> Ash.run_action!()
+
+    assert_receive {:delivered_batch, :audit, 2}
 
     assert_receive {:collected_signal_batch,
                     [
