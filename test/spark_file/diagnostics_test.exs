@@ -6509,4 +6509,87 @@ defmodule Ash.SparkFile.DiagnosticsTest do
              {:warning, ~s|"newtitel"|, "Undefined argument `newtitel` in action :rename."}
            ]
   end
+
+  test "calculation templates reference calculation arguments instead of action inputs" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.CalculationArguments.Post do
+      domain SparkDiagnostics.CalculationArguments
+      storage ets
+      ets do private? true end
+
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string
+      end
+
+      calculations do
+        calculate :caption, :string, expr(arg(:prefix) <> title <> arg("suffix")) do
+          argument :prefix, :string, default: "Post: "
+          argument :suffix, :string, default: "!"
+        end
+      end
+
+      actions do
+        defaults [:read, create: [:title]]
+
+        read :with_caption do
+          argument :search, :string
+          filter expr(title == arg(:search))
+        end
+
+        update :locked do
+          require_atomic? false
+          change arg(:title)
+        end
+      end
+    end
+    """
+
+    file = "calculation_arguments.spark"
+    resource = SparkDiagnostics.CalculationArguments.Post
+
+    behaviors = [
+      change: [
+        arg: [
+          implementation: Ash.Resource.Change.PreventChange,
+          arguments: [field: [type: :atom, required: true]]
+        ]
+      ]
+    ]
+
+    on_exit(fn ->
+      for module <- [resource, SparkDiagnostics.CalculationArguments] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    assert [] = Diagnostics.check([{file, source}], behaviors: behaviors)
+    Ash.create!(resource, %{title: "Spark"})
+
+    assert [%{caption: "Read-Spark?"}] =
+             resource
+             |> Ash.Query.for_read(:with_caption, %{search: "Spark"})
+             |> Ash.Query.load(caption: %{prefix: "Read-", suffix: "?"})
+             |> Ash.read!()
+
+    invalid =
+      source
+      |> String.replace("arg(:prefix)", "arg(:search)")
+      |> String.replace(~s|arg("suffix")|, ~s|arg("sufix")|)
+
+    warnings =
+      Diagnostics.check([{file, invalid}], behaviors: behaviors)
+      |> Enum.sort_by(&{&1.line, &1.column})
+
+    assert Enum.map(warnings, fn warning ->
+             text = invalid |> String.split("\n") |> Enum.at(warning.line - 1)
+             token = binary_part(text, warning.column, warning.end_column - warning.column)
+             {warning.severity, token, warning.message}
+           end) == [
+             {:warning, ":search", "Undefined argument `search` in calculation :caption."},
+             {:warning, ~s|"sufix"|, "Undefined argument `sufix` in calculation :caption."}
+           ]
+  end
 end

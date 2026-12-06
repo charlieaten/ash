@@ -149,18 +149,25 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
     end)
   end
 
-  def action_argument_warnings(locations, generated_file) do
+  def argument_warnings(locations, generated_file) do
     entries = Enum.flat_map(locations, & &1.entries)
     by_line = Map.new(entries, &{&1.first, &1})
     children = Enum.group_by(entries, & &1.parent)
 
+    {action_argument_warnings(locations, generated_file, by_line, children),
+     calculation_argument_warnings(locations, generated_file, by_line, children)}
+  end
+
+  defp action_argument_warnings(locations, generated_file, by_line, children) do
     references =
       for %{expression_scope: {:resource, resource, _, _}} <- locations,
           action <- Info.actions(resource),
           arguments = MapSet.new(action.arguments, &Atom.to_string(&1.name)),
-          source <- action_reference_sources(action, by_line, children, generated_file),
-          {argument, {spelling, {line, column}}} <- source.argument_reference_tokens,
-          location = Map.put(range(line, column, spelling), :file, source.file),
+          entities = action_behavior_entities(action),
+          templates = action_templates(action, entities),
+          source <-
+            argument_reference_sources([action | entities], by_line, children, generated_file),
+          {argument, location} <- argument_references(source, templates),
           uniq: true do
         {{argument, location}, {inspect(resource), action.name, arguments}}
       end
@@ -184,14 +191,54 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
     end
   end
 
-  defp action_reference_sources(action, entries, children, generated_file) do
-    entities =
-      Enum.flat_map(
-        [:filters, :changes, :validations, :preparations, :emits],
-        &Map.get(action, &1, [])
-      )
+  defp calculation_argument_warnings(locations, generated_file, by_line, children) do
+    for %{expression_scope: {:resource, resource, _, _}} <- locations,
+        %Calculation{calculation: {_, options}} = calculation <- Info.calculations(resource),
+        arguments = MapSet.new(calculation.arguments, &Atom.to_string(&1.name)),
+        source <- argument_reference_sources([calculation], by_line, children, generated_file),
+        {argument, location} <- argument_references(source, options),
+        not MapSet.member?(arguments, argument),
+        uniq: true do
+      Map.merge(location, %{
+        severity: :warning,
+        message: "Undefined argument `#{argument}` in calculation #{inspect(calculation.name)}."
+      })
+    end
+  end
 
-    for entity <- [action | entities],
+  defp action_behavior_entities(action) do
+    Enum.flat_map(
+      [:filters, :changes, :validations, :preparations, :emits],
+      &Map.get(action, &1, [])
+    )
+  end
+
+  defp action_templates(action, entities) do
+    Map.take(action, [:filter, :upsert_condition, :manual, :run])
+    |> Map.values()
+    |> Kernel.++(
+      Enum.flat_map(entities, fn entity ->
+        [
+          Map.get(entity, :filter),
+          Map.get(entity, :values) | Keyword.values(behavior_options(entity))
+        ]
+      end)
+    )
+  end
+
+  defp argument_references(source, templates) do
+    for {argument, {spelling, {line, column}}} <- source.argument_reference_tokens,
+        Ash.Expr.template_references?(templates, fn
+          {:_arg, value} when is_atom(value) -> Atom.to_string(value) == argument
+          {:_arg, value} -> value == argument
+          _ -> false
+        end) do
+      {argument, Map.put(range(line, column, spelling), :file, source.file)}
+    end
+  end
+
+  defp argument_reference_sources(entities, entries, children, generated_file) do
+    for entity <- entities,
         source = expression_source(Entity.anno(entity), entries, generated_file),
         entry <- argument_source_subtree(source, children),
         uniq: true,
