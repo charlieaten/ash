@@ -3574,6 +3574,36 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert layer_error.message =~ "unavailable on data layer `Ash.DataLayer.Mnesia`"
   end
 
+  test "native expression function signature errors underline the authored calls" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.BuiltinSignatures do
+      storage embedded
+      attributes do
+        attribute :title, :string
+        attribute :views, :integer
+      end
+      calculations do
+        calculate :valid, :integer, expr(string_length(title))
+        calculate :bad_type, :integer, expr(string_length(views))
+        calculate :bad_arity, :integer, expr(string_length(title, :bytes, :extra))
+      end
+    end
+    """
+
+    assert [wrong_type, wrong_arity] = Diagnostics.check([{"native_signatures.spark", source}])
+    assert wrong_type.message =~ "views"
+    assert wrong_type.message =~ ":integer"
+    assert wrong_arity.message =~ "string_length/3"
+
+    for diagnostic <- [wrong_type, wrong_arity] do
+      line = Enum.at(String.split(source, "\n"), diagnostic.line - 1)
+
+      assert binary_part(line, diagnostic.column, diagnostic.end_column - diagnostic.column) ==
+               "string_length"
+    end
+  end
+
   test "custom expressions validate typed references and nested expressions in Spark" do
     source = """
     spark 1
@@ -6111,6 +6141,7 @@ defmodule Ash.SparkFile.DiagnosticsTest do
       attributes do
         uuid_primary_key :id
         attribute :title, :string, public?: true
+        attribute :views, :integer
       end
       relationships do
         belongs_to :control, SparkDiagnostics.OtherExpression
@@ -6152,6 +6183,7 @@ defmodule Ash.SparkFile.DiagnosticsTest do
 
     assert %{
              "name" => "fake_ilike",
+             "module" => "Ash.Test.Manifest.FakeDataLayerFunction",
              "zero_arity" => false,
              "predicate" => true,
              "private" => false
@@ -6159,6 +6191,7 @@ defmodule Ash.SparkFile.DiagnosticsTest do
 
     assert %{
              "name" => "private_match",
+             "module" => "Ash.SparkFile.DiagnosticsTest.PrivateDataLayerPredicate",
              "zero_arity" => false,
              "predicate" => true,
              "private" => true
@@ -6172,6 +6205,12 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
 
     assert "fake_ilike" in suggest.(prefix, source)
+
+    # The catalog makes the native function's module available to completion
+    # even when only the authored resource declaration is in scope.
+    assert "title" in suggest.(prefix <> "fake_ilike(", source)
+    refute "views" in suggest.(prefix <> "fake_ilike(", source)
+
     refute "fake_ilike" in suggest.(prefix <> "exists(control, ", source)
 
     [filter_prefix, _] = String.split(source, "filter expr(", parts: 2)

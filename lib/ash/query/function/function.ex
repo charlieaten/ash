@@ -73,17 +73,24 @@ defmodule Ash.Query.Function do
     end
   end
 
+  @doc false
+  def argument_signatures(module) do
+    case module.args() do
+      :var_args -> :var_args
+      args -> overload_signatures(module) ++ List.wrap(args)
+    end
+  end
+
   def new(mod, args) do
     args = List.wrap(args)
 
-    case mod.args() do
+    case argument_signatures(mod) do
       :var_args ->
         # Varargs is special, and should only be used in rare circumstances (like this one)
         # no type casting or help can be provided for these functions.
         mod.new(args)
 
-      mod_args ->
-        configured_args = overload_signatures(mod) ++ List.wrap(mod_args)
+      configured_args ->
         allowed_arg_counts = Enum.map(configured_args, &Enum.count/1)
         given_arg_count = Enum.count(args)
 

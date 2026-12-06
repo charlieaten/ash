@@ -1118,8 +1118,14 @@ defmodule Ash.SparkFile.CompletionTest do
     assert "name" in fields.("author.jaro_distance(")
     refute "followers" in fields.("author.jaro_distance(")
 
-    assert "views" in fields.("jaro_distance(if(")
+    assert "views" in fields.("jaro_distance(fragment(")
     assert Enum.any?(items.("jaro_distance("), &(&1.label == "string_length" and &1.kind == 3))
+
+    assert "title" in fields.("string_length(")
+    refute "views" in fields.("string_length(")
+    assert "name" in fields.("author.string_length(")
+    refute "followers" in fields.("author.string_length(")
+    refute "views" in fields.(~s|string_length("Edition", |)
   end
 
   test "Reactor completion follows nested fragment attachments across files" do

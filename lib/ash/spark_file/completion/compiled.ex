@@ -91,6 +91,7 @@ defmodule Ash.SparkFile.Completion.Compiled do
           name = Atom.to_string(module.name()),
           do: %{
             "name" => name,
+            "module" => inspect(module),
             "zero_arity" => module.args() == [[]],
             "predicate" => module.predicate?(),
             "private" => module.private?()

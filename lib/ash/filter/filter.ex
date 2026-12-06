@@ -4614,7 +4614,7 @@ defmodule Ash.Filter do
          :ok <- validate_refs(refs, context.root_resource, call),
          {:func, function_module} when not is_nil(function_module) <-
            {:func, get_function(name, context.resource, context.public?)},
-         {:ok, function} <- Function.new(function_module, args) do
+         {:function, {:ok, function}} <- {:function, Function.new(function_module, args)} do
       if Ash.Expr.expr?(function) and not is_struct(function, function_module) do
         hydrate_refs(function, context)
       else
@@ -4653,6 +4653,17 @@ defmodule Ash.Filter do
         end
       end
     else
+      {:function, {:error, message}}
+      when is_binary(message) and :erlang.map_get(:structured_reference_errors?, context) == true ->
+        {:error,
+         Ash.Error.Query.InvalidExpression.exception(
+           expression: call,
+           message: String.trim(message)
+         )}
+
+      {:function, result} ->
+        result
+
       {:func, nil} when not is_nil(custom_module) ->
         invalid_custom_arguments(custom_module, call)
 

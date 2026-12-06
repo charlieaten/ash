@@ -211,7 +211,7 @@ defmodule Ash.SparkFile.Completion do
             |> Enum.uniq_by(& &1.label)
             |> Enum.sort_by(& &1.label)
 
-          {:custom_expression_argument, _, _, _, _, _} ->
+          {:expression_argument, _, _, _, _, _, _} ->
             Fields.items(
               root,
               path,
