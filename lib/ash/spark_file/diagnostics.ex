@@ -237,6 +237,13 @@ defmodule Ash.SparkFile.Diagnostics do
     |> aggregate_reference_range(path)
     |> identity_key_range(path)
     |> interface_argument_range(path)
+    |> action_input_range(path)
+  end
+
+  defp reported_location(%{file: file} = warning, generated, locations) when is_binary(file) do
+    if Path.expand(file) == generated do
+      reported_location(%{warning | file: generated}, generated, locations)
+    end
   end
 
   defp reported_location(
@@ -469,6 +476,18 @@ defmodule Ash.SparkFile.Diagnostics do
 
   defp interface_argument_range(location, _path), do: location
 
+  defp action_input_range(%{name: "defaults"} = location, ["actions", type, "defaults", field]) do
+    tokens = Map.get(location.default_action_tokens, type, location.expression_reference_tokens)
+    reference_token_range(tokens, [field], location)
+  end
+
+  defp action_input_range(location, ["actions", _action, option, field])
+       when option in ~w(accept default_accept require_attributes allow_nil_input) do
+    option_reference_range(location, option, [field]) || location
+  end
+
+  defp action_input_range(location, _path), do: location
+
   defp positional_reference_tokens(%{argument_tokens: arguments} = location, index) do
     case Enum.at(arguments, index) do
       {_, start} ->
@@ -661,6 +680,10 @@ defmodule Ash.SparkFile.Diagnostics do
       _ ->
         nil
     end)
+  end
+
+  defp exception_range(%Spark.Error.DslError{path: path}, location) do
+    action_input_range(location, Enum.map(path, &to_string/1))
   end
 
   defp exception_range(_error, location), do: location

@@ -558,6 +558,42 @@ defmodule Ash.SparkFileTest do
     assert [%{title: "Hello"}] = post |> Ash.Query.for_read(:list) |> Ash.read!()
   end
 
+  test "declared and generated write actions enforce their own accepted inputs" do
+    source = """
+    spark 1
+    resource Ash.SparkFileTest.ActionInputs.Post do
+      domain Ash.SparkFileTest.ActionInputs
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string
+        attribute :body, :string
+      end
+      actions do
+        default_accept [:title]
+        defaults [:read, create: [:body]]
+        create :publish do
+          require_attributes [:title]
+        end
+      end
+    end
+    """
+
+    resource = Ash.SparkFileTest.ActionInputs.Post
+    modules = [{"action_inputs.spark", source}] |> SparkFile.compile!() |> Code.compile_string()
+
+    on_exit(fn ->
+      Ash.DataLayer.Ets.stop(resource)
+      unload_modules(modules)
+    end)
+
+    assert Ash.Resource.Info.action(resource, :publish).accept == [:title]
+    assert Ash.Resource.Info.action(resource, :create).accept == [:body]
+    assert {:error, %Ash.Error.Invalid{}} = Ash.create(resource, %{}, action: :publish)
+    assert %{title: "Draft"} = Ash.create!(resource, %{title: "Draft"}, action: :publish)
+    assert %{body: "Text"} = Ash.create!(resource, %{body: "Text"}, action: :create)
+  end
+
   test "the generated domain collects resources across files and emits GraphQL DSL in both scopes" do
     domain = """
     spark 1

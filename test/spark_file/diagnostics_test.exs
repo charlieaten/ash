@@ -3237,6 +3237,50 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "action input diagnostics point to explicit, inherited, and generated accept entries" do
+    template = """
+    spark 1
+    resource SparkDiagnostics.ActionInputs.Post do
+      domain SparkDiagnostics.ActionInputs
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string, public?: true
+        attribute :locked, :string, writable?: false
+      end
+      actions do
+        ACTIONS
+      end
+    end
+    """
+
+    for {actions, expected, severity} <- [
+          {"create :save, accept: [:title, :typo]", ":typo", :error},
+          {"default_accept [:typo]\n    create :save", ":typo", :error},
+          {"defaults [read, create: [:typo]]", ":typo", :error},
+          {"create :save do accept [:locked] end", ":locked", :warning},
+          {"default_accept [:locked]\n    defaults [:create, :update]", ":locked", :warning},
+          {"defaults [create: [:locked], update: [:locked]]", ":locked", :warning},
+          {"create :save, accept: [:title], require_attributes: [:typo]", ":typo", :error},
+          {"create :save, accept: [:title], allow_nil_input: [:typo]", ":typo", :warning}
+        ] do
+      source = String.replace(template, "ACTIONS", actions)
+      diagnostics = Diagnostics.check([{"action_inputs.spark", source}])
+
+      assert diagnostics != [], actions
+
+      for %{line: line, column: first, end_column: last} = diagnostic <- diagnostics do
+        assert diagnostic.severity == severity, actions
+        text = Enum.at(String.split(source, "\n"), line - 1)
+        assert binary_part(text, first, last - first) == expected, actions
+      end
+
+      if actions =~ "create: [:locked], update:" do
+        assert diagnostics |> Enum.map(& &1.column) |> Enum.uniq() |> length() == 2
+      end
+    end
+  end
+
   test "native interfaces report every invalid positional binding at its source" do
     source =
       [__DIR__, "fixtures", "domain_interfaces.spark"]

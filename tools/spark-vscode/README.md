@@ -478,6 +478,8 @@ each key that references an unknown field or a field of the wrong kind.
 `accept`, `default_accept`, and the input lists in `defaults`
 suggest writable attributes. `require_attributes` and `allow_nil_input`
 suggest attributes accepted by the action, including via an inherited default.
+Compiler feedback points to the individual field in an `accept`,
+`default_accept`, `defaults`, `require_attributes`, or `allow_nil_input` list.
 `upsert_fields` also completes the attribute lists inside `:replace` and
 `:replace_all_except` tuples.
 Options with a fixed set of values also offer those values, such as `true`,

@@ -1812,6 +1812,7 @@ defmodule Ash.SparkFile.Declarations do
       spark_option_locations: node.option_locations,
       spark_argument_tokens: node.argument_tokens,
       spark_interface_argument_tokens: node.interface_argument_tokens,
+      spark_default_action_tokens: node.default_action_tokens,
       spark_expression_calls: node.expression_call_tokens,
       spark_expression_inputs: node.expression_input_tokens,
       spark_expression_references: node.expression_reference_tokens,

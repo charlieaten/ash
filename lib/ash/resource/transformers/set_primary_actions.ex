@@ -104,13 +104,10 @@ defmodule Ash.Resource.Transformers.SetPrimaryActions do
       {type, accept} =
         case type_and_accept do
           {type, _accept} when type in [:destroy, :read] ->
-            # Get location info for the default_accept option
-            default_accept_anno = Extension.get_opt_anno(dsl_state, [:actions], :default_accept)
-
             raise Spark.Error.DslError,
               module: Spark.Dsl.Transformer.get_persisted(dsl_state, :module),
-              path: [:actions, :default_accept],
-              location: default_accept_anno,
+              path: [:actions, :defaults, i],
+              location: Extension.get_opt_anno(dsl_state, [:actions], :defaults),
               message: """
               Do not specify an accept for the default actions of type `:read` and `:destroy`.
 
@@ -171,6 +168,18 @@ defmodule Ash.Resource.Transformers.SetPrimaryActions do
               accept: accept,
               transaction?: transactions_enabled?
             ]
+          end
+
+        dsl_state =
+          case type_and_accept do
+            {type, _accept} when type in [:create, :update] ->
+              Transformer.persist(dsl_state, {:accept_source, type}, :defaults)
+
+            type when type in [:create, :update] ->
+              Transformer.persist(dsl_state, {:accept_source, type}, :default_accept)
+
+            _ ->
+              dsl_state
           end
 
         Ash.Resource.Builder.prepend_action(dsl_state, type, type, opts)

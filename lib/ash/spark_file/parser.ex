@@ -32,6 +32,7 @@ defmodule Ash.SparkFile.Parser do
       completion_aliases: %{},
       argument_tokens: [],
       interface_argument_tokens: %{},
+      default_action_tokens: %{},
       behavior_call_tokens: %{},
       managed_relationship_tokens: %{},
       signal_mapping_tokens: %{},
@@ -2931,6 +2932,7 @@ defmodule Ash.SparkFile.Parser do
       argument_tokens:
         Enum.map(located_arguments, fn {_, token, position} -> {token, position} end),
       interface_argument_tokens: interface_argument_tokens(name, located_arguments, tokens),
+      default_action_tokens: default_action_tokens(name, located_arguments, tokens, file),
       behavior_call_tokens: behavior_call_tokens(located_arguments, tokens),
       managed_relationship_tokens: managed_relationship_tokens(name, located_arguments, tokens),
       signal_mapping_tokens: signal_mapping_tokens(name, located_arguments, tokens, children),
@@ -3363,6 +3365,32 @@ defmodule Ash.SparkFile.Parser do
     do: %{key: key, value: List.first(skip_lines(rest))}
 
   defp mapping_entry(token, _rest), do: %{key: token, value: token}
+
+  defp default_action_tokens("defaults", [{_, _, position}], tokens, file) do
+    case at_position(tokens, position) do
+      [{"[", opening} | entries] ->
+        {values, _rest} = located_values(entries, "]", file, opening, [], nil)
+
+        for {{:option, type, _}, _, position} <- values,
+            [_, {":", _} | fields] <- [at_position(entries, position)],
+            into: %{} do
+          {type, default_input_tokens(skip_lines(fields), file)}
+        end
+
+      _ ->
+        %{}
+    end
+  end
+
+  defp default_action_tokens(_name, _arguments, _tokens, _file), do: %{}
+
+  defp default_input_tokens([{"[", opening} | fields], file) do
+    {values, _rest} = located_values(fields, "]", file, opening, [], nil)
+    Enum.map(values, fn {_, token, position} -> {token, position} end)
+  end
+
+  defp default_input_tokens([token | _], _file), do: [token]
+  defp default_input_tokens([], _file), do: []
 
   defp interface_argument_tokens("args", [{_, _, position}], tokens),
     do: interface_argument_list(at_position(tokens, position))

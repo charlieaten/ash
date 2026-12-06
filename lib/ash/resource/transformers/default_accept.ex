@@ -7,8 +7,9 @@ defmodule Ash.Resource.Transformers.DefaultAccept do
 
   use Spark.Dsl.Transformer
 
-  alias Spark.Dsl.Entity
-  alias Spark.Dsl.Transformer
+  alias Ash.Resource.Info
+  alias Spark.Dsl.{Entity, Extension, Transformer}
+  alias Spark.Error.DslError
 
   def transform(dsl_state) do
     public_attribute_names =
@@ -53,6 +54,13 @@ defmodule Ash.Resource.Transformers.DefaultAccept do
         {:ok, new_dsl_state}
 
       action, {:ok, dsl_state} ->
+        dsl_state =
+          if is_nil(action.accept) do
+            Transformer.persist(dsl_state, {:accept_source, action.name}, :default_accept)
+          else
+            dsl_state
+          end
+
         accept =
           List.wrap(action.accept || default_accept)
           |> Enum.flat_map(fn
@@ -62,112 +70,44 @@ defmodule Ash.Resource.Transformers.DefaultAccept do
 
         argument_names = Enum.map(action.arguments, & &1.name)
 
-        accept
-        |> Enum.reject(&Ash.Resource.Info.attribute(dsl_state, &1))
-        |> case do
+        case Enum.reject(accept, &Info.attribute(dsl_state, &1)) do
           [] ->
             :ok
 
-          invalid_attrs ->
-            # Get location info from the action entity, specifically for the accept property
-            action_entity = Ash.Resource.Info.action(dsl_state, action.name, action.type)
-
-            location =
-              case Entity.property_anno(action_entity, :accept) do
-                nil -> Entity.anno(action_entity)
-                other -> other
-              end
-
-            raise Spark.Error.DslError,
-              module: Spark.Dsl.Transformer.get_persisted(dsl_state, :module),
-              location: location,
-              path: [:actions, action.name, :accept],
-              message: """
-              Cannot accept #{inspect(invalid_attrs)}, because they are not attributes.
-              """
+          [field | _] ->
+            raise accept_error(
+                    dsl_state,
+                    action,
+                    field,
+                    "Cannot accept #{inspect([field])}, because they are not attributes."
+                  )
         end
 
-        action
-        |> Map.get(:require_attributes, [])
-        |> Enum.reject(&(&1 in accept))
-        |> case do
+        case Enum.reject(Map.get(action, :require_attributes, []), &(&1 in accept)) do
           [] ->
             :ok
 
-          invalid_required_attributes ->
-            # Get location info from the action entity, specifically for the require_attributes property
-            action_entity = Ash.Resource.Info.action(dsl_state, action.name, action.type)
-
-            location =
-              case Entity.property_anno(action_entity, :require_attributes) do
-                nil -> Entity.anno(action_entity)
-                other -> other
-              end
-
-            raise Spark.Error.DslError,
-              module: Spark.Dsl.Transformer.get_persisted(dsl_state, :module),
-              location: location,
-              path: [:actions, action.name, :require_attributes],
-              message: """
-              Cannot require #{inspect(invalid_required_attributes)}, because they are not accepted. You must accept in addition to requiring."
-              """
+          [field | _] ->
+            raise field_error(
+                    dsl_state,
+                    action,
+                    :require_attributes,
+                    field,
+                    "Cannot require #{inspect([field])}, because they are not accepted. You must accept in addition to requiring."
+                  )
         end
 
-        action
-        |> Map.get(:allow_nil_input, [])
-        |> Enum.reject(&(&1 in accept))
-        |> case do
-          [] ->
-            :ok
+        for field <- Map.get(action, :allow_nil_input, []), field not in accept do
+          error =
+            field_error(
+              dsl_state,
+              action,
+              :allow_nil_input,
+              field,
+              "It is not necessary to allow nil inputs that are not accepted, got: #{inspect([field])}"
+            )
 
-          invalid_allow_nil_inputs ->
-            # Get location info from the action entity, specifically for the allow_nil_input property
-            action_entity = Ash.Resource.Info.action(dsl_state, action.name, action.type)
-
-            location =
-              case Entity.property_anno(action_entity, :allow_nil_input) do
-                nil -> Entity.anno(action_entity)
-                other -> other
-              end
-
-            message =
-              Exception.message(
-                Spark.Error.DslError.exception(
-                  module: Spark.Dsl.Transformer.get_persisted(dsl_state, :module),
-                  location: location,
-                  path: [:actions, action.name, :allow_nil_input],
-                  message: """
-                  It is not necessary to allow nil inputs that are not accepted, got: #{inspect(invalid_allow_nil_inputs)}
-                  """
-                )
-              )
-
-            IO.warn(message)
-        end
-
-        accept
-        |> Enum.reject(&Ash.Resource.Info.attribute(dsl_state, &1))
-        |> case do
-          [] ->
-            :ok
-
-          invalid_attrs ->
-            # Get location info from the action entity, specifically for the accept property
-            action_entity = Ash.Resource.Info.action(dsl_state, action.name, action.type)
-
-            location =
-              case Entity.property_anno(action_entity, :accept) do
-                nil -> Entity.anno(action_entity)
-                other -> other
-              end
-
-            raise Spark.Error.DslError,
-              module: Spark.Dsl.Transformer.get_persisted(dsl_state, :module),
-              location: location,
-              path: [:actions, action.name, :accept],
-              message: """
-              Cannot accept #{inspect(invalid_attrs)}, because they are not attributes.
-              """
+          Spark.Warning.warn(Exception.message(error), error.location)
         end
 
         accept =
@@ -183,6 +123,31 @@ defmodule Ash.Resource.Transformers.DefaultAccept do
 
         {:ok, new_dsl_state}
     end)
+  end
+
+  @doc false
+  def accept_error(dsl_state, action, field, message) do
+    case Transformer.get_persisted(dsl_state, {:accept_source, action.name}) do
+      nil ->
+        field_error(dsl_state, action, :accept, field, message)
+
+      option ->
+        DslError.exception(
+          module: Transformer.get_persisted(dsl_state, :module),
+          location: Extension.get_opt_anno(dsl_state, [:actions], option) || Entity.anno(action),
+          path: [:actions, action.name, option, field],
+          message: message
+        )
+    end
+  end
+
+  defp field_error(dsl_state, action, option, field, message) do
+    DslError.exception(
+      module: Transformer.get_persisted(dsl_state, :module),
+      location: Entity.property_anno(action, option) || Entity.anno(action),
+      path: [:actions, action.name, option, field],
+      message: message
+    )
   end
 
   def after?(Ash.Resource.Transformers.BelongsToAttribute), do: true
