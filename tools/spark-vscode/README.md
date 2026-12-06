@@ -51,6 +51,9 @@ in the policy's resource scope. Invalid references are underlined at the
 offending argument.
 Policy selectors `action`, `action_type`, and `resource` also offer candidates
 in their single-value and list forms.
+Domain policies use the domain's explicit, inferred, and inherited resource
+registrations for action-name completion. A `resource(...)` condition narrows
+that scope. Unknown action names are underlined in the policy.
 
 An inferred domain, signal struct, or signal index must have its own module
 name. Spark reports a conflicting name on the corresponding `domain` reference

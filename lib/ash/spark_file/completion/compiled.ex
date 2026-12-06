@@ -84,11 +84,11 @@ defmodule Ash.SparkFile.Completion.Compiled do
     _ -> %{"functions" => []}
   end
 
-  def fragment(name) do
+  def fragment(name, host \\ Ash.Resource) do
     with module when is_atom(module) and not is_nil(module) <- Aliases.compiled_module(name),
-         true <- Declarations.loaded_fragment?(module, Ash.Resource),
+         true <- Declarations.loaded_fragment?(module, host),
          true <- function_exported?(module, :spark_dsl_config, 0) do
-      attachments = Declarations.loaded_fragment_attachments(module, Ash.Resource)
+      attachments = Declarations.loaded_fragment_attachments(module, host)
       {:ok, module.spark_dsl_config(), Enum.map(attachments, &inspect/1)}
     else
       _ -> :error

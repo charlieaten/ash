@@ -722,7 +722,9 @@ defmodule Ash.SparkFile.Completion do
 
   defp policy_items(root, path, segments, sources, extensions, bindings, compiled_names) do
     if scope(root) == :domain do
-      selected = Ash.SparkFile.PolicyDiagnostics.selected_resources(path)
+      selected =
+        Ash.SparkFile.PolicyDiagnostics.selected_resources(path) ||
+          domain_policy_resources(root, segments, sources, extensions, bindings)
 
       if selected do
         selected
@@ -739,7 +741,12 @@ defmodule Ash.SparkFile.Completion do
     end
   end
 
-  defp merge_policy_items(items, [{:policy_actions, :all, _selected}]) do
+  defp domain_policy_resources(root, [{:policy_actions, _, _}], sources, extensions, bindings),
+    do: Fields.domain_policy_resources(root, sources, extensions, bindings)
+
+  defp domain_policy_resources(_root, _segments, _sources, _extensions, _bindings), do: nil
+
+  defp merge_policy_items(items, [{:policy_actions, _types, _selected}]) do
     items
     |> Enum.concat()
     |> Enum.uniq_by(& &1.label)

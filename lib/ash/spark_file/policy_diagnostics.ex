@@ -113,14 +113,8 @@ defmodule Ash.SparkFile.PolicyDiagnostics do
       name when name in ["signal_in", "accessing_from"] ->
         module_reference_call(name, target, options, path, node)
 
-      "just_created_with_action" ->
-        with {:symbol, action} <- target,
-             [] <- options,
-             [token | _] <- reference_tokens(node, path) do
-          [{token_location(node, token), "just_created_with_action", [], action}]
-        else
-          _ -> []
-        end
+      name when name in ["action", "just_created_with_action"] ->
+        action_reference_calls(name, target, options, path, node)
 
       name when name in ["can_read", "relates_to_actor_via"] ->
         with {:ok, relationships} <- static_path(target),
@@ -136,6 +130,24 @@ defmodule Ash.SparkFile.PolicyDiagnostics do
   end
 
   defp calls(_value, _path, _node), do: []
+
+  defp action_reference_calls(kind, {:symbol, action}, [], path, node),
+    do: action_reference_tokens(kind, [action], path, node)
+
+  defp action_reference_calls("action", values, [], path, node) do
+    with {:ok, actions} <- static_path(values) do
+      action_reference_tokens("action", actions, path, node)
+    else
+      _ -> []
+    end
+  end
+
+  defp action_reference_calls(_kind, _target, _options, _path, _node), do: []
+
+  defp action_reference_tokens(kind, actions, path, node) do
+    for {action, token} <- Enum.zip(actions, reference_tokens(node, path)),
+        do: {:action_reference, {kind, action}, token_location(node, token)}
+  end
 
   defp module_reference_call(kind, target, [{:symbol, reference}], path, node) do
     with {:ok, [module]} <- resource_names(target),
@@ -215,7 +227,37 @@ defmodule Ash.SparkFile.PolicyDiagnostics do
         Map.merge(location, %{severity: :error, message: "#{name}: #{error}#{context}"})
       end
 
-    module_reference_diagnostics(scopes) ++ references
+    module_reference_diagnostics(scopes) ++
+      action_reference_diagnostics(scopes, fragments) ++ references
+  end
+
+  defp action_reference_diagnostics(scopes, fragments) do
+    for {kind, owner, attachments, checks} <- scopes,
+        check <- checks ++ Enum.flat_map(attachments, &Map.get(fragments, &1, [])),
+        {selected, {:action_reference, {helper, action}, location}} <- [check],
+        resources = action_resources(kind, owner, selected),
+        resources != [],
+        not Enum.any?(resources, &matching_action?(&1, helper, action)),
+        uniq: true do
+      kind = if helper == "just_created_with_action", do: "create action", else: "action"
+
+      Map.merge(location, %{
+        severity: :error,
+        message: "#{helper}: no #{kind} :#{action} on #{inspect(owner)}"
+      })
+    end
+  end
+
+  defp action_resources(:domain, domain, nil),
+    do: Enum.filter(Ash.Domain.Info.resources(domain), &policy_resource?/1)
+
+  defp action_resources(kind, owner, selected),
+    do: kind |> candidates(owner, selected) |> Enum.filter(&policy_resource?/1)
+
+  defp matching_action?(resource, helper, name) do
+    Enum.any?(Ash.Resource.Info.actions(resource), fn action ->
+      Atom.to_string(action.name) == name and (helper == "action" or action.type == :create)
+    end)
   end
 
   defp module_reference_diagnostics(scopes) do
@@ -352,15 +394,6 @@ defmodule Ash.SparkFile.PolicyDiagnostics do
 
   defp candidates(:domain, domain, selected),
     do: Enum.filter(Ash.Domain.Info.resources(domain), &MapSet.member?(selected, inspect(&1)))
-
-  defp reference_error(resource, "just_created_with_action", _path, name) do
-    if !Enum.any?(
-         Ash.Resource.Info.actions(resource),
-         &(&1.type == :create && Atom.to_string(&1.name) == name)
-       ) do
-      "no create action :#{name} on #{inspect(resource)}"
-    end
-  end
 
   defp reference_error(_resource, _name, [], _action),
     do: "expected a non-empty relationship path"

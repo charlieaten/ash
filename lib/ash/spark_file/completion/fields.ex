@@ -1293,6 +1293,116 @@ defmodule Ash.SparkFile.Completion.Fields do
     |> Enum.map(&symbol_item/1)
   end
 
+  def domain_policy_resources(root, sources, extensions, bindings) do
+    project = Parser.project_declarations(sources.())
+
+    fragments =
+      for %Node{name: "fragment", arguments: [name, "for", "domain"]} = fragment <- [
+            root | project
+          ],
+          into: %{},
+          do: {canonical_module_name(name), fragment}
+
+    hosts = domain_policy_hosts(root, project, fragments)
+    domains = MapSet.new(hosts, fn %{arguments: [name]} -> canonical_module_name(name) end)
+
+    declared =
+      Enum.flat_map(hosts, fn host ->
+        registrations = section_declarations(host.children, "resources", "resource")
+
+        inherited =
+          Enum.flat_map(Parser.resource_fragments(host), fn fragment ->
+            fragment_declarations(
+              fragment,
+              fragments,
+              MapSet.new(),
+              "resources",
+              "resource",
+              &Ash.Domain.Info.resource_references/1,
+              Ash.Domain
+            )
+          end)
+
+        Enum.flat_map(registrations ++ inherited, fn
+          %Node{arguments: [name | _]} when is_binary(name) -> [canonical_module_name(name)]
+          %{resource: module} -> [inspect(module)]
+          _ -> []
+        end)
+      end)
+
+    inferred =
+      for %Node{name: "resource", arguments: [name]} = resource <- project,
+          domain = inferred_domain(resource.children),
+          MapSet.member?(domains, domain),
+          Declarations.completion_data_layer(resource, project, extensions, bindings) != :embedded,
+          do: canonical_module_name(name)
+
+    Enum.uniq(declared ++ inferred)
+  end
+
+  defp domain_policy_hosts(%Node{name: "domain", arguments: [name]} = root, project, _fragments) do
+    [
+      root
+      | Enum.filter(project, fn
+          %Node{name: "domain", arguments: [target]} ->
+            canonical_module_name(target) == canonical_module_name(name)
+
+          _ ->
+            false
+        end)
+    ]
+  end
+
+  defp domain_policy_hosts(%Node{arguments: [name, "for", "domain"]}, project, fragments) do
+    for %Node{name: "domain"} = domain <- project,
+        domain_has_fragment?(
+          Parser.resource_fragments(domain),
+          canonical_module_name(name),
+          fragments,
+          MapSet.new()
+        ),
+        do: domain
+  end
+
+  defp domain_has_fragment?(attachments, target, fragments, seen) do
+    Enum.any?(attachments, fn name ->
+      name = canonical_module_name(name)
+
+      cond do
+        name == target ->
+          true
+
+        MapSet.member?(seen, name) ->
+          false
+
+        fragment = fragments[name] ->
+          domain_has_fragment?(
+            Parser.resource_fragments(fragment),
+            target,
+            fragments,
+            MapSet.put(seen, name)
+          )
+
+        true ->
+          case Compiled.fragment(name, Ash.Domain) do
+            {:ok, _config, children} ->
+              domain_has_fragment?(children, target, fragments, MapSet.put(seen, name))
+
+            :error ->
+              false
+          end
+      end
+    end)
+  end
+
+  defp inferred_domain(children) do
+    Enum.find_value(children || [], fn
+      %Node{name: "domain", arguments: [name]} -> canonical_module_name(name)
+      %Node{name: "dsl", children: children} -> inferred_domain(children)
+      _ -> nil
+    end)
+  end
+
   defp declaration_names(root, project, section, entity, compiled) do
     root
     |> resource_declarations(project, section, entity, compiled)
@@ -1324,7 +1434,15 @@ defmodule Ash.SparkFile.Completion.Fields do
     Enum.flat_map(roots, &section_declarations(&1.children, section, entity)) ++ inherited
   end
 
-  defp fragment_declarations(name, fragments, seen, section, entity, compiled) do
+  defp fragment_declarations(
+         name,
+         fragments,
+         seen,
+         section,
+         entity,
+         compiled,
+         host \\ Ash.Resource
+       ) do
     name = canonical_module_name(name)
 
     if MapSet.member?(seen, name) do
@@ -1339,7 +1457,7 @@ defmodule Ash.SparkFile.Completion.Fields do
              Parser.resource_fragments(fragment)}
 
           :error ->
-            case Compiled.fragment(name) do
+            case Compiled.fragment(name, host) do
               {:ok, config, attachments} ->
                 {compiled.(config), attachments}
 
@@ -1351,7 +1469,7 @@ defmodule Ash.SparkFile.Completion.Fields do
       declarations ++
         Enum.flat_map(
           attachments,
-          &fragment_declarations(&1, fragments, seen, section, entity, compiled)
+          &fragment_declarations(&1, fragments, seen, section, entity, compiled, host)
         )
     end
   end

@@ -1875,6 +1875,50 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert required =~ "read action :private_read requires arguments"
   end
 
+  test "domain policies accept actions defined on any applicable resource and locate unknown names" do
+    source = """
+    spark 1
+    domain SparkDiagnostics.DomainActions do
+      policies do
+        policy action([:publish, :write, :publsh]) do
+          authorize_if always()
+        end
+        policy resource([SparkDiagnostics.DomainActions.Post, SparkDiagnostics.DomainActions.Note]) do
+          authorize_if just_created_with_action(:publish)
+          authorize_if just_created_with_action(:writ)
+        end
+      end
+    end
+    resource SparkDiagnostics.DomainActions.Post do
+      domain SparkDiagnostics.DomainActions
+      storage ets
+      attributes do uuid_primary_key :id end
+      actions do create :publish do end end
+      policies do policy always() do authorize_if always() end end
+    end
+    resource SparkDiagnostics.DomainActions.Note do
+      domain SparkDiagnostics.DomainActions
+      storage ets
+      attributes do uuid_primary_key :id end
+      actions do create :write do end end
+      policies do policy always() do authorize_if always() end end
+    end
+    """
+
+    diagnostics = Diagnostics.check([{"domain_actions.spark", source}]) |> Enum.sort_by(& &1.line)
+
+    assert Enum.map(diagnostics, fn diagnostic ->
+             assert diagnostic.severity == :error
+             text = Enum.at(String.split(source, "\n"), diagnostic.line - 1)
+             binary_part(text, diagnostic.column, diagnostic.end_column - diagnostic.column)
+           end) == [":publsh", ":writ"]
+
+    assert Enum.map(diagnostics, & &1.message) == [
+             "action: no action :publsh on SparkDiagnostics.DomainActions",
+             "just_created_with_action: no create action :writ on SparkDiagnostics.DomainActions"
+           ]
+  end
+
   test "policy reference diagnostics underline unknown source relationships and create actions" do
     source = """
     spark 1

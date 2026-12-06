@@ -3120,6 +3120,58 @@ defmodule Ash.SparkFile.CompletionTest do
            ]
   end
 
+  test "domain policies complete actions from explicit, inferred, and inherited registrations" do
+    project = """
+    spark 1
+    domain Example do
+      use_options fragments: [Example.Outer]
+      resources do resource Example.Explicit end
+      policies do policy always() do authorize_if always() end end
+    end
+    fragment Example.Outer for domain do
+      use_options fragments: [Example.Inner]
+    end
+    fragment Example.Inner for domain do
+      resources do resource Example.Inherited end
+    end
+    resource Example.Explicit do
+      domain Example external
+      actions do create :explicit_action do end end
+    end
+    resource Example.Inherited do
+      domain Example external
+      actions do create :inherited_action do end end
+    end
+    resource Example.Inferred do
+      dsl do domain Example end
+      actions do create :inferred_action do end end
+    end
+    resource Example.Embedded do
+      domain Example
+      use_options fragments: [Example.EmbeddedStorage]
+      actions do create :embedded_action do end end
+    end
+    fragment Example.EmbeddedStorage for resource do
+      use_options data_layer: embedded
+    end
+    resource Example.Unregistered do
+      domain Example external
+      actions do create :unregistered_action do end end
+    end
+    """
+
+    for root <- ["domain Example do", "fragment Example.Inner for domain do"] do
+      prefix = "spark 1\n#{root}\n  policies do\n    policy action(:"
+      items = Completion.items(prefix, [], %{}, fn -> [project] end)
+
+      assert Enum.map(items, & &1.label) == [
+               ":explicit_action",
+               ":inferred_action",
+               ":inherited_action"
+             ]
+    end
+  end
+
   test "signal_in completes signal modules and their declared and inherited signals" do
     project = """
     spark 1
