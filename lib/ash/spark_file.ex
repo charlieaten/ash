@@ -803,16 +803,24 @@ defmodule Ash.SparkFile do
 
   defp policy_scope(_node, _module, _form), do: nil
 
+  defp entry_locations(original, generated, file),
+    do: entry_locations(original, generated, file, nil)
+
   defp entry_locations(
          {name, original_meta, original_args},
          {name, generated_meta, generated_args},
-         file
+         file,
+         parent
        ) do
+    scope = {name, generated_meta[:line]}
+
     children =
       original_args
       |> block_entries()
       |> Enum.zip(block_entries(generated_args))
-      |> Enum.flat_map(fn {original, generated} -> entry_locations(original, generated, file) end)
+      |> Enum.flat_map(fn {original, generated} ->
+        entry_locations(original, generated, file, scope)
+      end)
 
     case original_meta[:spark_range] do
       nil ->
@@ -826,7 +834,7 @@ defmodule Ash.SparkFile do
           first: first,
           last: last,
           name: Atom.to_string(name),
-          reactor_target: if(name in [:compose, :recurse], do: Enum.at(original_args, 1)),
+          reactor_step: reactor_step_location(name, original_args, parent),
           file: file,
           line: line,
           column: column,
@@ -848,7 +856,24 @@ defmodule Ash.SparkFile do
     end
   end
 
-  defp entry_locations(_, _, _), do: []
+  defp entry_locations(_, _, _, _), do: []
+
+  defp reactor_step_location(kind, [name, target | _] = args, parent)
+       when kind in [:compose, :recurse] do
+    %{
+      kind: kind,
+      name: name,
+      target: target,
+      parent: parent,
+      has_arguments?:
+        Enum.any?(
+          block_entries(args),
+          &match?({kind, _, _} when kind in [:argument, :wait_for], &1)
+        )
+    }
+  end
+
+  defp reactor_step_location(_, _, _), do: nil
 
   defp block_entries(args) when is_list(args) do
     with options when is_list(options) <- List.last(args),

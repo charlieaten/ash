@@ -3319,6 +3319,94 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "missing inputs point to the first unbuilt sibling calling the same Reactor" do
+    template = """
+    spark 1
+    reactor SparkDiagnostics.RepeatInputs.Child do
+      input :title
+      collect :result do argument :title, input(title) end
+      return result
+    end
+
+    reactor SparkDiagnostics.RepeatInputs.Parent do
+      input :title
+      STEPS
+    end
+    """
+
+    steps = """
+    compose :first_valid, SparkDiagnostics.RepeatInputs.Child do
+      argument :title, input(title)
+    end
+    compose :first_missing, SparkDiagnostics.RepeatInputs.Child
+    compose :second_missing, SparkDiagnostics.RepeatInputs.Child
+    return second_missing
+    """
+
+    inside_map = """
+    map :each do
+      source input(title)
+      #{String.replace(String.trim_trailing(steps), "\n", "\n  ")}
+    end
+    return each
+    """
+
+    for declarations <- [steps, inside_map],
+        repaired <- [false, true] do
+      declarations =
+        if repaired do
+          String.replace(
+            declarations,
+            "compose :first_missing, SparkDiagnostics.RepeatInputs.Child",
+            "compose :first_missing, SparkDiagnostics.RepeatInputs.Child do argument :title, input(title) end"
+          )
+        else
+          declarations
+        end
+
+      source = String.replace(template, "STEPS", declarations)
+
+      assert [%{line: line, column: first, end_column: last, message: message}] =
+               Diagnostics.check([{"repeat_inputs.spark", source}])
+               |> Enum.filter(&(&1.severity == :error))
+
+      text = Enum.at(String.split(source, "\n"), line - 1)
+
+      assert binary_part(text, first, last - first) ==
+               if(repaired, do: ":second_missing", else: ":first_missing")
+
+      assert message =~ "missing arguments"
+    end
+  end
+
+  test "native Reactor recursion warnings point to the unbounded step" do
+    source = """
+    spark 1
+    reactor SparkDiagnostics.RecursionBounds.Child do
+      input :title
+      collect :result do argument :title, input(title) end
+      return result
+    end
+
+    reactor SparkDiagnostics.RecursionBounds.Parent do
+      input :title
+      recurse :unbounded, SparkDiagnostics.RecursionBounds.Child do
+        argument :title, input(title)
+      end
+      return unbounded
+    end
+    """
+
+    assert [%{line: line, column: first, end_column: last, severity: :warning, message: message}] =
+             Diagnostics.check([{"recursion_bounds.spark", source}])
+             |> Enum.filter(&String.contains?(&1.message, "Missing constraints for recursion"))
+
+    text = Enum.at(String.split(source, "\n"), line - 1)
+    assert binary_part(text, first, last - first) == ":unbounded"
+    assert message =~ "max_iterations"
+    assert message =~ "exit_condition"
+  end
+
   test "native Reactor diagnostics point to every invalid action target" do
     source = """
     spark 1

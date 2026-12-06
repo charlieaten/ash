@@ -288,8 +288,13 @@ defmodule Ash.SparkFile.Diagnostics do
       end)
 
     case Enum.find(locations, &(&1.module == module)) do
-      %{location: location} = owner -> signal_location(message, owner, locations) || location
-      nil -> nil
+      %{location: location} = owner ->
+        signal_location(message, owner, locations) ||
+          reactor_warning_range(owner.entries, verifier_path(message)) ||
+          location
+
+      nil ->
+        nil
     end
   end
 
@@ -702,8 +707,21 @@ defmodule Ash.SparkFile.Diagnostics do
   defp line({line, _column}), do: line
   defp line(line), do: line || 1
 
+  defp reactor_warning_range(entries, ["reactor", kind, name]) when kind in ["step", "recurse"] do
+    kind = if kind == "step", do: :compose, else: :recurse
+
+    case for %{reactor_step: %{name: step_name, kind: ^kind}} = step <- entries,
+             is_atom(step_name) and Atom.to_string(step_name) == name,
+             do: step do
+      [step] -> first_argument_range(step)
+      _ -> nil
+    end
+  end
+
+  defp reactor_warning_range(_entries, _path), do: nil
+
   defp reactor_compile_range(
-         %ComposeError{inner_reactor: target, arguments: arguments},
+         %ComposeError{inner_reactor: target, arguments: arguments} = error,
          %{entries: entries},
          generated
        )
@@ -720,10 +738,10 @@ defmodule Ash.SparkFile.Diagnostics do
 
           _ ->
             nil
-        end) || reactor_step_range(entries, target, arguments, generated)
+        end) || reactor_step_range(entries, error, generated)
 
       {:error, {:missing_args, _inputs, _missing}} ->
-        reactor_step_range(entries, target, arguments, generated)
+        reactor_step_range(entries, error, generated)
 
       _ ->
         nil
@@ -732,23 +750,49 @@ defmodule Ash.SparkFile.Diagnostics do
 
   defp reactor_compile_range(_error, _owner, _generated), do: nil
 
-  defp reactor_step_range(entries, target, arguments, generated) do
-    steps = Enum.filter(entries, &(&1.name in ["compose", "recurse"]))
-    argument = Enum.find_value(arguments, &reactor_argument_location(entries, &1, generated))
+  defp reactor_step_range(entries, error, generated) do
+    targets =
+      for %{reactor_step: %{target: target, kind: kind}} = step <- entries,
+          target == error.inner_reactor,
+          kind == reactor_step_kind(error.message),
+          do: step
 
-    case steps do
-      _ when not is_nil(argument) ->
-        steps
-        |> Enum.find(&contains_line?(&1, argument.first))
-        |> first_argument_range()
+    argument =
+      Enum.find_value(error.arguments, &reactor_argument_location(entries, &1, generated))
+
+    annotated_step =
+      if argument,
+        do: Enum.find(targets, &contains_line?(&1, argument.first))
+
+    step = annotated_step || reactor_step_from_build(targets, error)
+    first_argument_range(step)
+  end
+
+  defp reactor_step_kind("Composition contains " <> _), do: :compose
+  defp reactor_step_kind("Recursion contains " <> _), do: :recurse
+  defp reactor_step_kind(_), do: nil
+
+  defp reactor_step_from_build([step], _error), do: step
+
+  defp reactor_step_from_build(steps, %{arguments: [], outer_reactor: %{steps: built_steps}}) do
+    candidates = Enum.reject(steps, & &1.reactor_step.has_arguments?)
+
+    # Native Reactor builds siblings in declaration order. A partial nested
+    # Reactor can reuse names from other containers, so compare one scope only.
+    case Enum.uniq_by(candidates, & &1.reactor_step.parent) do
+      [_scope] ->
+        built_names = MapSet.new(built_steps, & &1.name)
+
+        candidates
+        |> Enum.reject(&MapSet.member?(built_names, &1.reactor_step.name))
+        |> Enum.min_by(& &1.first, fn -> nil end)
 
       _ ->
-        case Enum.filter(steps, &(&1.reactor_target == target)) do
-          [step] -> first_argument_range(step)
-          _ -> nil
-        end
+        nil
     end
   end
+
+  defp reactor_step_from_build(_steps, _error), do: nil
 
   defp reactor_argument_location(entries, %Reactor.Dsl.Argument{} = argument, generated) do
     with annotation when not is_nil(annotation) <- Entity.anno(argument),

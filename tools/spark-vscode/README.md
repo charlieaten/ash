@@ -515,6 +515,9 @@ required Reactor input.
 Within `compose` and `recurse`, an `argument` declaration suggests child inputs
 that the step has yet to supply. Reactor compiler errors point to the extra
 argument or to the step missing inputs.
+When sibling steps reuse a child Reactor, Spark points to the first failing
+step. A recursion step without a termination condition is underlined at its
+name.
 Inside `implementation(...)`, the
 editor suggests names from the project's `:spark_file_bindings` configuration.
 When a declaration's schema specifies a type for the value, suggestions are

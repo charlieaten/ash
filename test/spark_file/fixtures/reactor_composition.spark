@@ -59,6 +59,26 @@ reactor SparkExamples.Workflow.Payload do
     return payload
 end
 
+reactor SparkExamples.Workflow.MapTitles do
+    input :title
+    input :titles
+
+    map :each_title do
+        source input(titles)
+        argument :title, input(title)
+
+        compose :inherited, SparkExamples.Workflow.Payload
+        compose :also_inherited, SparkExamples.Workflow.Payload
+        collect :results do
+            argument :inherited, result(inherited)
+            argument :also_inherited, result(also_inherited)
+            argument :element, element(each_title)
+        end
+        return results
+    end
+    return each_title
+end
+
 reactor SparkExamples.Workflow.CountToThree do
     input :count
 

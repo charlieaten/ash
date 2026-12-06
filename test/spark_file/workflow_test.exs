@@ -374,6 +374,18 @@ defmodule Ash.SparkFile.WorkflowTest do
     assert {:ok, %{title: "Spark", state: :published}} =
              Reactor.run(SparkExamples.Workflow.Repeat, %{title: "Spark"})
 
+    common = %{title: "Common", state: :published}
+
+    assert {:ok,
+            [
+              %{inherited: ^common, also_inherited: ^common, element: "First"},
+              %{inherited: ^common, also_inherited: ^common, element: "Second"}
+            ]} =
+             Reactor.run(SparkExamples.Workflow.MapTitles, %{
+               title: "Common",
+               titles: ["First", "Second"]
+             })
+
     assert {:ok, %{count: 3}} =
              Reactor.run(SparkExamples.Workflow.CountToThree, %{count: 0})
 

@@ -2,7 +2,7 @@
   "name": "ash-spark",
   "displayName": "Ash Spark",
   "description": "Syntax highlighting, autocomplete, and diagnostics for Ash .spark files.",
-  "version": "0.1.149",
+  "version": "0.1.150",
   "publisher": "ash-local",
   "license": "MIT",
   "engines": {
