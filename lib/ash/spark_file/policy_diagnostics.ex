@@ -501,9 +501,9 @@ defmodule Ash.SparkFile.PolicyDiagnostics do
         policy_resource?(resource),
         section <- policy_sections_for(kind),
         policy <- Spark.Dsl.Extension.get_entities(owner, section),
-        {annotation, expression} <- policy_expressions(policy, resource),
+        {annotation, expression, mode} <- policy_expressions(policy, resource),
         source = ExpressionDiagnostics.expression_source(annotation, entries, generated_file),
-        diagnostic = ExpressionDiagnostics.check_expression(source, expression, resource),
+        diagnostic = policy_expression_error(source, expression, resource, mode),
         uniq: true,
         do: diagnostic
   end
@@ -519,11 +519,15 @@ defmodule Ash.SparkFile.PolicyDiagnostics do
   defp policy_sections_for(:resource), do: [[:policies], [:field_policies]]
   defp policy_sections_for(:domain), do: [[:policies]]
 
-  defp policy_expressions(%Check{check_module: Check.Expression, check_opts: options} = check, _) do
-    [{Spark.Dsl.Entity.anno(check), options[:expr]}]
-  end
+  defp policy_expression_error(source, expression, resource, :authored),
+    do: ExpressionDiagnostics.check_authored_expression(source, expression, resource)
 
-  defp policy_expressions(%Check{}, _resource), do: []
+  defp policy_expression_error(source, expression, resource, :explicit),
+    do: ExpressionDiagnostics.check_expression(source, expression, resource)
+
+  defp policy_expressions(%Check{check_module: module, check_opts: options} = check, _) do
+    policy_option_expressions(module, options, Spark.Dsl.Entity.anno(check))
+  end
 
   defp policy_expressions(%kind{condition: conditions, policies: checks} = policy, resource)
        when kind in [Policy, PolicyGroup, FieldPolicy] do
@@ -534,12 +538,21 @@ defmodule Ash.SparkFile.PolicyDiagnostics do
         Spark.Dsl.Entity.property_anno(policy, :condition) || Spark.Dsl.Entity.anno(policy)
 
       expressions =
-        for {Check.Expression, options} <- conditions, do: {annotation, options[:expr]}
+        Enum.flat_map(conditions, fn {module, options} ->
+          policy_option_expressions(module, options, annotation)
+        end)
 
       expressions ++ Enum.flat_map(checks, &policy_expressions(&1, resource))
     else
       []
     end
+  end
+
+  defp policy_option_expressions(Check.Expression, options, annotation),
+    do: [{annotation, options[:expr], :explicit}]
+
+  defp policy_option_expressions(_module, options, annotation) do
+    Enum.map(ExpressionDiagnostics.expression_values(options), &{annotation, &1, :authored})
   end
 
   defp applies_to_resource?({Check.Resource, options}, resource),

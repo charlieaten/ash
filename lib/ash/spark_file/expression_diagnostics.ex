@@ -75,11 +75,22 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
         {key, expression, target, parents} <- behavior_expressions(entity, resource),
         annotation = Spark.Dsl.Entity.property_anno(entity, key) || Spark.Dsl.Entity.anno(entity),
         source = expression_source(annotation, entries, generated_file),
-        {:error, error} <- [hydrate(expression, target, parents)],
-        editor_error?(error),
-        range = error_range(source, error),
-        uniq: true do
+        diagnostic = check_authored_expression(source, expression, target, parents),
+        uniq: true,
+        do: diagnostic
+  end
+
+  def check_authored_expression(source, expression, resource, parents \\ [])
+
+  def check_authored_expression(nil, _expression, _resource, _parents), do: nil
+
+  def check_authored_expression(source, expression, resource, parents) do
+    with {:error, error} <- hydrate(expression, resource, parents),
+         true <- editor_error?(error),
+         range when not is_nil(range) <- error_range(source, error) do
       Map.merge(range, %{file: source.file, severity: :error, message: Exception.message(error)})
+    else
+      _ -> nil
     end
   end
 
@@ -408,7 +419,8 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
   defp behavior_entities(resource) do
     global =
       Info.changes(resource) ++
-        Info.validations(resource) ++ Spark.Dsl.Extension.get_entities(resource, [:preparations])
+        Info.validations(resource) ++
+        Info.calculations(resource) ++ Spark.Dsl.Extension.get_entities(resource, [:preparations])
 
     scoped =
       Enum.flat_map(Info.actions(resource) ++ Info.pipelines(resource), fn entity ->
@@ -433,6 +445,10 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
 
   defp behavior_options(%Preparation{preparation: {_, options}, where: where}),
     do: [preparation: options, where: where]
+
+  defp behavior_options(%Calculation{calculation: {implementation, options}})
+       when implementation != Calculation.Expression,
+       do: [calculation: options]
 
   defp behavior_options(%Action{run: {_, options}}), do: [run: options]
   defp behavior_options(%kind{where: where}) when kind in [Emit, PipeThrough], do: [where: where]
@@ -488,18 +504,18 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
 
   defp aggregate_join_expressions(_filters, _resource), do: []
 
-  defp expression_values(values) when is_list(values),
+  def expression_values(values) when is_list(values),
     do: Enum.flat_map(values, &expression_values/1)
 
-  defp expression_values(values) when is_map(values) and not is_struct(values),
+  def expression_values(values) when is_map(values) and not is_struct(values),
     do: values |> Map.to_list() |> expression_values()
 
-  defp expression_values({:_atomic_ref, _} = template), do: [template]
+  def expression_values({:_atomic_ref, _} = template), do: [template]
 
-  defp expression_values(values) when is_tuple(values),
+  def expression_values(values) when is_tuple(values),
     do: values |> Tuple.to_list() |> expression_values()
 
-  defp expression_values(value) do
+  def expression_values(value) do
     if Ash.Expr.expr?(value), do: [value], else: []
   end
 

@@ -2014,6 +2014,9 @@ defmodule Ash.SparkFile.Parser do
        when name in ["expr", "where", "or_where"],
        do: field_cursor(arguments)
 
+  defp expression_completion({:call, _name, arguments}),
+    do: expression_completion(arguments)
+
   defp expression_completion(value) when is_list(value),
     do: Enum.find_value(value, &expression_completion/1)
 

@@ -884,6 +884,122 @@ defmodule Ash.SparkFile.BehaviorsTest do
     assert message =~ "expected integer"
   end
 
+  defmodule ProvidedCalculation do
+    use Ash.Resource.Calculation
+
+    @impl true
+    def expression(opts, _context), do: Keyword.fetch!(opts, :value)
+  end
+
+  defmodule ProvidedPolicyFilter do
+    use Ash.Policy.FilterCheck
+
+    @impl true
+    def describe(_opts), do: "the registered filter matches"
+
+    @impl true
+    def filter(_actor, _context, opts), do: Keyword.fetch!(opts, :filter)
+  end
+
+  test "expressions passed to registered calculations and policy checks get contextual feedback" do
+    source = """
+    spark 1
+    resource SparkExamples.ProvidedExpressions.Post do
+      domain SparkExamples.ProvidedExpressions
+      storage ets
+      ets do private? true end
+
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string
+      end
+
+      actions do
+        defaults [:read, create: [:title]]
+      end
+
+      calculations do
+        calculate :label, :string, provided_value(value: expr(title <> "!"))
+      end
+
+      policies do
+        policy action_type(:create) do
+          authorize_if always()
+        end
+
+        policy action_type(:read) do
+          authorize_if matches_filter(expr(title == "Visible"))
+        end
+      end
+    end
+    """
+
+    behaviors = [
+      calculation: [
+        provided_value: [
+          implementation: ProvidedCalculation,
+          arguments: [value: [type: :any, required: true]]
+        ]
+      ],
+      policy_check: [
+        matches_filter: [
+          implementation: ProvidedPolicyFilter,
+          arguments: [filter: [type: :any, required: true]]
+        ]
+      ]
+    ]
+
+    resource = SparkExamples.ProvidedExpressions.Post
+
+    on_exit(fn ->
+      for module <- [resource, SparkExamples.ProvidedExpressions] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    assert [] = Diagnostics.check([{"expressions.spark", source}], behaviors: behaviors)
+    assert %{id: visible} = Ash.create!(resource, %{title: "Visible"}, authorize?: true)
+    Ash.create!(resource, %{title: "Hidden"}, authorize?: true)
+
+    assert [%{id: ^visible, label: "Visible!"}] =
+             resource |> Ash.Query.load(:label) |> Ash.read!(authorize?: true)
+
+    for {from, to, token} <- [
+          {~s|expr(title <> "!")|, "expr(missing_calculation(title))", "missing_calculation"},
+          {~s|expr(title == "Visible")|, "expr(missing_check(title))", "missing_check"},
+          {"policy action_type(:read) do",
+           "policy [action_type(:read), matches_filter(expr(missing_condition(title)))] do",
+           "missing_condition"}
+        ] do
+      invalid = String.replace(source, from, to)
+
+      assert [%{message: message} = diagnostic] =
+               Diagnostics.check([{"invalid_expressions.spark", invalid}], behaviors: behaviors)
+
+      assert message =~ "No such function #{token}"
+      assert highlighted_text(invalid, diagnostic) == token
+    end
+
+    for marker <- ["provided_value(value: expr(", "matches_filter(expr("] do
+      [prefix, _rest] = String.split(source, marker, parts: 2)
+
+      items =
+        Completion.items(
+          prefix <> marker,
+          [],
+          %{},
+          fn -> [source] end,
+          source,
+          fn -> %{} end,
+          behaviors
+        )
+
+      assert Enum.any?(items, &(&1.label == "title"))
+      assert Enum.any?(items, &(&1.label == "contains"))
+    end
+  end
+
   test "behaviors resolve by kind and highlight the call, invalid argument, or unknown key" do
     for {from, to, target, message} <- [
           {"actor_is_admin()", "actor_is_admin", "actor_is_admin",
