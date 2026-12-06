@@ -1916,6 +1916,32 @@ defmodule Ash.Test.SignalsTest do
     end
   end
 
+  test "native signals reject duplicate and reserved payload arguments before generating a struct" do
+    module = Ash.Test.SignalsTest.InvalidSignalArgument
+
+    for {arguments, message} <- [
+          {"argument :title, :string\nargument :title, :integer",
+           ~r/"title" is declared more than once/},
+          {"argument :__struct__, :string", ~r/`__struct__` is reserved/}
+        ] do
+      assert_raise Spark.Error.DslError, message, fn ->
+        Code.compile_string("""
+        defmodule #{inspect(module)} do
+          use Ash.Signals
+
+          signals do
+            signal :published do
+              #{arguments}
+            end
+          end
+        end
+        """)
+      end
+
+      refute Code.ensure_loaded?(Module.concat(module, Published))
+    end
+  end
+
   test "native signal modules reject conflicting payloads after merging fragments" do
     fragment = Ash.Test.SignalsTest.PublicationFragment
     module = Ash.Test.SignalsTest.ConflictingSignals

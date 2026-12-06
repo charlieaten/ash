@@ -747,6 +747,50 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "invalid signal argument names are underlined in their fragment" do
+    host = """
+    spark 1
+    signals SparkDiagnostics.SignalFieldNames.Events do
+      use_options fragments: [SparkDiagnostics.SignalFieldNames.Fields]
+    end
+    """
+
+    fragment = """
+    spark 1
+    fragment SparkDiagnostics.SignalFieldNames.Fields for signals do
+      signals do
+        signal :published do
+          argument :title, :string
+          argument :title, :integer
+          argument :signal_id, :string
+          argument :__struct__, :string
+        end
+        signal :confirmed do
+          argument :title, :string
+        end
+      end
+    end
+    """
+
+    diagnostics = Diagnostics.check([{"events.spark", host}, {"fields.spark", fragment}])
+
+    assert Enum.map(diagnostics, fn diagnostic ->
+             assert %{file: "fields.spark", severity: :error} = diagnostic
+             line = Enum.at(String.split(fragment, "\n"), diagnostic.line - 1)
+
+             name =
+               binary_part(line, diagnostic.column, diagnostic.end_column - diagnostic.column)
+
+             {name, diagnostic.message}
+           end) == [
+             {":title", ~s(Signal argument "title" is declared more than once.)},
+             {":title", ~s(Signal argument "title" is declared more than once.)},
+             {":signal_id",
+              "`signal_id` is reserved: every signal has a `signal_id`, generated when it is emitted."},
+             {":__struct__", "`__struct__` is reserved for the generated payload struct."}
+           ]
+  end
+
   test "resource Inspect collisions use Ash's native schema decision after fragments" do
     resource = """
     spark 1

@@ -16,30 +16,42 @@ defmodule Ash.Signals.Transformers.DefineStructs do
 
     signals = Transformer.get_entities(dsl_state, [:signals])
 
-    with :ok <- validate_payload_modules(signals, module) do
-      Enum.reduce_while(signals, {:ok, dsl_state}, fn signal, {:ok, dsl_state} ->
-        if field = Enum.find(signal.arguments, &(&1.name == :signal_id)) do
-          {:halt,
-           {:error,
-            Spark.Error.DslError.exception(
-              module: module,
-              path: [:signals, :signal, signal.name, :argument, :signal_id],
-              location: Spark.Dsl.Entity.anno(field),
-              message:
-                "`signal_id` is reserved: every signal has a `signal_id`, generated when it is emitted."
-            )}}
-        else
+    with :ok <- validate_payload_modules(signals, module),
+         :ok <- validate_arguments(signals, module) do
+      dsl_state =
+        Enum.reduce(signals, dsl_state, fn signal, dsl_state ->
           signal = %{signal | struct: payload_module(module, signal)}
 
-          dsl_state =
-            dsl_state
-            |> Transformer.replace_entity([:signals], signal, &(&1.name == signal.name))
-            |> Transformer.eval([], define_struct(signal.struct, signal.arguments, signal))
+          dsl_state
+          |> Transformer.replace_entity([:signals], signal, &(&1.name == signal.name))
+          |> Transformer.eval([], define_struct(signal.struct, signal.arguments, signal))
+        end)
 
-          {:cont, {:ok, dsl_state}}
-        end
-      end)
+      {:ok, dsl_state}
     end
+  end
+
+  defp validate_arguments(signals, module) do
+    Enum.reduce_while(signals, :ok, fn signal, :ok ->
+      names = Enum.map(signal.arguments, &Atom.to_string(&1.name))
+      errors = Ash.Signals.Field.name_errors(names)
+
+      case Enum.find(signal.arguments, &Map.has_key?(errors, Atom.to_string(&1.name))) do
+        nil ->
+          {:cont, :ok}
+
+        field ->
+          error =
+            Spark.Error.DslError.exception(
+              module: module,
+              path: [:signals, :signal, signal.name, :argument, field.name],
+              location: Spark.Dsl.Entity.anno(field),
+              message: Map.fetch!(errors, Atom.to_string(field.name))
+            )
+
+          {:halt, {:error, error}}
+      end
+    end)
   end
 
   defp validate_payload_modules(signals, module) do

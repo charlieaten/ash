@@ -110,6 +110,9 @@ defmodule Ash.SparkFile.Signals do
 
   def diagnostics(node, entities, catalog) do
     case Enum.uniq_by(entities, & &1.target) do
+      [%{target: Ash.Signals.Signal}] ->
+        argument_name_diagnostics(node)
+
       [%{target: Ash.Resource.Actions.Emit}] ->
         case node.arguments do
           [module, signal | _] -> reference_diagnostics(module, signal, node, 1, catalog, true)
@@ -134,6 +137,19 @@ defmodule Ash.SparkFile.Signals do
       _ ->
         []
     end
+  end
+
+  defp argument_name_diagnostics(signal) do
+    arguments =
+      for %{name: "argument", arguments: [name | _]} = field <- signal.children || [],
+          name = reference_name(name),
+          do: {name, field}
+
+    errors = Ash.Signals.Field.name_errors(Enum.map(arguments, &elem(&1, 0)))
+
+    for {name, field} <- arguments,
+        message = errors[name],
+        do: diagnostic(field, List.first(field.argument_tokens), message)
   end
 
   defp reference_diagnostics(module, signal, node, index, catalog, emit?) do

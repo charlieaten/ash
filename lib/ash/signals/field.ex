@@ -59,6 +59,25 @@ defmodule Ash.Signals.Field do
   def schema, do: @schema
 
   @doc false
+  def name_errors(names) do
+    for {name, count} <- Enum.frequencies(names),
+        message = name_error(name, count),
+        into: %{},
+        do: {name, message}
+  end
+
+  defp name_error("signal_id", _count),
+    do: "`signal_id` is reserved: every signal has a `signal_id`, generated when it is emitted."
+
+  defp name_error("__struct__", _count),
+    do: "`__struct__` is reserved for the generated payload struct."
+
+  defp name_error(name, count) when count > 1,
+    do: "Signal argument #{inspect(name)} is declared more than once."
+
+  defp name_error(_name, _count), do: nil
+
+  @doc false
   def transform(field) do
     {:ok, %{field | type: Ash.Type.get_type(field.type)}}
   end
