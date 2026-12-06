@@ -5618,6 +5618,122 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "keyword and map filters validate the same fields as native Ash" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.StructuredFilters.Post do
+      domain SparkDiagnostics.StructuredFilters
+      storage ets
+      ets do private? true end
+
+      resource do
+        base_filter [enabled?: true]
+      end
+
+      attributes do
+        uuid_primary_key :id
+        attribute :enabled?, :boolean, public?: true
+        attribute :title, :string, public?: true
+        attribute :private_note, :string
+        attribute :unfilterable, :string, public?: true, filterable?: false
+      end
+
+      relationships do
+        has_many :visible_comments, SparkDiagnostics.StructuredFilters.Comment do
+          filter [visible?: true]
+        end
+      end
+
+      actions do
+        defaults [:read, create: [:enabled?, :title]]
+
+        read :listed do
+          filter [visible_comments: [body: "Visible"]]
+          prepare build(filter: %{enabled?: true}, filter_input: %{title: "Listed"})
+        end
+
+        update :retitle do
+          accept [:title]
+          change filter([enabled?: true])
+        end
+      end
+
+      aggregates do
+        count :visible_count, :visible_comments do
+          filter %{body: "Visible"}
+        end
+      end
+    end
+
+    resource SparkDiagnostics.StructuredFilters.Comment do
+      domain SparkDiagnostics.StructuredFilters
+      storage ets
+      ets do private? true end
+
+      attributes do
+        uuid_primary_key :id
+        attribute :post_id, :uuid
+        attribute :visible?, :boolean
+        attribute :body, :string
+      end
+
+      actions do
+        defaults [:read, create: [:post_id, :visible?, :body]]
+      end
+    end
+    """
+
+    file = "structured_filters.spark"
+    post = SparkDiagnostics.StructuredFilters.Post
+    comment = SparkDiagnostics.StructuredFilters.Comment
+
+    on_exit(fn ->
+      for module <- [post, comment, SparkDiagnostics.StructuredFilters] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    assert [] = Diagnostics.check([{file, source}])
+
+    listed = Ash.create!(post, %{enabled?: true, title: "Listed"})
+    hidden = Ash.create!(post, %{enabled?: true, title: "Hidden"})
+
+    for parent <- [listed, hidden] do
+      Ash.create!(comment, %{post_id: parent.id, visible?: true, body: "Visible"})
+      Ash.create!(comment, %{post_id: parent.id, visible?: false, body: "Visible"})
+    end
+
+    assert [%{id: id, visible_count: 1}] =
+             post |> Ash.Query.for_read(:listed) |> Ash.Query.load(:visible_count) |> Ash.read!()
+
+    assert id == listed.id
+    assert %{title: "Changed"} = Ash.update!(listed, %{title: "Changed"}, action: :retitle)
+
+    for {before, replacement, token} <- [
+          {"base_filter [enabled?", "base_filter [missing_base", "missing_base"},
+          {"filter [visible?:", "filter [missing_relationship:", "missing_relationship"},
+          {"filter([enabled?:", "filter([missing_update:", "missing_update"},
+          {"filter: %{enabled?", "filter: %{unfilterable", "unfilterable"},
+          {~s|body: "Visible"]]|, ~s|body: [equals_typo: "Visible"]]]|, "equals_typo"},
+          {"visible_comments: [body:", "visible_comments: [missing_nested:", "missing_nested"},
+          {"filter: %{enabled?", "filter: %{missing_preparation", "missing_preparation"},
+          {"filter_input: %{title:", "filter_input: %{private_note:", "private_note"},
+          {"filter %{body:", "filter %{missing_aggregate:", "missing_aggregate"}
+        ] do
+      invalid = String.replace(source, before, replacement)
+
+      assert [%{file: ^file, severity: :error, message: message} = diagnostic] =
+               Diagnostics.check([{file, invalid}])
+
+      assert message =~ token
+      line = invalid |> String.split("\n") |> Enum.at(diagnostic.line - 1)
+
+      assert binary_part(line, diagnostic.column, diagnostic.end_column - diagnostic.column) ==
+               token
+    end
+  end
+
   test "an unloaded domain resource does not crash policy diagnostics" do
     source = """
     spark 1

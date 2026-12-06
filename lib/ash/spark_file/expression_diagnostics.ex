@@ -9,10 +9,12 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
 
   alias Ash.Error.Query.{
     InvalidCalculationArgument,
+    InvalidFilterReference,
     InvalidLoad,
     InvalidSortOrder,
     NoSuchAttribute,
     NoSuchField,
+    NoSuchFilterPredicate,
     NoSuchFunction,
     NoSuchRelationship,
     UnsortableField
@@ -76,20 +78,22 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
 
   defp expression_diagnostic(source, expression, resource, parents, fallback?) do
     case hydrate(expression, resource, parents) do
-      {:error, error} ->
-        if editor_error?(error) do
-          range =
-            error_range(source, error) ||
-              if(fallback?, do: Map.take(source, [:line, :column, :end_column]))
+      {:error, errors} ->
+        Enum.find_value(List.wrap(errors), fn error ->
+          if editor_error?(error) do
+            range =
+              error_range(source, error) ||
+                if(fallback?, do: Map.take(source, [:line, :column, :end_column]))
 
-          if range do
-            Map.merge(range, %{
-              file: source.file,
-              severity: :error,
-              message: Exception.message(error)
-            })
+            if range do
+              Map.merge(range, %{
+                file: source.file,
+                severity: :error,
+                message: Exception.message(error)
+              })
+            end
           end
-        end
+        end)
 
       {:ok, hydrated} ->
         if Enum.any?(
@@ -550,7 +554,13 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
   end
 
   defp editor_error?(%type{})
-       when type in [NoSuchFunction, NoSuchField, NoSuchRelationship],
+       when type in [
+              NoSuchFunction,
+              NoSuchField,
+              NoSuchRelationship,
+              NoSuchFilterPredicate,
+              InvalidFilterReference
+            ],
        do: true
 
   defp editor_error?(_error), do: false
@@ -616,6 +626,13 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
   defp behavior_options(%kind{where: where}) when kind in [Emit, PipeThrough], do: [where: where]
   defp behavior_options(_entity), do: []
 
+  defp behavior_expressions(%Change{change: {Change.Filter, options}, where: where}, resource) do
+    [
+      {:change, filter_statement(options[:filter]), resource, []}
+      | Enum.map(expression_values(where), &{:where, &1, resource, []})
+    ]
+  end
+
   defp behavior_expressions(%Preparation{preparation: {Build, options}, where: where}, resource) do
     preparation =
       for {expression, target, parents} <- query_expressions(options[:options], resource, []),
@@ -649,6 +666,9 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
     Enum.flat_map(options, fn
       {:aggregate, {_, _, target, options}} when is_list(options) ->
         aggregate_query_expressions(target, options, resource)
+
+      {key, value} when key in [:filter, :filter_input] ->
+        [{filter_statement(value, key), resource, parents}]
 
       option ->
         Enum.map(expression_values(option), &{&1, resource, parents})
@@ -684,8 +704,8 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
   defp aggregate_join_expressions(filters, resource) when is_map(filters) or is_list(filters) do
     for {path, filter} <- filters,
         [target | parents] <- [join_filter_scope(resource, List.wrap(path))],
-        expression <- expression_values(filter),
-        do: {expression, target, parents}
+        not is_nil(filter),
+        do: {filter_statement(filter), target, parents}
   end
 
   defp aggregate_join_expressions(_filters, _resource), do: []
@@ -749,7 +769,7 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
   end
 
   defp expressions(%Node{name: "base_filter"} = node, resource),
-    do: [{node, Info.base_filter(resource), resource, []}]
+    do: [{node, filter_statement(Info.base_filter(resource)), resource, []}]
 
   defp expressions(%Node{name: "calculate", arguments: [{:symbol, name} | _]} = node, resource) do
     case Info.calculation(resource, name) do
@@ -808,10 +828,10 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
       joins =
         for {join_node, join} <- Enum.zip(join_nodes, aggregate.join_filters),
             [target | parents] <- [join_filter_scope(resource, join.relationship_path)] do
-          {join_node, join.filter, target, parents}
+          {join_node, filter_statement(join.filter), target, parents}
         end
 
-      [{filter_node, aggregate.filter, target, [resource]} | joins]
+      [{filter_node, filter_statement(aggregate.filter), target, [resource]} | joins]
     else
       _ -> []
     end
@@ -832,8 +852,30 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
     children = Enum.filter(node.children || [], &(&1.name == "filter"))
 
     Enum.zip_with(children, filters, fn child, filter ->
-      {child, filter.filter, resource, parents}
+      {child, filter_statement(filter.filter), resource, parents}
     end)
+  end
+
+  defp filter_statement(value, kind \\ :filter)
+
+  defp filter_statement(value, kind)
+       when is_list(value) or (is_map(value) and not is_struct(value)),
+       do: {:filter_statement, kind, value}
+
+  defp filter_statement(value, _kind), do: value
+
+  defp hydrate({:filter_statement, kind, value}, resource, parents) do
+    input? = kind == :filter_input
+
+    Ash.Filter.parse(resource, value, %{
+      parent_stack: parents,
+      public?: input?,
+      input?: input?,
+      structured_reference_errors?: true
+    })
+  rescue
+    # Values that depend on a runtime template may not be cast until the read runs.
+    _error -> :unknown
   end
 
   defp hydrate(expression, resource, parents) do
@@ -872,6 +914,12 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
 
   defp error_range(source, %InvalidCalculationArgument{calculation: name, field: key}),
     do: calculation_input_range(source, name, key)
+
+  defp error_range(source, %NoSuchFilterPredicate{key: key}),
+    do: reference_range(source, key, [], :exact)
+
+  defp error_range(source, %InvalidFilterReference{field: field}),
+    do: reference_range(source, field, [], :exact)
 
   defp error_range(source, %NoSuchField{field: field, relationship_path: path}),
     do: reference_range(source, field, path, :exact)
