@@ -45,7 +45,8 @@ resources, actions, relationship names, and multiline policy expressions.
 An inferred domain, signal struct, or signal index must have its own module
 name. Spark reports a conflicting name on the corresponding `domain` reference
 or module declaration. During compilation, Ash checks that a resource which
-generates an `Inspect` implementation can use that module name.
+generates an `Inspect` implementation can use that module name. Ash also checks
+generated code-interface namespaces against the other module declarations.
 
 In a trusted workspace, the editor checks `.spark` files when opened and as you
 edit, including changes you have yet to save. The language server runs `mix ash.spark.diagnostics` in the nearest Mix

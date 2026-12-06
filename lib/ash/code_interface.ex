@@ -453,8 +453,14 @@ defmodule Ash.CodeInterface do
         ) :: :ok
   # sobelow_skip ["DOS.ModuleConcat"]
   def create_namespace_modules(host, domain, resource, by_namespace, env) do
+    conflicts = Module.get_attribute(host, :__ash_spark_interface_conflicts__, %{})
+
     Enum.each(by_namespace, fn {namespace_short, definitions} ->
       target = Module.concat(host, namespace_short)
+
+      if conflict = conflicts[target] do
+        raise conflict
+      end
 
       if Code.ensure_loaded?(target) do
         raise """
