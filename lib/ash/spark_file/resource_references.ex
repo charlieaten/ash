@@ -20,6 +20,12 @@ defmodule Ash.SparkFile.ResourceReferences do
     "update_change" => Change.UpdateChange
   }
 
+  @relationship_changes %{
+    "cascade_destroy" => {Change.CascadeDestroy, :destroy},
+    "cascade_update" => {Change.CascadeUpdate, :update},
+    "relate_actor" => {Change.RelateActor, nil}
+  }
+
   @arithmetic_changes ["increment", "optimistic_lock"]
 
   @non_arithmetic_types [
@@ -99,15 +105,91 @@ defmodule Ash.SparkFile.ResourceReferences do
 
     for %{expression_scope: {:resource, resource, _, _}} <- locations,
         %Change{change: {module, options}} = change <- resource_changes(resource),
-        key = if(module == Change.PreventChange, do: :field, else: :attribute),
-        name when is_atom(name) and not is_nil(name) <- [options[key]],
         annotation = Entity.property_anno(change, :change) || Entity.anno(change),
         source = ExpressionDiagnostics.expression_source(annotation, entries, generated_file),
-        {helper, token} <- [source.attribute_change_target],
-        Map.get(@attribute_changes, helper) == module,
-        message = compiled_attribute_change_error(resource, helper, name),
+        target = source.change_target,
+        {token, message} <- compiled_change_errors(resource, module, options, target),
         uniq: true,
         do: diagnostic(source, token, message)
+  end
+
+  defp compiled_change_errors(
+         resource,
+         module,
+         options,
+         %{helper: helper, argument: token} = target
+       ) do
+    cond do
+      @attribute_changes[helper] == module ->
+        key = if module == Change.PreventChange, do: :field, else: :attribute
+
+        with name when is_atom(name) and not is_nil(name) <- options[key],
+             message when is_binary(message) <-
+               compiled_attribute_change_error(resource, helper, name) do
+          [{token, message}]
+        else
+          _ -> []
+        end
+
+      match?({^module, _}, @relationship_changes[helper]) ->
+        {_, action_type} = @relationship_changes[helper]
+        relationship_change_errors(resource, options, target, action_type)
+
+      true ->
+        []
+    end
+  end
+
+  defp relationship_change_errors(resource, options, target, action_type) do
+    name = options[:relationship]
+
+    case Info.relationship(resource, name) do
+      nil ->
+        [{target.argument, "Unknown relationship #{inspect(name)} in #{target.helper}."}]
+
+      %{type: type}
+      when target.helper == "relate_actor" and type not in [:belongs_to, :has_one] ->
+        [
+          {target.argument,
+           "relate_actor requires a belongs_to or has_one relationship, got #{type}."}
+        ]
+
+      %{destination: destination} when not is_nil(action_type) ->
+        cascade_action_errors(destination, options, target, action_type)
+
+      _ ->
+        []
+    end
+  end
+
+  defp cascade_action_errors(destination, options, target, action_type) do
+    if Info.resource?(destination) do
+      action =
+        if options[:action] do
+          cascade_action_error(destination, options[:action], action_type, :action, target)
+        else
+          if !Info.primary_action(destination, action_type) do
+            {target.argument,
+             "#{target.helper}: #{inspect(destination)} has no primary #{action_type} action."}
+          end
+        end
+
+      read = cascade_action_error(destination, options[:read_action], :read, :read_action, target)
+      Enum.reject([action, read], &is_nil/1)
+    else
+      []
+    end
+  end
+
+  defp cascade_action_error(_destination, nil, _type, _key, _target), do: nil
+
+  defp cascade_action_error(destination, name, expected, key, target) do
+    if !match?(%{type: ^expected}, Info.action(destination, name)) do
+      token = Map.get(target.options, key, target.argument)
+
+      {token,
+       "#{target.helper}: no #{expected} action #{inspect(name)} on #{inspect(destination)}."}
+    end
   end
 
   defp resource_changes(resource) do
@@ -275,18 +357,27 @@ defmodule Ash.SparkFile.ResourceReferences do
     end)
   end
 
-  def attribute_change_target(%{arguments: [{:call, name, [_ | _]} | _]} = node) do
+  def change_target(%{arguments: [{:call, name, [_ | _]} | _]} = node) do
     helper =
       name
       |> String.replace_prefix("Elixir.", "")
       |> String.replace_prefix("Ash.Resource.Change.Builtins.", "")
 
-    if Map.has_key?(@attribute_changes, helper) do
-      if token = Map.get(node.behavior_call_tokens, [{:argument, 0}, 0]), do: {helper, token}
+    if Map.has_key?(@attribute_changes, helper) or Map.has_key?(@relationship_changes, helper) do
+      if token = Map.get(node.behavior_call_tokens, [{:argument, 0}, 0]) do
+        options =
+          for key <- [:action, :read_action],
+              position =
+                Map.get(node.behavior_call_tokens, [{:argument_value, Atom.to_string(key)}, 0]),
+              into: %{},
+              do: {key, position}
+
+        %{helper: helper, argument: token, options: options}
+      end
     end
   end
 
-  def attribute_change_target(_node), do: nil
+  def change_target(_node), do: nil
 
   defp attribute_change_diagnostics(
          %{name: "change", arguments: [{:call, _, [{:symbol, field} | _]} | _]} = node,
@@ -294,7 +385,8 @@ defmodule Ash.SparkFile.ResourceReferences do
          types,
          complete?
        ) do
-    with {helper, token} <- attribute_change_target(node),
+    with %{helper: helper, argument: token} <- change_target(node),
+         true <- Map.has_key?(@attribute_changes, helper),
          message when is_binary(message) <-
            source_attribute_change_error(helper, field, attributes, types, complete?) do
       [diagnostic(node, token, message)]

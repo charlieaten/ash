@@ -860,7 +860,7 @@ defmodule Ash.SparkFile do
           expression_reference_tokens: original_meta[:spark_expression_references] || [],
           validation_action_tokens: original_meta[:spark_validation_action_tokens] || [],
           managed_relationship_tokens: original_meta[:spark_managed_relationship] || %{},
-          attribute_change_target: original_meta[:spark_attribute_change_target],
+          change_target: original_meta[:spark_change_target],
           signal_mapping_tokens: original_meta[:spark_signal_mappings] || %{},
           publication_action_token: original_meta[:spark_publication_action]
         }

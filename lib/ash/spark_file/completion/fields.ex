@@ -127,6 +127,9 @@ defmodule Ash.SparkFile.Completion.Fields do
       {{:policy_load_path, load_path}, []} ->
         policy_load_fields(root, load_path, sources, registered_extensions, bindings)
 
+      {{:related_change_actions, relationship, type}, []} ->
+        related_change_actions(root, relationship, type, sources, registered_extensions, bindings)
+
       {{:validation_actions, selected}, []} ->
         validation_action_items(root, selected, sources, registered_extensions, bindings)
 
@@ -771,16 +774,19 @@ defmodule Ash.SparkFile.Completion.Fields do
     arguments =
       if :arguments in groups, do: argument_items(root, path, sources, :symbol), else: []
 
-    sections = Enum.map(groups -- [:arguments, :belongs_to], &Atom.to_string/1)
+    special = [:arguments, :belongs_to, :to_one_relationships]
+    sections = Enum.map(groups -- special, &Atom.to_string/1)
 
     fields =
-      with true <- sections != [] || :belongs_to in groups,
+      with true <- sections != [] || :belongs_to in groups || :to_one_relationships in groups,
            {:ok, module} <- resource_name(root) do
         {modules, schemas} = field_inventory(root, sources, extensions, bindings)
 
         for {name, %{section: section} = field} <-
               fields_for(module, modules, schemas, MapSet.new(), :filter),
-            section in sections || (:belongs_to in groups && field[:belongs_to?]),
+            section in sections || (:belongs_to in groups && field[:belongs_to?]) ||
+              (:to_one_relationships in groups && section == "relationships" &&
+                 field[:cardinality] != :many),
             do: symbol_item(name)
       else
         _ -> []
@@ -1293,6 +1299,28 @@ defmodule Ash.SparkFile.Completion.Fields do
   def publication_actions(root, type, selected, sources, extensions, bindings) do
     types = Enum.filter(["create", "update", "destroy"], &(is_nil(type) or &1 == type))
     action_name_items(root, types, selected, sources, extensions, bindings)
+  end
+
+  defp related_change_actions(root, relationship, type, sources, extensions, bindings) do
+    with {:ok, module} <- resource_name(root) do
+      {modules, schemas} = field_inventory(root, sources, extensions, bindings)
+
+      case related_module(module, [relationship], modules, schemas, :expression) do
+        nil ->
+          []
+
+        destination ->
+          {actions, _default_accept} =
+            interface_action_candidates(destination, modules, extensions, bindings)
+
+          for action <- Enum.sort_by(actions, & &1.name),
+              action.type == type,
+              uniq: true,
+              do: symbol_item(action.name)
+      end
+    else
+      _ -> []
+    end
   end
 
   defp action_name_items(root, types, selected, sources, extensions, bindings) do

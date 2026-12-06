@@ -64,6 +64,165 @@ defmodule Ash.SparkFile.RelationshipsTest do
     :ok
   end
 
+  test "cascades use the named destination actions and scope editor feedback to the relationship" do
+    source = """
+    spark 1
+    resource SparkExamples.Cascades.Parent do
+      domain SparkExamples.Cascades
+      storage ets
+      ets do private? true end
+
+      attributes do
+        uuid_primary_key :id
+        attribute :name, :string
+      end
+
+      relationships do
+        has_many :children, SparkExamples.Cascades.Child
+        has_one :featured, SparkExamples.Cascades.Child
+      end
+
+      actions do
+        defaults [:read, create: [:name]]
+
+        update :rename do
+          require_atomic? false
+          accept [:name]
+          change cascade_update(:children, action: :rename_child, read_action: :editable, copy_inputs: [:name])
+        end
+
+        destroy :purge do
+          require_atomic? false
+          change cascade_destroy(:children, [action: :remove_child, read_action: :editable])
+        end
+      end
+    end
+
+    resource SparkExamples.Cascades.Child do
+      domain SparkExamples.Cascades
+      storage ets
+      ets do private? true end
+
+      attributes do
+        uuid_primary_key :id
+        attribute :name, :string
+      end
+
+      relationships do
+        belongs_to :parent, SparkExamples.Cascades.Parent
+      end
+
+      actions do
+        defaults [:read, create: [:name, :parent_id]]
+
+        read :editable do
+          filter expr(name != "Keep")
+        end
+
+        update :rename_child do
+          require_atomic? false
+          accept [:name]
+        end
+
+        destroy :remove_child
+      end
+    end
+    """
+
+    parent = SparkExamples.Cascades.Parent
+    child = SparkExamples.Cascades.Child
+
+    on_exit(fn ->
+      for module <- [parent, child, SparkExamples.Cascades] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    assert [] = Ash.SparkFile.Diagnostics.check([{"cascade.spark", source}])
+    record = Ash.create!(parent, %{name: "Original"})
+    edit = Ash.create!(child, %{name: "Change", parent_id: record.id})
+    keep = Ash.create!(child, %{name: "Keep", parent_id: record.id})
+
+    assert %{name: "New"} = record = Ash.update!(record, %{name: "New"}, action: :rename)
+    assert %{name: "New"} = Ash.get!(child, edit.id)
+    assert %{name: "Keep"} = Ash.get!(child, keep.id)
+
+    assert :ok = Ash.destroy!(record, action: :purge)
+
+    assert [%{id: keep.id, name: "Keep"}] ==
+             Enum.map(Ash.read!(child), &Map.take(&1, [:id, :name]))
+
+    invalid =
+      source
+      |> String.replace(
+        "action: :rename_child, read_action: :editable",
+        "action: :remove_child, read_action: :edtiable"
+      )
+      |> String.replace("change cascade_destroy(:children", "change cascade_destroy(:chidren")
+      |> String.replace(
+        "accept [:name]\n      change cascade_update",
+        "accept [:name]\n      change relate_actor(:children)\n      change cascade_update"
+      )
+
+    diagnostics =
+      [{"cascade.spark", invalid}]
+      |> Ash.SparkFile.Diagnostics.check()
+      |> Enum.sort_by(&{&1.line, &1.column})
+
+    assert Enum.map(diagnostics, fn item ->
+             assert item.severity == :error
+             line = Enum.at(String.split(invalid, "\n"), item.line - 1)
+             binary_part(line, item.column, item.end_column - item.column)
+           end) == [":children", ":remove_child", ":edtiable", ":chidren"]
+
+    assert Enum.any?(diagnostics, &(&1.message =~ "no update action :remove_child"))
+    assert Enum.any?(diagnostics, &(&1.message =~ "no read action :edtiable"))
+
+    wrong_destroy = String.replace(source, "action: :remove_child", "action: :rename_child")
+
+    assert [%{message: message} = diagnostic] =
+             Ash.SparkFile.Diagnostics.check([{"cascade.spark", wrong_destroy}])
+
+    text = Enum.at(String.split(wrong_destroy, "\n"), diagnostic.line - 1)
+
+    assert binary_part(text, diagnostic.column, diagnostic.end_column - diagnostic.column) ==
+             ":rename_child"
+
+    assert message =~ "no destroy action :rename_child"
+
+    no_primary =
+      source
+      |> String.replace("action: :rename_child, ", "")
+      |> String.replace(
+        "update :rename_child do\n      require_atomic? false\n      accept [:name]\n    end",
+        ""
+      )
+
+    assert [%{message: message}] =
+             Ash.SparkFile.Diagnostics.check([{"cascade.spark", no_primary}])
+
+    assert message =~ "has no primary update action"
+
+    complete = fn marker, suffix ->
+      [prefix, _rest] = String.split(source, marker, parts: 2)
+
+      Ash.SparkFile.Completion.items(
+        prefix <> marker <> suffix,
+        [],
+        %{},
+        fn -> [source] end,
+        source
+      )
+      |> Enum.map(& &1.label)
+    end
+
+    assert complete.("cascade_update(:children, action: ", ":") == [":rename_child"]
+    assert complete.("cascade_destroy(:children, [action: ", ":") == [":remove_child"]
+    assert complete.("action: :rename_child, read_action: ", ":") == [":editable", ":read"]
+    assert complete.("accept [:name]\n      ", "change relate_actor(") == [":featured"]
+  end
+
   test "an aggregate runs the read action named in its Spark declaration" do
     source = """
     spark 1

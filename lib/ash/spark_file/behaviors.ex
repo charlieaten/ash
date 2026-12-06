@@ -392,8 +392,11 @@ defmodule Ash.SparkFile.Behaviors do
   defp builtin_field_arguments(:change, "manage_relationship"),
     do: [{[:arguments], :single}, {[:relationships], :single}]
 
+  defp builtin_field_arguments(:change, "relate_actor"),
+    do: [{[:to_one_relationships], :single}]
+
   defp builtin_field_arguments(:change, name)
-       when name in ~w(relate_actor cascade_update cascade_destroy),
+       when name in ~w(cascade_update cascade_destroy),
        do: [{[:relationships], :single}]
 
   defp builtin_field_arguments(:change, name) when name in ~w(increment optimistic_lock),

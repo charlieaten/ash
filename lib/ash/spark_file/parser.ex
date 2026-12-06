@@ -888,6 +888,7 @@ defmodule Ash.SparkFile.Parser do
           builtin_policy_cursor(name, arguments, kind) ||
           validation_action_cursor(name, arguments, kind) ||
           managed_relationship_attribute_cursor(name, arguments, kind) ||
+          cascade_action_cursor(name, arguments, kind) ||
           reactor_module_cursor(name, arguments, kind) ||
           builtin_argument_cursor(name, arguments, kind)
 
@@ -1859,6 +1860,37 @@ defmodule Ash.SparkFile.Parser do
     do: option_key(key) in ["value_is_key", "order_is_key"] && cursor_placeholder?(value)
 
   defp managed_attribute_cursor?(_option), do: false
+
+  defp cascade_action_cursor(name, [{:symbol, relationship} | options], :change) do
+    name =
+      name
+      |> String.replace_prefix("Elixir.", "")
+      |> String.replace_prefix("Ash.Resource.Change.Builtins.", "")
+
+    with type when not is_nil(type) <-
+           %{"cascade_update" => "update", "cascade_destroy" => "destroy"}[name] do
+      Enum.find_value(builtin_option_entries(options), fn
+        {:option, key, value} ->
+          if(cursor_placeholder?(value)) do
+            case option_key(key) do
+              "action" ->
+                {:behavior_scope, [{:related_change_actions, relationship, type}]}
+
+              "read_action" ->
+                {:behavior_scope, [{:related_change_actions, relationship, "read"}]}
+
+              _ ->
+                nil
+            end
+          end
+
+        _ ->
+          nil
+      end)
+    end
+  end
+
+  defp cascade_action_cursor(_name, _arguments, _kind), do: nil
 
   defp reactor_module_cursor(name, [module | _], :action_implementation) do
     name = String.replace_prefix(name, "Elixir.", "")
