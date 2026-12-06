@@ -110,8 +110,17 @@ defmodule Ash.SparkFile.PolicyDiagnostics do
 
   defp calls({:call, name, [target | options]}, path, node) do
     case policy_helper(name) do
-      "signal_in" ->
-        signal_call(target, options, path, node)
+      name when name in ["signal_in", "accessing_from"] ->
+        module_reference_call(name, target, options, path, node)
+
+      "just_created_with_action" ->
+        with {:symbol, action} <- target,
+             [] <- options,
+             [token | _] <- reference_tokens(node, path) do
+          [{token_location(node, token), "just_created_with_action", [], action}]
+        else
+          _ -> []
+        end
 
       name when name in ["can_read", "relates_to_actor_via"] ->
         with {:ok, relationships} <- static_path(target),
@@ -128,21 +137,29 @@ defmodule Ash.SparkFile.PolicyDiagnostics do
 
   defp calls(_value, _path, _node), do: []
 
-  defp signal_call(target, [{:symbol, signal}], path, node) do
+  defp module_reference_call(kind, target, [{:symbol, reference}], path, node) do
     with {:ok, [module]} <- resource_names(target),
-         {_, position} <- Map.get(node.behavior_call_tokens, path),
-         [module_token, signal_token | _] <-
-           Enum.drop_while(node.expression_reference_tokens, &(elem(&1, 1) <= position)) do
+         [module_token, reference_token | _] <- reference_tokens(node, path) do
       [
-        {:signal, module, signal, token_location(node, module_token),
-         token_location(node, signal_token)}
+        {kind, module, reference, token_location(node, module_token),
+         token_location(node, reference_token)}
       ]
     else
       _ -> []
     end
   end
 
-  defp signal_call(_target, _options, _path, _node), do: []
+  defp module_reference_call(_kind, _target, _options, _path, _node), do: []
+
+  defp reference_tokens(node, path) do
+    case Map.get(node.behavior_call_tokens, path) do
+      {_, position} ->
+        Enum.drop_while(node.expression_reference_tokens, &(elem(&1, 1) <= position))
+
+      nil ->
+        []
+    end
+  end
 
   defp token_location(node, {token, {line, column}}) do
     %{
@@ -198,13 +215,14 @@ defmodule Ash.SparkFile.PolicyDiagnostics do
         Map.merge(location, %{severity: :error, message: "#{name}: #{error}#{context}"})
       end
 
-    signal_diagnostics(scopes) ++ references
+    module_reference_diagnostics(scopes) ++ references
   end
 
-  defp signal_diagnostics(scopes) do
+  defp module_reference_diagnostics(scopes) do
     for scope <- scopes,
-        {_, {:signal, module, signal, module_location, signal_location}} <- scope_checks(scope),
-        diagnostic <- invalid_signal_reference(module, signal, module_location, signal_location),
+        {_, {kind, module, reference, module_location, reference_location}} <- scope_checks(scope),
+        diagnostic <-
+          invalid_module_reference(kind, module, reference, module_location, reference_location),
         uniq: true,
         do: diagnostic
   end
@@ -213,7 +231,7 @@ defmodule Ash.SparkFile.PolicyDiagnostics do
   defp scope_checks({:fragment, _, checks}), do: checks
   defp scope_checks(_), do: []
 
-  defp invalid_signal_reference(name, signal, module_location, signal_location) do
+  defp invalid_module_reference("signal_in", name, signal, module_location, signal_location) do
     module = Aliases.compiled_module(name)
 
     cond do
@@ -233,6 +251,40 @@ defmodule Ash.SparkFile.PolicyDiagnostics do
           Map.merge(signal_location, %{
             severity: :error,
             message: "signal_in: unknown signal :#{signal} in #{name}"
+          })
+        ]
+    end
+  end
+
+  defp invalid_module_reference(
+         "accessing_from",
+         name,
+         relationship,
+         module_location,
+         reference_location
+       ) do
+    module = Aliases.compiled_module(name)
+
+    cond do
+      is_nil(module) || !Code.ensure_loaded?(module) || !Ash.Resource.Info.resource?(module) ->
+        [
+          Map.merge(module_location, %{
+            severity: :error,
+            message: "accessing_from: unknown resource #{name}"
+          })
+        ]
+
+      Enum.any?(
+        Ash.Resource.Info.relationships(module),
+        &(Atom.to_string(&1.name) == relationship)
+      ) ->
+        []
+
+      true ->
+        [
+          Map.merge(reference_location, %{
+            severity: :error,
+            message: "accessing_from: unknown relationship :#{relationship} on #{name}"
           })
         ]
     end
@@ -300,6 +352,15 @@ defmodule Ash.SparkFile.PolicyDiagnostics do
 
   defp candidates(:domain, domain, selected),
     do: Enum.filter(Ash.Domain.Info.resources(domain), &MapSet.member?(selected, inspect(&1)))
+
+  defp reference_error(resource, "just_created_with_action", _path, name) do
+    if !Enum.any?(
+         Ash.Resource.Info.actions(resource),
+         &(&1.type == :create && Atom.to_string(&1.name) == name)
+       ) do
+      "no create action :#{name} on #{inspect(resource)}"
+    end
+  end
 
   defp reference_error(_resource, _name, [], _action),
     do: "expected a non-empty relationship path"

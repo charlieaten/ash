@@ -94,6 +94,9 @@ defmodule Ash.SparkFile.Completion.Fields do
       {:aggregate_field, scope} ->
         scoped_fields(root, path, scope, sources, registered_extensions, bindings, :aggregate)
 
+      {{:policy_actions, types, selected}, []} ->
+        action_name_items(root, types, selected, sources, registered_extensions, bindings)
+
       {kind, scope}
       when kind in [:reference_field, :atomic_reference_field, :attribute_field] ->
         scoped_fields(root, path, scope, sources, registered_extensions, bindings, kind)
@@ -1067,6 +1070,11 @@ defmodule Ash.SparkFile.Completion.Fields do
   end
 
   def publication_actions(root, type, selected, sources, extensions, bindings) do
+    types = Enum.filter(["create", "update", "destroy"], &(is_nil(type) or &1 == type))
+    action_name_items(root, types, selected, sources, extensions, bindings)
+  end
+
+  defp action_name_items(root, types, selected, sources, extensions, bindings) do
     with {:ok, module} <- resource_name(root) do
       {modules, _schemas} = field_inventory(root, sources, extensions, bindings)
 
@@ -1074,8 +1082,7 @@ defmodule Ash.SparkFile.Completion.Fields do
         interface_action_candidates(module, modules, extensions, bindings)
 
       for action <- Enum.sort_by(actions, & &1.name),
-          action.type in ["create", "update", "destroy"],
-          is_nil(type) or action.type == type,
+          types == :all or action.type in types,
           action.name not in selected,
           uniq: true,
           do: symbol_item(action.name)
@@ -1660,6 +1667,7 @@ defmodule Ash.SparkFile.Completion.Fields do
   defp resource_name(%Node{name: "fragment", arguments: [name, "for", "resource"]}),
     do: {:ok, canonical_module_name(name)}
 
+  defp resource_name({:reference, parts}), do: resource_name(Enum.join(parts, "."))
   defp resource_name(name) when is_binary(name), do: {:ok, canonical_module_name(name)}
 
   defp resource_name(_), do: :error

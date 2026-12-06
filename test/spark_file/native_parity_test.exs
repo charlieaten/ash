@@ -7,14 +7,14 @@ defmodule Ash.SparkFile.NativeParityTest do
 
   alias Ash.Resource.Info
   alias Ash.Test.Manifest.{TenantSetting, TodoComment}
-  alias Ash.Test.Support.PolicyField.{Post, User}
+  alias Ash.Test.Support.PolicyField.{Post, Ticket, User}
 
   @test_root Path.expand("..", __DIR__)
   @native_files Enum.map(
                   ~w(aggregate_child aggregate_holder aggregate_source post_comment tenant_setting
                     todo_comment user_settings),
                   &"support/manifest/resources/#{&1}.ex"
-                ) ++ ["support/policy_field/resources/post.ex"]
+                ) ++ Enum.map(~w(post ticket user), &"support/policy_field/resources/#{&1}.ex")
 
   setup_all do
     resources =
@@ -103,11 +103,12 @@ defmodule Ash.SparkFile.NativeParityTest do
   end
 
   test "field policies redact an embedded attribute and relationships still load", %{names: names} do
-    representative = Ash.create!(User, %{role: :representative}, authorize?: false)
-    reporter = Ash.create!(User, %{role: :user}, authorize?: false)
-    admin = Ash.create!(User, %{role: :admin}, authorize?: false)
-
     for resource <- [Post, Map.fetch!(names, Post)] do
+      user = Info.relationship(resource, :representative).destination
+      representative = Ash.create!(user, %{role: :representative}, authorize?: false)
+      reporter = Ash.create!(user, %{role: :user}, authorize?: false)
+      admin = Ash.create!(user, %{role: :admin}, authorize?: false)
+
       post =
         Ash.create!(resource, %{representative_id: representative.id, reporter_id: reporter.id},
           authorize?: false
@@ -122,6 +123,48 @@ defmodule Ash.SparkFile.NativeParityTest do
       assert Ash.load!(visible, :representative, authorize?: false).representative.id ==
                representative.id
     end
+  end
+
+  test "field policies recognize which create action just ran", %{names: names} do
+    for resource <- [User, Map.fetch!(names, User)] do
+      special = create_with_loaded_field(resource, :special_create)
+      ordinary = create_with_loaded_field(resource, :create)
+
+      assert special.see_if_just_created == "was just created with special create"
+      assert %Ash.ForbiddenField{field: :see_if_just_created} = ordinary.see_if_just_created
+    end
+  end
+
+  test "field policies distinguish a direct read from loading through a relationship", %{
+    names: names
+  } do
+    for ticket_resource <- [Ticket, Map.fetch!(names, Ticket)] do
+      user = Info.relationship(ticket_resource, :reporter).destination
+      reporter = Ash.create!(user, %{role: :user}, authorize?: false)
+      representative = Ash.create!(user, %{role: :representative}, authorize?: false)
+
+      ticket =
+        Ash.create!(
+          ticket_resource,
+          %{
+            representative_id: representative.id,
+            reporter_id: reporter.id,
+            internal_status: "open"
+          }, authorize?: false)
+
+      direct = Ash.get!(ticket_resource, ticket.id, actor: reporter, authorize?: true)
+      assert %Ash.ForbiddenField{field: :internal_status} = direct.internal_status
+
+      loaded = Ash.load!(reporter, :tickets, actor: reporter, authorize?: true)
+      assert [%{internal_status: "open"}] = loaded.tickets
+    end
+  end
+
+  defp create_with_loaded_field(resource, action) do
+    resource
+    |> Ash.Changeset.for_create(action)
+    |> Ash.Changeset.load(:see_if_just_created)
+    |> Ash.create!(authorize?: true)
   end
 
   defp spark_source(resource, names) do

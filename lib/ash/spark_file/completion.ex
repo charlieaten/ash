@@ -263,6 +263,35 @@ defmodule Ash.SparkFile.Completion do
           compiled_names
         )
 
+      {:policy_source_resource, [root | _path]} ->
+        [{:modules, :resource}]
+        |> expand_project_names(document || prefix, root, sources, compiled_names)
+        |> Enum.uniq_by(& &1.label)
+        |> Enum.sort_by(& &1.label)
+
+      {{:policy_selector_resources, selected}, [root | _path]} ->
+        [{:modules, :resource}]
+        |> expand_project_names(document || prefix, root, sources, compiled_names)
+        |> Enum.reject(&(&1.label in selected))
+        |> Enum.uniq_by(& &1.label)
+        |> Enum.sort_by(& &1.label)
+
+      {{:policy_action_types, selected}, [_root | _path]} ->
+        for type <- ~w(action create destroy read update),
+            type not in selected,
+            do: item(":" <> type, 12, ":" <> type)
+
+      {{:policy_source_relationships, resource}, [_root | _path]} ->
+        Fields.items(
+          resource,
+          [],
+          [{:relationship_target, [], :symbol}],
+          fn -> sources.() ++ [document || prefix] end,
+          extensions,
+          bindings,
+          compiled_names
+        )
+
       {{:declared_aggregate_target, relationships, spelling}, [root | _path]} ->
         Fields.items(
           root,
@@ -629,7 +658,7 @@ defmodule Ash.SparkFile.Completion do
             :reactor_module ->
               {:reactor_module, [root | path]}
 
-            {:behavior_signal, context} ->
+            {:policy_reference, context} ->
               {context, [root | path]}
 
             :comparison_reference ->
@@ -701,7 +730,7 @@ defmodule Ash.SparkFile.Completion do
         |> Enum.map(
           &Fields.items(&1, path, segments, sources, extensions, bindings, compiled_names)
         )
-        |> common_policy_items()
+        |> merge_policy_items(segments)
       else
         []
       end
@@ -709,6 +738,15 @@ defmodule Ash.SparkFile.Completion do
       Fields.items(root, path, segments, sources, extensions, bindings, compiled_names)
     end
   end
+
+  defp merge_policy_items(items, [{:policy_actions, :all, _selected}]) do
+    items
+    |> Enum.concat()
+    |> Enum.uniq_by(& &1.label)
+    |> Enum.sort_by(& &1.label)
+  end
+
+  defp merge_policy_items(items, _segments), do: common_policy_items(items)
 
   defp common_policy_items([]), do: []
 

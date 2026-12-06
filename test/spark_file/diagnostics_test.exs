@@ -1875,6 +1875,50 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert required =~ "read action :private_read requires arguments"
   end
 
+  test "policy reference diagnostics underline unknown source relationships and create actions" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.PolicyRefs.Account do
+      domain SparkDiagnostics.PolicyRefs
+      storage ets
+      attributes do uuid_primary_key :id end
+      relationships do has_many :posts, SparkDiagnostics.PolicyRefs.Post end
+    end
+    resource SparkDiagnostics.PolicyRefs.Post do
+      domain SparkDiagnostics.PolicyRefs
+      storage ets
+      attributes do uuid_primary_key :id end
+      relationships do belongs_to :account, SparkDiagnostics.PolicyRefs.Account end
+      actions do
+        defaults [:read, :create]
+        update :retitle do end
+      end
+      policies do
+        policy always() do
+          authorize_if accessing_from(SparkDiagnostics.PolicyRefs.Account, :post)
+          authorize_if accessing_from(SparkDiagnostics.PolicyRefs.Missing, :posts)
+          authorize_if just_created_with_action(:retitle)
+          authorize_if just_created_with_action(:create)
+        end
+      end
+    end
+    """
+
+    diagnostics = Diagnostics.check([{"policy_refs.spark", source}]) |> Enum.sort_by(& &1.line)
+
+    assert Enum.map(diagnostics, fn diagnostic ->
+             assert diagnostic.severity == :error
+             text = Enum.at(String.split(source, "\n"), diagnostic.line - 1)
+             binary_part(text, diagnostic.column, diagnostic.end_column - diagnostic.column)
+           end) == [":post", "SparkDiagnostics.PolicyRefs.Missing", ":retitle"]
+
+    assert Enum.map(diagnostics, & &1.message) == [
+             "accessing_from: unknown relationship :post on SparkDiagnostics.PolicyRefs.Account",
+             "accessing_from: unknown resource SparkDiagnostics.PolicyRefs.Missing",
+             "just_created_with_action: no create action :retitle on SparkDiagnostics.PolicyRefs.Post"
+           ]
+  end
+
   test "signal_in underlines unknown signal modules and names across policy scopes" do
     source = """
     spark 1

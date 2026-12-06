@@ -45,6 +45,12 @@ resources, actions, relationship names, and multiline policy expressions.
 In `signal_in(module, signal)`, completion offers signal modules and then names
 from the selected module, including attached fragments. Unknown modules and
 signal names are underlined in policies.
+`accessing_from(resource, relationship)` completes relationships from the
+named resource. `just_created_with_action(action)` completes create actions
+in the policy's resource scope. Invalid references are underlined at the
+offending argument.
+Policy selectors `action`, `action_type`, and `resource` also offer candidates
+in their single-value and list forms.
 
 An inferred domain, signal struct, or signal index must have its own module
 name. Spark reports a conflicting name on the corresponding `domain` reference

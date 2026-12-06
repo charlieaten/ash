@@ -3042,6 +3042,84 @@ defmodule Ash.SparkFile.CompletionTest do
     assert labels.("changing_relationships([:") == [":account"]
   end
 
+  test "policy checks complete the named relationship source and the owning create actions" do
+    project = """
+    spark 1
+    resource Example.Account do
+      domain Example
+      storage ets
+      relationships do
+        has_many :projects, Example.Project
+        has_many :posts, Example.Post
+      end
+      actions do create :open_account do end end
+    end
+    """
+
+    prefix = """
+    spark 1
+    alias Example.Account, as: Source
+    resource Example.Post do
+      domain Example
+      actions do
+        defaults [read, create]
+        create :publish do end
+        update :retitle do end
+      end
+      policies do
+        policy always() do
+    """
+
+    labels = fn tail ->
+      Completion.items(prefix <> tail, [], %{}, fn -> [project] end)
+      |> Enum.map(& &1.label)
+    end
+
+    assert "Example.Account" in labels.("      authorize_if accessing_from(")
+    assert labels.("      authorize_if accessing_from(Source, :") == [":posts", ":projects"]
+    assert labels.("      authorize_if just_created_with_action(:") == [":create", ":publish"]
+
+    policy = String.replace_suffix(prefix, "    policy always() do\n", "")
+
+    assert labels(policy <> "    policy action([:create, :") == [":publish", ":read", ":retitle"]
+
+    assert labels(policy <> "    policy action_type([:read, :") == [
+             ":action",
+             ":create",
+             ":destroy",
+             ":update"
+           ]
+
+    resources =
+      Completion.items(policy <> "    policy resource([Example.Post, ", [], %{}, fn ->
+        [project]
+      end)
+      |> Enum.map(& &1.label)
+
+    assert "Example.Account" in resources
+    refute "Example.Post" in resources
+
+    domain = """
+    spark 1
+    domain Example do
+      policies do
+        policy [resource([Example.Account, Example.Post]), action(:
+    """
+
+    completed_post = policy <> "  end\nend\n"
+
+    assert Completion.items(String.trim_trailing(domain), [], %{}, fn ->
+             [project, completed_post]
+           end)
+           |> Enum.map(& &1.label) == [
+             ":create",
+             ":open_account",
+             ":publish",
+             ":read",
+             ":retitle"
+           ]
+  end
+
   test "signal_in completes signal modules and their declared and inherited signals" do
     project = """
     spark 1

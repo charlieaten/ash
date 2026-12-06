@@ -1668,16 +1668,22 @@ defmodule Ash.SparkFile.Parser do
 
     case name do
       "signal_in" ->
-        cond do
-          cursor_placeholder?(target) ->
-            {:behavior_signal, :signal_modules}
+        policy_reference_cursor(target, options, :signal_modules, :signal_names)
 
-          match?([_], options) && cursor_placeholder?(hd(options)) ->
-            {:behavior_signal, {:signal_names, target}}
+      "accessing_from" ->
+        policy_reference_cursor(
+          target,
+          options,
+          :policy_source_resource,
+          :policy_source_relationships
+        )
 
-          true ->
-            nil
-        end
+      "just_created_with_action" ->
+        if options == [] and cursor_placeholder?(target),
+          do: {:behavior_scope, [{:policy_actions, ["create"], []}]}
+
+      name when name in ["action", "action_type", "resource"] ->
+        if options == [], do: policy_selector_cursor(name, target)
 
       name when name in ["relates_to_actor_via", "can_read"] ->
         case aggregate_target_cursor(target) do
@@ -1700,6 +1706,43 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp builtin_policy_cursor(_name, _arguments, _kind), do: nil
+
+  defp policy_selector_cursor(name, {:list, entries}), do: policy_selector_cursor(name, entries)
+
+  defp policy_selector_cursor(name, argument) do
+    {cursor, selected} = Enum.split_with(List.wrap(argument), &cursor_placeholder?/1)
+
+    if cursor != [] do
+      case name do
+        "action" ->
+          {:behavior_scope, [{:policy_actions, :all, Enum.map(selected, &option_key/1)}]}
+
+        "action_type" ->
+          {:policy_reference, {:policy_action_types, Enum.map(selected, &option_key/1)}}
+
+        "resource" ->
+          {:policy_reference,
+           {:policy_selector_resources, Enum.map(selected, &policy_module_name/1)}}
+      end
+    end
+  end
+
+  defp policy_module_name({:reference, parts}), do: Enum.join(parts, ".")
+  defp policy_module_name(name), do: name
+
+  defp policy_reference_cursor(target, options, resource_context, reference_context) do
+    if cursor_placeholder?(target) do
+      {:policy_reference, resource_context}
+    else
+      case options do
+        [reference] ->
+          if cursor_placeholder?(reference), do: {:policy_reference, {reference_context, target}}
+
+        _ ->
+          nil
+      end
+    end
+  end
 
   defp policy_read_action_cursor(target, [{:list, options}]),
     do: policy_read_action_cursor(target, options)
