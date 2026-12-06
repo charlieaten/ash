@@ -313,6 +313,21 @@ defmodule Ash.SparkFile.Literal do
 
   # Module attributes are declared in value syntax, which stores strings, numbers,
   # and containers differently from the expression parser.
+  def text(value) when is_boolean(value) or is_nil(value) or is_number(value),
+    do: inspect(value)
+
+  def text(value) when is_binary(value), do: Jason.encode!(value)
+
+  def text(value) when is_atom(value) do
+    name = Atom.to_string(value)
+
+    if name == "*" or Identifier.path?(name),
+      do: ":" <> name,
+      else: ":" <> Jason.encode!(name)
+  end
+
+  def text(_), do: nil
+
   def argument_value({:constant_expression, value}), do: argument_value(value)
   def argument_value({:string, value}), do: {:literal, value}
 

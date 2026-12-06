@@ -2267,6 +2267,12 @@ defmodule Ash.SparkFile.Parser do
   defp field_cursor({:operator, :|>, value, {:call, "type", [target | options]}}),
     do: field_cursor(value) || cast_type_cursor(target) || field_cursor(options)
 
+  defp field_cursor({:operator, :|>, value, {:call, "call", [target | arguments]}}),
+    do: field_cursor(value) || field_cursor({:call, "call", [target, value | arguments]})
+
+  defp field_cursor({:operator, :|>, value, {:call, name, arguments}}),
+    do: field_cursor(value) || field_cursor({:call, name, [value | arguments]})
+
   defp field_cursor({:call, "type", [value, target | options]}),
     do: field_cursor(value) || cast_type_cursor(target) || field_cursor(options)
 
@@ -2334,7 +2340,10 @@ defmodule Ash.SparkFile.Parser do
           do: {[], name},
           else: call_path(name)
 
-      calculation_call_cursor(name, relationships, arguments) || field_cursor(arguments)
+      fallback =
+        calculation_call_cursor(name, relationships, arguments) || field_cursor(arguments)
+
+      expression_argument_cursor(name, relationships, arguments, fallback) || fallback
     end
   end
 
@@ -2596,22 +2605,30 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp expression_argument_cursor(name, relationships, arguments, fallback) do
-    arguments
-    |> Enum.with_index()
-    |> Enum.find_value(fn
-      {{:reference, _} = argument, index} ->
-        with path when is_list(path) <- field_cursor(argument),
-             true <- Enum.all?(path, &is_binary/1),
-             false <- Enum.any?(arguments, &match?({:option, _, _}, &1)) do
-          [{:expression_argument, name, relationships, index, arguments, path, fallback}]
-        else
-          _ -> nil
+    if !Enum.any?(arguments, &match?({:option, _, _}, &1)) do
+      arguments
+      |> Enum.with_index()
+      |> Enum.find_value(fn {argument, index} ->
+        case expression_argument_path(argument) do
+          nil -> nil
+          path -> [{:expression_argument, name, relationships, index, arguments, path, fallback}]
         end
-
-      _ ->
-        nil
-    end)
+      end)
+    end
   end
+
+  defp expression_argument_path({:symbol, @completion_marker}), do: :symbol
+
+  defp expression_argument_path({:reference, _} = argument) do
+    with path when is_list(path) <- field_cursor(argument),
+         true <- Enum.all?(path, &is_binary/1) do
+      path
+    else
+      _ -> nil
+    end
+  end
+
+  defp expression_argument_path(_argument), do: nil
 
   defp call_path(name) do
     {path, [name]} = name |> String.split(".") |> Enum.split(-1)

@@ -10,6 +10,7 @@ defmodule Ash.SparkFile.Completion.Fields do
     Aliases,
     Declarations,
     Identifier,
+    Literal,
     Parser,
     Parser.Node,
     ResourceReferences,
@@ -2002,12 +2003,10 @@ defmodule Ash.SparkFile.Completion.Fields do
 
       case expression_signatures(name, layer_functions) do
         signatures when not is_nil(signatures) and not is_nil(target) ->
-          fields = fields_at([module], call_scope ++ field_path, modules, schemas)
           catalog = Types.catalog(project)
 
-          fields =
-            filter_argument_fields(
-              fields,
+          types =
+            expression_argument_types(
               signatures,
               index,
               arguments,
@@ -2015,18 +2014,35 @@ defmodule Ash.SparkFile.Completion.Fields do
               {modules, schemas, catalog}
             )
 
-          functions =
-            if field_path == [],
-              do: expression_functions(upsert_condition?(path), layer_functions),
-              else: []
+          literals = expression_argument_literals(types, field_path)
 
-          # A resource calculation of the same name takes a keyword-list
-          # argument, even when the expression function also exists.
-          keys = calculation_argument_keys(name, field_path, arguments, target, modules, schemas)
-          keys ++ expression_field_items(fields) ++ functions
+          if field_path == :symbol do
+            literals
+          else
+            fields =
+              [module]
+              |> fields_at(call_scope ++ field_path, modules, schemas)
+              |> filter_argument_fields(types, catalog)
+              |> expression_field_items()
+
+            functions =
+              if field_path == [],
+                do: expression_functions(upsert_condition?(path), layer_functions),
+                else: []
+
+            # A resource calculation of the same name takes a keyword-list
+            # argument, even when the expression function also exists.
+            keys =
+              calculation_argument_keys(name, field_path, arguments, target, modules, schemas)
+
+            keys ++ literals ++ fields ++ functions
+          end
+
+        _ when is_list(fallback) ->
+          items(root, path, scope ++ fallback, sources, extensions, bindings, compiled_names)
 
         _ ->
-          items(root, path, scope ++ fallback, sources, extensions, bindings, compiled_names)
+          []
       end
     else
       _ -> []
@@ -2081,35 +2097,66 @@ defmodule Ash.SparkFile.Completion.Fields do
 
   defp calculation_argument_keys(_name, _path, _arguments, _target, _modules, _schemas), do: []
 
-  defp filter_argument_fields(fields, :var_args, _index, _arguments, _target, _inventory),
-    do: fields
+  defp expression_argument_types(:var_args, _index, _arguments, _target, _inventory),
+    do: :var_args
 
-  defp filter_argument_fields(fields, signatures, index, arguments, target, inventory) do
-    {_modules, _schemas, catalog} = inventory
-
+  defp expression_argument_types(signatures, index, arguments, target, inventory) do
     known =
       for {argument, position} <- Enum.with_index(arguments),
           index != position,
           {:ok, value} <- [known_expression_argument(argument, target, inventory)],
           do: {position, value}
 
-    available =
-      for signature <- signatures,
-          length(signature) >= length(arguments),
-          Enum.all?(known, fn {position, value} ->
-            type = Enum.at(signature, position)
+    for signature <- signatures,
+        length(signature) >= length(arguments),
+        Enum.all?(known, fn {position, value} ->
+          type = Enum.at(signature, position)
 
-            Ash.Query.Function.try_cast_arguments([type], [value],
-              validate_expression_types?: true
-            )
-          end),
-          do: Enum.at(signature, index)
+          Ash.Query.Function.try_cast_arguments([type], [value], validate_expression_types?: true)
+        end),
+        uniq: true,
+        do: Enum.at(signature, index)
+  end
 
+  defp filter_argument_fields(fields, :var_args, _catalog), do: fields
+
+  defp filter_argument_fields(fields, types, catalog) do
     Map.filter(fields, fn {_name, field} ->
       argument = typed_field_reference(field, catalog)
-      Enum.any?(available, &Ash.Query.Function.compatible_expr_type?(argument, &1))
+      Enum.any?(types, &Ash.Query.Function.compatible_expr_type?(argument, &1))
     end)
   end
+
+  defp expression_argument_literals(types, path) when is_list(types) and path in [[], :symbol] do
+    values = Enum.flat_map(types, &expression_literal_values/1)
+
+    for value <- values,
+        path == [] or (is_atom(value) and value not in [nil, true, false]),
+        text = Literal.text(value),
+        uniq: true,
+        do: %{label: text, kind: 12, insertText: text}
+  end
+
+  defp expression_argument_literals(_types, _path), do: []
+
+  defp expression_literal_values({type, constraints}) when is_list(constraints) do
+    case Keyword.fetch(constraints, :one_of) do
+      {:ok, values} -> List.wrap(values)
+      :error -> expression_literal_values(type)
+    end
+  end
+
+  defp expression_literal_values(type) when is_atom(type) do
+    module = Ash.Type.get_type(type)
+
+    cond do
+      module == Ash.Type.Boolean -> [true, false]
+      Ash.Helpers.implements_behaviour?(module, Ash.Type.Enum) -> module.values()
+      true -> []
+    end
+  end
+
+  defp expression_literal_values(_), do: []
 
   defp known_expression_argument({:reference, parts}, target, {modules, schemas, catalog}) do
     {name, path} = List.pop_at(parts, -1)
@@ -2123,6 +2170,12 @@ defmodule Ash.SparkFile.Completion.Fields do
   defp known_expression_argument({kind, value}, _target, _inventory)
        when kind in [:literal, :string],
        do: {:ok, value}
+
+  defp known_expression_argument({:symbol, name}, _target, _inventory) do
+    {:ok, String.to_existing_atom(name)}
+  rescue
+    ArgumentError -> :unknown
+  end
 
   defp known_expression_argument(_argument, _target, _inventory), do: :unknown
 

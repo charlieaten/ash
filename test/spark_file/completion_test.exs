@@ -1128,6 +1128,52 @@ defmodule Ash.SparkFile.CompletionTest do
     refute "views" in fields.(~s|string_length("Edition", |)
   end
 
+  test "expression arguments complete enums and constrained literals in direct and piped calls" do
+    resource = """
+    spark 1
+    resource Example.ChoiceAudit do
+      storage embedded
+      attributes do
+        attribute :title, :string
+        attribute :views, :integer
+        attribute :recorded_at, :utc_datetime_usec
+      end
+      calculations do
+        calculate :result, :term, expr(
+    """
+
+    items = fn expression ->
+      Completion.items(String.trim_trailing(resource) <> expression)
+    end
+
+    literals = fn expression ->
+      Enum.sort(for %{kind: 12, label: label} <- items.(expression), do: label)
+    end
+
+    for expression <- [
+          "string_length(title, ",
+          "string_length(title, :",
+          "title |> string_length(",
+          "title |> string_length(:",
+          "call(:string_length, title, :",
+          "title |> call(:string_length, :"
+        ] do
+      assert literals.(expression) == [":bytes", ":codepoints", ":graphemes"]
+    end
+
+    assert literals.("string_length(views, :") == []
+    assert literals.("views |> string_length(:") == []
+
+    duration_units =
+      Ash.Type.DurationName.values() |> Enum.map(&inspect/1) |> Enum.sort()
+
+    assert literals.("datetime_add(recorded_at, 1, :") == duration_units
+    assert literals.("recorded_at |> datetime_add(1, :") == duration_units
+
+    assert Enum.any?(items.("recorded_at |> datetime_add("), &(&1.label == "views"))
+    refute Enum.any?(items.("recorded_at |> datetime_add("), &(&1.label == "title"))
+  end
+
   test "Reactor completion follows nested fragment attachments across files" do
     project = """
     spark 1

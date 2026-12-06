@@ -11,6 +11,7 @@ defmodule Ash.SparkFile.Completion do
     Declarations,
     Expression,
     Identifier,
+    Literal,
     Parser,
     Signals,
     Types
@@ -1367,7 +1368,7 @@ defmodule Ash.SparkFile.Completion do
   defp value_items_for(type) do
     case module_group(type) do
       nil ->
-        for value <- literal_values(type), text = literal_text(value), text do
+        for value <- literal_values(type), text = Literal.text(value), text do
           item(text, 12, text)
         end
 
@@ -1386,21 +1387,6 @@ defmodule Ash.SparkFile.Completion do
   defp literal_values({:literal, value}), do: [value]
   defp literal_values({kind, values}) when kind in [:in, :one_of] and is_list(values), do: values
   defp literal_values(_), do: []
-
-  defp literal_text(value) when is_boolean(value) or is_nil(value) or is_number(value),
-    do: inspect(value)
-
-  defp literal_text(value) when is_binary(value), do: Jason.encode!(value)
-
-  defp literal_text(value) when is_atom(value) do
-    name = Atom.to_string(value)
-
-    if name == "*" or Ash.SparkFile.Identifier.path?(name),
-      do: ":" <> name,
-      else: ":" <> Jason.encode!(name)
-  end
-
-  defp literal_text(_), do: nil
 
   defp scope(%{name: "fragment", arguments: [_, "for", name]}), do: Map.get(@scopes, name)
   defp scope(%{name: name}), do: Map.get(@scopes, name)
