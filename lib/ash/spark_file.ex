@@ -526,9 +526,13 @@ defmodule Ash.SparkFile do
     Enum.flat_map_reduce(sources, [], fn source, diagnostics ->
       try do
         if recover_declarations? do
+          {file, text} = source
+          {nodes, parser_errors} = Parser.parse_recovering(file, text)
+          diagnostics = Enum.map(parser_errors, &compile_error_diagnostic/1) ++ diagnostics
+
           {declarations, errors} =
-            source
-            |> source_declarations!()
+            file
+            |> source_declarations!(nodes)
             |> Enum.flat_map_reduce([], &check_root_declaration/2)
 
           {declarations, errors ++ diagnostics}
@@ -722,8 +726,11 @@ defmodule Ash.SparkFile do
     if node.block_opener, do: Parser.validate_bare_declaration!(node)
   end
 
-  defp source_declarations!({file, source}) do
-    case Parser.parse_with_locations!(file, source) do
+  defp source_declarations!({file, source}),
+    do: source_declarations!(file, Parser.parse_with_locations!(file, source))
+
+  defp source_declarations!(file, nodes) do
+    case nodes do
       [%Node{name: "spark", arguments: ["1"], children: nil} | declarations] ->
         declarations
 

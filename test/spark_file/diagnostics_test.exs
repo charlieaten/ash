@@ -116,6 +116,74 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            ] = Diagnostics.check([{"unfinished.spark", unfinished}, {"ready.spark", complete}])
   end
 
+  test "syntax errors preserve independent checks before and after the broken resource" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.Recovery.Before do
+      storage embedded
+      attributes do invalid_before :title, :string end
+    end
+
+    resource SparkDiagnostics.Recovery.Broken do
+      storage embedded
+      actions do
+        create :publish do
+          validate present :title
+        end
+      end
+    end
+
+    alias Ash.Resource.Validation.Builtins, as: Checks
+
+    resource SparkDiagnostics.Recovery.After do
+      storage embedded
+      attributes do invalid_after :title, :string end
+      actions do
+        create :publish do
+          validate Checks.present(:title)
+        end
+      end
+    end
+    """
+
+    assert [
+             %{
+               line: 4,
+               message: "Unknown declaration 'invalid_before' in the 'attributes' section"
+             },
+             %{line: 11, message: "write the 'present' helper call with parentheses"},
+             %{
+               line: 20,
+               message: "Unknown declaration 'invalid_after' in the 'attributes' section"
+             }
+           ] = Diagnostics.check([{"recovery.spark", source}])
+
+    assert_raise CompileError, ~r/helper call with parentheses/, fn ->
+      Ash.SparkFile.compile!([{"recovery.spark", source}])
+    end
+  end
+
+  test "the next file-level declaration is checked after a missing resource end" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.UnclosedResource do
+      storage embedded
+
+    resource SparkDiagnostics.NextResource do
+      storage embedded
+      attributes do invalid_field :title, :string end
+    end
+    """
+
+    assert [
+             %{line: 2, message: "unclosed block; expected 'end'"},
+             %{
+               line: 7,
+               message: "Unknown declaration 'invalid_field' in the 'attributes' section"
+             }
+           ] = Diagnostics.check([{"missing_end.spark", source}])
+  end
+
   test "recoverable module and resource header errors preserve sibling diagnostics" do
     source = """
     spark 1

@@ -150,6 +150,62 @@ defmodule Ash.SparkFile.Parser do
     resolve_declarations(nodes, tokens, :strict)
   end
 
+  def parse_recovering(file, source) do
+    tokens = tokens(source)
+    {nodes, errors} = recover_declarations(tokens, file, [], [])
+    {resolve_declarations(nodes, tokens, :strict), errors}
+  end
+
+  defp recover_declarations([{separator, _} | rest], file, nodes, errors)
+       when separator in [:end_line, ";"],
+       do: recover_declarations(rest, file, nodes, errors)
+
+  defp recover_declarations([{_, {line, column}} | _] = tokens, file, nodes, errors) do
+    case parse_root_declaration(tokens, file) do
+      {:ok, node, rest} ->
+        recover_declarations(rest, file, [node | nodes], errors)
+
+      {:error, error} ->
+        rest = next_root_declaration(tokens, line, column)
+        recover_declarations(rest, file, nodes, [error | errors])
+    end
+  end
+
+  defp recover_declarations([], _file, nodes, errors),
+    do: {Enum.reverse(nodes), Enum.reverse(errors)}
+
+  defp parse_root_declaration(tokens, file) do
+    case tokens do
+      [{closer, _} = token | _] when closer in ["end", "}"] ->
+        error!(file, token, "unexpected '#{closer}'")
+
+      _ ->
+        {node, rest} = declaration(tokens, file)
+        {:ok, node, rest}
+    end
+  rescue
+    error in Error -> {:error, error}
+  end
+
+  defp next_root_declaration(
+         [
+           {:end_line, _}
+           | [{kind, {line, column}}, {<<initial, _::binary>>, {line, _}} | rest] = tail
+         ],
+         previous_line,
+         max_indent
+       )
+       when line > previous_line and column <= max_indent and initial in ?A..?Z do
+    if kind == "alias" || (kind in @root_declarations && root_heading?(kind, rest)),
+      do: tail,
+      else: next_root_declaration(tl(tail), previous_line, max_indent)
+  end
+
+  defp next_root_declaration([_ | rest], previous_line, max_indent),
+    do: next_root_declaration(rest, previous_line, max_indent)
+
+  defp next_root_declaration([], _previous_line, _max_indent), do: []
+
   @completion_marker "__ash_spark_completion__"
   @sort_options ~w(sort stable_sort default_sort)
 
