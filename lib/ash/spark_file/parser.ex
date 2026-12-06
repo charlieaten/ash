@@ -48,7 +48,8 @@ defmodule Ash.SparkFile.Parser do
     Declarations,
     Expression,
     Identifier,
-    Literal
+    Literal,
+    Signals
   }
 
   require Literal
@@ -1809,7 +1810,7 @@ defmodule Ash.SparkFile.Parser do
           embeds_type?(resource_options(children, %{}), fragments, MapSet.new()),
           do: name
 
-    names ++ embedded
+    names ++ embedded ++ Map.keys(Signals.generated_type_owners(declarations))
   end
 
   defp declared_modules(declarations, kind) do

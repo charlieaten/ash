@@ -355,6 +355,10 @@ and the selected signal's fields for values, including Ash's built-in
 `:signal_id`. Completion also reads actions supplied by compiled resource
 fragments. Native listener warnings point to the `on` declaration,
 including when the listener comes from a resource fragment.
+Generated signal structs are available in type completion. For example,
+a generic listener configured with `batch?: true` can declare its argument as
+`{:array, MyApp.Events.Renamed}`. Spark orders the signal module before
+typed structs and other declarations that use the generated type.
 
 Read filters, pagination, and PubSub declarations use bare syntax such as
 `filter expr(title == ^arg(:title))`, `pagination keyset?: true, required?: false`,

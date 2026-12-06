@@ -823,7 +823,14 @@ defmodule Ash.SparkFile do
 
     reactor_modules = Enum.map(reactors, &{&1, emit_other(&1, config)})
 
-    ordered_early = order_modules(early_modules, &compile_dependencies/3, :types)
+    # Ash creates each signal type while compiling its enclosing signals module.
+    signal_type_owners =
+      Map.new(Signals.generated_type_owners(declarations), fn {type, signals} ->
+        {Module.concat([type]), Module.concat([signals])}
+      end)
+
+    ordered_early =
+      order_modules(early_modules, &compile_dependencies/3, :types, signal_type_owners)
 
     validate_subtype_hierarchy!(early_modules)
 
@@ -1053,12 +1060,18 @@ defmodule Ash.SparkFile do
 
   defp emit_named_type(node, config), do: emit_type(node, config)
 
-  defp order_modules(modules, dependencies_for, kind) do
+  defp order_modules(modules, dependencies_for, kind, generated_type_owners \\ %{}) do
     names = MapSet.new(modules, fn {_node, {:defmodule, _, [name, _]}} -> name end)
+    references = MapSet.union(names, MapSet.new(Map.keys(generated_type_owners)))
 
     dependencies =
       Enum.map(modules, fn {node, {:defmodule, _, [name, [do: body]]} = form} ->
-        {node, form, name, dependencies_for.(name, body, names)}
+        dependencies =
+          name
+          |> dependencies_for.(body, references)
+          |> MapSet.new(&Map.get(generated_type_owners, &1, &1))
+
+        {node, form, name, dependencies}
       end)
 
     emit_in_dependency_order(dependencies, MapSet.new(), kind)

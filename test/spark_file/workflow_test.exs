@@ -7,6 +7,115 @@ defmodule Ash.SparkFile.WorkflowTest do
 
   import Ash.Signals.Test, only: [assert_emits_signal: 4]
 
+  def acknowledge(_input, _context), do: :ok
+
+  defmodule CollectSignalBatch do
+    use Ash.Resource.Actions.Implementation
+
+    @impl true
+    def run(input, _opts, _context) do
+      send(self(), {:collected_signal_batch, input.arguments.batch})
+      :ok
+    end
+  end
+
+  test "generic listeners receive a batch of generated signal types" do
+    source = """
+    spark 1
+    typed_struct SparkExamples.SignalBatch.Receipt do
+      typed_struct do
+        field :item, SparkExamples.SignalBatch.Events.Published, allow_nil?: false
+      end
+    end
+    signals SparkExamples.SignalBatch.Events do
+      use_options fragments: [SparkExamples.SignalBatch.EventsFragment]
+    end
+    fragment SparkExamples.SignalBatch.EventsFragment for signals do
+      signals do
+        signal :published do
+          phase :after_action
+          argument :title, :string, allow_nil?: false
+        end
+      end
+    end
+    resource SparkExamples.SignalBatch.Publisher do
+      domain SparkExamples.SignalBatch
+      storage ets
+      actions do
+        action :publish do
+          argument :titles, {:array, :string}
+          run implementation(acknowledge)
+          emit SparkExamples.SignalBatch.Events, :published, dynamic?: true
+        end
+      end
+    end
+    resource SparkExamples.SignalBatch.Audit do
+      domain SparkExamples.SignalBatch
+      storage ets
+      signals_in do
+        from SparkExamples.SignalBatch.Events do
+          on :published, :log, batch?: true, argument: :batch
+        end
+      end
+      actions do
+        action :log do
+          argument :batch, {:array, SparkExamples.SignalBatch.Events.Published}, allow_nil?: false
+          run implementation(collect_batch)
+        end
+      end
+    end
+    """
+
+    [prefix, _rest] = String.split(source, "SparkExamples.SignalBatch.Events.Published", parts: 2)
+
+    assert Enum.any?(
+             Ash.SparkFile.Completion.items(prefix, [], %{}, fn -> [source] end),
+             &(&1.label == "SparkExamples.SignalBatch.Events.Published")
+           )
+
+    modules =
+      [{"signal_batch.spark", source}]
+      |> Ash.SparkFile.compile!(
+        bindings: %{
+          "acknowledge" => &__MODULE__.acknowledge/2,
+          "collect_batch" => CollectSignalBatch
+        }
+      )
+      |> Code.compile_string()
+
+    event_type = SparkExamples.SignalBatch.Events.Published
+    receipt_type = SparkExamples.SignalBatch.Receipt
+    signals = SparkExamples.SignalBatch.Events
+
+    on_exit(fn ->
+      for module <- [
+            event_type,
+            Ash.Signals.Registry.index_module(signals) | Enum.map(modules, &elem(&1, 0))
+          ] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    SparkExamples.SignalBatch.Publisher
+    |> Ash.ActionInput.for_action(:publish, %{titles: ["First", "Second"]})
+    |> Ash.ActionInput.after_action(fn input, _result ->
+      payloads = Enum.map(input.arguments.titles, &%{title: &1})
+      Ash.Signals.emit_many(input, signals, :published, payloads)
+    end)
+    |> Ash.run_action!()
+
+    assert_receive {:collected_signal_batch,
+                    [
+                      %{__struct__: ^event_type, title: "First"} = first,
+                      %{__struct__: ^event_type, title: "Second"}
+                    ]}
+
+    refute_received {:collected_signal_batch, _}
+
+    assert %{item: ^first} = apply(receipt_type, :new!, [%{item: first}])
+  end
+
   defmodule NativeListenerActions do
     use Spark.Dsl.Fragment, of: Ash.Resource
 

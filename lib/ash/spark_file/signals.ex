@@ -46,6 +46,18 @@ defmodule Ash.SparkFile.Signals do
     end
   end
 
+  def generated_type_owners(declarations) do
+    catalog = catalog(declarations)
+
+    for {{:module, module}, _} <- catalog,
+        signal <- names(module, catalog),
+        type = module <> "." <> Macro.camelize(signal),
+        Parser.module_name?(type),
+        into: %{} do
+      {type, module}
+    end
+  end
+
   def source_locations(%{children: nodes}), do: section_locations(nodes || [])
 
   defp section_locations(nodes) do
