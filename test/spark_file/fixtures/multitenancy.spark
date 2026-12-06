@@ -21,5 +21,8 @@ resource SparkExamples.Tenants.Comment do
 
     actions do
         defaults [read, create: [body]]
+        read :all_tenants do
+            multitenancy :bypass
+        end
     end
 end

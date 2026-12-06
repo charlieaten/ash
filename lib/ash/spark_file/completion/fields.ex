@@ -1187,6 +1187,15 @@ defmodule Ash.SparkFile.Completion.Fields do
       when action in @write_actions and key in @action_attribute_options,
       do: action_attribute_mode(action, key)
 
+  def attribute_list_mode(
+        [%Node{name: "multitenancy"}, %Node{name: "attribute"}],
+        {:argument, 0}
+      ),
+      do: :attributes
+
+  def attribute_list_mode([%Node{name: "multitenancy"}], {:option, "attribute"}),
+    do: :attributes
+
   def attribute_list_mode(_path, _position), do: nil
 
   defp action_attribute_mode(_action, name)

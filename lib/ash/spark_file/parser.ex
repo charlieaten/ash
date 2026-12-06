@@ -440,6 +440,7 @@ defmodule Ash.SparkFile.Parser do
       interface_completion(@completion_marker, {:argument, 0}, path) ||
       publication_completion(@completion_marker, {:argument, 0}, path) ||
       declaration_load_completion(@completion_marker, {:argument, 0}, path) ||
+      multitenancy_attribute_completion(@completion_marker, {:argument, 0}, path) ||
       relationship_attribute_completion(@completion_marker, {:argument, 0}, path) ||
       declared_aggregate_completion(@completion_marker, {:argument, 0}, path) ||
       {{:block_value, node.name}, Enum.reverse([%{node | arguments: []} | parents])}
@@ -586,6 +587,7 @@ defmodule Ash.SparkFile.Parser do
         interface_completion(@completion_marker, {:option, key}, path) ||
         publication_completion(@completion_marker, {:option, key}, path) ||
         declaration_load_completion(@completion_marker, {:option, key}, path) ||
+        multitenancy_attribute_completion(@completion_marker, {:option, key}, path) ||
         relationship_attribute_completion(@completion_marker, {:option, key}, path) ||
         declared_aggregate_completion(@completion_marker, {:option, key}, path) ||
         {{:value, key}, path}
@@ -620,6 +622,9 @@ defmodule Ash.SparkFile.Parser do
 
       identity = identity_completion(value, position, path) ->
         identity
+
+      fields = multitenancy_attribute_completion(value, position, path) ->
+        fields
 
       fields = action_field_completion(value, position, path) ->
         fields
@@ -1172,6 +1177,19 @@ defmodule Ash.SparkFile.Parser do
       {{:argument, 0},
        [_root, %Node{name: "actions"}, %Node{name: "create"}, %Node{name: "upsert_identity"}]} ->
         if cursor_placeholder?(value), do: {:identity_names, path}
+
+      _ ->
+        nil
+    end
+  end
+
+  defp multitenancy_attribute_completion(value, position, path) do
+    case {position, Enum.reject(path, &(&1.name == "dsl"))} do
+      {{:argument, 0}, [_root, %Node{name: "multitenancy"}, %Node{name: "attribute"}]} ->
+        if cursor_placeholder?(value), do: {{:list_element, position, []}, path}
+
+      {{:option, "attribute"}, [_root, %Node{name: "multitenancy"}]} ->
+        if cursor_placeholder?(value), do: {{:list_element, position, []}, path}
 
       _ ->
         nil

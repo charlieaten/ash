@@ -238,6 +238,7 @@ defmodule Ash.SparkFile.Diagnostics do
     |> identity_key_range(path)
     |> interface_argument_range(path)
     |> action_input_range(path)
+    |> multitenancy_range(path)
   end
 
   defp reported_location(%{file: file} = warning, generated, locations) when is_binary(file) do
@@ -492,6 +493,15 @@ defmodule Ash.SparkFile.Diagnostics do
   end
 
   defp action_input_range(location, _path), do: location
+
+  defp multitenancy_range(
+         %{name: declaration, argument_tokens: [{_, _} = token]} = location,
+         ["multitenancy", option]
+       )
+       when declaration in ["attribute", "strategy"] and option in ["attribute", "strategy"],
+       do: token_range(location, token)
+
+  defp multitenancy_range(location, _path), do: location
 
   defp positional_reference_tokens(%{argument_tokens: arguments} = location, index) do
     case Enum.at(arguments, index) do

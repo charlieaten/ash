@@ -483,6 +483,9 @@ Compiler feedback points to the individual field in an `accept`,
 `upsert_fields` also completes the attribute lists inside `:replace` and
 `:replace_all_except` tuples. Native warnings underline unknown attributes in
 `upsert_fields` and `action_select`, and unknown identities in `upsert_identity`.
+In `multitenancy`, `attribute` offers attributes declared on the resource and in
+its fragments. Native warnings underline an unknown tenant attribute or the
+strategy value when the data layer or configuration cannot use it.
 Options with a fixed set of values also offer those values, such as `true`,
 `false`, and `:by_default` for `countable`.
 For `compare(...)` and `numericality(...)`, completion suggests attributes

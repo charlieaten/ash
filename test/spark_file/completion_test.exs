@@ -699,6 +699,33 @@ defmodule Ash.SparkFile.CompletionTest do
     assert [] == candidates.("filter expr(missing.")
   end
 
+  test "multitenancy attribute completion uses resource and fragment attributes" do
+    prefix = """
+    spark 1
+    resource Example.TenantPost do
+      use_options fragments: [Example.TenantFields]
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string
+      end
+      calculations do calculate :summary, :string, expr(title) end
+      multitenancy do
+        strategy :attribute
+    """
+
+    fragment = """
+    spark 1
+    fragment Example.TenantFields for resource do
+      attributes do attribute :organization_id, :integer end
+    end
+    """
+
+    for spelling <- ["    attribute ", "    attribute :"] do
+      assert Completion.items(prefix <> spelling, [], %{}, fn -> [fragment] end)
+             |> Enum.map(& &1.label) == [":id", ":organization_id", ":title"]
+    end
+  end
+
   test "action input completions use defaults, accepted attributes, and upsert field tuples" do
     prefix = """
     spark 1

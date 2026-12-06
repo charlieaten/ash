@@ -3281,6 +3281,45 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "multitenancy warnings underline the strategy or missing attribute reference" do
+    template = """
+    spark 1
+    resource SparkDiagnostics.TenantFields.Post do
+      domain SparkDiagnostics.TenantFields
+      storage STORAGE
+      attributes do uuid_primary_key :id end
+      actions do defaults [:read] end
+      multitenancy do
+        CONFIG
+      end
+    end
+    """
+
+    for {storage, config, expected, reason} <- [
+          {"ets", "strategy :attribute\n    attribute :tenant_typo", ":tenant_typo",
+           "does not exist"},
+          {"ets", "strategy :attribute", ":attribute", "no `attribute` is configured"},
+          {"mnesia", "strategy :context", ":context", "Data layer does not support multitenancy"}
+        ] do
+      source = template |> String.replace("STORAGE", storage) |> String.replace("CONFIG", config)
+
+      assert [
+               %{
+                 line: line,
+                 column: first,
+                 end_column: last,
+                 severity: :warning,
+                 message: message
+               }
+             ] =
+               Diagnostics.check([{"tenant_fields.spark", source}])
+
+      text = Enum.at(String.split(source, "\n"), line - 1)
+      assert binary_part(text, first, last - first) == expected
+      assert message =~ reason
+    end
+  end
+
   test "upsert and action selection warnings underline invalid references" do
     source = """
     spark 1
