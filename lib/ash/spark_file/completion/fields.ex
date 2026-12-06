@@ -87,6 +87,14 @@ defmodule Ash.SparkFile.Completion.Fields do
       when kind in [:reference_field, :atomic_reference_field, :attribute_field] ->
         scoped_fields(root, path, scope, sources, registered_extensions, bindings, kind)
 
+      {{:publication_topic, nested?}, scope} ->
+        fields =
+          scoped_fields(root, path, scope, sources, registered_extensions, bindings, :aggregate)
+
+        special = Enum.map(["_pkey", "_tenant"], &symbol_item/1)
+        optional = if nested?, do: [%{label: "nil", kind: 12, insertText: "nil"}], else: []
+        fields ++ special ++ optional
+
       {{:query_fields, purpose, selected}, scope} ->
         scoped_fields(
           root,
@@ -774,6 +782,24 @@ defmodule Ash.SparkFile.Completion.Fields do
       end
       |> Enum.uniq()
       |> Enum.sort()
+    else
+      _ -> []
+    end
+  end
+
+  def publication_actions(root, type, selected, sources, extensions, bindings) do
+    with {:ok, module} <- resource_name(root) do
+      {modules, _schemas} = field_inventory(root, sources, extensions, bindings)
+
+      {actions, _default_accept} =
+        interface_action_candidates(module, modules, extensions, bindings)
+
+      for action <- Enum.sort_by(actions, & &1.name),
+          action.type in ["create", "update", "destroy"],
+          is_nil(type) or action.type == type,
+          action.name not in selected,
+          uniq: true,
+          do: symbol_item(action.name)
     else
       _ -> []
     end

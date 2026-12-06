@@ -3091,6 +3091,63 @@ defmodule Ash.SparkFile.CompletionTest do
     assert labels(attributes <> ~s|attribute :title, :string, default: [|) == []
   end
 
+  test "PubSub completion follows publication actions, topic fields, transforms, and exclusions" do
+    prefix = """
+    spark 1
+    resource Example.Post do
+      storage ets
+      use_options fragments: [Example.PostActions]
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string
+      end
+      calculations do calculate :headline, :string, expr(title) end
+      relationships do belongs_to :author, Example.Author end
+      actions do
+        defaults [:create, :read]
+        update :rename do accept [:title] end
+        action :preview do run implementation(preview) end
+      end
+      pub_sub do
+        module Example.Endpoint
+    """
+
+    fragment = """
+    spark 1
+    fragment Example.PostActions for resource do
+      actions do
+        update :archive
+        destroy :remove
+      end
+    end
+    """
+
+    labels = fn snippet ->
+      Completion.items(prefix <> snippet, [], %{}, fn -> [fragment] end)
+      |> Enum.map(& &1.label)
+    end
+
+    for action <- ["publish :", "publish \"event\", :", "publish :event, :"] do
+      assert labels.(action) == [":archive", ":create", ":remove", ":rename"]
+    end
+
+    assert labels.("publish_all :") == [":create", ":update", ":destroy"]
+    assert labels.("publish_all \"event\", :") == [":create", ":update", ":destroy"]
+
+    topic = [":author_id", ":headline", ":id", ":title", ":_pkey", ":_tenant"]
+
+    assert labels.("publish :rename, [") == topic
+    assert labels.("publish \"event\", :rename, [\"posts\", [:") == topic ++ ["nil"]
+    assert labels.("publish :rename, \"posts\", transform: :") == [":headline"]
+    assert labels.("publish :rename, \"posts\" do\n  transform :") == [":headline"]
+    assert ":author" in labels.("publish :rename, \"posts\", load: [:")
+
+    assert labels.("publish_all :update, \"posts\", except: [:") == [":archive", ":rename"]
+
+    assert labels.("publish_all \"event\", :update, \"posts\" do\n  except [:rename, :") ==
+             [":archive"]
+  end
+
   test "suggests only registered names in both forms of implementation call" do
     prefix = "spark 1
 resource Example.Post do

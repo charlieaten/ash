@@ -201,6 +201,16 @@ defmodule Ash.SparkFile.Completion do
             Fields.items(root, path, segments, sources, extensions, bindings, compiled_names)
         end
 
+      {{:publication_actions, type, selected}, [root | _path]} ->
+        Fields.publication_actions(
+          root,
+          type,
+          selected,
+          fn -> sources.() ++ [document || prefix] end,
+          extensions,
+          bindings
+        )
+
       {:relationship_reference, [root | path]} ->
         path = dsl_path(path)
 
@@ -471,6 +481,9 @@ defmodule Ash.SparkFile.Completion do
        do: Fields.attribute_list_mode(path, position) != nil
 
   defp positional_list?(_candidate, {{:pipelines, _}, _path}, _current_path), do: true
+
+  defp positional_list?(_candidate, {{:expression, [{:publication_topic, _}]}, _}, _path),
+    do: true
 
   defp positional_list?(_candidate, _fallback, _path), do: false
 

@@ -412,6 +412,7 @@ defmodule Ash.SparkFile.Parser do
       pipeline_completion(@completion_marker, {:argument, 0}, path) ||
       identity_completion(@completion_marker, {:argument, 0}, path) ||
       interface_completion(@completion_marker, {:argument, 0}, path) ||
+      publication_completion(@completion_marker, {:argument, 0}, path) ||
       relationship_attribute_completion(@completion_marker, {:argument, 0}, path) ||
       declared_aggregate_completion(@completion_marker, {:argument, 0}, path) ||
       {{:block_value, node.name}, Enum.reverse([%{node | arguments: []} | parents])}
@@ -555,6 +556,7 @@ defmodule Ash.SparkFile.Parser do
       signal_payload_completion(@completion_marker, {:option, key}, path) ||
         identity_completion(@completion_marker, {:option, key}, path) ||
         interface_completion(@completion_marker, {:option, key}, path) ||
+        publication_completion(@completion_marker, {:option, key}, path) ||
         relationship_attribute_completion(@completion_marker, {:option, key}, path) ||
         declared_aggregate_completion(@completion_marker, {:option, key}, path) ||
         {{:value, key}, path}
@@ -596,6 +598,9 @@ defmodule Ash.SparkFile.Parser do
       interface = interface_completion(value, position, path) ->
         interface
 
+      publication = publication_completion(value, position, path) ->
+        publication
+
       relationship = relationship_attribute_completion(value, position, path) ->
         relationship
 
@@ -624,6 +629,100 @@ defmodule Ash.SparkFile.Parser do
       true ->
         expression_or_binding(value, path)
     end
+  end
+
+  defp publication_completion(value, position, path) do
+    case Enum.reject(path, &(&1.name == "dsl")) do
+      [_root, %Node{name: "pub_sub"}, %Node{name: name} = publication | rest]
+      when name in ["publish", "publish_all"] ->
+        publication
+        |> publication_slot(position, value, rest)
+        |> publication_value(value, publication, path)
+
+      _ ->
+        nil
+    end
+  end
+
+  defp publication_slot(_publication, {:argument, 0}, _value, [%Node{name: key}]), do: key
+  defp publication_slot(_publication, {:option, key}, _value, []), do: option_key(key)
+
+  defp publication_slot(%Node{arguments: arguments, name: name}, {:argument, index}, value, []) do
+    positional = Enum.reject(arguments, &match?({:option, _, _}, &1))
+    subject = if name == "publish", do: "action", else: "type"
+
+    subject_index =
+      case positional do
+        [_, _, _] -> 1
+        [event, second] when is_binary(event) and not is_list(second) -> 1
+        [_, _] when index == 1 and value == {:symbol, @completion_marker} -> 1
+        _ -> 0
+      end
+
+    cond do
+      index == subject_index -> subject
+      index == subject_index + 1 -> "topic"
+      true -> nil
+    end
+  end
+
+  defp publication_slot(_publication, _position, _value, _rest), do: nil
+
+  defp publication_value("action", value, _publication, path) do
+    if cursor_placeholder?(value), do: {{:publication_actions, nil, []}, path}
+  end
+
+  defp publication_value("type", value, _publication, path) do
+    if cursor_placeholder?(value),
+      do: {{:expression, [{:aggregate_values, ~w(:create :update :destroy)}]}, path}
+  end
+
+  defp publication_value("except", values, %Node{name: "publish_all"} = publication, path)
+       when is_list(values) do
+    {cursors, selected} = Enum.split_with(values, &cursor_placeholder?/1)
+    positional = Enum.reject(publication.arguments, &match?({:option, _, _}, &1))
+
+    type =
+      case positional do
+        [_, type, _] -> type
+        [type | _] -> type
+        _ -> nil
+      end
+
+    type = option_key(type)
+
+    if cursors != [] && type in ["create", "update", "destroy"],
+      do: {{:publication_actions, type, Enum.map(selected, &option_key/1)}, path}
+  end
+
+  defp publication_value("transform", value, _publication, path) do
+    if cursor_placeholder?(value), do: {{:expression, [:query_calculations]}, path}
+  end
+
+  defp publication_value("topic", value, _publication, path) when is_list(value) do
+    case publication_topic_cursor(value, false) do
+      nil -> nil
+      nested? -> {{:expression, [{:publication_topic, nested?}]}, path}
+    end
+  end
+
+  defp publication_value("load", value, _publication, path) do
+    if segments = query_load_cursor(value, :load), do: {{:expression, segments}, path}
+  end
+
+  defp publication_value(_key, _value, _publication, _path), do: nil
+
+  defp publication_topic_cursor(values, nested?) do
+    Enum.reduce_while(values, nil, fn value, _ ->
+      result =
+        cond do
+          cursor_placeholder?(value) -> nested?
+          is_list(value) -> publication_topic_cursor(value, true)
+          true -> nil
+        end
+
+      if is_nil(result), do: {:cont, nil}, else: {:halt, result}
+    end)
   end
 
   defp interface_completion(value, position, [root | path] = cursor) do

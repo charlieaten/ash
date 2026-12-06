@@ -3814,6 +3814,49 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "PubSub verifier warnings underline the action or transform in the publication" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.Publication.Post do
+      domain nil
+      storage ets
+      attributes do uuid_primary_key :id end
+      actions do defaults [:create] end
+      pub_sub do
+        module SparkDiagnostics.PubSub
+        publish :missing, :missing, "posts"
+        publish :create, "posts", transform: :misspelled
+        publish_all :create, "separate" do
+          transform transform
+        end
+      end
+    end
+    """
+
+    on_exit(fn ->
+      :code.purge(SparkDiagnostics.Publication.Post)
+      :code.delete(SparkDiagnostics.Publication.Post)
+    end)
+
+    warnings = Diagnostics.check([{"publication.spark", source}])
+    lines = String.split(source, "\n")
+
+    assert warnings
+           |> Enum.sort_by(& &1.line)
+           |> Enum.map(fn warning ->
+             token =
+               lines
+               |> Enum.at(warning.line - 1)
+               |> binary_part(warning.column, warning.end_column - warning.column)
+
+             {warning.line, warning.column, warning.severity, token}
+           end) == [
+             {9, 22, :warning, ":missing"},
+             {10, 41, :warning, ":misspelled"},
+             {12, 16, :warning, "transform"}
+           ]
+  end
+
   test "publish Spark verifier warnings even when Elixir supplies no position" do
     source = """
     spark 1

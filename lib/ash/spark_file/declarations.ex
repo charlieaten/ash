@@ -1812,11 +1812,27 @@ defmodule Ash.SparkFile.Declarations do
       spark_expression_calls: node.expression_call_tokens,
       spark_expression_references: node.expression_reference_tokens,
       spark_managed_relationship: node.managed_relationship_tokens,
-      spark_signal_mappings: node.signal_mapping_tokens
+      spark_signal_mappings: node.signal_mapping_tokens,
+      spark_publication_action: publication_action_token(node)
     ]
 
     {name, metadata, arguments}
   end
+
+  defp publication_action_token(%Node{name: "publish"} = node) do
+    tokens =
+      node.arguments
+      |> Enum.zip(node.argument_tokens)
+      |> Enum.reject(fn {argument, _token} -> match?({:option, _, _}, argument) end)
+
+    case tokens do
+      [{_, token}, _topic] -> token
+      [_event, {_, token}, _topic] -> token
+      _ -> nil
+    end
+  end
+
+  defp publication_action_token(_node), do: nil
 
   defp schema_value!(value, node, position, path, bindings) do
     types = Map.get(node.schema_types, position, [])

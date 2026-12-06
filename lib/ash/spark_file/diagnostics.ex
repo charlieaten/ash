@@ -226,6 +226,7 @@ defmodule Ash.SparkFile.Diagnostics do
     |> managed_relationship_range(message)
     |> signal_mapping_range(signal_path(path))
     |> comparison_range(path)
+    |> publication_range(path)
   end
 
   defp reported_location(
@@ -332,6 +333,43 @@ defmodule Ash.SparkFile.Diagnostics do
   end
 
   defp comparison_range(location, _path), do: location
+
+  defp publication_range(%{publication_action_token: {_, _} = token} = location, [
+         "pub_sub",
+         "publish",
+         "action",
+         _name
+       ]),
+       do: token_range(location, token)
+
+  defp publication_range(%{expression_reference_tokens: tokens} = location, [
+         "pub_sub",
+         "publish",
+         "transform",
+         name
+       ]) do
+    # An inline option includes its key in this location's header. A setter
+    # block gets its own location with only its argument tokens.
+    arguments =
+      case Enum.split_while(tokens, &(elem(&1, 0) != "transform")) do
+        {_, [_key, first | rest]} -> [first | rest]
+        _ -> tokens
+      end
+
+    Enum.find_value(arguments, location, fn
+      {":" <> _ = spelling, position} = token ->
+        if Parser.symbol!(spelling, location.file, position) == {:symbol, name},
+          do: token_range(location, token)
+
+      {^name, _position} = token ->
+        token_range(location, token)
+
+      _ ->
+        nil
+    end)
+  end
+
+  defp publication_range(location, _path), do: location
 
   defp signal_mapping_range(
          %{signal_mapping_tokens: tokens} = location,

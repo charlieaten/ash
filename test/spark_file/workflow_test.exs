@@ -314,6 +314,8 @@ defmodule Ash.SparkFile.WorkflowTest do
     assert_receive {:broadcast, ^all_topic, "created", %{data: %{id: ^id}}}
     headline_topic = "posts:headline:#{id}"
     assert_receive {:broadcast, ^headline_topic, "headline", "Spark"}
+    assert_receive {:broadcast, "posts:tagged:spark", "tagged", "spark"}
+    assert_receive {:broadcast, "posts:tagged", "tagged", "spark"}
 
     log_resource = SparkExamples.Workflow.Log
     assert [%{id: log_id, article_id: ^id, title: "Spark"}] = Ash.read!(log_resource)

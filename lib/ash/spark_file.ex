@@ -832,7 +832,8 @@ defmodule Ash.SparkFile do
           expression_call_tokens: original_meta[:spark_expression_calls] || [],
           expression_reference_tokens: original_meta[:spark_expression_references] || [],
           managed_relationship_tokens: original_meta[:spark_managed_relationship] || %{},
-          signal_mapping_tokens: original_meta[:spark_signal_mappings] || %{}
+          signal_mapping_tokens: original_meta[:spark_signal_mappings] || %{},
+          publication_action_token: original_meta[:spark_publication_action]
         }
 
         children ++ [location]
