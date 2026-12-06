@@ -633,6 +633,12 @@ defmodule Ash.SparkFile do
         entries = entry_locations(form, parsed, node.file)
         policy_scope = policy_scope(node, module, form)
 
+        fragments =
+          case policy_scope do
+            {:resource, _, fragments, _} -> fragments
+            _ -> []
+          end
+
         {source,
          {first + size + 1,
           [
@@ -640,7 +646,8 @@ defmodule Ash.SparkFile do
               location: location,
               module: inspect(module),
               entries: entries,
-              calculation_scope: Ash.SparkFile.ExpressionDiagnostics.scope(node, module),
+              expression_scope:
+                Ash.SparkFile.ExpressionDiagnostics.scope(node, module, fragments),
               policy_scope: policy_scope
             }
             | locations

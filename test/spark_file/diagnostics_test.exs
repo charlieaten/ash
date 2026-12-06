@@ -2158,6 +2158,123 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     refute Enum.any?(Ash.SparkFile.Completion.items(prefix), &(&1.label == "has_text"))
   end
 
+  test "read filters and fragment calculations report unknown functions in their own source" do
+    resource = """
+    spark 1
+    resource SparkDiagnostics.SharedExpression do
+      storage embedded
+      use_options fragments: [SparkDiagnostics.SharedFilters]
+      attributes do attribute :title, :string end
+      actions do
+        read :main do
+          filter expr(unknown_local(title))
+          filter expr(unknown_second(title))
+        end
+      end
+    end
+    """
+
+    fragment = """
+    spark 1
+    fragment SparkDiagnostics.SharedFilters for resource do
+      actions do
+        read :search do
+          filter expr(unknown_shared(title))
+        end
+      end
+      calculations do
+        calculate :broken, :string, expr(unknown_format(title))
+      end
+    end
+    """
+
+    on_exit(fn ->
+      for module <- [SparkDiagnostics.SharedExpression, SparkDiagnostics.SharedFilters] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    sources = %{"resource.spark" => resource, "fragment.spark" => fragment}
+
+    diagnostics = Diagnostics.check(Enum.to_list(sources))
+
+    assert Enum.sort(Enum.map(diagnostics, &{&1.file, &1.line})) == [
+             {"fragment.spark", 5},
+             {"fragment.spark", 9},
+             {"resource.spark", 8},
+             {"resource.spark", 9}
+           ]
+
+    for diagnostic <- diagnostics do
+      line = sources[diagnostic.file] |> String.split("\n") |> Enum.at(diagnostic.line - 1)
+      call = binary_part(line, diagnostic.column, diagnostic.end_column - diagnostic.column)
+
+      assert diagnostic.severity == :error
+      assert call =~ ~r/^unknown_\w+$/
+      assert diagnostic.message =~ "No such function #{call}"
+    end
+  end
+
+  test "relationship filter diagnostics resolve destination fields and parent references" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.FilterScope.Post do
+      domain SparkDiagnostics.FilterScope
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string
+      end
+      relationships do
+        has_many :comments, SparkDiagnostics.FilterScope.Comment do
+          filter expr(comment_text == parent(title))
+          filter expr(unknown_relation(comment_text))
+        end
+      end
+    end
+    resource SparkDiagnostics.FilterScope.Comment do
+      domain SparkDiagnostics.FilterScope
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :post_id, :uuid
+        attribute :comment_text, :string
+      end
+      actions do defaults [:read] end
+    end
+    """
+
+    on_exit(fn ->
+      for module <- [
+            SparkDiagnostics.FilterScope,
+            SparkDiagnostics.FilterScope.Post,
+            SparkDiagnostics.FilterScope.Comment
+          ] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    line = source |> String.split("\n") |> Enum.at(11)
+    {column, length} = :binary.match(line, "unknown_relation")
+    end_column = column + length
+
+    assert [
+             %{
+               file: "related_filter.spark",
+               line: 12,
+               column: ^column,
+               end_column: ^end_column,
+               severity: :error,
+               message: message
+             }
+           ] = Diagnostics.check([{"related_filter.spark", source}])
+
+    assert message =~
+             "No such function unknown_relation for resource SparkDiagnostics.FilterScope.Comment"
+  end
+
   test "compiler warnings retain their severity and identify the originating Spark file" do
     source = """
     spark 1
