@@ -2610,6 +2610,24 @@ defmodule Ash.SparkFile.CompletionTest do
     end
   end
 
+  test "prepared query aggregates complete the target and its parent in nested filters" do
+    source = File.read!(Path.join(__DIR__, "fixtures/prepared_aggregate.spark"))
+    start = "query: [filter: expr("
+    [prefix, related, _unrelated] = String.split(source, start)
+
+    for prefix <- [prefix <> start, prefix <> start <> related <> start] do
+      labels = fn prefix ->
+        Completion.items(prefix, [], %{}, fn -> [source] end, source)
+        |> Enum.map(& &1.label)
+      end
+
+      assert "label" in labels.(prefix)
+      refute "title" in labels.(prefix)
+      assert "title" in labels.(prefix <> "label == parent(")
+      refute "label" in labels.(prefix <> "label == parent(")
+    end
+  end
+
   test "structured filters inside inline aggregates suggest keys from the aggregate target" do
     prefix = """
     spark 1

@@ -1914,6 +1914,10 @@ defmodule Ash.SparkFile.Parser do
       {:option, key, _} = option when key in ["filter", "filter_input"] ->
         aggregate_option_cursor(option)
 
+      {:option, "aggregate", {:tuple, [_, _, target | options]}} ->
+        aggregate_target_cursor(target) ||
+          aggregate_value_cursor(target, builtin_option_entries(options))
+
       value ->
         expression_completion(value)
     end)

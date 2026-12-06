@@ -632,6 +632,72 @@ defmodule Ash.SparkFile.ExpressionTest do
     assert [%{points: 2, label: %Ash.NotLoaded{}}] = Ash.read!(resource, action: :ranked)
   end
 
+  test "prepared query aggregates hydrate destination and parent references through Ash" do
+    path = Path.join(__DIR__, "fixtures/prepared_aggregate.spark")
+    source = File.read!(path)
+    parent = SparkExamples.PreparedAggregate.Parent
+    child = SparkExamples.PreparedAggregate.Child
+
+    on_exit(fn ->
+      Ash.DataLayer.Ets.stop(parent)
+      Ash.DataLayer.Ets.stop(child)
+
+      for module <- [
+            parent,
+            child,
+            SparkExamples.PreparedAggregate,
+            SparkExamples.InvalidPreparedAggregate.Parent,
+            SparkExamples.InvalidPreparedAggregate.Child,
+            SparkExamples.InvalidPreparedAggregate
+          ] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    assert [] = Ash.SparkFile.Diagnostics.check([{path, source}])
+    matching = Ash.create!(parent, %{title: "good"})
+    other = Ash.create!(parent, %{title: "elsewhere"})
+
+    for {owner, label} <- [{matching, "good"}, {matching, "bad"}, {other, "good"}] do
+      Ash.create!(child, %{parent_id: owner.id, label: label})
+    end
+
+    assert %{aggregates: %{matches: 1, all_matches: 2} = spark} =
+             parent
+             |> Ash.read!(action: :ranked)
+             |> Enum.find(&(&1.id == matching.id))
+
+    native =
+      parent
+      |> Ash.Query.aggregate(:matches, :count, :children,
+        query: [filter: expr(label == "good")],
+        join_filters: %{[:children] => expr(label != "skip")}
+      )
+      |> Ash.Query.aggregate(:all_matches, :count, child,
+        query: [filter: expr(label == parent(title))]
+      )
+      |> Ash.read!()
+      |> Enum.find(&(&1.id == matching.id))
+
+    assert native.aggregates == spark
+
+    invalid =
+      source
+      |> String.replace(
+        "SparkExamples.PreparedAggregate",
+        "SparkExamples.InvalidPreparedAggregate"
+      )
+      |> String.replace("label ==", "missing_label ==", global: false)
+
+    assert [%{line: line, column: first, end_column: last, severity: :error, message: message}] =
+             Ash.SparkFile.Diagnostics.check([{path, invalid}])
+
+    text = Enum.at(String.split(invalid, "\n"), line - 1)
+    assert binary_part(text, first, last - first) == "missing_label"
+    assert message =~ "SparkExamples.InvalidPreparedAggregate.Child"
+  end
+
   test "native reads load relationship calculations with declared inputs and aliases" do
     source = """
     spark 1

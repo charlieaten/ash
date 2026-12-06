@@ -72,11 +72,10 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
 
     for %{expression_scope: {:resource, resource, _, _}} <- locations,
         entity <- behavior_entities(resource),
-        {key, options} <- behavior_options(entity),
+        {key, expression, target, parents} <- behavior_expressions(entity, resource),
         annotation = Spark.Dsl.Entity.property_anno(entity, key) || Spark.Dsl.Entity.anno(entity),
         source = expression_source(annotation, entries, generated_file),
-        expression <- expression_values(options),
-        {:error, error} <- [hydrate(expression, resource, [])],
+        {:error, error} <- [hydrate(expression, target, parents)],
         editor_error?(error),
         range = error_range(source, error),
         uniq: true do
@@ -438,6 +437,56 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
   defp behavior_options(%Action{run: {_, options}}), do: [run: options]
   defp behavior_options(%kind{where: where}) when kind in [Emit, PipeThrough], do: [where: where]
   defp behavior_options(_entity), do: []
+
+  defp behavior_expressions(%Preparation{preparation: {Build, options}, where: where}, resource) do
+    preparation =
+      for {expression, target, parents} <- query_expressions(options[:options], resource, []),
+          do: {:preparation, expression, target, parents}
+
+    preparation ++ Enum.map(expression_values(where), &{:where, &1, resource, []})
+  end
+
+  defp behavior_expressions(entity, resource) do
+    for {key, options} <- behavior_options(entity),
+        expression <- expression_values(options),
+        do: {key, expression, resource, []}
+  end
+
+  defp query_expressions(options, resource, parents) when is_list(options) do
+    Enum.flat_map(options, fn
+      {:aggregate, {_, _, target, options}} when is_list(options) ->
+        aggregate_query_expressions(target, options, resource)
+
+      option ->
+        Enum.map(expression_values(option), &{&1, resource, parents})
+    end)
+  end
+
+  defp query_expressions(_options, _resource, _parents), do: []
+
+  defp aggregate_query_expressions(target, options, resource) do
+    related =
+      case List.wrap(target) do
+        [module] when is_atom(module) ->
+          if Info.resource?(module), do: module, else: Info.related(resource, [module])
+
+        path ->
+          Info.related(resource, path)
+      end
+
+    query = if related, do: query_expressions(options[:query], related, [resource]), else: []
+
+    query ++ aggregate_join_expressions(options[:join_filters], resource)
+  end
+
+  defp aggregate_join_expressions(filters, resource) when is_map(filters) or is_list(filters) do
+    for {path, filter} <- filters,
+        [target | parents] <- [join_filter_scope(resource, List.wrap(path))],
+        expression <- expression_values(filter),
+        do: {expression, target, parents}
+  end
+
+  defp aggregate_join_expressions(_filters, _resource), do: []
 
   defp expression_values(values) when is_list(values),
     do: Enum.flat_map(values, &expression_values/1)

@@ -1,0 +1,47 @@
+spark 1
+
+resource SparkExamples.PreparedAggregate.Parent do
+  storage ets
+  domain SparkExamples.PreparedAggregate
+
+  attributes do
+    uuid_primary_key :id
+    attribute :title, :string
+  end
+
+  relationships do
+    has_many :children, SparkExamples.PreparedAggregate.Child
+  end
+
+  actions do
+    defaults [:read, create: [:title]]
+
+    read :ranked do
+      prepare build(aggregate: {:matches, :count, :children, [
+        query: [filter: expr(label == "good")],
+        join_filters: %{[:children] => expr(label != "skip")}
+      ]})
+      prepare build(aggregate: {:all_matches, :count, SparkExamples.PreparedAggregate.Child, [
+        query: [filter: expr(label == parent(title))]
+      ]})
+    end
+  end
+end
+
+resource SparkExamples.PreparedAggregate.Child do
+  storage ets
+  domain SparkExamples.PreparedAggregate
+
+  attributes do
+    uuid_primary_key :id
+    attribute :label, :string
+  end
+
+  relationships do
+    belongs_to :parent, SparkExamples.PreparedAggregate.Parent
+  end
+
+  actions do
+    defaults [:read, create: [:label, :parent_id]]
+  end
+end
