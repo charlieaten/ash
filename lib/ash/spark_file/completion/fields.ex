@@ -146,7 +146,16 @@ defmodule Ash.SparkFile.Completion.Fields do
         Enum.map(@sort_directions, &%{label: ":" <> &1, kind: 12, insertText: ":" <> &1})
 
       _ ->
-        field_items(root, path, segments, sources, registered_extensions, bindings, upsert?)
+        field_items(
+          root,
+          path,
+          segments,
+          sources,
+          registered_extensions,
+          bindings,
+          upsert?,
+          compiled_names
+        )
     end
   end
 
@@ -858,7 +867,16 @@ defmodule Ash.SparkFile.Completion.Fields do
   defp action_attribute_mode(_action, "upsert_fields"), do: nil
   defp action_attribute_mode(_action, _option), do: :attributes
 
-  defp field_items(root, path, segments, sources, registered_extensions, bindings, upsert?) do
+  defp field_items(
+         root,
+         path,
+         segments,
+         sources,
+         registered_extensions,
+         bindings,
+         upsert?,
+         compiled_names
+       ) do
     with {:ok, module} <- resource_name(root),
          {:ok, segments} <- expression_scope(path, segments) do
       {modules, schemas} = field_inventory(root, sources, registered_extensions, bindings)
@@ -869,7 +887,10 @@ defmodule Ash.SparkFile.Completion.Fields do
           expression_field_items(fields_for(target, modules, schemas, MapSet.new(), :expression))
 
         if Enum.all?(segments, &match?({:enter, _}, &1)) do
-          fields ++ expression_functions(upsert?)
+          layer_functions =
+            data_layer_functions(target, modules, registered_extensions, bindings, compiled_names)
+
+          fields ++ expression_functions(upsert?, layer_functions)
         else
           fields
         end
@@ -881,7 +902,25 @@ defmodule Ash.SparkFile.Completion.Fields do
     end
   end
 
-  defp expression_functions(upsert?) do
+  defp data_layer_functions(target, modules, extensions, bindings, compiled_names) do
+    case Map.fetch(modules, target) do
+      {:ok, node} ->
+        layer =
+          Declarations.completion_data_layer(node, Map.values(modules), extensions, bindings)
+
+        if Code.ensure_loaded?(layer) && function_exported?(layer, :functions, 1) do
+          catalog = compiled_names.()[:expression_functions] || %{}
+          Compiled.expression_functions(target, inspect(layer), catalog)
+        else
+          []
+        end
+
+      :error ->
+        Compiled.expression_functions(target)
+    end
+  end
+
+  defp expression_functions(upsert?, layer_functions) do
     builtin =
       for module <- Ash.Filter.builtin_functions() do
         function_item(Atom.to_string(module.name()), module.args() == [[]])
@@ -897,7 +936,15 @@ defmodule Ash.SparkFile.Completion.Fields do
           do: function_item(name, function_exported?(module, :args, 0) && module.args() == [[]])
 
     special = if upsert?, do: [function_item("upsert_conflict", false)], else: []
-    (builtin ++ custom ++ special) |> Enum.uniq_by(& &1.label) |> Enum.sort_by(& &1.label)
+
+    layer =
+      for %{"name" => name, "zero_arity" => zero_arity?} <- layer_functions,
+          Identifier.field?(name),
+          do: function_item(name, zero_arity?)
+
+    (builtin ++ layer ++ custom ++ special)
+    |> Enum.uniq_by(& &1.label)
+    |> Enum.sort_by(& &1.label)
   end
 
   defp function_item(name, no_arguments?) do

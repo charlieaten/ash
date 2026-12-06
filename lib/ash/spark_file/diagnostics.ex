@@ -15,25 +15,33 @@ defmodule Ash.SparkFile.Diagnostics do
   # Run in a short-lived compiler process. Compiling a project can load its
   # modules and run Ash and Spark compile-time hooks.
   def check(sources, opts \\ []) do
+    {diagnostics, _catalog} = check_sources(sources, opts, false)
+    diagnostics
+  end
+
+  def check_with_expression_catalog(sources, opts) do
+    check_sources(sources, opts, true)
+  end
+
+  defp check_sources(sources, opts, catalog?) do
     case Ash.SparkFile.compile_with_locations!(sources, opts) do
-      {:invalid, diagnostics} -> diagnostics
-      {source, locations} -> compile(source, locations)
+      {:invalid, diagnostics} -> {diagnostics, nil}
+      {source, locations} -> compile(source, locations, catalog?)
     end
   rescue
     error in [Ash.SparkFile.Parser.Error, CompileError] ->
-      [Ash.SparkFile.compile_error_diagnostic(error)]
+      {[Ash.SparkFile.compile_error_diagnostic(error)], nil}
   end
 
-  defp compile(source, locations) do
+  defp compile(source, locations, catalog?) do
     generated = Path.expand("ash_spark_diagnostics.ex")
 
-    {failure, messages} =
+    {result, messages} =
       Code.with_diagnostics(fn ->
         try do
-          Code.compile_string(source, generated)
-          nil
+          {:ok, Code.compile_string(source, generated)}
         rescue
-          error -> {error, __STACKTRACE__}
+          error -> {:error, error, __STACKTRACE__}
         end
       end)
 
@@ -46,24 +54,29 @@ defmodule Ash.SparkFile.Diagnostics do
       end)
       |> Enum.uniq()
 
-    cond do
-      is_nil(failure) ->
-        diagnostics ++
-          Ash.SparkFile.PolicyDiagnostics.check(Enum.map(locations, & &1.policy_scope)) ++
-          Ash.SparkFile.ExpressionDiagnostics.check(Enum.map(locations, & &1.expression_scope))
+    case result do
+      {:ok, modules} ->
+        catalog =
+          if catalog?, do: Ash.SparkFile.Completion.Compiled.expression_catalog(modules)
 
-      match?({%Ash.SparkFile.Parser.Error{}, _}, failure) ->
-        {error, _stacktrace} = failure
-        diagnostics ++ [Ash.SparkFile.compile_error_diagnostic(error)]
+        diagnostics =
+          diagnostics ++
+            Ash.SparkFile.PolicyDiagnostics.check(Enum.map(locations, & &1.policy_scope)) ++
+            Ash.SparkFile.ExpressionDiagnostics.check(Enum.map(locations, & &1.expression_scope))
 
-      !Enum.any?(diagnostics, &(&1.severity == :error)) ->
-        {error, stacktrace} = failure
-        error_line = Map.get(error, :line) || stack_line(stacktrace, generated)
-        location = location_at(locations, error_line) || List.first(locations).location
-        diagnostics ++ [diagnostic(location, :error, Exception.message(error))]
+        {diagnostics, catalog}
 
-      true ->
-        diagnostics
+      {:error, %Ash.SparkFile.Parser.Error{} = error, _stacktrace} ->
+        {diagnostics ++ [Ash.SparkFile.compile_error_diagnostic(error)], nil}
+
+      {:error, error, stacktrace} ->
+        if Enum.any?(diagnostics, &(&1.severity == :error)) do
+          {diagnostics, nil}
+        else
+          error_line = Map.get(error, :line) || stack_line(stacktrace, generated)
+          location = location_at(locations, error_line) || List.first(locations).location
+          {diagnostics ++ [diagnostic(location, :error, Exception.message(error))], nil}
+        end
     end
   end
 

@@ -74,7 +74,7 @@ function schedule(root) {
   project.timeout = setTimeout(() => check(root, project), 300);
 }
 
-async function runMix(root, args, signal) {
+async function runMix(root, args, signal, extraEnv = {}) {
   function execute(env) {
     const execution = run(mix, args, {cwd: root, env, signal, timeout: 60000});
     execution.child.stdin?.end();
@@ -82,7 +82,7 @@ async function runMix(root, args, signal) {
   }
 
   try {
-    await execute(process.env);
+    await execute({...process.env, ...extraEnv});
   } catch (error) {
     const archives = path.join(os.homedir(), ".mix", "archives");
     const missingHex = [error.stdout, error.stderr].some(output =>
@@ -92,7 +92,7 @@ async function runMix(root, args, signal) {
       throw error;
     }
 
-    await execute({...process.env, MIX_ARCHIVES: archives});
+    await execute({...process.env, ...extraEnv, MIX_ARCHIVES: archives});
   }
 }
 
@@ -106,15 +106,20 @@ async function check(root, project) {
   try {
     directory = await fs.mkdtemp(path.join(os.tmpdir(), "ash-spark-lsp-"));
     const result = path.join(directory, "diagnostics.json");
+    const catalogPath = path.join(directory, "expression-catalog.json");
     const input = path.join(directory, "buffers.json");
     const buffers = Object.fromEntries(open.map(([, {file, text}]) => [file, text]));
     await fs.writeFile(input, JSON.stringify(buffers));
     await runMix(root, ["ash.spark.diagnostics", "--input", input, "--output", result],
-      project.controller.signal);
+      project.controller.signal, {ASH_SPARK_EXPRESSION_CATALOG: catalogPath});
+    const catalog = existsSync(catalogPath) ? JSON.parse(await fs.readFile(catalogPath, "utf8")) : null;
     const diagnostics = JSON.parse(await fs.readFile(result, "utf8"));
     project.failed = false;
 
     if (revision === project.revision && !shutdown) {
+      // Incomplete edits can temporarily prevent Ash from building the catalog.
+      // The completion task checks the buffer's layer before using this snapshot.
+      if (catalog !== null) project.expressionCatalog = catalog;
       for (const [uri, {file, text}] of open) {
         if (!documents.has(uri)) continue;
         const lines = text.split(/\r\n|\n|\r/);
@@ -210,8 +215,15 @@ async function complete(id, params) {
       .filter(open => open.root === document.root)
       .map(open => [open.file, open.text]));
     await Promise.all([fs.writeFile(input, prefix), fs.writeFile(buffersFile, JSON.stringify(buffers))]);
-    await runMix(document.root,
-      ["ash.spark.complete", "--input", input, "--output", output, "--buffers", buffersFile], controller.signal);
+    const args = ["ash.spark.complete", "--input", input, "--output", output, "--buffers", buffersFile];
+    const catalog = projects.get(document.root)?.expressionCatalog;
+    const catalogEnv = {};
+    if (catalog) {
+      const catalogPath = path.join(directory, "expression-catalog.json");
+      await fs.writeFile(catalogPath, JSON.stringify(catalog));
+      catalogEnv.ASH_SPARK_EXPRESSION_CATALOG = catalogPath;
+    }
+    await runMix(document.root, args, controller.signal, catalogEnv);
     const suggestions = JSON.parse(await fs.readFile(output, "utf8"));
     send({id, result: suggestions.map(item => {
       const {insertText} = item;

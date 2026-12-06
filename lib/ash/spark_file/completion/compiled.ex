@@ -23,6 +23,52 @@ defmodule Ash.SparkFile.Completion.Compiled do
     %{domain: Enum.map(domains, &inspect/1), resource: Enum.map(resources, &inspect/1)}
   end
 
+  def expression_catalog(compiled_modules) do
+    for {module, _} <- compiled_modules,
+        Ash.Resource.Info.resource?(module),
+        entry = resource_expression_functions(module),
+        entry["data_layer"] != nil,
+        into: %{},
+        do: {inspect(module), entry}
+  end
+
+  def expression_functions(name, layer, catalog) do
+    case Map.get(catalog, name) do
+      %{"data_layer" => ^layer, "functions" => functions} ->
+        functions
+
+      _ ->
+        with {:ok, resource} <- resource(name),
+             %{"data_layer" => ^layer, "functions" => functions} <-
+               resource_expression_functions(resource) do
+          functions
+        else
+          _ -> []
+        end
+    end
+  end
+
+  def expression_functions(name) do
+    case resource(name) do
+      {:ok, resource} -> resource_expression_functions(resource)["functions"]
+      :error -> []
+    end
+  end
+
+  defp resource_expression_functions(resource) do
+    layer = Ash.DataLayer.data_layer(resource)
+
+    functions =
+      for module <- Ash.DataLayer.functions(resource),
+          name = Atom.to_string(module.name()),
+          do: %{"name" => name, "zero_arity" => module.args() == [[]]}
+
+    %{"data_layer" => inspect(layer), "functions" => functions}
+  rescue
+    # An optional catalog should not interrupt diagnostics or other suggestions.
+    _ -> %{"functions" => []}
+  end
+
   def fragment(name) do
     with module when is_atom(module) and not is_nil(module) <- Aliases.compiled_module(name),
          true <- Declarations.loaded_fragment?(module, Ash.Resource),

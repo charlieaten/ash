@@ -13,6 +13,15 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     def expression(_data_layer, _arguments), do: :unknown
   end
 
+  defmodule FunctionDataLayer do
+    use Spark.Dsl.Extension
+    @behaviour Ash.DataLayer
+
+    defdelegate resource_to_query(resource, domain), to: Ash.DataLayer.Simple
+    defdelegate can?(resource, feature), to: Ash.DataLayer.Simple
+    defdelegate functions(resource), to: Ash.Test.Manifest.FakeDataLayer
+  end
+
   defmodule CatalogExtension do
     @queries %Spark.Dsl.Section{name: :queries, schema: [limit: [type: :non_neg_integer]]}
     @catalog %Spark.Dsl.Section{name: :catalog, sections: [@queries]}
@@ -2378,6 +2387,76 @@ defmodule Ash.SparkFile.DiagnosticsTest do
 
     assert message =~
              "No such function unknown_relation for resource SparkDiagnostics.FilterScope.Comment"
+  end
+
+  test "compiled expression functions follow the live resource's selected data layer" do
+    source = """
+    spark 1
+    fragment SparkDiagnostics.ExpressionStore for resource do
+      use_options data_layer: Ash.SparkFile.DiagnosticsTest.FunctionDataLayer
+    end
+    resource SparkDiagnostics.StoredExpression do
+      domain SparkDiagnostics.ExpressionDomain
+      use_options fragments: [SparkDiagnostics.ExpressionStore]
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string
+      end
+      relationships do
+        belongs_to :control, SparkDiagnostics.OtherExpression
+      end
+      actions do
+        read :find do
+          filter expr(fake_ilike(title, "first"))
+        end
+      end
+    end
+    resource SparkDiagnostics.OtherExpression do
+      domain SparkDiagnostics.ExpressionDomain
+      storage ets
+      attributes do uuid_primary_key :id end
+      actions do defaults [:read] end
+    end
+    """
+
+    {diagnostics, catalog} =
+      Diagnostics.check_with_expression_catalog([{"store.spark", source}], [])
+
+    refute Enum.any?(diagnostics, &(&1.severity == :error))
+
+    for module <- [
+          SparkDiagnostics.ExpressionStore,
+          SparkDiagnostics.StoredExpression,
+          SparkDiagnostics.OtherExpression,
+          SparkDiagnostics.ExpressionDomain
+        ] do
+      :code.purge(module)
+      :code.delete(module)
+    end
+
+    [prefix, _] = String.split(source, ~s|fake_ilike(title, "first")|)
+    assert %{"SparkDiagnostics.StoredExpression" => %{"functions" => [function]}} = catalog
+    assert function == %{"name" => "fake_ilike", "zero_arity" => false}
+
+    suggest = fn prefix, document ->
+      Ash.SparkFile.Completion.items(prefix, [], %{}, fn -> [document] end, document, fn ->
+        %{expression_functions: catalog}
+      end)
+      |> Enum.map(& &1.label)
+    end
+
+    assert "fake_ilike" in suggest.(prefix, source)
+    refute "fake_ilike" in suggest.(prefix <> "exists(control, ", source)
+
+    switched =
+      String.replace(
+        source,
+        "use_options fragments: [SparkDiagnostics.ExpressionStore]",
+        "storage ets"
+      )
+
+    [switched_prefix, _] = String.split(switched, ~s|fake_ilike(title, "first")|)
+    refute "fake_ilike" in suggest.(switched_prefix, switched)
   end
 
   test "upsert conditions locate unknown calls in block and inline expressions" do

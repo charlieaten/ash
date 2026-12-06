@@ -53,6 +53,12 @@ defmodule Mix.Tasks.Ash.Spark.Complete do
         paths -> Map.keys(paths)
       end
 
-    Compiled.project_names(apps)
+    names = Compiled.project_names(apps)
+
+    if catalog_path = System.get_env("ASH_SPARK_EXPRESSION_CATALOG") do
+      Map.put(names, :expression_functions, catalog_path |> File.read!() |> Jason.decode!())
+    else
+      names
+    end
   end
 end

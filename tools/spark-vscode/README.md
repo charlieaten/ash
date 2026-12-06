@@ -73,7 +73,11 @@ The language server also reports unresolved function names detected by Ash in
 expression calculations, resource base filters, read filters, and relationship
 filters, including declarations supplied by resource fragments. Functions
 registered in the project's `:ash, :custom_expressions` configuration appear
-in expression completion. If a fragment replaces a resource's base filter,
+in expression completion. The editor also completes functions from the selected
+data layer once Ash has compiled the resource for diagnostics. For example,
+AshPostgres offers `ilike(...)` and, when the configured repo enables `pg_trgm`,
+`trigram_similarity(...)`. Relationship expressions use the target resource’s
+data layer. If a fragment replaces a resource's base filter,
 the native override warning points to the fragment's `base_filter` declaration.
 Diagnostics compile the modules in a separate Mix process without writing
 generated source files into the project.

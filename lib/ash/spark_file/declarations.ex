@@ -928,20 +928,10 @@ defmodule Ash.SparkFile.Declarations do
 
   def completion_extensions(scope, registered, roots, project, bindings, mode \\ :discoverable) do
     with {:ok, host} <- Map.fetch(@hosts, scope) do
-      options = Enum.map(roots, &completion_options(&1, host, bindings))
+      {options, inherited, inherited_layer} =
+        completion_extension_inputs(scope, host, roots, project, registered, bindings)
+
       extra = Enum.flat_map(options, &configured_extensions(host, &1))
-      attachments = Enum.flat_map(options, &List.wrap(&1[:fragments]))
-
-      {inherited, inherited_layer} =
-        if attachments == [] do
-          {[], nil}
-        else
-          known = completion_fragments(attachments, scope, host, project, registered, bindings)
-          fragments = expand_fragments(attachments, scope, known)
-
-          {inherited_extensions(scope, fragments, known),
-           inherited_data_layer(scope, fragments, known)}
-        end
 
       candidates =
         active_extensions(scope, host, []) ++
@@ -970,6 +960,39 @@ defmodule Ash.SparkFile.Declarations do
       end
     else
       :error -> if mode == :selected, do: {[], []}, else: []
+    end
+  end
+
+  def completion_data_layer(node, project, registered, bindings) do
+    {options, inherited, inherited_layer} =
+      completion_extension_inputs(:resource, Ash.Resource, [node], project, registered, bindings)
+
+    {_, data_layer} =
+      selected_extensions(
+        :resource,
+        Ash.Resource,
+        options,
+        registered,
+        inherited,
+        inherited_layer,
+        [node]
+      )
+
+    data_layer
+  end
+
+  defp completion_extension_inputs(scope, host, roots, project, registered, bindings) do
+    options = Enum.map(roots, &completion_options(&1, host, bindings))
+    attachments = Enum.flat_map(options, &List.wrap(&1[:fragments]))
+
+    if attachments == [] do
+      {options, [], nil}
+    else
+      known = completion_fragments(attachments, scope, host, project, registered, bindings)
+      fragments = expand_fragments(attachments, scope, known)
+
+      {options, inherited_extensions(scope, fragments, known),
+       inherited_data_layer(scope, fragments, known)}
     end
   end
 
