@@ -5,7 +5,7 @@
 defmodule Ash.SparkFile.ExpressionDiagnostics do
   @moduledoc false
 
-  alias Ash.Error.Query.NoSuchFunction
+  alias Ash.Error.Query.{NoSuchField, NoSuchFunction, NoSuchRelationship}
   alias Ash.Resource.{Aggregate, Change, Info, Preparation, Validation}
   alias Ash.Resource.Actions.{Action, Emit, PipeThrough}
   alias Ash.SparkFile.Parser
@@ -30,17 +30,17 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
         {node, owner} <- sourced_nodes(resource, nodes, attachments, fragments),
         node.name != "base_filter" or owner == base_filter_owner(resource, attachments),
         {node, expression, target, parents} <- expressions(node, resource),
-        diagnostic = unknown_function(node, expression, target, parents),
+        diagnostic = check_expression(node, expression, target, parents),
         uniq: true,
         do: diagnostic
   end
 
-  def unknown_function(source, expression, resource, parents \\ []) do
+  def check_expression(source, expression, resource, parents \\ []) do
     case hydrate(expression, resource, parents) do
-      {:error, %NoSuchFunction{function: function} = error} ->
-        source
-        |> call_location(function)
-        |> Map.merge(%{file: source.file, severity: :error, message: Exception.message(error)})
+      {:error, %type{} = error} when type in [NoSuchFunction, NoSuchField, NoSuchRelationship] ->
+        range = error_range(source, error) || Map.take(source, [:line, :column, :end_column])
+
+        Map.merge(range, %{file: source.file, severity: :error, message: Exception.message(error)})
 
       _ ->
         nil
@@ -55,12 +55,10 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
         {key, options} <- behavior_options(entity),
         annotation = Spark.Dsl.Entity.property_anno(entity, key) || Spark.Dsl.Entity.anno(entity),
         source = expression_source(annotation, entries, generated_file),
-        source.expression_call_tokens != [],
         expression <- expression_values(options),
-        {:error, %NoSuchFunction{function: function} = error} <- [
-          hydrate(expression, resource, [])
-        ],
-        range = call_range(source, function),
+        {:error, %type{} = error} when type in [NoSuchFunction, NoSuchField, NoSuchRelationship] <-
+          [hydrate(expression, resource, [])],
+        range = error_range(source, error),
         uniq: true do
       Map.merge(range, %{file: source.file, severity: :error, message: Exception.message(error)})
     end
@@ -112,6 +110,8 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
 
   defp expression_values(values) when is_map(values) and not is_struct(values),
     do: values |> Map.to_list() |> expression_values()
+
+  defp expression_values({:_atomic_ref, _} = template), do: [template]
 
   defp expression_values(values) when is_tuple(values),
     do: values |> Tuple.to_list() |> expression_values()
@@ -256,33 +256,88 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
       resource: resource,
       data_layer: Ash.DataLayer.data_layer(resource),
       parent_stack: parents,
-      eval?: true
+      eval?: true,
+      structured_reference_errors?: true
     })
   rescue
     # Some expressions need an action-specific template or query context.
     _error -> :unknown
   end
 
-  defp call_location(source, function) do
-    call_range(source, function) || Map.take(source, [:line, :column, :end_column])
-  end
-
-  defp call_range(source, function) do
+  defp error_range(source, %NoSuchFunction{function: function}) do
     name = to_string(function)
 
-    tokens =
-      [source | List.wrap(Map.get(source, :children))]
-      |> Enum.flat_map(& &1.expression_call_tokens)
-      |> Enum.sort_by(&elem(&1, 1))
-
-    case Enum.find(tokens, fn {token, _position} ->
-           String.ends_with?("." <> token, "." <> name)
-         end) do
+    source
+    |> tokens(:expression_call_tokens)
+    |> Enum.find_value(fn
       {token, {line, column}} ->
-        %{line: line, column: column, end_column: column + Parser.utf16_length(token)}
+        if String.ends_with?("." <> token, "." <> name), do: range(line, column, token)
 
-      nil ->
-        nil
+      {token, _position, parts} ->
+        if String.ends_with?("." <> token, "." <> name) do
+          offset = Parser.utf16_length(token) - Parser.utf16_length(name)
+          {line, column} = part_position(parts, offset)
+          range(line, column, name)
+        end
+    end)
+  end
+
+  defp error_range(source, %NoSuchField{field: field, relationship_path: path}),
+    do: reference_range(source, field, path, :exact)
+
+  defp error_range(source, %NoSuchRelationship{
+         relationship: relationship,
+         relationship_path: path
+       }),
+       do: reference_range(source, relationship, path, :prefix)
+
+  defp reference_range(source, name, path, match) do
+    name = to_string(name)
+    full_path = Enum.map(List.wrap(path), &to_string/1) ++ [name]
+    tokens = tokens(source, :expression_reference_tokens)
+
+    Enum.find_value(tokens, &path_range(&1, full_path, match)) ||
+      Enum.find_value(tokens, &symbol_range(&1, name, source.file))
+  end
+
+  defp path_range({token, position}, path, match),
+    do: path_range({token, position, [{token, position}]}, path, match)
+
+  defp path_range({token, _position, locations}, path, match) do
+    parts = String.split(token, ".")
+    candidates = if match == :prefix, do: Enum.take(parts, length(path)), else: parts
+
+    if Enum.map(candidates, &String.normalize(&1, :nfc)) == path do
+      {prefix, [field]} = Enum.split(candidates, -1)
+      offset = Enum.reduce(prefix, 0, &(Parser.utf16_length(&1) + 1 + &2))
+      {line, column} = part_position(locations, offset)
+      range(line, column, field)
     end
   end
+
+  defp part_position([{part, {line, column}} | rest], offset) do
+    width = Parser.utf16_length(part)
+    if offset < width, do: {line, column + offset}, else: part_position(rest, offset - width)
+  end
+
+  defp symbol_range({":" <> token = authored, {line, column}}, name, file) do
+    if Parser.symbol!(authored, file, {line, column}) == {:symbol, name} do
+      range(line, column + 1, token)
+    end
+  end
+
+  defp symbol_range({token, {line, column}}, name, _file) do
+    if String.normalize(token, :nfc) == name, do: range(line, column, token)
+  end
+
+  defp symbol_range(_token, _name, _file), do: nil
+
+  defp tokens(source, key) do
+    [source | List.wrap(Map.get(source, :children))]
+    |> Enum.flat_map(&Map.fetch!(&1, key))
+    |> Enum.sort_by(&elem(&1, 1))
+  end
+
+  defp range(line, column, token),
+    do: %{line: line, column: column, end_column: column + Parser.utf16_length(token)}
 end

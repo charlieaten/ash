@@ -704,7 +704,8 @@ defmodule Ash.SparkFile do
           line: line,
           column: column,
           end_column: end_column,
-          expression_call_tokens: original_meta[:spark_expression_calls] || []
+          expression_call_tokens: original_meta[:spark_expression_calls] || [],
+          expression_reference_tokens: original_meta[:spark_expression_references] || []
         }
 
         children ++ [location]

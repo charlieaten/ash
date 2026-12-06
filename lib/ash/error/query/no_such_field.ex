@@ -5,7 +5,7 @@
 defmodule Ash.Error.Query.NoSuchField do
   @moduledoc "Used when a field(attribute, calculation, aggregate or relationship) that doesn't exist is used in a query"
 
-  use Splode.Error, fields: [:resource, :field], class: :invalid
+  use Splode.Error, fields: [:resource, :field, :relationship_path], class: :invalid
 
   def message(error) do
     "No such field #{error.field} for resource #{inspect(error.resource)}"

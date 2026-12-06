@@ -3574,6 +3574,35 @@ defmodule Ash.Filter do
     end
   end
 
+  defp invalid_reference_path(%{structured_reference_errors?: true} = context, path, message) do
+    case missing_relationship(context, List.wrap(path), []) do
+      {name, resource, traversed} ->
+        {:error,
+         Ash.Error.Query.NoSuchRelationship.exception(
+           relationship: name,
+           resource: resource,
+           relationship_path: traversed
+         )}
+
+      nil ->
+        {:error, message}
+    end
+  end
+
+  defp invalid_reference_path(_context, _path, message), do: {:error, message}
+
+  defp missing_relationship(_context, [], _traversed), do: nil
+
+  defp missing_relationship(context, [name | rest], traversed) do
+    case relationship(context, name) do
+      %{destination: destination} ->
+        missing_relationship(%{context | resource: destination}, rest, [name | traversed])
+
+      nil ->
+        {name, context.resource, Enum.reverse(traversed)}
+    end
+  end
+
   defp parse_expression(%__MODULE__{expression: expression}, context),
     do: {:ok, move_to_relationship_path(expression, context[:relationship_path] || [])}
 
@@ -4824,6 +4853,16 @@ defmodule Ash.Filter do
     )
   end
 
+  def do_hydrate_refs(
+        {:_atomic_ref, attribute} = template,
+        %{structured_reference_errors?: true, resource: resource} = context
+      )
+      when is_atom(attribute) and not is_nil(resource) do
+    if attribute(context, attribute),
+      do: {:ok, template},
+      else: {:error, NoSuchField.exception(field: attribute, resource: resource)}
+  end
+
   def do_hydrate_refs({key, value}, context) when is_atom(key) or is_binary(key) do
     case do_hydrate_refs(value, context) do
       {:ok, hydrated} ->
@@ -4859,7 +4898,7 @@ defmodule Ash.Filter do
       when not is_nil(resource) do
     case Ash.Resource.Info.related(resource, relationship_path || []) do
       nil ->
-        {:error, "Invalid reference #{inspect(ref)}"}
+        invalid_reference_path(context, relationship_path, "Invalid reference #{inspect(ref)}")
 
       related ->
         do_hydrate_refs(
@@ -4890,8 +4929,11 @@ defmodule Ash.Filter do
 
     case related(context, ref.relationship_path) do
       nil ->
-        {:error,
-         "Invalid reference #{inspect(ref)} at relationship_path #{inspect(ref.relationship_path)}"}
+        invalid_reference_path(
+          context,
+          ref.relationship_path,
+          "Invalid reference #{inspect(ref)} at relationship_path #{inspect(ref.relationship_path)}"
+        )
 
       related ->
         context = %{context | resource: related}
@@ -5012,6 +5054,14 @@ defmodule Ash.Filter do
                 {:error,
                  "Invalid reference #{inspect(ref)} when hydrating relationship ref for #{inspect(ref.relationship_path ++ [relationship.name])}. Require single attribute primary key."}
             end
+
+          context[:structured_reference_errors?] ->
+            {:error,
+             NoSuchField.exception(
+               field: attribute,
+               resource: related,
+               relationship_path: ref.relationship_path
+             )}
 
           true ->
             {:error, "Invalid reference #{inspect(ref)}"}
@@ -5270,6 +5320,16 @@ defmodule Ash.Filter do
     end
   end
 
+  def do_hydrate_refs(
+        %Ash.Query.UpsertConflict{attribute: field} = this,
+        %{structured_reference_errors?: true, resource: resource} = context
+      )
+      when not is_nil(resource) do
+    if attribute(context, field),
+      do: {:ok, %{this | resource: this.resource || resource}},
+      else: {:error, NoSuchField.exception(field: field, resource: resource)}
+  end
+
   def do_hydrate_refs(%Ash.Query.UpsertConflict{} = this, context),
     do: {:ok, %{this | resource: this.resource || context[:resource]}}
 
@@ -5291,7 +5351,8 @@ defmodule Ash.Filter do
       relationship_path: [],
       public?: context[:public?],
       input?: context[:input?],
-      data_layer: Ash.DataLayer.data_layer(resource)
+      data_layer: Ash.DataLayer.data_layer(resource),
+      structured_reference_errors?: context[:structured_reference_errors?]
     }
 
     case do_hydrate_refs(expr, context) do
@@ -5309,7 +5370,7 @@ defmodule Ash.Filter do
       ) do
     resource = context[:resource]
 
-    case validate_exists_paths(exists, resource, at_path, path) do
+    case validate_exists_paths(exists, context, at_path, path) do
       :ok ->
         expanded_at_path = expand_through_path_names(resource, at_path)
 
@@ -5333,7 +5394,8 @@ defmodule Ash.Filter do
             relationship_path: [],
             public?: context[:public?],
             input?: context[:input?],
-            data_layer: Ash.DataLayer.data_layer(new_resource)
+            data_layer: Ash.DataLayer.data_layer(new_resource),
+            structured_reference_errors?: context[:structured_reference_errors?]
           }
 
           case do_hydrate_refs(expr, context) do
@@ -5346,7 +5408,7 @@ defmodule Ash.Filter do
         else
           exists_related_hydrate_error(
             exists,
-            resource,
+            context,
             expanded_at_path,
             expanded_path
           )
@@ -5963,23 +6025,25 @@ defmodule Ash.Filter do
     |> Enum.map(& &1.name)
   end
 
-  defp exists_related_hydrate_error(exists, resource, at_path, path) do
+  defp exists_related_hydrate_error(exists, context, at_path, path) do
     full_path = at_path ++ path
 
     if exists_invalid_path?(full_path) do
-      {:error, exists_invalid_syntax_error(exists, resource)}
+      {:error, exists_invalid_syntax_error(exists, context.resource)}
     else
-      {:error, exists_invalid_relationship_path_error(exists, resource, full_path)}
+      exists_invalid_path_reference(exists, context, full_path)
     end
   end
 
-  defp validate_exists_paths(exists, resource, at_path, path) do
+  defp validate_exists_paths(exists, context, at_path, path) do
+    resource = context.resource
+
     cond do
       exists_invalid_path?(at_path) or exists_invalid_path?(path) ->
         {:error, exists_invalid_syntax_error(exists, resource)}
 
       not exists_relationship_path_valid?(resource, at_path) ->
-        {:error, exists_invalid_relationship_path_error(exists, resource, at_path ++ path)}
+        exists_invalid_path_reference(exists, context, at_path ++ path)
 
       true ->
         at_path_resource =
@@ -5992,9 +6056,17 @@ defmodule Ash.Filter do
         if exists_relationship_path_valid?(at_path_resource, path) do
           :ok
         else
-          {:error, exists_invalid_relationship_path_error(exists, resource, at_path ++ path)}
+          exists_invalid_path_reference(exists, context, at_path ++ path)
         end
     end
+  end
+
+  defp exists_invalid_path_reference(exists, context, path) do
+    invalid_reference_path(
+      context,
+      path,
+      exists_invalid_relationship_path_error(exists, context.resource, path)
+    )
   end
 
   defp exists_relationship_path_valid?(_resource, []), do: true

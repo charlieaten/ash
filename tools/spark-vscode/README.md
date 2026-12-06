@@ -69,7 +69,7 @@ other Spark files before the generated Elixir modules are compiled.
 Once these checks pass, Ash compiler errors and
 warnings point to the affected Spark entry when the compiler provides a
 location, or to the originating declaration otherwise.
-The language server also reports unresolved function names detected by Ash in
+The language server also reports unresolved functions, fields, and relationships in
 expression calculations, resource base filters, read filters, relationship
 filters, aggregate filters, upsert conditions, policy expressions, and
 expressions supplied to action behavior helpers. This includes changes,

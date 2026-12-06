@@ -184,7 +184,7 @@ defmodule Ash.SparkFile.PolicyDiagnostics do
         policy <- Spark.Dsl.Extension.get_entities(owner, section),
         {annotation, expression} <- policy_expressions(policy, resource),
         source = ExpressionDiagnostics.expression_source(annotation, entries, generated_file),
-        diagnostic = ExpressionDiagnostics.unknown_function(source, expression, resource),
+        diagnostic = ExpressionDiagnostics.check_expression(source, expression, resource),
         uniq: true,
         do: diagnostic
   end

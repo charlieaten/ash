@@ -2346,6 +2346,109 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "expression diagnostics identify missing fields and the failing relationship segment" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.ExpressionFields.Post do
+      domain SparkDiagnostics.ExpressionFields
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string
+      end
+      actions do
+        defaults [:read]
+        read :bad_local do
+          filter expr("🧭" != "" and title == missing_title)
+        end
+        read :bad_dotted do
+          filter expr(comments.
+            missing_text == "body")
+        end
+        read :bad_path do
+          filter expr(comments.missing_author.name == "Ada")
+        end
+        read :bad_exists do
+          filter expr(exists(comments, missing_comment_text == "body"))
+        end
+        read :bad_exists_path do
+          filter expr(exists(comments.missing_author, name == "Ada"))
+        end
+        create :save do
+          upsert? true
+          upsert_condition expr(title != upsert_conflict(:missing_incoming_title))
+        end
+        update :rename do
+          change atomic_update(:title, expr(^atomic_ref(:missing_atomic_title)))
+        end
+      end
+      relationships do
+        has_many :comments, SparkDiagnostics.ExpressionFields.Comment
+        has_many :filtered_comments, SparkDiagnostics.ExpressionFields.Comment do
+          filter expr(text == parent(missing_parent_title))
+        end
+      end
+      calculations do
+        calculate :broken, :string, expr(ref(:missing_calculation_field))
+      end
+    end
+    resource SparkDiagnostics.ExpressionFields.Comment do
+      domain SparkDiagnostics.ExpressionFields
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :post_id, :uuid
+        attribute :text, :string
+      end
+      actions do defaults [:read] end
+    end
+    """
+
+    on_exit(fn ->
+      for module <- [
+            SparkDiagnostics.ExpressionFields,
+            SparkDiagnostics.ExpressionFields.Post,
+            SparkDiagnostics.ExpressionFields.Comment
+          ] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    lines = String.split(source, "\n")
+    diagnostics = Diagnostics.check([{"missing_fields.spark", source}])
+
+    assert length(diagnostics) == 9
+
+    for {diagnostic, {name, type, target}} <-
+          Enum.zip(Enum.sort_by(diagnostics, & &1.line), [
+            {"missing_title", "field", "Post"},
+            {"missing_text", "field", "Comment"},
+            {"missing_author", "relationship", "Comment"},
+            {"missing_comment_text", "field", "Comment"},
+            {"missing_author", "relationship", "Comment"},
+            {"missing_incoming_title", "field", "Post"},
+            {"missing_atomic_title", "field", "Post"},
+            {"missing_parent_title", "field", "Post"},
+            {"missing_calculation_field", "field", "Post"}
+          ]) do
+      line = Enum.at(lines, diagnostic.line - 1)
+      {offset, _} = :binary.match(line, name)
+      column = line |> binary_part(0, offset) |> Ash.SparkFile.Parser.utf16_length()
+      end_column = column + String.length(name)
+
+      assert %{
+               file: "missing_fields.spark",
+               severity: :error,
+               column: ^column,
+               end_column: ^end_column
+             } = diagnostic
+
+      assert diagnostic.message =~
+               "No such #{type} #{name} for resource SparkDiagnostics.ExpressionFields.#{target}"
+    end
+  end
+
   test "relationship filter diagnostics resolve destination fields and parent references" do
     source = """
     spark 1

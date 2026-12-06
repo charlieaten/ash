@@ -33,6 +33,7 @@ defmodule Ash.SparkFile.Parser do
       argument_tokens: [],
       behavior_call_tokens: %{},
       expression_call_tokens: [],
+      expression_reference_tokens: [],
       schema_types: %{},
       behavior_registry: %{},
       collect_diagnostics?: false,
@@ -147,15 +148,15 @@ defmodule Ash.SparkFile.Parser do
   end
 
   def parse_with_locations!(file, source) do
-    tokens = tokens(source)
+    {tokens, paths} = lex(source, {1, 0}, %{})
     {nodes, []} = declarations(tokens, file, nil, [])
-    resolve_declarations(nodes, tokens, :strict)
+    nodes |> resolve_declarations(tokens, :strict) |> record_continued_paths(paths)
   end
 
   def parse_recovering(file, source) do
-    tokens = tokens(source)
+    {tokens, paths} = lex(source, {1, 0}, %{})
     {nodes, errors} = recover_declarations(tokens, file, [], [])
-    {resolve_declarations(nodes, tokens, :strict), errors}
+    {nodes |> resolve_declarations(tokens, :strict) |> record_continued_paths(paths), errors}
   end
 
   defp recover_declarations([{separator, _} | rest], file, nodes, errors)
@@ -2113,11 +2114,13 @@ defmodule Ash.SparkFile.Parser do
 
   def expression_tokens(source, position), do: tokens(source, position)
 
-  defp tokens(source, position \\ {1, 0}) do
+  defp tokens(source, position \\ {1, 0}), do: elem(lex(source, position, nil), 0)
+
+  defp lex(source, position, paths) do
     {tokens, _position} =
       @token |> Regex.scan(source, capture: :first) |> Enum.flat_map_reduce(position, &tokenize/2)
 
-    continue_paths(tokens)
+    continue_paths(tokens, paths, [])
   end
 
   defp tokenize([text], {line, _} = position) when text in ["\r\n", "\n", "\r"],
@@ -2164,21 +2167,45 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
-  defp continue_paths([{prefix, line} = token, {:end_line, _} | _] = tokens)
+  defp continue_paths([{prefix, position} = token, {:end_line, _} | _] = tokens, paths, acc)
        when is_binary(prefix) do
     [_ | rest] = tokens
 
     with true <- Regex.match?(@continued_path, prefix),
-         [{suffix, _} | remaining] when is_binary(suffix) <- skip_lines(rest),
+         [{suffix, _} = part | remaining] when is_binary(suffix) <- skip_lines(rest),
          true <- Regex.match?(@word, suffix) do
-      continue_paths([{prefix <> suffix, line} | remaining])
+      paths = if paths, do: Map.update(paths, position, [part, token], &[part | &1])
+      continue_paths([{prefix <> suffix, position} | remaining], paths, acc)
     else
-      _ -> [token | continue_paths(rest)]
+      _ -> continue_paths(rest, paths, [token | acc])
     end
   end
 
-  defp continue_paths([token | rest]), do: [token | continue_paths(rest)]
-  defp continue_paths([]), do: []
+  defp continue_paths([token | rest], paths, acc), do: continue_paths(rest, paths, [token | acc])
+  defp continue_paths([], paths, acc), do: {Enum.reverse(acc), paths}
+
+  defp record_continued_paths(nodes, paths) when map_size(paths) == 0, do: nodes
+
+  defp record_continued_paths(nodes, paths) do
+    Enum.map(nodes, fn node ->
+      %{
+        node
+        | expression_call_tokens: locate_continued_tokens(node.expression_call_tokens, paths),
+          expression_reference_tokens:
+            locate_continued_tokens(node.expression_reference_tokens, paths),
+          children: node.children && record_continued_paths(node.children, paths)
+      }
+    end)
+  end
+
+  defp locate_continued_tokens(tokens, paths) do
+    Enum.map(tokens, fn {name, position} = token ->
+      case Map.fetch(paths, position) do
+        {:ok, parts} -> {name, position, Enum.reverse(parts)}
+        :error -> token
+      end
+    end)
+  end
 
   def number(value) when is_binary(value) do
     if Regex.match?(@number, value),
@@ -2464,6 +2491,9 @@ defmodule Ash.SparkFile.Parser do
         _ -> []
       end
 
+    {expression_calls, expression_references} =
+      expression_tokens(located_arguments, tokens, children, rest)
+
     node = %Node{
       name: String.normalize(name, :nfc),
       arguments: Enum.map(located_arguments, &argument_value/1),
@@ -2478,7 +2508,8 @@ defmodule Ash.SparkFile.Parser do
       argument_tokens:
         Enum.map(located_arguments, fn {_, token, position} -> {token, position} end),
       behavior_call_tokens: behavior_call_tokens(located_arguments, tokens),
-      expression_call_tokens: expression_call_tokens(located_arguments, tokens, children, rest),
+      expression_call_tokens: expression_calls,
+      expression_reference_tokens: expression_references,
       option_locations: option_locations(located_arguments),
       constraint_locations: constraint_locations(name, located_arguments, tokens, file),
       trailing_keyword_locations: trailing_keyword_locations
@@ -2580,9 +2611,9 @@ defmodule Ash.SparkFile.Parser do
 
   defp at_position(tokens, position), do: Enum.drop_while(tokens, &(elem(&1, 1) != position))
 
-  defp expression_call_tokens([], _tokens, _children, _rest), do: []
+  defp expression_tokens([], _tokens, _children, _rest), do: {[], []}
 
-  defp expression_call_tokens(_arguments, tokens, children, rest) do
+  defp expression_tokens(_arguments, tokens, children, rest) do
     # Only scan the declaration header. Calls in nested DSL declarations belong
     # to their own nodes, even if a filter expression contains a do/end block.
     boundary =
@@ -2599,14 +2630,22 @@ defmodule Ash.SparkFile.Parser do
 
     tokens
     |> Enum.take_while(fn {_, position} -> position != boundary end)
-    |> Enum.chunk_every(2, 1, :discard)
-    |> Enum.flat_map(fn
-      [{name, _} = token, {"(", _}] when is_binary(name) ->
-        if Identifier.path?(name), do: [token], else: []
+    |> Enum.chunk_every(2, 1, [nil])
+    |> Enum.reduce({[], []}, fn
+      [{name, _} = token, {"(", _}], {calls, references} when is_binary(name) ->
+        if Identifier.path?(name), do: {[token | calls], references}, else: {calls, references}
 
-      _ ->
-        []
+      [{name, _} = token, _next], {calls, references} when is_binary(name) ->
+        if Identifier.path?(name) || (String.starts_with?(name, ":") && name != ":") do
+          {calls, [token | references]}
+        else
+          {calls, references}
+        end
+
+      _, acc ->
+        acc
     end)
+    |> then(fn {calls, references} -> {Enum.reverse(calls), Enum.reverse(references)} end)
   end
 
   # Record call tokens separately so alias expansion and expression normalization
