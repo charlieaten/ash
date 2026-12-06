@@ -830,8 +830,25 @@ defmodule Ash.SparkFile do
         {Module.concat([type]), Module.concat([signals])}
       end)
 
-    ordered_early =
-      order_modules(early_modules, &compile_dependencies/3, :types, signal_type_owners)
+    # Types and fragments can need compile-time expansion. Persisted resource
+    # names normally resolve at runtime, but a struct literal needs its module.
+    eager_dependencies =
+      MapSet.union(module_names(early_modules), MapSet.new(Map.keys(signal_type_owners)))
+
+    resources_and_types = early_modules ++ Enum.map(persisted, &{&1.node, &1.form})
+
+    ordered_resources_and_types =
+      order_modules(
+        resources_and_types,
+        fn name, body, declarations ->
+          MapSet.union(
+            compile_dependencies(name, body, eager_dependencies),
+            struct_dependencies(body, declarations)
+          )
+        end,
+        :types,
+        signal_type_owners
+      )
 
     validate_subtype_hierarchy!(early_modules)
 
@@ -843,10 +860,8 @@ defmodule Ash.SparkFile do
       end)
 
     modules =
-      ordered_early ++
-        Enum.map(persisted, &{&1.node, &1.form}) ++
-        Enum.map(domain_fragments, &{&1.node, &1.form}) ++
-        domains
+      ordered_resources_and_types ++
+        Enum.map(domain_fragments, &{&1.node, &1.form}) ++ domains
 
     modules ++
       order_modules(reactor_modules, &reactor_dependencies/3, :reactors)
@@ -1062,7 +1077,7 @@ defmodule Ash.SparkFile do
   defp emit_named_type(node, config), do: emit_type(node, config)
 
   defp order_modules(modules, dependencies_for, kind, generated_type_owners \\ %{}) do
-    names = MapSet.new(modules, fn {_node, {:defmodule, _, [name, _]}} -> name end)
+    names = module_names(modules)
     references = MapSet.union(names, MapSet.new(Map.keys(generated_type_owners)))
 
     dependencies =
@@ -1076,6 +1091,24 @@ defmodule Ash.SparkFile do
       end)
 
     emit_in_dependency_order(dependencies, MapSet.new(), kind)
+  end
+
+  defp module_names(modules),
+    do: MapSet.new(modules, fn {_node, {:defmodule, _, [name, _]}} -> name end)
+
+  defp struct_dependencies(body, declarations) do
+    {_body, dependencies} =
+      Macro.prewalk(body, MapSet.new(), fn
+        {:%, _, [module, _]} = node, dependencies ->
+          if MapSet.member?(declarations, module),
+            do: {node, MapSet.put(dependencies, module)},
+            else: {node, dependencies}
+
+        node, dependencies ->
+          {node, dependencies}
+      end)
+
+    dependencies
   end
 
   # Lazy initialization can defer recursive constraints. A chain of subtypes

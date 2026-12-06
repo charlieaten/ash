@@ -262,6 +262,78 @@ defmodule Ash.SparkFile.TypesTest do
     assert {:error, %Ash.Error.Invalid{}} = Ash.create(resource, %{payload: invalid})
   end
 
+  test "forward resource struct defaults compile across resources, fragments, and typed structs" do
+    catalog_source = """
+    spark 1
+    resource SparkExamples.ResourceStructs.Catalog do
+      domain SparkExamples.ResourceStructs
+      storage ets
+      use_options fragments: [SparkExamples.ResourceStructs.Representative]
+      attributes do uuid_primary_key :id end
+      actions do defaults [:read, create: []] end
+      relationships do has_many :products, SparkExamples.ResourceStructs.Product end
+    end
+
+    fragment SparkExamples.ResourceStructs.Representative for resource do
+      attributes do
+        attribute :representative, :struct,
+          constraints: [instance_of: SparkExamples.ResourceStructs.Product],
+          default: struct(SparkExamples.ResourceStructs.Product, %{label: "Default product"})
+      end
+    end
+
+    typed_struct SparkExamples.ResourceStructs.Preview do
+      typed_struct do
+        field :featured, :struct,
+          constraints: [instance_of: SparkExamples.ResourceStructs.Product],
+          default: struct(SparkExamples.ResourceStructs.Product, %{label: "Preview"})
+      end
+    end
+    """
+
+    product_source = """
+    spark 1
+    resource SparkExamples.ResourceStructs.Product do
+      domain SparkExamples.ResourceStructs
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :label, :string, public?: true
+      end
+      actions do defaults [:read, create: [:catalog_id, :label]] end
+      relationships do belongs_to :catalog, SparkExamples.ResourceStructs.Catalog end
+    end
+    """
+
+    modules =
+      [{"catalog.spark", catalog_source}, {"product.spark", product_source}]
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string("generated_resource_structs.ex")
+
+    on_exit(fn ->
+      for {module, _binary} <- modules do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    catalog_resource = SparkExamples.ResourceStructs.Catalog
+    product_resource = SparkExamples.ResourceStructs.Product
+    preview_type = SparkExamples.ResourceStructs.Preview
+
+    catalog = Ash.create!(catalog_resource)
+    assert catalog.representative == struct(product_resource, label: "Default product")
+
+    assert {:ok, %{featured: %{__struct__: ^product_resource, label: "Preview"}}} =
+             Ash.Type.cast_input(preview_type, %{})
+
+    product = Ash.create!(product_resource, %{catalog_id: catalog.id, label: "Stored product"})
+    product_id = product.id
+    catalog_id = catalog.id
+    assert %{products: [%{id: ^product_id}]} = Ash.load!(catalog, :products)
+    assert %{catalog: %{id: ^catalog_id}} = Ash.load!(product, :catalog)
+  end
+
   test "a cycle between eagerly initialized types reports the participating declarations" do
     source = """
     spark 1
