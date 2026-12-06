@@ -866,11 +866,11 @@ defmodule Ash.SparkFile.CompletionTest do
     assert labels.(", inputs: [") == ["tag", "title", ":tag"]
     assert labels.(", inputs: [:") == [":tag"]
     assert labels.(", inputs: [:tag, ") == ["title"]
-    assert labels.(", inputs: [title: :") == [":new_title", ":tag"]
+    assert labels.(", inputs: [title: :") == [":new_title", ":signal_id", ":tag"]
     assert labels.(", args: [") == ["search"]
-    assert labels.(", args: [search: ") == [":new_title", ":tag"]
+    assert labels.(", args: [search: ") == [":new_title", ":signal_id", ":tag"]
     assert labels.(", get_by: [") == ["hidden", "id", "title"]
-    assert labels.(", get_by: [title: :") == [":new_title", ":tag"]
+    assert labels.(", get_by: [title: :") == [":new_title", ":signal_id", ":tag"]
 
     default_actions =
       String.replace(

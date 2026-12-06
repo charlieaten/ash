@@ -1760,6 +1760,60 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "native listener warnings point to the inherited on declaration" do
+    resource = """
+    spark 1
+    signals SparkDiagnostics.ListenerWarning.Events do
+      signals do
+        signal :renamed do argument :old_title, :string end
+      end
+    end
+    resource SparkDiagnostics.ListenerWarning.Log do
+      storage embedded
+      use_options fragments: [SparkDiagnostics.ListenerWarning.Handlers]
+      attributes do attribute :title, :string end
+      actions do create :record do accept [:title] end end
+    end
+    """
+
+    fragment = """
+    spark 1
+    alias SparkDiagnostics.ListenerWarning.Events, as: Events
+    fragment SparkDiagnostics.ListenerWarning.Handlers for resource do
+      signals_in do
+        from Events do
+          on :renamed, :invalid, action: :record, inputs: [title: :unknown_field]
+        end
+      end
+    end
+    """
+
+    on_exit(fn ->
+      for module <- [
+            SparkDiagnostics.ListenerWarning.Events,
+            Ash.Signals.Registry.index_module(SparkDiagnostics.ListenerWarning.Events),
+            SparkDiagnostics.ListenerWarning.Handlers,
+            SparkDiagnostics.ListenerWarning.Log
+          ] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    assert [
+             %{
+               file: "handlers.spark",
+               line: 6,
+               column: 6,
+               end_column: 8,
+               severity: :warning,
+               message: message
+             }
+           ] = Diagnostics.check([{"log.spark", resource}, {"handlers.spark", fragment}])
+
+    assert message =~ ":unknown_field"
+  end
+
   test "unknown setters in section blocks retain their ranges" do
     source = """
     spark 1

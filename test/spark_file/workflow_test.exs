@@ -58,7 +58,15 @@ defmodule Ash.SparkFile.WorkflowTest do
     headline_topic = "posts:headline:#{id}"
     assert_receive {:broadcast, ^headline_topic, "headline", "Spark"}
 
-    assert [%{article_id: ^id, title: "Spark"}] = Ash.read!(SparkExamples.Workflow.Log)
+    log_resource = SparkExamples.Workflow.Log
+    assert [%{id: log_id, article_id: ^id, title: "Spark"}] = Ash.read!(log_resource)
+
+    wrong_article =
+      Ash.create!(log_resource, %{article_id: Ash.UUID.generate(), title: "Spark"},
+        action: :record
+      )
+
+    wrong_title = Ash.create!(log_resource, %{article_id: id, title: "Other"}, action: :record)
 
     query = Ash.Query.for_read(SparkExamples.Workflow.Article, :editorial)
     assert query.limit == 1
@@ -67,11 +75,15 @@ defmodule Ash.SparkFile.WorkflowTest do
     assert_emits_signal(
       SparkExamples.Workflow.Events,
       :renamed,
-      %{new_title: "Revised", previous_title: "Spark"},
+      %{new_title: "Revised", previous_title: "Spark", signal_id: rename_signal_id},
       fn -> Ash.update!(result, %{title: "Revised"}, action: :rename) end
     )
 
-    assert Enum.any?(Ash.read!(SparkExamples.Workflow.Log), &(&1.title == "Revised"))
+    assert %{title: "Revised", rename_signal_id: ^rename_signal_id} =
+             Ash.get!(log_resource, log_id)
+
+    assert %{title: "Spark", rename_signal_id: nil} = Ash.get!(log_resource, wrong_article.id)
+    assert %{title: "Other", rename_signal_id: nil} = Ash.get!(log_resource, wrong_title.id)
   end
 
   test "generic actions call Reactors defined in the same batch" do

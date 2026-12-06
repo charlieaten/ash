@@ -37,25 +37,44 @@ defmodule Ash.SparkFile.Signals do
     signals |> Map.get(reference_name(signal), []) |> Enum.sort()
   end
 
-  def emit_locations(%{children: nodes}), do: emit_section_locations(nodes || [])
+  def listener_field_names(reference, signal, catalog) do
+    {signals, _complete?} = lookup(reference, :module, catalog, MapSet.new())
 
-  defp emit_section_locations(nodes) do
+    case Map.fetch(signals, reference_name(signal)) do
+      {:ok, fields} -> Enum.sort(Enum.uniq(["signal_id" | fields]))
+      :error -> []
+    end
+  end
+
+  def source_locations(%{children: nodes}), do: section_locations(nodes || [])
+
+  defp section_locations(nodes) do
     Enum.flat_map(nodes, fn
       %{name: "dsl", children: children} ->
-        emit_section_locations(children || [])
+        section_locations(children || [])
 
       %{name: "actions", children: actions} ->
         for %{name: type, arguments: [action | _], children: children} <- actions || [],
             action = reference_name(action),
             %{name: "emit", arguments: [_, signal | _]} = emit <- children || [],
             signal = reference_name(signal) do
-          {[type, action, signal], Map.take(emit, [:file, :line, :column, :end_column])}
+          {["actions", type, action, "emit", signal], source_location(emit)}
+        end
+
+      %{name: "signals_in", children: sources} ->
+        for %{name: "from", arguments: [module | _], children: listeners} <- sources || [],
+            module = canonical_name(reference_name(module)),
+            %{name: "on", arguments: [_, name | _]} = listener <- listeners || [],
+            name = reference_name(name) do
+          {["signals_in", "from", module, "on", name], source_location(listener)}
         end
 
       _ ->
         []
     end)
   end
+
+  defp source_location(node), do: Map.take(node, [:file, :line, :column, :end_column])
 
   def diagnostics(node, entities, catalog) do
     case Enum.uniq_by(entities, & &1.target) do

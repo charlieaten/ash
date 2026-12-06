@@ -249,7 +249,7 @@ defmodule Ash.SparkFile.Completion do
       {{:listener_signal_fields, module, signal}, [root | _path]} ->
         if scope(root) == :resource do
           signal_catalog(sources.() ++ [document || prefix])
-          |> then(&Signals.argument_names(module, signal, &1))
+          |> then(&Signals.listener_field_names(module, signal, &1))
           |> Enum.map(&signal_symbol_item/1)
         else
           []
@@ -259,7 +259,7 @@ defmodule Ash.SparkFile.Completion do
        [root | _path]} ->
         if scope(root) == :resource do
           sources = fn -> sources.() ++ [document || prefix] end
-          signal_fields = Signals.argument_names(module, signal, signal_catalog(sources.()))
+          signal_fields = Signals.listener_field_names(module, signal, signal_catalog(sources.()))
 
           names =
             Fields.listener_mapping_names(root, listener, key, sources, extensions, bindings) --

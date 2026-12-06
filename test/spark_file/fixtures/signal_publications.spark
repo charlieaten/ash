@@ -8,6 +8,7 @@ signals SparkExamples.Workflow.Events do
         end
         signal :renamed do
             phase :after_action
+            argument :article_id, :uuid, allow_nil?: false
             argument :new_title, :string, allow_nil?: false
             argument :previous_title, :string, allow_nil?: false
         end
@@ -49,7 +50,8 @@ resource SparkExamples.Workflow.Article do
             accept [:title]
             require_atomic? false
             emit SparkExamples.Workflow.Events, :renamed,
-                fields: [new_title: :title], values: [previous_title: previous(:title)]
+                fields: [new_title: :title, article_id: :id],
+                values: [previous_title: previous(:title)]
         end
     end
     pub_sub do
@@ -71,16 +73,28 @@ resource SparkExamples.Workflow.Log do
         uuid_primary_key :id
         attribute :article_id, :uuid, public?: true
         attribute :title, :string, public?: true
+        attribute :rename_signal_id, :uuid, public?: true
     end
     signals_in do
         from SparkExamples.Workflow.Events do
             on :published, # Store the published article.
                 :record
-            on :renamed, :record_rename, action: :record, inputs: [title: :new_title]
+            on :renamed, :record_rename do
+                action :sync_title
+                read_action :matching_previous_title
+                inputs [title: :new_title, rename_signal_id: :signal_id]
+                args [existing_title: :previous_title]
+                get_by [:article_id]
+            end
         end
     end
     actions do
         defaults [read, create: :*]
         create :record do accept [:*] end
+        read :matching_previous_title do
+            argument :existing_title, :string, allow_nil?: false
+            filter expr(title == ^arg(:existing_title))
+        end
+        update :sync_title do accept [:title, :rename_signal_id] end
     end
 end

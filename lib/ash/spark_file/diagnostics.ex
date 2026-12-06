@@ -103,15 +103,13 @@ defmodule Ash.SparkFile.Diagnostics do
   defp reported_location(_, _, _), do: nil
 
   defp signal_location(message, owner, locations) do
-    pattern = ~r/\nactions -> ([^\r\n]+?) -> ([^\r\n]+?) -> emit -> ([^\r\n]+?) :\r?\n/
-
-    with [type, action, signal] <- Regex.run(pattern, message, capture: :all_but_first) do
+    with path when is_list(path) <- signal_path(message) do
       scopes = [owner | Enum.filter(locations, &(&1.module in owner.fragments))]
 
       case for(
              scope <- scopes,
              {key, location} <- scope.signal_locations,
-             key == [type, action, signal],
+             key == path,
              do: location
            ) do
         [location] -> location
@@ -119,6 +117,21 @@ defmodule Ash.SparkFile.Diagnostics do
       end
     else
       _ -> nil
+    end
+  end
+
+  defp signal_path(message) do
+    with [_, line | _] <- String.split(message, "\n", parts: 3) do
+      case line |> String.trim_trailing() |> String.trim_trailing(" :") |> String.split(" -> ") do
+        ["actions", _, _, "emit", _] = path ->
+          path
+
+        ["signals_in", "from", module, "on", name] ->
+          ["signals_in", "from", String.replace_prefix(module, "Elixir.", ""), "on", name]
+
+        _ ->
+          nil
+      end
     end
   end
 
