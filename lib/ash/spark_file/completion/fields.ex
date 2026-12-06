@@ -679,10 +679,10 @@ defmodule Ash.SparkFile.Completion.Fields do
             else: reactor_step_names(owner.children)
 
         "element" ->
-          reactor_names(scopes, "map")
+          scopes |> visible_reactor_scopes() |> reactor_names("map")
 
         "input" ->
-          case Enum.find(Enum.reverse(scopes), &(&1.name in ["group", "around", "transaction"])) do
+          case Enum.find(Enum.reverse(scopes), &(&1.name in ["group", "around"])) do
             nil -> reactor_names(document_root.children, "input")
             container -> reactor_names(container.children, "argument")
           end
@@ -695,19 +695,22 @@ defmodule Ash.SparkFile.Completion.Fields do
   end
 
   defp visible_reactor_results(scopes, path) do
-    visible =
-      scopes
-      |> Enum.reverse()
-      |> Enum.reduce_while([], fn scope, names ->
-        names = reactor_step_names(scope.children) ++ names
-
-        if scope.name in ["group", "around", "transaction"],
-          do: {:halt, names},
-          else: {:cont, names}
-      end)
-
     current = reactor_step_names(path)
-    Enum.reject(visible, &(&1 in current))
+
+    scopes
+    |> visible_reactor_scopes()
+    |> Enum.flat_map(&reactor_step_names(&1.children))
+    |> Enum.reject(&(&1 in current))
+  end
+
+  defp visible_reactor_scopes(scopes) do
+    scopes
+    |> Enum.reverse()
+    |> Enum.reduce_while([], fn scope, visible ->
+      if scope.name in ["group", "around"],
+        do: {:halt, [scope | visible]},
+        else: {:cont, [scope | visible]}
+    end)
   end
 
   defp reactor_step_names(nodes) do

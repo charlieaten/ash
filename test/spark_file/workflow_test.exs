@@ -434,6 +434,50 @@ defmodule Ash.SparkFile.WorkflowTest do
              Reactor.run(SparkExamples.Workflow.ForwardReference, %{title: "First"})
   end
 
+  test "a transaction can consume Reactor inputs and enclosing step results" do
+    source = """
+    spark 1
+    resource SparkExamples.Transaction.Post do
+      domain SparkExamples.Transaction
+      storage mnesia
+      attributes do
+        uuid_primary_key :id
+      end
+    end
+    reactor SparkExamples.Transaction.Workflow do
+      input :title
+      collect :outer do argument :title, input(title) end
+      transaction :save, SparkExamples.Transaction.Post do
+        collect :payload do
+          argument :direct, input(title)
+          argument :from_outer, result(outer)
+        end
+        return payload
+      end
+      return save
+    end
+    """
+
+    modules =
+      [{"transaction_references.spark", source}]
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string("generated_transaction_references.ex")
+
+    on_exit(fn ->
+      :mnesia.delete_table(Ash.DataLayer.Mnesia.Info.table(SparkExamples.Transaction.Post))
+
+      Enum.each(modules, fn {module, _binary} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    Ash.DataLayer.Mnesia.start(SparkExamples.Transaction)
+
+    assert {:ok, %{direct: "Spark", from_outer: %{title: "Spark"}}} =
+             Reactor.run(SparkExamples.Transaction.Workflow, %{title: "Spark"})
+  end
+
   test "a switch branch can return a result from its enclosing Reactor" do
     source = """
     spark 1

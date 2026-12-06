@@ -780,6 +780,24 @@ defmodule Ash.SparkFile.CompletionTest do
            ) == [":mapped"]
   end
 
+  test "transactions complete enclosing references and local return values" do
+    prefix = """
+    spark 1
+    reactor Example.Workflow do
+      input :title
+      collect :outer do argument :title, input(title) end
+      transaction :save, Example.Post do
+        collect :local do argument :title, input(title) end
+    """
+
+    assert labels(prefix <> "    collect :read do argument :value, input(:") == [":title"]
+
+    assert labels(prefix <> "    collect :read do argument :value, result(:") ==
+             [":local", ":outer"]
+
+    assert labels(prefix <> "    return :") == [":local"]
+  end
+
   test "switch references complete in the selected branch only" do
     prefix = """
     spark 1

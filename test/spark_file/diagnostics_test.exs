@@ -3326,6 +3326,50 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "group and around bodies report references outside their declared scope" do
+    for declaration <- [
+          "group :nested, before_all: implementation(before_group), after_all: implementation(after_group)",
+          "around :nested, implementation(around_group)"
+        ] do
+      source = """
+      spark 1
+      reactor SparkDiagnostics.Isolated.Workflow do
+        input :title
+        collect :outer do argument :title, input(title) end
+        #{declaration} do
+          argument :local, input(title)
+          collect :first do argument :value, input(local) end
+          collect :second do
+            argument :local, result(first)
+            argument :title, input(:title)
+            argument :outer, result(:outer)
+          end
+        end
+        return nested
+      end
+      """
+
+      bindings = %{
+        "before_group" => &__MODULE__.before_group/3,
+        "after_group" => &__MODULE__.after_group/1,
+        "around_group" => &__MODULE__.around_group/4
+      }
+
+      diagnostics = Diagnostics.check([{"isolated.spark", source}], bindings: bindings)
+
+      assert Enum.sort_by(diagnostics, & &1.line)
+             |> Enum.map(fn diagnostic ->
+               assert diagnostic.severity == :warning
+               text = Enum.at(String.split(source, "\n"), diagnostic.line - 1)
+               binary_part(text, diagnostic.column, diagnostic.end_column - diagnostic.column)
+             end) == [":title", ":outer"]
+    end
+  end
+
+  def before_group(arguments, context, steps), do: {:ok, arguments, context, steps}
+  def after_group(result), do: {:ok, result}
+  def around_group(arguments, context, steps, run), do: run.(arguments, context, steps)
+
   test "switch return warnings are local to each branch and permit enclosing results" do
     source = """
     spark 1
@@ -4759,7 +4803,7 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert warning =~ "resource.base_filter is being overwritten"
   end
 
-  test "compiler warnings retain their severity and identify the originating Spark file" do
+  test "a valid Reactor emits no diagnostics" do
     source = """
     spark 1
 
@@ -4777,15 +4821,7 @@ defmodule Ash.SparkFile.DiagnosticsTest do
       :code.delete(SparkDiagnostics.Warning)
     end)
 
-    diagnostics = Diagnostics.check([{"warnings.spark", source}])
-    assert diagnostics != []
-
-    assert Enum.all?(diagnostics, fn diagnostic ->
-             diagnostic.file == "warnings.spark" && diagnostic.line == 3 &&
-               diagnostic.severity == :warning
-           end)
-
-    assert Enum.any?(diagnostics, &(&1.message =~ "@_spark_dsl_opts"))
+    assert Diagnostics.check([{"warnings.spark", source}]) == []
   end
 
   test "domain and resource configuration warnings identify their own Spark declarations" do

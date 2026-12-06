@@ -791,6 +791,7 @@ defmodule Ash.SparkFile.Diagnostics do
     context = %{
       entries: Enum.group_by(entries, & &1.parent),
       inputs: MapSet.new(reactor.inputs, & &1.name),
+      dynamic_inputs?: false,
       results: MapSet.new(Map.keys(reactor.intermediate_results)),
       maps: MapSet.new()
     }
@@ -862,6 +863,23 @@ defmodule Ash.SparkFile.Diagnostics do
           branch_return_diagnostics(name, options[:default], default, context) ++
           reactor_step_diagnostics(options[:default], default.scope, context, :nested),
       else: matched_diagnostics
+  end
+
+  defp nested_reactor_diagnostics(
+         %{impl: {module, options}, arguments: arguments},
+         declaration,
+         context
+       )
+       when module in [Reactor.Step.Group, Reactor.Step.Around] do
+    context = %{
+      context
+      | inputs: MapSet.new(arguments, & &1.name),
+        dynamic_inputs?: true,
+        results: MapSet.new(),
+        maps: MapSet.new()
+    }
+
+    reactor_step_diagnostics(options[:steps], declaration.scope, context, :nested)
   end
 
   defp nested_reactor_diagnostics(_step, _declaration, _context), do: []
@@ -951,10 +969,15 @@ defmodule Ash.SparkFile.Diagnostics do
          _level
        )
        when argument != :_ and is_atom(input) do
-    if input not in context.inputs,
-      do:
+    if input not in context.inputs do
+      if context.dynamic_inputs? do
+        {"input", Atom.to_string(input), :warning,
+         "references input #{inspect(input)}, which is not declared as an argument of the enclosing Reactor step."}
+      else
         {"input", Atom.to_string(input), :error,
          "references unknown Reactor input #{inspect(input)}."}
+      end
+    end
   end
 
   defp unknown_reactor_reference(
