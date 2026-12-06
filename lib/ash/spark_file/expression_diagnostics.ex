@@ -149,6 +149,64 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
     end)
   end
 
+  def action_argument_warnings(locations, generated_file) do
+    entries = Enum.flat_map(locations, & &1.entries)
+    by_line = Map.new(entries, &{&1.first, &1})
+    children = Enum.group_by(entries, & &1.parent)
+
+    references =
+      for %{expression_scope: {:resource, resource, _, _}} <- locations,
+          action <- Info.actions(resource),
+          arguments = MapSet.new(action.arguments, &Atom.to_string(&1.name)),
+          source <- action_reference_sources(action, by_line, children, generated_file),
+          {argument, {spelling, {line, column}}} <- source.argument_reference_tokens,
+          location = Map.put(range(line, column, spelling), :file, source.file),
+          uniq: true do
+        {{argument, location}, {inspect(resource), action.name, arguments}}
+      end
+
+    for {{argument, location}, actions} <- Enum.group_by(references, &elem(&1, 0), &elem(&1, 1)),
+        not Enum.any?(actions, fn {_, _, arguments} -> MapSet.member?(arguments, argument) end) do
+      names = actions |> Enum.map(&elem(&1, 1)) |> Enum.uniq() |> Enum.sort()
+      description = Enum.map_join(names, ", ", &inspect/1)
+
+      warning =
+        Map.merge(location, %{
+          severity: :warning,
+          message:
+            "Undefined argument `#{argument}` in #{if length(names) == 1, do: "action", else: "actions"} #{description}."
+        })
+
+      {warning,
+       Enum.map(actions, fn {resource, action, _} ->
+         {resource, Atom.to_string(action), argument}
+       end)}
+    end
+  end
+
+  defp action_reference_sources(action, entries, children, generated_file) do
+    entities =
+      Enum.flat_map(
+        [:filters, :changes, :validations, :preparations, :emits],
+        &Map.get(action, &1, [])
+      )
+
+    for entity <- [action | entities],
+        source = expression_source(Entity.anno(entity), entries, generated_file),
+        entry <- argument_source_subtree(source, children),
+        uniq: true,
+        do: entry
+  end
+
+  defp argument_source_subtree(nil, _children), do: []
+
+  defp argument_source_subtree(source, children) do
+    [
+      source
+      | Enum.flat_map(Map.get(children, source.scope, []), &argument_source_subtree(&1, children))
+    ]
+  end
+
   def validation_action_warnings(locations, generated_file) do
     entries = Map.new(Enum.flat_map(locations, & &1.entries), &{&1.first, &1})
 

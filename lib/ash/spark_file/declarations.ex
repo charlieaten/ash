@@ -1727,6 +1727,7 @@ defmodule Ash.SparkFile.Declarations do
       spark_expression_inputs: node.expression_input_tokens,
       spark_expression_references: node.expression_reference_tokens,
       spark_validation_action_tokens: node.validation_action_tokens,
+      spark_argument_references: node.argument_reference_tokens,
       spark_reactor_reference_tokens: node.reactor_reference_tokens,
       spark_managed_relationship: node.managed_relationship_tokens,
       spark_change_target: ResourceReferences.change_target(node),

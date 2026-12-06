@@ -36,6 +36,7 @@ defmodule Ash.SparkFile.Parser do
       behavior_call_tokens: %{},
       policy_action_type_tokens: %{},
       validation_action_tokens: [],
+      argument_reference_tokens: [],
       managed_relationship_tokens: %{},
       signal_mapping_tokens: %{},
       expression_call_tokens: [],
@@ -3361,6 +3362,7 @@ defmodule Ash.SparkFile.Parser do
         |> action_helper_tokens(tokens, "action_is")
         |> Map.values()
         |> List.flatten(),
+      argument_reference_tokens: argument_reference_tokens(expression_calls, tokens, file),
       managed_relationship_tokens: managed_relationship_tokens(name, located_arguments, tokens),
       signal_mapping_tokens: signal_mapping_tokens(name, located_arguments, tokens, children),
       expression_call_tokens: expression_calls,
@@ -3484,6 +3486,27 @@ defmodule Ash.SparkFile.Parser do
         is_binary(name) and (Identifier.path?(name) or String.starts_with?(name, ":")),
         do: {kind, token}
   end
+
+  defp argument_reference_tokens(calls, tokens, file) do
+    for {name, position} <- calls,
+        name in ["arg", "Ash.Expr.arg", "Elixir.Ash.Expr.arg"],
+        [_, {"(", _} | arguments] <- [at_position(tokens, position)],
+        [{spelling, location} = token | rest] <- [skip_lines(arguments)],
+        [{")", _} | _] <- [skip_lines(rest)],
+        argument when is_binary(argument) <- [literal_argument_name(spelling, file, location)] do
+      {argument, token}
+    end
+  end
+
+  defp literal_argument_name(":" <> _ = spelling, file, location) do
+    {:symbol, name} = symbol!(spelling, file, location)
+    name
+  end
+
+  defp literal_argument_name(<<34, _::binary>> = spelling, file, location),
+    do: string!(spelling, file, location)
+
+  defp literal_argument_name(_, _file, _location), do: nil
 
   defp action_helper_tokens(calls, tokens, helper) do
     for {name, position} <- calls,

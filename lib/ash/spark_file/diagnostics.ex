@@ -124,8 +124,15 @@ defmodule Ash.SparkFile.Diagnostics do
 
         reactor_diagnostics = reactor_scope_diagnostics(modules, locations)
 
+        argument_warnings =
+          Ash.SparkFile.ExpressionDiagnostics.action_argument_warnings(locations, generated)
+
+        superseded = argument_warnings |> Enum.flat_map(&elem(&1, 1)) |> MapSet.new()
+        diagnostics = Enum.reject(diagnostics, &superseded_argument_warning?(&1, superseded))
+
         diagnostics =
           translate_map_warnings(diagnostics, reactor_diagnostics) ++
+            Enum.map(argument_warnings, &elem(&1, 0)) ++
             Ash.SparkFile.PolicyDiagnostics.check(Enum.map(locations, & &1.policy_scope)) ++
             Ash.SparkFile.PolicyDiagnostics.expression_errors(locations, generated) ++
             Ash.SparkFile.ExpressionDiagnostics.check(Enum.map(locations, & &1.expression_scope)) ++
@@ -228,6 +235,24 @@ defmodule Ash.SparkFile.Diagnostics do
       Code.compiler_options(Map.take(previous, [:debug_info, :ignore_module_conflict]))
     end
   end
+
+  defp superseded_argument_warning?(%{severity: :warning, message: message}, superseded) do
+    with [resource] <-
+           Regex.run(~r/^(?:\*\* \(Spark.Error.DslError\) )?\[([^\]]+)\]/, message,
+             capture: :all_but_first
+           ),
+         ["actions", action, "filter"] <- verifier_path(message),
+         [argument] <-
+           Regex.run(~r/Filter expression references undefined argument `([^`]+)`/, message,
+             capture: :all_but_first
+           ) do
+      MapSet.member?(superseded, {resource, action, argument})
+    else
+      _ -> false
+    end
+  end
+
+  defp superseded_argument_warning?(_diagnostic, _superseded), do: false
 
   defp expand_verifier_warning(
          %{message: "** (Spark.Error.DslError) Multiple Errors Occurred\n\n" <> details} = warning,

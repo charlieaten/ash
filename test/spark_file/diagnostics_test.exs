@@ -6399,7 +6399,7 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            ]
   end
 
-  test "publish Spark verifier warnings even when Elixir supplies no position" do
+  test "native warnings for missing read filter arguments point to the argument token" do
     source = """
     spark 1
     resource SparkDiagnostics.BadArgument do
@@ -6420,9 +6420,93 @@ defmodule Ash.SparkFile.DiagnosticsTest do
       :code.delete(SparkDiagnostics.BadArgument)
     end)
 
-    assert Enum.any?(Diagnostics.check([{"verify.spark", source}]), fn diagnostic ->
-             diagnostic.severity == :warning && diagnostic.file == "verify.spark" &&
-               diagnostic.line == 2 && diagnostic.message =~ "undefined argument"
-           end)
+    assert [%{file: "verify.spark", severity: :warning, line: 9, message: message} = diagnostic] =
+             Diagnostics.check([{"verify.spark", source}])
+
+    assert message == "Undefined argument `missing` in action :broken."
+    text = source |> String.split("\n") |> Enum.at(diagnostic.line - 1)
+
+    assert binary_part(text, diagnostic.column, diagnostic.end_column - diagnostic.column) ==
+             ~s|"missing"|
+  end
+
+  test "action argument warnings follow pipeline consumers and preserve direct argument ranges" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.FilterArguments.Post do
+      domain SparkDiagnostics.FilterArguments
+      storage ets
+      ets do private? true end
+
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string
+      end
+
+      pipelines do
+        pipeline :shared do
+          prepare build(filter: expr(title == arg(:query)))
+        end
+
+        pipeline :unused do
+          prepare build(filter: expr(title == arg(:unused)))
+        end
+      end
+
+      actions do
+        defaults [:read, create: [:title]]
+
+        read :find do
+          argument :query, :string
+          pipe_through :shared
+        end
+
+        read :browse do
+          pipe_through :shared, where: action_is(:find)
+        end
+
+        update :rename do
+          require_atomic? false
+          argument :new_title, :string
+          change set_attribute(:title, arg("new_title"))
+        end
+      end
+    end
+    """
+
+    file = "filter_arguments.spark"
+    post = SparkDiagnostics.FilterArguments.Post
+
+    on_exit(fn ->
+      for module <- [post, SparkDiagnostics.FilterArguments] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    assert [] = Diagnostics.check([{file, source}])
+
+    wanted = Ash.create!(post, %{title: "Wanted"})
+    Ash.create!(post, %{title: "Other"})
+
+    assert [%{id: id}] = post |> Ash.Query.for_read(:find, %{query: "Wanted"}) |> Ash.read!()
+    assert id == wanted.id
+    assert %{title: "Renamed"} = Ash.update!(wanted, %{new_title: "Renamed"}, action: :rename)
+
+    invalid =
+      source
+      |> String.replace("arg(:query)", "arg(:qeury)")
+      |> String.replace(~s|arg("new_title")|, ~s|arg("newtitel")|)
+
+    warnings = Diagnostics.check([{file, invalid}]) |> Enum.sort_by(& &1.line)
+
+    assert Enum.map(warnings, fn warning ->
+             text = invalid |> String.split("\n") |> Enum.at(warning.line - 1)
+             token = binary_part(text, warning.column, warning.end_column - warning.column)
+             {warning.severity, token, warning.message}
+           end) == [
+             {:warning, ":qeury", "Undefined argument `qeury` in actions :browse, :find."},
+             {:warning, ~s|"newtitel"|, "Undefined argument `newtitel` in action :rename."}
+           ]
   end
 end
