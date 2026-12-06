@@ -171,6 +171,7 @@ defmodule Ash.SparkFile.Completion.Compiled do
         {Atom.to_string(field.name),
          %{
            section: section,
+           type: Map.get(field, :type),
            sortable?: field.sortable?,
            destination: destination(field),
            cardinality: Map.get(field, :cardinality),

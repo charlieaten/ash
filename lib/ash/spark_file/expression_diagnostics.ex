@@ -21,7 +21,7 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
   alias Ash.Resource.{Aggregate, Calculation, Change, Info, Preparation, Validation}
   alias Ash.Resource.Actions.{Action, Emit, PipeThrough, Read}
   alias Ash.Resource.Preparation.Build
-  alias Ash.SparkFile.Parser
+  alias Ash.SparkFile.{Parser, Types}
   alias Ash.SparkFile.Parser.Node
   alias Spark.Dsl.Entity
 
@@ -248,10 +248,16 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
     if Info.relationship(resource, field), do: [], else: [InvalidLoad.exception(load: field)]
   end
 
-  defp load_entry_errors(resource, {field, {arguments, _through}}) when is_atom(field) do
+  defp load_entry_errors(resource, {field, {arguments, through}}) when is_atom(field) do
     case Info.calculation(resource, field) do
-      %Calculation{} = calculation -> validate_load_inputs(calculation, arguments)
-      nil -> [InvalidLoad.exception(load: field)]
+      %Calculation{} = calculation ->
+        case validate_load_inputs(calculation, arguments) do
+          [] -> load_through_errors(calculation, through)
+          errors -> errors
+        end
+
+      nil ->
+        [InvalidLoad.exception(load: field)]
     end
   end
 
@@ -263,8 +269,8 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
       calculation = Info.calculation(resource, field) ->
         validate_load_inputs(calculation, nested)
 
-      Info.attribute(resource, field) ->
-        []
+      attribute = Info.attribute(resource, field) ->
+        load_through_errors(attribute, nested)
 
       true ->
         [InvalidLoad.exception(load: field)]
@@ -280,6 +286,21 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
   end
 
   defp load_entry_errors(_resource, _value), do: []
+
+  defp load_through_errors(_field, nil), do: []
+
+  defp load_through_errors(field, nested) do
+    cond do
+      embedded = Types.embedded_resource(field.type) ->
+        load_statement_errors(embedded, nested)
+
+      is_struct(field, Calculation) or Ash.Type.can_load?(field.type, field.constraints) ->
+        []
+
+      true ->
+        [InvalidLoad.exception(load: field.name)]
+    end
+  end
 
   defp validate_load_inputs(calculation, arguments) do
     if Keyword.keyword?(arguments) || (is_map(arguments) && !is_struct(arguments)) do

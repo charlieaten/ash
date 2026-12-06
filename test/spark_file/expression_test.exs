@@ -890,6 +890,131 @@ defmodule Ash.SparkFile.ExpressionTest do
     assert complete.("change load([author: [display: [", "") == ["as", "prefix"]
   end
 
+  defmodule CopyAnnotation do
+    use Ash.Resource.Calculation
+
+    @impl true
+    def load(_query, _opts, _context), do: [:annotation]
+
+    @impl true
+    def calculate(records, _opts, _context), do: Enum.map(records, & &1.annotation)
+  end
+
+  test "typed loads follow embedded values and calculation results" do
+    source = """
+    spark 1
+    resource SparkExamples.TypedLoads.Note do
+      storage embedded
+
+      attributes do
+        attribute :text, :string, public?: true
+      end
+
+      calculations do
+        calculate :summary, :string, expr(text <> "!")
+      end
+    end
+
+    new_type SparkExamples.TypedLoads.NoteType do
+      subtype_of SparkExamples.TypedLoads.Note
+    end
+
+    resource SparkExamples.TypedLoads.Post do
+      domain SparkExamples.TypedLoads
+      storage ets
+      ets do private? true end
+
+      attributes do
+        uuid_primary_key :id
+        attribute :label, :string
+        attribute :annotation, SparkExamples.TypedLoads.Note
+        attribute :history, {:array, SparkExamples.TypedLoads.NoteType}
+      end
+
+      calculations do
+        calculate :preview, SparkExamples.TypedLoads.Note, #{inspect(CopyAnnotation)}
+      end
+
+      actions do
+        defaults [:read, create: [:label, :annotation, :history]]
+
+        read :with_notes do
+          prepare build(load: [annotation: [:summary], history: [:summary], preview: {%{}, [:summary]}])
+        end
+      end
+    end
+    """
+
+    post = SparkExamples.TypedLoads.Post
+
+    on_exit(fn ->
+      for module <- [
+            post,
+            SparkExamples.TypedLoads.Note,
+            SparkExamples.TypedLoads.NoteType,
+            SparkExamples.TypedLoads
+          ] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    assert [] = Ash.SparkFile.Diagnostics.check([{"typed_load.spark", source}])
+    record = Ash.create!(post, %{annotation: %{text: "First"}, history: [%{text: "Previous"}]})
+
+    native =
+      Ash.get!(post, record.id,
+        load: [annotation: [:summary], history: [:summary], preview: {%{}, [:summary]}]
+      )
+
+    assert [loaded] = Ash.read!(post, action: :with_notes)
+
+    assert Map.take(loaded, [:annotation, :history, :preview]) ==
+             Map.take(native, [:annotation, :history, :preview])
+
+    assert %{
+             annotation: %{summary: "First!"},
+             history: [%{summary: "Previous!"}],
+             preview: %{summary: "First!"}
+           } =
+             loaded
+
+    invalid =
+      source
+      |> String.replace("annotation: [:summary]", "annotation: [:sumary]")
+      |> String.replace("history: [:summary]", "history: [:bad_history]")
+      |> String.replace(
+        "preview: {%{}, [:summary]}",
+        "preview: {%{}, [:bad_preview]}, label: [:text]"
+      )
+
+    diagnostics =
+      [{"typed_load.spark", invalid}]
+      |> Ash.SparkFile.Diagnostics.check()
+      |> Enum.sort_by(&{&1.line, &1.column})
+
+    assert Enum.map(diagnostics, fn item ->
+             assert item.severity == :error
+             line = Enum.at(String.split(invalid, "\n"), item.line - 1)
+             binary_part(line, item.column, item.end_column - item.column)
+           end) == [":sumary", ":bad_history", ":bad_preview", "label"]
+
+    for marker <- ["annotation: [", "history: [", "preview: {%{}, ["] do
+      [prefix, _rest] = String.split(source, marker, parts: 2)
+
+      items =
+        Ash.SparkFile.Completion.items(
+          prefix <> marker <> ":",
+          [],
+          %{},
+          fn -> [source] end,
+          source
+        )
+
+      assert Enum.map(items, & &1.label) == [":summary", ":text"]
+    end
+  end
+
   test "native cast expressions and inferred calculation types run through Ash" do
     load_score!()
     score = save!(%{id: 30, points: 12})

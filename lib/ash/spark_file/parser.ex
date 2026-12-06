@@ -2081,10 +2081,20 @@ defmodule Ash.SparkFile.Parser do
   defp query_load_cursor({:option, key, {:tuple, [entries | rest]}}, :load) when is_list(entries),
     do: query_load_cursor({:option, key, {:tuple, [{:list, entries} | rest]}}, :load)
 
-  defp query_load_cursor({:option, key, {:tuple, [{kind, entries} | _]}}, :load)
+  defp query_load_cursor({:option, key, {:tuple, [{kind, entries} | rest]}}, :load)
        when kind in [:list, :map] do
-    if Enum.any?(entries, &filter_key_placeholder?/1) do
-      [{:query_load_entry, option_key(key), selected_query_keys(entries), :map}]
+    name = option_key(key)
+
+    cond do
+      Enum.any?(entries, &filter_key_placeholder?/1) ->
+        [{:query_load_entry, name, selected_query_keys(entries), :map}]
+
+      match?([_through], rest) ->
+        [through] = rest
+        nested_query_load_cursor(name, through, :load, :calculation)
+
+      true ->
+        nil
     end
   end
 
@@ -2094,9 +2104,9 @@ defmodule Ash.SparkFile.Parser do
   defp query_load_cursor(value, purpose),
     do: query_fields_cursor(value, purpose) || expression_completion(value)
 
-  defp nested_query_load_cursor(name, value, purpose) do
+  defp nested_query_load_cursor(name, value, purpose, kind \\ :value) do
     case query_load_cursor(value, purpose) do
-      cursor when is_list(cursor) -> [{:enter, {:path, [name]}} | cursor]
+      cursor when is_list(cursor) -> [{:load_through, name, kind} | cursor]
       nil -> nil
     end
   end

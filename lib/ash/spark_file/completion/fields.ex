@@ -273,8 +273,6 @@ defmodule Ash.SparkFile.Completion.Fields do
   defp scoped_fields(root, path, scope, sources, extensions, bindings, purpose, selected \\ []) do
     with {:ok, module} <- resource_name(root),
          {:ok, scope} <- expression_scope(path, scope) do
-      {modules, schemas} = field_inventory(root, sources, extensions, bindings)
-
       {mode, sections} =
         case purpose do
           :aggregate -> {:filter, ["attributes", "calculations", "aggregates"]}
@@ -286,8 +284,16 @@ defmodule Ash.SparkFile.Completion.Fields do
           :atomic_reference_field -> {:expression, ["attributes"]}
         end
 
-      for {name, %{section: section}} <-
-            Enum.sort(fields_at([module], scope, modules, schemas, mode)),
+      fields =
+        if purpose == :load and Enum.any?(scope, &match?({:load_through, _, _}, &1)) do
+          {modules, schemas, catalog} = load_inventory(root, sources, extensions, bindings)
+          fields_at([module], scope, modules, schemas, {:load, catalog})
+        else
+          {modules, schemas} = field_inventory(root, sources, extensions, bindings)
+          fields_at([module], scope, modules, schemas, mode)
+        end
+
+      for {name, %{section: section}} <- Enum.sort(fields),
           section in sections and name not in selected,
           do: symbol_item(name)
     else
@@ -297,22 +303,7 @@ defmodule Ash.SparkFile.Completion.Fields do
 
   defp policy_load_fields(root, path, sources, extensions, bindings) do
     with {:ok, module} <- resource_name(root) do
-      project = Parser.project_declarations(sources.())
-      {modules, schemas} = field_inventory(root, project, extensions, bindings)
-
-      catalog =
-        Enum.reduce(modules, Types.catalog(project), fn
-          {name, %Node{name: "resource"} = resource}, catalog ->
-            if Declarations.completion_data_layer(resource, project, extensions, bindings) ==
-                 :embedded do
-              Map.put(catalog, name, {:embedded_resource, name})
-            else
-              catalog
-            end
-
-          _, catalog ->
-            catalog
-        end)
+      {modules, schemas, catalog} = load_inventory(root, sources, extensions, bindings)
 
       module
       |> policy_load_path(path, modules, schemas, catalog)
@@ -324,6 +315,27 @@ defmodule Ash.SparkFile.Completion.Fields do
     end
   end
 
+  defp load_inventory(root, sources, extensions, bindings) do
+    project = Parser.project_declarations(sources.())
+    {modules, schemas} = field_inventory(root, project, extensions, bindings)
+
+    catalog =
+      Enum.reduce(modules, Types.catalog(project), fn
+        {name, %Node{name: "resource"} = resource}, catalog ->
+          if Declarations.completion_data_layer(resource, project, extensions, bindings) ==
+               :embedded do
+            Map.put(catalog, name, {:embedded_resource, name})
+          else
+            catalog
+          end
+
+        _, catalog ->
+          catalog
+      end)
+
+    {modules, schemas, catalog}
+  end
+
   defp policy_load_path(module, path, modules, schemas, catalog) do
     fields = fields_for(module, modules, schemas, MapSet.new(), :filter)
 
@@ -332,21 +344,10 @@ defmodule Ash.SparkFile.Completion.Fields do
         fields
 
       [field | rest] ->
-        case Map.get(fields, field) do
-          %{destination: destination} when is_binary(destination) ->
-            policy_load_path(destination, rest, modules, schemas, catalog)
-
-          %{section: "attributes", type: type} ->
-            case Types.embedded_resource(type, catalog) do
-              nil ->
-                %{}
-
-              embedded ->
-                policy_load_path(inspect_module(embedded), rest, modules, schemas, catalog)
-            end
-
-          _ ->
-            %{}
+        if destination = load_destination(Map.get(fields, field), :value, catalog) do
+          policy_load_path(destination, rest, modules, schemas, catalog)
+        else
+          %{}
         end
     end
   end
@@ -357,17 +358,20 @@ defmodule Ash.SparkFile.Completion.Fields do
   defp scoped_load_entry(root, path, scope, sources, extensions, bindings, name, selected, form) do
     with {:ok, module} <- resource_name(root),
          {:ok, scope} <- expression_scope(path, scope) do
-      {modules, schemas} = field_inventory(root, sources, extensions, bindings)
-      fields = fields_at([module], scope, modules, schemas, :filter)
+      {modules, schemas, catalog} = load_inventory(root, sources, extensions, bindings)
+      fields = fields_at([module], scope, modules, schemas, {:load, catalog})
 
       case Map.get(fields, name) do
         %{section: "calculations", arguments: arguments} ->
           calculation_input_items(["as" | arguments], selected)
 
-        %{section: "relationships", destination: destination}
-        when is_binary(destination) and form == :list ->
-          fields = fields_at([destination], [], modules, schemas, :filter)
-          for field <- Enum.sort(Map.keys(fields) -- selected), do: symbol_item(field)
+        field when form == :list ->
+          if destination = load_destination(field, :value, catalog) do
+            fields = fields_at([destination], [], modules, schemas, :filter)
+            for field <- Enum.sort(Map.keys(fields) -- selected), do: symbol_item(field)
+          else
+            []
+          end
 
         _ ->
           []
@@ -2089,6 +2093,26 @@ defmodule Ash.SparkFile.Completion.Fields do
     end
   end
 
+  defp resource_at(
+         [current | _] = stack,
+         [{:load_through, name, kind} | rest],
+         modules,
+         schemas,
+         {:load, catalog} = mode
+       ) do
+    fields = fields_for(current, modules, schemas, MapSet.new(), :filter)
+
+    if destination = load_destination(Map.get(fields, name), kind, catalog) do
+      resource_at([destination | stack], rest, modules, schemas, mode)
+    end
+  end
+
+  defp resource_at(stack, [{:load_through, name, :value} | rest], modules, schemas, mode),
+    do: resource_at(stack, [{:enter, {:path, [name]}} | rest], modules, schemas, mode)
+
+  defp resource_at(_stack, [{:load_through, _name, :calculation} | _], _modules, _schemas, _mode),
+    do: nil
+
   defp resource_at([current | _], path, modules, schemas, mode),
     do: related_module(current, path, modules, schemas, mode)
 
@@ -2115,6 +2139,23 @@ defmodule Ash.SparkFile.Completion.Fields do
 
   defp related_module(module, [], _modules, _schemas, _mode), do: module
 
+  defp load_destination(%{destination: destination}, :value, _catalog)
+       when is_binary(destination),
+       do: destination
+
+  defp load_destination(%{section: "attributes", type: type}, :value, catalog),
+    do: embedded_load_destination(type, catalog)
+
+  defp load_destination(%{section: "calculations", type: type}, :calculation, catalog),
+    do: embedded_load_destination(type, catalog)
+
+  defp load_destination(_field, _kind, _catalog), do: nil
+
+  defp embedded_load_destination(type, catalog) do
+    if embedded = Types.embedded_resource(type, catalog), do: inspect_module(embedded)
+  end
+
+  defp sort_lookup_mode({:load, _catalog}), do: :filter
   defp sort_lookup_mode(:public_sort), do: :sort
   defp sort_lookup_mode(mode), do: mode
 
@@ -2270,6 +2311,7 @@ defmodule Ash.SparkFile.Completion.Fields do
   defp field_info(node, section, args, module, options) do
     %{
       section: section,
+      type: if(section == "calculations", do: List.first(args)),
       destination: destination(section, args, module),
       cardinality: if(node.name in ["has_many", "many_to_many"], do: :many),
       belongs_to?: node.name == "belongs_to" and section == "relationships",
