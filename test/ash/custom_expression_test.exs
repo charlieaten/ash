@@ -141,6 +141,17 @@ defmodule Ash.CustomExpressionTest do
     assert eval!(expr(jaro_distance("foo", "bar"))) == String.jaro_distance("foo", "bar")
   end
 
+  test "custom expressions require a matching arity and types" do
+    for args <- [["foo"], ["foo", "bar", "extra"], ["foo", %{}]] do
+      refute Ash.Filter.custom_expression(:jaro_distance, args)
+
+      assert {:error, %Ash.Error.Query.InvalidExpression{message: message}} =
+               Ash.Filter.hydrate_refs(%Ash.Query.Call{name: :jaro_distance, args: args}, %{})
+
+      assert message =~ "expects arguments matching [:string, :string]"
+    end
+  end
+
   test "custom expressions work the same in calculations and without" do
     Ash.create!(ExampleResource, %{name: "foo"})
 

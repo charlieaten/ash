@@ -3493,7 +3493,7 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert message =~ "No such function unknown_format"
   end
 
-  test "expression completion includes configured custom functions alongside fields" do
+  test "expression completion uses the same configured functions as native Ash" do
     previous = Application.fetch_env(:ash, :custom_expressions)
     Application.put_env(:ash, :custom_expressions, [HasText])
 
@@ -3514,11 +3514,64 @@ defmodule Ash.SparkFile.DiagnosticsTest do
 
     items = Ash.SparkFile.Completion.items(prefix <> "    calculate :named, :boolean, expr(")
 
-    assert %{insertText: "has_text($0)", insertTextFormat: 2} =
-             Enum.find(items, &(&1.label == "has_text"))
+    assert %{
+             insertText: "jaro_distance($0)",
+             insertTextFormat: 2,
+             detail: "jaro_distance(:string, :string)"
+           } = Enum.find(items, &(&1.label == "jaro_distance"))
 
     assert Enum.any?(items, &(&1.label == "title"))
-    refute Enum.any?(Ash.SparkFile.Completion.items(prefix), &(&1.label == "has_text"))
+    refute Enum.any?(items, &(&1.label == "has_text"))
+    refute Enum.any?(Ash.SparkFile.Completion.items(prefix), &(&1.label == "jaro_distance"))
+  end
+
+  test "custom expression signature and data-layer errors underline the authored call" do
+    embedded = """
+    spark 1
+    resource SparkDiagnostics.CustomSignatures do
+      storage embedded
+      attributes do attribute :title, :string end
+      calculations do
+        calculate :missing, :float, expr(jaro_distance(title))
+        calculate :extra, :float, expr(jaro_distance(title, "Edition", "Ignored"))
+        calculate :wrong, :float, expr(jaro_distance(title, %{sample: "Edition"}))
+      end
+    end
+    """
+
+    mnesia = """
+    spark 1
+    resource SparkDiagnostics.CustomLayer do
+      domain SparkDiagnostics.CustomLayer.Domain
+      storage mnesia
+      attributes do uuid_primary_key :id end
+      calculations do
+        calculate :similarity, :float, expr(jaro_distance("Original", "Edition"))
+      end
+    end
+    """
+
+    sources = [{"arguments.spark", embedded}, {"layer.spark", mnesia}]
+    diagnostics = Diagnostics.check(sources)
+
+    assert Enum.map(diagnostics, &{&1.file, &1.line, &1.severity}) == [
+             {"arguments.spark", 6, :error},
+             {"arguments.spark", 7, :error},
+             {"arguments.spark", 8, :error},
+             {"layer.spark", 7, :error}
+           ]
+
+    for diagnostic <- diagnostics do
+      {_file, text} = List.keyfind(sources, diagnostic.file, 0)
+      line = Enum.at(String.split(text, "\n"), diagnostic.line - 1)
+
+      assert binary_part(line, diagnostic.column, diagnostic.end_column - diagnostic.column) ==
+               "jaro_distance"
+    end
+
+    {argument_errors, [layer_error]} = Enum.split(diagnostics, 3)
+    assert Enum.all?(argument_errors, &String.contains?(&1.message, "[:string, :string]"))
+    assert layer_error.message =~ "unavailable on data layer `Ash.DataLayer.Mnesia`"
   end
 
   test "native calculation argument errors and load warnings use the authored input ranges" do

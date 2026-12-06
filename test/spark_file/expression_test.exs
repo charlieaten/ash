@@ -500,6 +500,42 @@ defmodule Ash.SparkFile.ExpressionTest do
     assert %{points: 10} = Ash.get!(SparkExamples.Expression.Score, score.id)
   end
 
+  test "a Spark calculation uses the native application-defined expression" do
+    source = """
+    spark 1
+    resource SparkExamples.Expressions.Custom do
+      domain SparkExamples.Expressions
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string
+      end
+      actions do
+        defaults [read, create: [:title]]
+      end
+      calculations do
+        calculate :similarity, :float, expr(jaro_distance(title, "Edition"))
+      end
+    end
+    """
+
+    modules =
+      [{"custom_expression.spark", source}]
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string()
+
+    on_exit(fn ->
+      Enum.each(modules, fn {module, _binary} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    record = Ash.create!(SparkExamples.Expressions.Custom, %{title: "Editorial"})
+    expected = String.jaro_distance("Editorial", "Edition")
+    assert %{similarity: ^expected} = Ash.load!(record, :similarity)
+  end
+
   test "a read action sorts by a calculation on a related record" do
     load_score!()
 

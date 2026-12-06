@@ -1985,13 +1985,22 @@ defmodule Ash.SparkFile.Completion.Fields do
       end
 
     custom =
-      for module <- Application.get_env(:ash, :custom_expressions, []),
+      for module <- Ash.Filter.custom_expression_modules(),
           is_atom(module),
           Code.ensure_loaded?(module),
           function_exported?(module, :name, 0),
+          function_exported?(module, :arguments, 0),
           name = Atom.to_string(module.name()),
-          Identifier.field?(name),
-          do: function_item(name, function_exported?(module, :args, 0) && module.args() == [[]])
+          Identifier.field?(name) do
+        signatures = module.arguments()
+
+        detail =
+          Enum.map_join(signatures, " or ", fn signature ->
+            name <> "(" <> Enum.map_join(signature, ", ", &inspect/1) <> ")"
+          end)
+
+        function_item(name, signatures == [[]]) |> Map.put(:detail, detail)
+      end
 
     special = if upsert?, do: [function_item("upsert_conflict", false)], else: []
 
@@ -2000,7 +2009,7 @@ defmodule Ash.SparkFile.Completion.Fields do
           Identifier.field?(name),
           do: function_item(name, zero_arity?)
 
-    (builtin ++ layer ++ custom ++ special)
+    (custom ++ builtin ++ layer ++ special)
     |> Enum.uniq_by(& &1.label)
     |> Enum.sort_by(& &1.label)
   end

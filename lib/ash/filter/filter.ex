@@ -245,6 +245,10 @@ defmodule Ash.Filter do
 
   def builtins, do: @builtins
   def builtin_functions, do: @functions
+
+  @doc false
+  def custom_expression_modules, do: @custom_expressions
+
   def builtin_operators, do: @operators
   def builtin_predicate_operators, do: Enum.filter(@operators, & &1.predicate?())
 
@@ -4580,7 +4584,11 @@ defmodule Ash.Filter do
 
           :unknown ->
             {:error,
-             "Custom expression: `#{inspect(module)}` returned `:unknown` for data layer `#{inspect(data_layer)}` for arguments `#{inspect(arguments)}`"}
+             Ash.Error.Query.InvalidExpression.exception(
+               expression: call,
+               message:
+                 "Custom expression `#{inspect(module)}` is unavailable on data layer `#{inspect(data_layer)}`."
+             )}
         end
 
       true ->
@@ -4630,12 +4638,22 @@ defmodule Ash.Filter do
           end
         else
           {:func, nil} ->
-            {:error,
-             NoSuchFunction.exception(
-               function: name,
-               resource: context.resource,
-               could_be_calculation?: !!calculation(%{context | resource: resource}, name)
-             )}
+            if module = custom_expression_module(name) do
+              signatures = Enum.map_join(module.arguments(), " or ", &inspect/1)
+
+              {:error,
+               Ash.Error.Query.InvalidExpression.exception(
+                 expression: call,
+                 message: "Custom expression `#{name}` expects arguments matching #{signatures}."
+               )}
+            else
+              {:error,
+               NoSuchFunction.exception(
+                 function: name,
+                 resource: context.resource,
+                 could_be_calculation?: !!calculation(%{context | resource: resource}, name)
+               )}
+            end
 
           other ->
             other
@@ -4783,15 +4801,18 @@ defmodule Ash.Filter do
   defp maybe_operator_expression(_, _), do: :unknown
 
   def custom_expression(name, args) do
-    with module when not is_nil(module) <- Enum.find(@custom_expressions, &(&1.name() == name)),
-         args when not is_nil(args) <-
-           Enum.find_value(
-             module.arguments(),
-             &Ash.Query.Function.try_cast_arguments(&1, args)
-           ) do
-      {module, args}
+    with module when not is_nil(module) <- custom_expression_module(name),
+         casted when not is_nil(casted) <-
+           Enum.find_value(module.arguments(), fn signature ->
+             if length(signature) == length(args) do
+               Ash.Query.Function.try_cast_arguments(signature, args)
+             end
+           end) do
+      {module, casted}
     end
   end
+
+  defp custom_expression_module(name), do: Enum.find(@custom_expressions, &(&1.name() == name))
 
   def hydrate_refs(value, context) do
     context =

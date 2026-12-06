@@ -9,6 +9,7 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
 
   alias Ash.Error.Query.{
     InvalidCalculationArgument,
+    InvalidExpression,
     InvalidFilterReference,
     InvalidLoad,
     InvalidSortOrder,
@@ -657,6 +658,8 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
     not runtime_template?(value)
   end
 
+  defp editor_error?(%InvalidExpression{expression: %Ash.Query.Call{}}), do: true
+
   defp editor_error?(%type{})
        when type in [
               NoSuchFunction,
@@ -995,23 +998,11 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
     _error -> :unknown
   end
 
-  defp error_range(source, %NoSuchFunction{function: function}) do
-    name = to_string(function)
+  defp error_range(source, %NoSuchFunction{function: function}),
+    do: expression_call_range(source, function)
 
-    source
-    |> tokens(:expression_call_tokens)
-    |> Enum.find_value(fn
-      {token, {line, column}} ->
-        if String.ends_with?("." <> token, "." <> name), do: range(line, column, token)
-
-      {token, _position, parts} ->
-        if String.ends_with?("." <> token, "." <> name) do
-          offset = Parser.utf16_length(token) - Parser.utf16_length(name)
-          {line, column} = part_position(parts, offset)
-          range(line, column, name)
-        end
-    end)
-  end
+  defp error_range(source, %InvalidExpression{expression: %Ash.Query.Call{name: name}}),
+    do: expression_call_range(source, name)
 
   defp error_range(source, %NoSuchInput{calculation: name, input: key}),
     do: calculation_input_range(source, name, key)
@@ -1033,6 +1024,24 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
          relationship_path: path
        }),
        do: reference_range(source, relationship, path, :prefix)
+
+  defp expression_call_range(source, function) do
+    name = to_string(function)
+
+    source
+    |> tokens(:expression_call_tokens)
+    |> Enum.find_value(fn
+      {token, {line, column}} ->
+        if String.ends_with?("." <> token, "." <> name), do: range(line, column, token)
+
+      {token, _position, parts} ->
+        if String.ends_with?("." <> token, "." <> name) do
+          offset = Parser.utf16_length(token) - Parser.utf16_length(name)
+          {line, column} = part_position(parts, offset)
+          range(line, column, name)
+        end
+    end)
+  end
 
   defp calculation_input_range(source, name, key) do
     calls =
