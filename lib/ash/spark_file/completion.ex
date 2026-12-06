@@ -105,11 +105,7 @@ defmodule Ash.SparkFile.Completion do
         registered_behavior_argument_items(registry, kind, name, position)
 
       {:builtin_options, schema, {:keys, used}} ->
-        for {key, definition} <- Enum.sort(schema),
-            text = Atom.to_string(key),
-            text not in used do
-          item(text, 10, text <> ": ", definition[:doc])
-        end
+        builtin_option_items(schema, used)
 
       {:builtin_options, schema, {:value, name}} ->
         for {key, definition} <- schema,
@@ -190,6 +186,10 @@ defmodule Ash.SparkFile.Completion do
               spelling,
               path
             )
+
+          {:behavior_field_or_option, fields, schema, used} ->
+            Fields.items(root, path, [fields], sources, extensions, bindings, compiled_names) ++
+              builtin_option_items(schema, used)
 
           :cast_type ->
             type_items(:symbol)
@@ -287,7 +287,7 @@ defmodule Ash.SparkFile.Completion do
               Fields.items(
                 root,
                 path,
-                [:signal_attribute],
+                [:attribute_field],
                 sources,
                 extensions,
                 bindings,
@@ -546,8 +546,14 @@ defmodule Ash.SparkFile.Completion do
             {:behavior_fields, _, _} = context ->
               {{:expression, [context]}, [root | path]}
 
-            {:behavior_scope, segments} ->
+            {:behavior_field_or_option, _, _, _} = context ->
+              {{:expression, [context]}, [root | path]}
+
+            {:behavior_scope, segments} when kind == :policy_check ->
               {{:policy_completion, segments}, [root | path]}
+
+            {:behavior_scope, segments} ->
+              {{:expression, segments}, [root | path]}
 
             nil when kind == :policy_check ->
               case fallback do
@@ -1011,6 +1017,14 @@ defmodule Ash.SparkFile.Completion do
         name = Atom.to_string(name),
         key in [name, {:symbol, name}, {:string, name}],
         do: config
+  end
+
+  defp builtin_option_items(schema, used) do
+    for {key, definition} <- Enum.sort(schema),
+        text = Atom.to_string(key),
+        text not in used do
+      item(text, 10, text <> ": ", definition[:doc])
+    end
   end
 
   defp value_items(types), do: Enum.flat_map(types, &value_items_for/1)

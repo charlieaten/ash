@@ -64,6 +64,81 @@ defmodule Ash.SparkFile.RelationshipsTest do
     :ok
   end
 
+  test "manage_relationship runs both native forms with action arguments" do
+    source = """
+    spark 1
+    resource SparkExamples.ManagedRelationships.Venue do
+      domain SparkExamples.ManagedRelationships
+      storage ets
+      attributes do
+        uuid_primary_key :id
+      end
+      relationships do
+        has_many :reactions, SparkExamples.ManagedRelationships.Reaction
+      end
+      actions do
+        defaults [:read, create: []]
+        update :set_reactions do
+          require_atomic? false
+          argument :reactions, {:array, :map}
+          change manage_relationship(:reactions, type: :direct_control)
+        end
+        update :add_reaction do
+          require_atomic? false
+          argument :type, :atom
+          change manage_relationship(:type, :reactions, value_is_key: :type, type: :create)
+        end
+      end
+    end
+    resource SparkExamples.ManagedRelationships.Reaction do
+      domain SparkExamples.ManagedRelationships
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :type, :atom, allow_nil?: false, public?: true
+      end
+      relationships do
+        belongs_to :venue, SparkExamples.ManagedRelationships.Venue
+      end
+      actions do
+        defaults [:read, :destroy, create: [:type], update: [:type]]
+      end
+    end
+    """
+
+    modules =
+      [{"managed_relationships.spark", source}]
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string()
+
+    on_exit(fn ->
+      Enum.each(modules, fn {module, _binary} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    venue =
+      SparkExamples.ManagedRelationships.Venue
+      |> Ash.create!()
+      |> Ash.Changeset.for_update(:set_reactions, %{reactions: [%{type: :like}]})
+      |> Ash.update!()
+
+    assert [%{type: :like}] = Ash.load!(venue, :reactions).reactions
+
+    venue =
+      venue
+      |> Ash.Changeset.for_update(:add_reaction, %{type: :bookmark})
+      |> Ash.update!()
+
+    assert [:bookmark, :like] ==
+             venue
+             |> Ash.load!(:reactions)
+             |> Map.get(:reactions)
+             |> Enum.map(& &1.type)
+             |> Enum.sort()
+  end
+
   test "through lists follow the configured intermediate relationships" do
     post_resource = SparkExamples.OrderedTags.Post
     tag_resource = SparkExamples.OrderedTags.Tag

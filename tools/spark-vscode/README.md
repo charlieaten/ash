@@ -437,7 +437,11 @@ relationship list. In that list, each segment suggests the next relationship.
 `accept` and identity keys suggest attributes from the resource and its
 fragments. `accept` suggests writable attributes.
 Options with a fixed set of values also offer those values, such as `true`,
-`false`, and `:by_default` for `countable`. Inside `implementation(...)`, the
+`false`, and `:by_default` for `countable`.
+In `manage_relationship(...)`, completion offers relationship names and Ash's
+native options. The values of `value_is_key:` and `order_is_key:` come from
+the destination resource. Cascade changes also suggest their native options.
+Inside `implementation(...)`, the
 editor suggests names from the project's `:spark_file_bindings` configuration.
 When a declaration's schema specifies a type for the value, suggestions are
 limited to compatible implementations. For example, the `using` option in a

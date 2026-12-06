@@ -2483,7 +2483,10 @@ defmodule Ash.SparkFile.CompletionTest do
     assert labels.("change set_attribute(") == [":body", ":owner_id", ":title"]
     refute ":title" in labels.("change set_attribute(:title, ")
     assert labels.("change manage_relationship(") == [":confirmation"]
-    assert labels.("change manage_relationship(:confirmation, ") == [":owner"]
+    assert [":owner" | options] = labels.("change manage_relationship(:confirmation, ")
+    assert "type" in options
+    assert "value_is_key" in options
+    assert labels.("change manage_relationship(:confirmation, :") == [":owner"]
 
     assert labels.("change relate_actor(:owner), where: [changing(") ==
              [":body", ":owner", ":owner_id", ":title"]
@@ -2788,6 +2791,24 @@ defmodule Ash.SparkFile.CompletionTest do
     assert names.("change relate_actor(:owner, allow_nil?: ") == ~w(true false)
     assert names.("change set_attribute(:title, \"Draft\", ") == ~w(new? set_when_nil?)
 
+    manage_types = [:append_and_remove, :append, :remove, :create, :direct_control]
+    expected = manage_types |> Enum.map(&inspect/1) |> Enum.sort()
+
+    for call <- [
+          "manage_relationship(:owner, type: ",
+          "manage_relationship(:owner, [type: ",
+          "manage_relationship(:input, :owner, type: ",
+          "manage_relationship(:owner, nil, type: "
+        ] do
+      assert Enum.sort(names.("change " <> call)) == expected
+    end
+
+    available = names.("change manage_relationship(:owner, type: :append, ")
+    assert "on_lookup" in available
+    refute "type" in available
+    assert names.("change cascade_destroy(:owner, after_action?: ") == ~w(true false)
+    refute "domain" in names.("change cascade_update(:owner, ")
+
     assert %{insertText: "allow_nil?: ", documentation: documentation} =
              Enum.find(items.("change relate_actor(:owner, "), &(&1.label == "allow_nil?"))
 
@@ -2797,6 +2818,45 @@ defmodule Ash.SparkFile.CompletionTest do
              Enum.find(items.("validate absent(:title, "), &(&1.label == "at_least"))
 
     assert documentation =~ "must be absent"
+  end
+
+  test "manage_relationship completes attributes on the relationship destination" do
+    source = """
+    spark 1
+    resource Example.Post do
+      attributes do uuid_primary_key :post_id end
+      relationships do
+        has_many :reactions, Example.Reaction
+      end
+      actions do
+        update :add_reaction do
+          argument :reaction_type, :atom
+          change manage_relationship(:reaction_type, :reactions, value_is_key: :type)
+        end
+      end
+    end
+    resource Example.Reaction do
+      attributes do
+        attribute :type, :atom
+        attribute :position, :integer
+      end
+    end
+    """
+
+    [prefix, _] = String.split(source, "change manage_relationship")
+
+    for arguments <- [
+          ":reaction_type, :reactions, value_is_key: :",
+          ":reactions, order_is_key: ",
+          ":reactions, nil, order_is_key: :"
+        ] do
+      items =
+        Completion.items(prefix <> "change manage_relationship(" <> arguments, [], %{}, fn ->
+          [source]
+        end)
+
+      assert Enum.map(items, & &1.label) == [":position", ":type"]
+    end
   end
 
   test "suggests named type options and valid subtype values" do

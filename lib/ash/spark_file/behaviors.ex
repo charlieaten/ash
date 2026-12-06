@@ -453,6 +453,15 @@ defmodule Ash.SparkFile.Behaviors do
   defp builtin_option_source(:change, "set_attribute"),
     do: {2, Ash.Resource.Change.SetAttribute, :opt_schema, [:attribute, :value]}
 
+  defp builtin_option_source(:change, "manage_relationship"),
+    do: {1..2, Ash.Changeset, :manage_relationship_schema, []}
+
+  defp builtin_option_source(:change, "cascade_update"),
+    do: {1, Ash.Resource.Change.CascadeUpdate, :opt_schema, [:relationship]}
+
+  defp builtin_option_source(:change, "cascade_destroy"),
+    do: {1, Ash.Resource.Change.CascadeDestroy, :opt_schema, [:relationship, :resource]}
+
   defp builtin_option_source(_kind, _name), do: nil
 
   def resolve(registry, kind, name) do

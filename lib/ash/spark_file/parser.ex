@@ -659,8 +659,8 @@ defmodule Ash.SparkFile.Parser do
           (Behaviors.builtin?(kind, name) || Behaviors.qualified_builtin_namespace?(kind, name)) ->
         builtin_callback_binding(name, arguments, kind) ||
           builtin_policy_cursor(name, arguments, kind) ||
-          builtin_field_cursor(name, arguments, kind) ||
-          builtin_option_cursor(name, arguments, kind)
+          managed_relationship_attribute_cursor(name, arguments, kind) ||
+          builtin_argument_cursor(name, arguments, kind)
 
       true ->
         arguments
@@ -913,12 +913,12 @@ defmodule Ash.SparkFile.Parser do
 
   defp signal_payload_value("fields", {:option, _key, value}, action, path)
        when action in ["create", "update", "destroy"] do
-    if cursor_placeholder?(value), do: {{:expression, [:signal_attribute]}, path}
+    if cursor_placeholder?(value), do: {{:expression, [:attribute_field]}, path}
   end
 
   defp signal_payload_value("values", {:option, _key, {:call, "previous", [field]}}, action, path)
        when action in ["update", "destroy"] do
-    if cursor_placeholder?(field), do: {{:expression, [:signal_attribute]}, path}
+    if cursor_placeholder?(field), do: {{:expression, [:attribute_field]}, path}
   end
 
   defp signal_payload_value("values", {:option, _key, value}, action, path)
@@ -1288,19 +1288,49 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
+  defp managed_relationship_attribute_cursor(name, arguments, :change)
+       when name in ["manage_relationship", "Ash.Resource.Change.Builtins.manage_relationship"] do
+    {positional, options} = builtin_option_arguments(arguments, 1..2)
+
+    with {:symbol, relationship} <- managed_relationship_name(positional),
+         true <- Enum.any?(builtin_option_entries(options), &managed_attribute_cursor?/1) do
+      {:behavior_scope, [{:enter, {:path, [relationship]}}, :attribute_field]}
+    else
+      _ -> nil
+    end
+  end
+
+  defp managed_relationship_attribute_cursor(_name, _arguments, _kind), do: nil
+
+  defp managed_relationship_name([argument, {:literal, nil}]), do: argument
+  defp managed_relationship_name(positional), do: List.last(positional)
+
+  defp managed_attribute_cursor?({:option, key, value}),
+    do: option_key(key) in ["value_is_key", "order_is_key"] && cursor_placeholder?(value)
+
+  defp managed_attribute_cursor?(_option), do: false
+
+  defp builtin_argument_cursor(name, arguments, kind) do
+    fields = builtin_field_cursor(name, arguments, kind)
+    options = builtin_option_cursor(name, arguments, kind)
+
+    case {fields, options} do
+      {{:behavior_fields, _, _} = fields, {:builtin_options, schema, {:keys, used}}} ->
+        {:behavior_field_or_option, fields, schema, used}
+
+      {fields, options} ->
+        fields || options
+    end
+  end
+
   defp builtin_option_cursor(name, arguments, kind) do
     with {positional, schema} <- Behaviors.builtin_options(kind, name),
-         {required, supplied} <- Enum.split(arguments, positional),
-         true <-
-           length(required) == positional and Enum.all?(required, &(!cursor_placeholder?(&1))) do
-      entries =
-        case supplied do
-          [{:list, entries}] -> entries
-          entries -> entries
-        end
+         {required, supplied} <- builtin_option_arguments(arguments, positional),
+         false <- Enum.any?(required, &cursor_placeholder?/1) do
+      entries = builtin_option_entries(supplied)
 
       cond do
-        Enum.any?(entries, &cursor_placeholder?/1) ->
+        Enum.any?(entries, &filter_key_placeholder?/1) ->
           {:builtin_options, schema, {:keys, named_option_keys(entries)}}
 
         true ->
@@ -1317,6 +1347,21 @@ defmodule Ash.SparkFile.Parser do
       _ -> nil
     end
   end
+
+  defp builtin_option_entries([{:list, entries}]), do: entries
+  defp builtin_option_entries(entries), do: entries
+
+  # manage_relationship can take a relationship name before its keyword options.
+  defp builtin_option_arguments([argument, {:symbol, name} = relationship | options], 1..2//1)
+       when name != @completion_marker,
+       do: {[argument, relationship], options}
+
+  defp builtin_option_arguments([argument, {:literal, nil} = relationship | options], 1..2//1),
+    do: {[argument, relationship], options}
+
+  defp builtin_option_arguments(arguments, 1..2//1), do: Enum.split(arguments, 1)
+
+  defp builtin_option_arguments(arguments, positional), do: Enum.split(arguments, positional)
 
   defp expression_completion({:call, "build", options}) do
     Enum.find_value(options, fn
