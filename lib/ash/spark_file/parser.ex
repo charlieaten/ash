@@ -932,7 +932,22 @@ defmodule Ash.SparkFile.Parser do
         {:behavior_binding, kind, name, position, spelling, path}
 
       _ ->
-        if cursor_placeholder?(value), do: {:behavior_argument, kind, name, position}
+        cond do
+          cursor_placeholder?(value) ->
+            {:behavior_argument, kind, name, position}
+
+          match?({:call, _, _}, value) && behavior_cursor(value, nil) ->
+            {:nested_behavior, kind, name, position, value, []}
+
+          true ->
+            case structured_behavior_cursor(value, []) do
+              {child, path} ->
+                {:nested_behavior, kind, name, position, child, Enum.reverse(path)}
+
+              nil ->
+                nil
+            end
+        end
     end
   end
 
@@ -945,8 +960,15 @@ defmodule Ash.SparkFile.Parser do
 
   defp behavior_binding_cursor({:list, values}, path), do: behavior_binding_cursor(values, path)
 
-  defp behavior_binding_cursor(values, path) when is_list(values),
-    do: Enum.find_value(values, &behavior_binding_cursor(&1, [:list | path]))
+  defp behavior_binding_cursor(values, path) when is_list(values) do
+    Enum.find_value(values, fn
+      {:option, key, value} ->
+        behavior_binding_cursor(value, [{:keyword_value, option_key(key)} | path])
+
+      value ->
+        behavior_binding_cursor(value, [:list | path])
+    end)
+  end
 
   defp behavior_binding_cursor({:tuple, values}, path) do
     values
@@ -958,12 +980,12 @@ defmodule Ash.SparkFile.Parser do
 
   defp behavior_binding_cursor({:map, entries}, path) do
     Enum.find_value(entries, fn
-      {:option, _, value} ->
-        behavior_binding_cursor(value, [:map_value | path])
+      {:option, key, value} ->
+        behavior_binding_cursor(value, [{:map_value, option_key(key)} | path])
 
       {kind, key, value} when kind in [:entry, :map_entry] ->
         behavior_binding_cursor(key, [:map_key | path]) ||
-          behavior_binding_cursor(value, [:map_value | path])
+          behavior_binding_cursor(value, [{:map_value, structured_map_key(key)} | path])
 
       _ ->
         nil

@@ -50,7 +50,7 @@ defmodule Ash.SparkFile.Behaviors do
     collect_types(positions)
   end
 
-  defp definition_type(definition) do
+  def definition_type(definition) do
     case {definition[:type], definition[:keys]} do
       {type, keys}
       when type in [:keyword_list, :non_empty_keyword_list, :map] and is_list(keys) ->
@@ -172,6 +172,23 @@ defmodule Ash.SparkFile.Behaviors do
     do: module
 
   defp binding_module(_value), do: nil
+
+  def behavior_type?({tag, types}) when tag in [:or, :tuple] and is_list(types),
+    do: Enum.any?(types, &behavior_type?/1)
+
+  def behavior_type?({tag, type}) when tag in [:list, :wrap_list],
+    do: behavior_type?(type)
+
+  def behavior_type?({tag, %Spark.Options{schema: keys}}),
+    do: behavior_type?({tag, keys})
+
+  def behavior_type?({tag, keys})
+      when tag in [:map, :keyword_list, :non_empty_keyword_list] and is_list(keys),
+      do:
+        Enum.any?(keys, fn {_key, definition} -> behavior_type?(definition_type(definition)) end)
+
+  def behavior_type?({:map, key, value}), do: behavior_type?(key) or behavior_type?(value)
+  def behavior_type?(type), do: not is_nil(schema_kind(type))
 
   defp schema_kind({wrapper, type}) when wrapper in [:wrap_list, :list],
     do: schema_kind(type)

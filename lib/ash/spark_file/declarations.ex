@@ -1916,13 +1916,30 @@ defmodule Ash.SparkFile.Declarations do
         marker = make_ref()
 
         positional =
-          Enum.map(positional, &static_behavior_argument!(&1, node, path, bindings, marker))
+          positional
+          |> Enum.with_index()
+          |> Enum.map(fn {argument, index} ->
+            {_key, definition} = Enum.at(registration.arguments, index, {nil, []})
+            registered_argument!(argument, definition, node, [index | path], bindings, marker)
+          end)
 
         named =
-          Enum.map(named, fn
-            {:option, key, argument} ->
-              {option_name!(key, node),
-               static_behavior_argument!(argument, node, path, bindings, marker)}
+          named
+          |> Enum.with_index(length(positional))
+          |> Enum.map(fn
+            {{:option, key, argument}, index} ->
+              key = option_name!(key, node)
+              definition = Keyword.get(registration.arguments, key, [])
+
+              {key,
+               registered_argument!(
+                 argument,
+                 definition,
+                 node,
+                 [1, index | path],
+                 bindings,
+                 marker
+               )}
 
             _ ->
               behavior_error!(node, path, "write positional arguments before keyword arguments")
@@ -2225,7 +2242,7 @@ defmodule Ash.SparkFile.Declarations do
       case behavior_argument_ast(options, marker) do
         {ast, true} ->
           quote do
-            require Ash.Expr
+            require Ash.Expr, warn: false
 
             Ash.SparkFile.Behaviors.bind!(
               unquote(implementation),
@@ -2307,6 +2324,23 @@ defmodule Ash.SparkFile.Declarations do
   end
 
   defp behavior_argument_ast(value, _marker), do: {Macro.escape(value), false}
+
+  defp registered_argument!(value, definition, node, path, bindings, marker) do
+    type = Behaviors.definition_type(definition)
+
+    if Behaviors.behavior_type?(type) do
+      quoted = emit_typed_value!(value, node, path, bindings, [type])
+
+      if Macro.quoted_literal?(quoted) do
+        {literal, _} = Code.eval_quoted(quoted)
+        literal
+      else
+        {marker, quoted}
+      end
+    else
+      static_behavior_argument!(value, node, path, bindings, marker)
+    end
+  end
 
   defp static_behavior_argument!({:call, "expr", [expression]}, node, path, bindings, marker) do
     expression = Expression.emit(expression, behavior_call_node(node, path), bindings)

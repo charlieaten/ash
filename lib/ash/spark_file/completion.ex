@@ -661,7 +661,7 @@ defmodule Ash.SparkFile.Completion do
           {:typed_binding, binding_types_at_depth(types, depth), spelling, form}
 
         _ ->
-          case behavior_completion(kind, value, position, fallback) do
+          case behavior_completion(kind, value, position, fallback, registry) do
             :reactor_module ->
               {:reactor_module, [root | path]}
 
@@ -792,10 +792,12 @@ defmodule Ash.SparkFile.Completion do
     end)
   end
 
-  defp behavior_completion(nil, _value, _position, _fallback), do: nil
+  defp behavior_completion(nil, _value, _position, _fallback, _registry), do: nil
 
-  defp behavior_completion(kind, value, position, fallback) do
-    case {Parser.behavior_cursor(value, kind), position, fallback} do
+  defp behavior_completion(kind, value, position, fallback, registry) do
+    context = value |> Parser.behavior_cursor(kind) |> resolve_nested_behavior(registry)
+
+    case {context, position, fallback} do
       {{:behavior_names, :calculation}, {:argument, 2}, {:options, path}} ->
         {{:behavior_or_options, :calculation}, path}
 
@@ -803,6 +805,19 @@ defmodule Ash.SparkFile.Completion do
         context
     end
   end
+
+  defp resolve_nested_behavior({:nested_behavior, kind, name, position, value, path}, registry) do
+    with {_key, definition} <- behavior_argument_definition(registry, kind, name, position),
+         types = Behaviors.structured_binding_types(Behaviors.definition_type(definition), path),
+         nested_kind when not is_nil(nested_kind) <-
+           types |> Behaviors.kind_for_types() |> Behaviors.active_kind(registry) do
+      value |> Parser.behavior_cursor(nested_kind) |> resolve_nested_behavior(registry)
+    else
+      _ -> nil
+    end
+  end
+
+  defp resolve_nested_behavior(context, _registry), do: context
 
   defp slot_types(container, path, position) do
     case containers(container, path) do
@@ -1202,7 +1217,7 @@ defmodule Ash.SparkFile.Completion do
         end
 
       case {named, remaining} do
-        {[], [{_key, definition} | _]} -> keys ++ value_items([definition[:type]])
+        {[], [{_key, definition} | _]} -> keys ++ behavior_parameter_items(registry, definition)
         _ -> keys
       end
     else
@@ -1212,9 +1227,17 @@ defmodule Ash.SparkFile.Completion do
 
   defp registered_behavior_argument_items(registry, kind, name, position) do
     case behavior_argument_definition(registry, kind, name, position) do
-      {_key, definition} -> value_items([definition[:type]])
+      {_key, definition} -> behavior_parameter_items(registry, definition)
       nil -> []
     end
+  end
+
+  defp behavior_parameter_items(registry, definition) do
+    type = Behaviors.definition_type(definition)
+
+    if kind = [type] |> Behaviors.kind_for_types() |> Behaviors.active_kind(registry),
+      do: behavior_name_items(registry, kind),
+      else: value_items([type])
   end
 
   defp registered_behavior_binding_items(
@@ -1228,7 +1251,7 @@ defmodule Ash.SparkFile.Completion do
        ) do
     case behavior_argument_definition(registry, kind, name, position) do
       {_key, definition} ->
-        case Behaviors.structured_binding_types(definition[:type], path) do
+        case Behaviors.structured_binding_types(Behaviors.definition_type(definition), path) do
           [] -> []
           types -> schema_binding_items(bindings, types, spelling, :value)
         end

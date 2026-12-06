@@ -906,6 +906,135 @@ defmodule Ash.SparkFile.BehaviorsTest do
     assert message =~ "expected integer"
   end
 
+  defmodule GuardedChange do
+    use Ash.Resource.Change
+
+    @impl true
+    def change(changeset, options, context) do
+      %{check: {validation, options}, on_pass: {change, change_options}} = options[:plan]
+
+      with {:ok, options} <- Ash.Resource.Validation.init(validation, options),
+           :ok <-
+             Ash.Resource.Validation.validate(
+               validation,
+               changeset,
+               options,
+               %Ash.Resource.Validation.Context{
+                 actor: context.actor
+               }
+             ) do
+        Ash.Resource.Change.change(change, changeset, change_options, context)
+      else
+        {:error, error} -> Ash.Changeset.add_error(changeset, error)
+      end
+    end
+  end
+
+  test "registered helpers compose through the behavior types in their argument schemas" do
+    source = """
+    spark 1
+    resource SparkExamples.ComposedBehavior.Post do
+      domain SparkExamples.ComposedBehavior
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :tax_id, :string
+        attribute :title, :string
+      end
+      actions do
+        defaults [:read]
+        create :publish do
+          accept [:tax_id, :title]
+          change guarded(plan: %{
+            check: all([valid_tax_id(:tax_id), present(:title)]),
+            on_pass: normalize_title(:title)
+          })
+        end
+      end
+    end
+    """
+
+    arguments = [
+      plan: [
+        required: true,
+        type: :map,
+        keys: [
+          check: [type: Ash.Resource.Validation.validation_type(), required: true],
+          on_pass: [type: Ash.Resource.Change.schema()[:change][:type], required: true]
+        ]
+      ]
+    ]
+
+    registrations =
+      Keyword.update!(@behaviors, :change, fn changes ->
+        changes ++ [guarded: [implementation: GuardedChange, arguments: arguments]]
+      end)
+
+    file = "compose_behaviors.spark"
+    resource = SparkExamples.ComposedBehavior.Post
+
+    modules =
+      [{file, source}]
+      |> SparkFile.compile!(behaviors: registrations)
+      |> Code.compile_string()
+
+    on_exit(fn ->
+      Ash.DataLayer.Ets.stop(resource)
+
+      for {module, _} <- modules do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    assert %{title: "Publish"} =
+             Ash.create!(resource, %{tax_id: "TAX-001", title: " Publish "}, action: :publish)
+
+    assert {:error, error} =
+             Ash.create(resource, %{tax_id: "001", title: " Publish "}, action: :publish)
+
+    assert Exception.message(error) =~ "must start with TAX-"
+
+    for {segment, included, excluded} <- [
+          {"check: ", "valid_tax_id", "normalize_title"},
+          {"on_pass: ", "normalize_title", "valid_tax_id"},
+          {"all([valid_tax_id(", ":tax_id", "normalize_title"}
+        ] do
+      [prefix, _] = String.split(source, segment, parts: 2)
+
+      labels =
+        Completion.items(
+          prefix <> segment,
+          [],
+          %{},
+          fn -> [source] end,
+          source,
+          fn -> %{} end,
+          registrations
+        )
+        |> Enum.map(& &1.label)
+
+      assert included in labels
+      refute excluded in labels
+    end
+
+    for {before, after_text, token, message} <- [
+          {"all([valid_tax_id", "all([normalize_title", "normalize_title",
+           "unknown validation 'normalize_title'"},
+          {"valid_tax_id(:tax_id)", "valid_tax_id(:other)", ":other",
+           "invalid validation 'valid_tax_id'"}
+        ] do
+      invalid = String.replace(source, before, after_text)
+
+      assert [%{file: ^file, severity: :error, message: actual} = error] =
+               Diagnostics.check([{file, invalid}], behaviors: registrations)
+
+      assert actual =~ message
+      line = invalid |> String.split("\n") |> Enum.at(error.line - 1)
+      assert binary_part(line, error.column, error.end_column - error.column) == token
+    end
+  end
+
   defmodule ProvidedCalculation do
     use Ash.Resource.Calculation
 
