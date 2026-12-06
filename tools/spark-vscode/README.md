@@ -52,7 +52,8 @@ offending argument. `relating_to_actor` suggests only `belongs_to` relationships
 and flags references to other relationship types. Unknown relationships in
 `changing_relationship` and `changing_relationships` are also underlined.
 `selecting` and `loading` complete field names. In a `loading` path, candidates
-follow relationships and an unknown segment is underlined at its value.
+follow relationships and embedded resource attributes. The editor underlines
+an unknown segment at its value.
 Policy selectors `action`, `action_type`, and `resource` also offer candidates
 in their single-value and list forms. An invalid `action_type` entry is
 underlined at its value.

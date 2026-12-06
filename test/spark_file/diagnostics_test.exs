@@ -1930,6 +1930,57 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            ]
   end
 
+  test "loading locates unknown fields inside an embedded attribute" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.EmbeddedPolicies.Address do
+      storage embedded
+      attributes do attribute :zip, :string end
+    end
+
+    new_type SparkDiagnostics.EmbeddedPolicies.AddressType do
+      subtype_of SparkDiagnostics.EmbeddedPolicies.Address
+    end
+
+    resource SparkDiagnostics.EmbeddedPolicies.Post do
+      domain SparkDiagnostics.EmbeddedPolicies
+      storage ets
+
+      attributes do
+        uuid_primary_key :id
+        attribute :address, SparkDiagnostics.EmbeddedPolicies.Address
+        attribute :history, {:array, SparkDiagnostics.EmbeddedPolicies.AddressType}
+      end
+
+      actions do defaults [:read] end
+
+      policies do
+        policy always() do
+          forbid_if loading([:address, :zip])
+          forbid_if loading([:address, :zipcode])
+          forbid_if loading([:history, :zpi])
+          authorize_if always()
+        end
+      end
+    end
+    """
+
+    diagnostics = Diagnostics.check([{"embedded_policy_fields.spark", source}])
+    lines = String.split(source, "\n")
+
+    assert Enum.map(diagnostics, fn diagnostic ->
+             assert diagnostic.file == "embedded_policy_fields.spark"
+             assert diagnostic.severity == :error
+             line = Enum.at(lines, diagnostic.line - 1)
+             binary_part(line, diagnostic.column, diagnostic.end_column - diagnostic.column)
+           end) == [":zipcode", ":zpi"]
+
+    assert Enum.map(diagnostics, & &1.message) == [
+             "loading: unknown field :zipcode on SparkDiagnostics.EmbeddedPolicies.Address",
+             "loading: unknown field :zpi on SparkDiagnostics.EmbeddedPolicies.Address"
+           ]
+  end
+
   test "policy relationship checks underline unknown names and reject non-belongs_to targets" do
     source = """
     spark 1

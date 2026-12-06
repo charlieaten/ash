@@ -7,7 +7,7 @@ defmodule Ash.SparkFile.PolicyDiagnostics do
 
   alias Ash.Policy.{Check, FieldPolicy, Policy, PolicyGroup}
   alias Ash.Resource.Info
-  alias Ash.SparkFile.{Aliases, ExpressionDiagnostics, Parser}
+  alias Ash.SparkFile.{Aliases, ExpressionDiagnostics, Parser, Types}
   alias Ash.SparkFile.Parser.Node
 
   def references(%Node{children: children}), do: policy_sections(children || [])
@@ -308,8 +308,12 @@ defmodule Ash.SparkFile.PolicyDiagnostics do
         %{destination: destination} ->
           unknown_policy_field(destination, rest)
 
+        %Ash.Resource.Attribute{type: type} when rest != [] ->
+          # A custom type can define its own load paths, while an embedded resource
+          # has a field inventory Ash can resolve without executing application code.
+          if embedded = Types.embedded_resource(type), do: unknown_policy_field(embedded, rest)
+
         _field ->
-          # Ash types may interpret the remainder of a load path themselves.
           nil
       end
     end

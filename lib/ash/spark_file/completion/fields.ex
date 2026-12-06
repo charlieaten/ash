@@ -5,7 +5,7 @@
 defmodule Ash.SparkFile.Completion.Fields do
   @moduledoc false
 
-  alias Ash.SparkFile.{Declarations, Identifier, Parser, Parser.Node, ResourceSyntax}
+  alias Ash.SparkFile.{Declarations, Identifier, Parser, Parser.Node, ResourceSyntax, Types}
   alias Ash.SparkFile.Completion.Compiled
 
   @field_sections ["attributes", "relationships", "calculations", "aggregates"]
@@ -93,6 +93,9 @@ defmodule Ash.SparkFile.Completion.Fields do
 
       {:aggregate_field, scope} ->
         scoped_fields(root, path, scope, sources, registered_extensions, bindings, :aggregate)
+
+      {{:policy_load_path, load_path}, []} ->
+        policy_load_fields(root, load_path, sources, registered_extensions, bindings)
 
       {{:policy_actions, types, selected}, []} ->
         action_name_items(root, types, selected, sources, registered_extensions, bindings)
@@ -267,6 +270,65 @@ defmodule Ash.SparkFile.Completion.Fields do
       _ -> []
     end
   end
+
+  defp policy_load_fields(root, path, sources, extensions, bindings) do
+    with {:ok, module} <- resource_name(root) do
+      project = Parser.project_declarations(sources.())
+      {modules, schemas} = field_inventory(root, project, extensions, bindings)
+
+      catalog =
+        Enum.reduce(modules, Types.catalog(project), fn
+          {name, %Node{name: "resource"} = resource}, catalog ->
+            if Declarations.completion_data_layer(resource, project, extensions, bindings) ==
+                 :embedded do
+              Map.put(catalog, name, {:embedded_resource, name})
+            else
+              catalog
+            end
+
+          _, catalog ->
+            catalog
+        end)
+
+      module
+      |> policy_load_path(path, modules, schemas, catalog)
+      |> Map.keys()
+      |> Enum.sort()
+      |> Enum.map(&symbol_item/1)
+    else
+      _ -> []
+    end
+  end
+
+  defp policy_load_path(module, path, modules, schemas, catalog) do
+    fields = fields_for(module, modules, schemas, MapSet.new(), :filter)
+
+    case path do
+      [] ->
+        fields
+
+      [field | rest] ->
+        case Map.get(fields, field) do
+          %{destination: destination} when is_binary(destination) ->
+            policy_load_path(destination, rest, modules, schemas, catalog)
+
+          %{section: "attributes", type: type} ->
+            case Types.embedded_resource(type, catalog) do
+              nil ->
+                %{}
+
+              embedded ->
+                policy_load_path(inspect_module(embedded), rest, modules, schemas, catalog)
+            end
+
+          _ ->
+            %{}
+        end
+    end
+  end
+
+  defp inspect_module(module) when is_atom(module), do: inspect(module)
+  defp inspect_module(module), do: module
 
   defp scoped_load_entry(root, path, scope, sources, extensions, bindings, name, selected, form) do
     with {:ok, module} <- resource_name(root),
@@ -1742,9 +1804,17 @@ defmodule Ash.SparkFile.Completion.Fields do
     %{label: name, kind: kind, insertText: key <> ": "}
   end
 
-  defp field_inventory(root, sources, registered_extensions, bindings) do
-    project = Parser.project_declarations(sources.())
+  defp field_inventory(root, sources, registered_extensions, bindings)
+       when is_function(sources) do
+    field_inventory(
+      root,
+      Parser.project_declarations(sources.()),
+      registered_extensions,
+      bindings
+    )
+  end
 
+  defp field_inventory(root, project, registered_extensions, bindings) do
     modules =
       for %Node{} = node <- [root | project],
           {:ok, name} <- [resource_name(node)],
@@ -1980,19 +2050,19 @@ defmodule Ash.SparkFile.Completion.Fields do
     end)
   end
 
-  defp put_field(fields, node, name, "attributes", _args, _module, options, _mode) do
+  defp put_field(fields, node, name, "attributes", args, _module, options, _mode) do
     writable? = option(node, "writable?", options[:writable?][:default]) not in ["false", false]
 
-    Map.put(
-      fields,
-      name,
+    info =
       attribute(
         writable?,
         sortable?(node, options),
         public?(node, options),
         filterable?(node, options)
       )
-    )
+      |> Map.put(:type, List.first(args))
+
+    Map.put(fields, name, info)
   end
 
   defp put_field(

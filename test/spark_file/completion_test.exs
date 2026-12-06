@@ -3074,6 +3074,38 @@ defmodule Ash.SparkFile.CompletionTest do
     assert labels.("loading([:unknown, :") == []
   end
 
+  test "policy loading follows embedded attributes, arrays and declared new types" do
+    source =
+      """
+      spark 1
+      resource Example.Address do
+        storage embedded
+        attributes do attribute :zip, :string end
+      end
+
+      new_type Example.AddressType do
+        subtype_of Example.Address
+      end
+
+      resource Example.Post do
+        attributes do
+          attribute :address, Example.Address
+          attribute :history, {:array, Example.AddressType}
+          attribute :external, #{inspect(CompiledCalculation)}
+          attribute :opaque, :map
+        end
+        policies do
+          policy always() do
+      """ <> "      forbid_if "
+
+    labels = fn helper -> Completion.items(source <> helper) |> Enum.map(& &1.label) end
+
+    assert labels.("loading([:address, :") == [":zip"]
+    assert labels.("loading([:history, :") == [":zip"]
+    assert labels.("loading([:external, :") == [":label"]
+    assert labels.("loading([:opaque, :") == []
+  end
+
   test "relating_to_actor only completes belongs_to relationships from the current resource" do
     project = """
     spark 1

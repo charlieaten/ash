@@ -155,7 +155,8 @@ defmodule Ash.SparkFile.Completion.Compiled do
            attribute.sortable?,
            attribute.public?,
            attribute.filterable?
-         )}
+         )
+         |> Map.put(:type, attribute.type)}
       end
 
     if mode in [:expression, :filter, :sort] do

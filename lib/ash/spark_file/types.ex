@@ -45,6 +45,23 @@ defmodule Ash.SparkFile.Types do
     end
   end
 
+  def embedded_resource(reference, catalog \\ %{}) do
+    reference |> resolve(catalog) |> embedded_type()
+  end
+
+  defp embedded_type({:array, type}), do: embedded_type(type)
+  defp embedded_type({:new_type, type}), do: embedded_type(type)
+  defp embedded_type({:embedded_resource, name}), do: name
+
+  defp embedded_type(type) when is_atom(type) and not is_nil(type) do
+    case Ash.Type.NewType.subtype_of(type) do
+      ^type -> if Ash.Resource.Info.resource?(type) && Ash.Resource.Info.embedded?(type), do: type
+      subtype -> embedded_type(subtype)
+    end
+  end
+
+  defp embedded_type(_type), do: nil
+
   def resolve(reference, catalog), do: resolve(reference, catalog, MapSet.new())
 
   defp resolve({:tuple, [array, item]}, catalog, seen)
@@ -69,6 +86,9 @@ defmodule Ash.SparkFile.Types do
 
         {:ok, {:source_enum}} ->
           {:source_enum}
+
+        {:ok, {:embedded_resource, _} = embedded} ->
+          embedded
 
         :error ->
           module(reference)

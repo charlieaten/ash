@@ -1693,7 +1693,7 @@ defmodule Ash.SparkFile.Parser do
       "loading" ->
         with [] <- options,
              [{:aggregate_target, path, _spelling}] <- declared_path_cursor(target) do
-          {:behavior_scope, path ++ [{:query_fields, :load, []}]}
+          {:behavior_scope, [{:policy_load_path, path}]}
         else
           _ -> nil
         end
