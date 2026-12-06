@@ -83,7 +83,7 @@ defmodule Ash.SparkFile.Signals do
             action = reference_name(action),
             %{name: "emit", arguments: [_, signal | _]} = emit <- children || [],
             signal = reference_name(signal) do
-          {["actions", type, action, "emit", signal], source_location(emit)}
+          {["actions", type, action, "emit", signal], mapping_source_location(emit)}
         end
 
       %{name: "signals_in", children: sources} ->
@@ -91,7 +91,7 @@ defmodule Ash.SparkFile.Signals do
             module = canonical_name(reference_name(module)),
             %{name: "on", arguments: [_, name | _]} = listener <- listeners || [],
             name = reference_name(name) do
-          {["signals_in", "from", module, "on", name], source_location(listener)}
+          {["signals_in", "from", module, "on", name], mapping_source_location(listener)}
         end
 
       _ ->
@@ -100,6 +100,9 @@ defmodule Ash.SparkFile.Signals do
   end
 
   defp source_location(node), do: Map.take(node, [:file, :line, :column, :end_column])
+
+  defp mapping_source_location(node),
+    do: Map.put(source_location(node), :signal_mapping_tokens, node.signal_mapping_tokens)
 
   def diagnostics(node, entities, catalog) do
     case Enum.uniq_by(entities, & &1.target) do

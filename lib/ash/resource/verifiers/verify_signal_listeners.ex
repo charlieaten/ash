@@ -153,11 +153,13 @@ defmodule Ash.Resource.Verifiers.VerifySignalListeners do
 
     action_inputs = Ash.Resource.Info.action_inputs(dsl_state, action.name)
 
-    for {input, _field} <- listener.inputs || [], input not in action_inputs do
+    for {{input, _field}, index} <- Enum.with_index(listener.inputs || []),
+        input not in action_inputs do
       raise_error(
         listener,
         module,
-        "`#{inspect(input)}` is not an input of `#{inspect(action.name)}`."
+        "`#{inspect(input)}` is not an input of `#{inspect(action.name)}`.",
+        [:inputs, index, :key]
       )
     end
 
@@ -202,18 +204,23 @@ defmodule Ash.Resource.Verifiers.VerifySignalListeners do
           )
       end
 
-    for {arg, _field} <- listener.args,
+    for {{arg, _field}, index} <- Enum.with_index(listener.args),
         !Enum.any?(read_action.arguments, &(&1.name == arg)) do
       raise_error(
         listener,
         module,
-        "`#{inspect(arg)}` is not an argument of the `#{inspect(read_action.name)}` read action."
+        "`#{inspect(arg)}` is not an argument of the `#{inspect(read_action.name)}` read action.",
+        [:args, index, :key]
       )
     end
 
-    for {field, _signal_field} <- listener.get_by,
+    for {{field, _signal_field}, index} <- Enum.with_index(listener.get_by),
         !Ash.Resource.Info.attribute(dsl_state, field) do
-      raise_error(listener, module, "`get_by` field `#{inspect(field)}` is not an attribute.")
+      raise_error(listener, module, "`get_by` field `#{inspect(field)}` is not an attribute.", [
+        :get_by,
+        index,
+        :key
+      ])
     end
 
     verify_fields(listener, module, :args, listener.args, signal_fields)
@@ -221,11 +228,12 @@ defmodule Ash.Resource.Verifiers.VerifySignalListeners do
   end
 
   defp verify_fields(listener, module, option, mapping, signal_fields) do
-    for {_name, field} <- mapping, field not in signal_fields do
+    for {{_name, field}, index} <- Enum.with_index(mapping), field not in signal_fields do
       raise_error(
         listener,
         module,
-        "`#{option}` uses `#{inspect(field)}`, but signal `#{inspect(listener.signal)}` has no field with that name."
+        "`#{option}` uses `#{inspect(field)}`, but signal `#{inspect(listener.signal)}` has no field with that name.",
+        [option, index, :value]
       )
     end
   end
@@ -233,10 +241,10 @@ defmodule Ash.Resource.Verifiers.VerifySignalListeners do
   defp non_empty([]), do: nil
   defp non_empty(value), do: value
 
-  defp raise_error(listener, module, message) do
+  defp raise_error(listener, module, message, path \\ []) do
     raise DslError,
       module: module,
-      path: [:signals_in, :from, listener.signal_module, :on, listener.name],
+      path: [:signals_in, :from, listener.signal_module, :on, listener.name] ++ path,
       location: Entity.anno(listener),
       message: message
   end

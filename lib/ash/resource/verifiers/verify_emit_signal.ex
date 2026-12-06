@@ -65,11 +65,12 @@ defmodule Ash.Resource.Verifiers.VerifyEmitSignal do
     signal_fields = Enum.map(signal.arguments, & &1.name)
 
     for {option, mapping} <- [fields: emit.fields, values: emit.values],
-        {name, _} <- mapping,
+        {{name, _}, index} <- Enum.with_index(mapping),
         name not in signal_fields do
       raise_error(
         context,
-        "`#{option}` sets `#{inspect(name)}`, but signal `#{inspect(signal.name)}` has no field with that name."
+        "`#{option}` sets `#{inspect(name)}`, but signal `#{inspect(signal.name)}` has no field with that name.",
+        [option, index, :key]
       )
     end
 
@@ -78,11 +79,12 @@ defmodule Ash.Resource.Verifiers.VerifyEmitSignal do
         raise_error(context, "`previous/1` is only for update and destroy actions.")
       end
     else
-      for {_name, field} <- emit.fields,
+      for {{_name, field}, index} <- Enum.with_index(emit.fields),
           !Ash.Resource.Info.attribute(dsl_state, field) do
         raise_error(
           context,
-          "`#{inspect(field)}` is not an attribute of the resource. To build the signal from anything else, emit it from your own code, with `dynamic?: true`."
+          "`#{inspect(field)}` is not an attribute of the resource. To build the signal from anything else, emit it from your own code, with `dynamic?: true`.",
+          [:fields, index, :value]
         )
       end
 
@@ -118,10 +120,10 @@ defmodule Ash.Resource.Verifiers.VerifyEmitSignal do
   defp default_source?(_action, name, dsl_state),
     do: !!Ash.Resource.Info.attribute(dsl_state, name)
 
-  defp raise_error({module, action, emit}, message) do
+  defp raise_error({module, action, emit}, message, path \\ []) do
     raise DslError,
       module: module,
-      path: [:actions, action.type, action.name, :emit, emit.signal],
+      path: [:actions, action.type, action.name, :emit, emit.signal] ++ path,
       location: Entity.anno(emit),
       message: message
   end

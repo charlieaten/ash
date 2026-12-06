@@ -33,6 +33,7 @@ defmodule Ash.SparkFile.Parser do
       argument_tokens: [],
       behavior_call_tokens: %{},
       managed_relationship_tokens: %{},
+      signal_mapping_tokens: %{},
       expression_call_tokens: [],
       expression_reference_tokens: [],
       schema_types: %{},
@@ -2642,6 +2643,7 @@ defmodule Ash.SparkFile.Parser do
         Enum.map(located_arguments, fn {_, token, position} -> {token, position} end),
       behavior_call_tokens: behavior_call_tokens(located_arguments, tokens),
       managed_relationship_tokens: managed_relationship_tokens(name, located_arguments, tokens),
+      signal_mapping_tokens: signal_mapping_tokens(name, located_arguments, tokens, children),
       expression_call_tokens: expression_calls,
       expression_reference_tokens: expression_references,
       option_locations: option_locations(located_arguments),
@@ -2915,6 +2917,56 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp managed_option_tokens(_entries, _tokens, locations), do: locations
+
+  @signal_mapping_options ~w(fields values inputs args get_by)
+
+  defp signal_mapping_tokens(name, arguments, tokens, children) when name in ["emit", "on"] do
+    inline =
+      for {{:option, key, _}, _, position} <- arguments,
+          option = option_key(key),
+          option in @signal_mapping_options,
+          [_, {":", _} | rest] <- [at_position(tokens, position)],
+          into: %{},
+          do: {option, mapping_entries(rest)}
+
+    Enum.reduce(children || [], inline, &Map.merge(&2, &1.signal_mapping_tokens))
+  end
+
+  defp signal_mapping_tokens(name, [{_, _, position}], tokens, _children)
+       when name in @signal_mapping_options do
+    %{name => mapping_entries(at_position(tokens, position))}
+  end
+
+  defp signal_mapping_tokens(_name, _arguments, _tokens, _children), do: %{}
+
+  defp mapping_entries(tokens) do
+    case skip_lines(tokens) do
+      [{"[", _} | rest] -> mapping_entries(rest, 0, %{})
+      _ -> %{}
+    end
+  end
+
+  defp mapping_entries(tokens, index, locations) do
+    case skip_lines(tokens) do
+      [{"]", _} | _] ->
+        locations
+
+      [] ->
+        locations
+
+      [token | rest] = entry ->
+        locations = Map.put(locations, index, mapping_entry(token, skip_lines(rest)))
+        mapping_entries(next_list_entry(entry, []), index + 1, locations)
+    end
+  end
+
+  defp mapping_entry({"{", _}, [key | _] = entry),
+    do: %{key: key, value: List.first(skip_lines(next_list_entry(entry, [])))}
+
+  defp mapping_entry(key, [{":", _} | rest]),
+    do: %{key: key, value: List.first(skip_lines(rest))}
+
+  defp mapping_entry(token, _rest), do: %{key: token, value: token}
 
   @value_closers %{"(" => ")", "[" => "]", "{" => "}", "<<" => ">>"}
 

@@ -1903,7 +1903,7 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
-  test "native listener warnings point to the inherited on declaration" do
+  test "native listener mapping warnings point to the field in an inherited listener" do
     resource = """
     spark 1
     signals SparkDiagnostics.ListenerWarning.Events do
@@ -1947,14 +1947,73 @@ defmodule Ash.SparkFile.DiagnosticsTest do
              %{
                file: "handlers.spark",
                line: 6,
-               column: 6,
-               end_column: 8,
+               column: 62,
+               end_column: 76,
                severity: :warning,
                message: message
              }
            ] = Diagnostics.check([{"log.spark", resource}, {"handlers.spark", fragment}])
 
     assert message =~ ":unknown_field"
+  end
+
+  test "native emit mapping warnings distinguish payload keys from resource fields" do
+    source = """
+    spark 1
+    signals SparkDiagnostics.EmitMappings.Events do
+      signals do
+        signal :published do
+          argument :title, :string
+          argument :body, :string
+        end
+      end
+    end
+    resource SparkDiagnostics.EmitMappings.Post do
+      domain SparkDiagnostics.EmitMappings
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string
+      end
+      actions do
+        create :publish do
+          emit SparkDiagnostics.EmitMappings.Events, :published MAP
+        end
+      end
+    end
+    """
+
+    on_exit(fn ->
+      for module <- [
+            SparkDiagnostics.EmitMappings,
+            SparkDiagnostics.EmitMappings.Events,
+            SparkDiagnostics.EmitMappings.Events.Published,
+            Ash.Signals.Registry.index_module(SparkDiagnostics.EmitMappings.Events),
+            SparkDiagnostics.EmitMappings.Post
+          ] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    for {mapping, token, message} <- [
+          {~s|, values: [title: "🧭", typo: "body"]|, "typo", "has no field with that name"},
+          {", fields: [:title, {:body, :wrong_field}]", ":wrong_field", "is not an attribute"},
+          {"do\n        fields [:title, wrong_key: :title]\n      end", "wrong_key",
+           "has no field with that name"}
+        ] do
+      source = String.replace(source, " MAP", " " <> mapping)
+
+      assert [%{file: "emit_mapping.spark", severity: :warning} = warning] =
+               Diagnostics.check([{"emit_mapping.spark", source}])
+
+      assert warning.message =~ message
+
+      line = source |> String.split("\n") |> Enum.at(warning.line - 1)
+      {first, length} = :binary.match(line, token)
+      assert warning.column == Ash.SparkFile.Parser.utf16_length(binary_part(line, 0, first))
+      assert warning.end_column == warning.column + length
+    end
   end
 
   test "unknown setters in section blocks retain their ranges" do

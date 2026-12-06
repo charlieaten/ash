@@ -150,7 +150,10 @@ defmodule Ash.SparkFile.Diagnostics do
          generated,
          locations
        ) do
-    locations |> location_at(line(position)) |> managed_relationship_range(message)
+    locations
+    |> location_at(line(position))
+    |> managed_relationship_range(message)
+    |> signal_mapping_range(signal_path(message))
   end
 
   defp reported_location(
@@ -186,7 +189,7 @@ defmodule Ash.SparkFile.Diagnostics do
   defp reported_location(_, _, _), do: nil
 
   defp signal_location(message, owner, locations) do
-    with path when is_list(path) <- signal_path(message) do
+    with {path, _mapping} = warning_path <- signal_path(message) do
       scopes = [owner | Enum.filter(locations, &(&1.module in owner.fragments))]
 
       case for(
@@ -195,7 +198,7 @@ defmodule Ash.SparkFile.Diagnostics do
              key == path,
              do: location
            ) do
-        [location] -> location
+        [location] -> signal_mapping_range(location, warning_path)
         _ -> nil
       end
     else
@@ -204,19 +207,47 @@ defmodule Ash.SparkFile.Diagnostics do
   end
 
   defp signal_path(message) do
-    with [_, line | _] <- String.split(message, "\n", parts: 3) do
-      case line |> String.trim_trailing() |> String.trim_trailing(" :") |> String.split(" -> ") do
-        ["actions", _, _, "emit", _] = path ->
-          path
+    with ["** (Spark.Error.DslError) [" <> _, header | _] <-
+           String.split(message, "\n", parts: 3),
+         [path | _] <- String.split(header, " defined in ", parts: 2) do
+      case path
+           |> String.trim_trailing()
+           |> String.trim_trailing(":")
+           |> String.trim_trailing()
+           |> String.split(" -> ") do
+        ["actions", type, action, "emit", signal | mapping] ->
+          {["actions", type, action, "emit", signal], mapping}
 
-        ["signals_in", "from", module, "on", name] ->
-          ["signals_in", "from", String.replace_prefix(module, "Elixir.", ""), "on", name]
+        ["signals_in", "from", module, "on", name | mapping] ->
+          {["signals_in", "from", String.replace_prefix(module, "Elixir.", ""), "on", name],
+           mapping}
 
         _ ->
           nil
       end
+    else
+      _ -> nil
     end
   end
+
+  defp signal_mapping_range(
+         %{signal_mapping_tokens: tokens} = location,
+         {_, [option, index, side]}
+       ) do
+    with {index, ""} <- Integer.parse(index),
+         side when not is_nil(side) <- mapping_side(side),
+         {_, _} = token <- get_in(tokens, [option, index, side]) do
+      token_range(location, token)
+    else
+      _ -> location
+    end
+  end
+
+  defp signal_mapping_range(location, _path), do: location
+
+  defp mapping_side("key"), do: :key
+  defp mapping_side("value"), do: :value
+  defp mapping_side(_side), do: nil
 
   defp location_at(locations, line) do
     with %{location: location, entries: entries} <-

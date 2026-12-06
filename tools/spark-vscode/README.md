@@ -369,8 +369,8 @@ In listener mappings, such as `on :renamed, :record, inputs: [title: :new_title]
 completion uses action inputs, read arguments, or resource attributes for keys
 and the selected signal's fields for values, including Ash's built-in
 `:signal_id`. Completion also reads actions supplied by compiled resource
-fragments. Native listener warnings point to the `on` declaration,
-including when the listener comes from a resource fragment.
+fragments. Native emit and listener mapping warnings underline the offending
+key or field, including in resource fragments.
 Generated signal structs are available in type completion. For example,
 a generic listener configured with `batch?: true` can declare its argument as
 `{:array, MyApp.Events.Renamed}`. Spark orders the signal module before
