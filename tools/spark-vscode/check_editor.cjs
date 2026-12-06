@@ -1,0 +1,204 @@
+const assert = require("node:assert/strict");
+const {spawn, spawnSync} = require("node:child_process");
+const fs = require("node:fs/promises");
+const net = require("node:net");
+const os = require("node:os");
+const path = require("node:path");
+const {setTimeout: delay} = require("node:timers/promises");
+
+async function until(read, description, timeout = 30000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    const result = await read();
+    if (result) return result;
+    await delay(200);
+  }
+  throw new Error("Timed out waiting for " + description);
+}
+
+async function checkRenderer(port) {
+  const target = await until(async () => {
+    const response = await fetch("http://127.0.0.1:" + port + "/json/list").catch(() => null);
+    if (!response?.ok) return null;
+    const targets = await response.json();
+    return targets.find(target => target.type === "page" && target.url.includes("workbench"));
+  }, "the editor window's local debugger");
+  const socket = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => {
+    socket.addEventListener("open", resolve, {once: true});
+    socket.addEventListener("error", reject, {once: true});
+  });
+
+  try {
+    const expression = `Array.from(document.querySelectorAll(".view-lines"), editor =>
+      Array.from(editor.querySelectorAll(".view-line"), line => ({
+        text: line.textContent.replaceAll(String.fromCharCode(160), " "),
+        tokens: Array.from(line.querySelectorAll('span[class*="mtk"]'), span => ({
+          value: span.textContent.replaceAll(String.fromCharCode(160), " ").trim(),
+          color: getComputedStyle(span).color
+        }))
+      }))).find(rows => rows.some(row => row.text.includes("resource EditorSmoke.Highlight do")))`;
+    const rows = await until(async () => {
+      const result = await new Promise((resolve, reject) => {
+        socket.addEventListener("message", event => {
+          const message = JSON.parse(event.data);
+          if (message.error || message.result?.exceptionDetails) reject(message);
+          else resolve(message.result?.result.value);
+        }, {once: true});
+        socket.send(JSON.stringify({id: 1, method: "Runtime.evaluate", params: {
+          expression, returnByValue: true
+        }}));
+      });
+      return result?.some(row => row.text.includes("resource EditorSmoke.Highlight do") &&
+        row.tokens.some(token => token.value === "do")) && result;
+    }, "rendered Spark tokens");
+
+    const outer = rows.find(row => row.text.includes("resource EditorSmoke.Highlight do"));
+    const inner = rows.find(row => row.text.includes("attributes do"));
+    const ends = rows.filter(row => row.text.trim() === "end");
+    const string = rows.find(row => row.text.includes("Spark test string"));
+    const color = (row, text) => row.tokens.find(token => token.value.includes(text))?.color;
+    const outerDo = outer.tokens.find(token => token.value === "do")?.color;
+    const innerDo = inner.tokens.find(token => token.value === "do")?.color;
+
+    assert(outerDo && innerDo && ends.length === 2 && color(string, "Spark test string"),
+      JSON.stringify(rows));
+    assert.equal(outerDo, color(ends[1], "end"));
+    assert.equal(innerDo, color(ends[0], "end"));
+    assert.notEqual(outerDo, innerDo);
+    assert.notEqual(outerDo, color(string, "Spark test string"));
+  } finally {
+    socket.close();
+  }
+}
+
+async function debuggerPort() {
+  const server = net.createServer();
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const {port} = server.address();
+  await new Promise(resolve => server.close(resolve));
+  return port;
+}
+
+async function run() {
+  const [editor, cli, vsix, mode] = process.argv.slice(2);
+  assert(editor && cli && vsix && (!mode || mode === "--tokenizer"),
+    "Usage: node check_editor.cjs <editor executable> <editor CLI> <VSIX> [--tokenizer]");
+  const packaged = /^ash-spark-([\d.]+)\.vsix$/.exec(path.basename(vsix));
+  assert(packaged, "Expected a versioned Ash Spark VSIX");
+
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "ash-spark-editor-"));
+  const project = process.cwd();
+  const temporary = path.join(project, "tmp");
+  await fs.mkdir(temporary, {recursive: true});
+  const workspace = await fs.mkdtemp(path.join(temporary, "editor-smoke-"));
+  const profile = path.join(root, "profile");
+  const extensions = path.join(root, "extensions");
+  const host = path.join(root, "host");
+  const result = path.join(root, "result.json");
+  const release = path.join(root, "release");
+  let child;
+  let exit;
+  let output = "";
+
+  try {
+    await fs.mkdir(path.join(profile, "User"), {recursive: true});
+    await fs.writeFile(path.join(profile, "User", "settings.json"), JSON.stringify({
+      "security.workspace.trust.enabled": false,
+      "workbench.startupEditor": "none",
+      "update.mode": "none",
+      "telemetry.telemetryLevel": "off",
+      "editor.semanticHighlighting.enabled": false,
+      "workbench.colorTheme": "Default Dark Modern",
+      "editor.colorDecorators": false,
+      "window.restoreWindows": "none"
+    }));
+    await fs.mkdir(host);
+    await fs.writeFile(path.join(host, "package.json"), JSON.stringify({
+      name: "ash-spark-editor-test", publisher: "local-test", version: "0.0.1",
+      engines: {vscode: "^1.80.0"}
+    }));
+    await fs.copyFile(path.join(__dirname, "check_editor_host.cjs"), path.join(host, "run.cjs"));
+    await fs.writeFile(path.join(host, "probe.json"), JSON.stringify({
+      workspace, extensions, version: packaged[1], result, release
+    }));
+    await fs.writeFile(path.join(workspace, "build.spark"), [
+      "spark 1", "resource EditorSmoke.Prepared do", "  domain EditorSmoke", "  storage ets",
+      "  attributes do", "    uuid_primary_key :id", "    attribute :title, :string", "  end",
+      "  actions do", "    read :list do", "      primary? true", "      argument :page, :integer",
+      "      prepare build(limt: 1, select: [:title])", "    end", "  end", "end", ""
+    ].join("\n"));
+    await fs.writeFile(path.join(workspace, "highlight.spark"), [
+      "spark 1", "resource EditorSmoke.Highlight do", "  storage embedded", "  attributes do",
+      '    attribute :title, :string, default: "Spark test string"', "  end", "end", ""
+    ].join("\n"));
+
+    const location = ["--user-data-dir", profile, "--extensions-dir", extensions];
+    const installed = spawnSync(cli, [...location, "--install-extension", path.resolve(vsix), "--force"], {
+      encoding: "utf8", timeout: 30000
+    });
+    assert.equal(installed.status, 0, installed.error?.message || installed.stderr);
+
+    const port = mode ? null : await debuggerPort();
+    const renderFlags = port ? [
+      "--remote-debugging-port=" + port, "--remote-debugging-address=127.0.0.1"
+    ] : [];
+    child = spawn(editor, [
+      ...location, "--skip-welcome", "--skip-release-notes", "--disable-updates", "--disable-workspace-trust",
+      ...renderFlags,
+      "--extensionDevelopmentPath=" + host, "--extensionTestsPath=" + path.join(host, "run.cjs"),
+      workspace
+    ], {stdio: ["ignore", "pipe", "pipe"]});
+    exit = new Promise(resolve => {
+      child.on("error", error => { output += error.message; resolve(1); });
+      child.on("exit", code => resolve(code));
+    });
+    const collect = chunk => { output = (output + chunk).slice(-16000); };
+    child.stdout.on("data", collect);
+    child.stderr.on("data", collect);
+
+    const data = await until(async () => {
+      try {
+        return JSON.parse(await fs.readFile(result, "utf8"));
+      } catch (error) {
+        if (error.code !== "ENOENT" && !(error instanceof SyntaxError)) throw error;
+        if (child.exitCode !== null) throw new Error("Editor exited before reporting its results");
+        return null;
+      }
+    }, "extension host results", 60000);
+    assert(!data.error, data.error);
+    const {extensionPath, ...outcome} = data;
+    if (mode) {
+      const tokens = spawnSync(editor, [path.join(__dirname, "check_highlighting.cjs")], {
+        encoding: "utf8", timeout: 30000,
+        env: {...process.env, ELECTRON_RUN_AS_NODE: "1", SPARK_GRAMMAR_ROOT: extensionPath}
+      });
+      assert.equal(tokens.status, 0, tokens.error?.message || tokens.stderr);
+      outcome.highlighting = "installed grammar tokenized by the editor";
+      console.log(tokens.stdout.trim());
+    } else {
+      await checkRenderer(port);
+      outcome.highlighting = "matching rendered block colors";
+    }
+    console.log(JSON.stringify(outcome));
+    await fs.writeFile(release, "");
+    const exitCode = await Promise.race([exit, delay(10000, 1, {ref: false})]);
+    assert.equal(exitCode, 0, "Editor test host did not exit successfully");
+  } catch (error) {
+    console.error(output);
+    throw error;
+  } finally {
+    await fs.writeFile(release, "").catch(() => {});
+    if (child && child.exitCode === null) {
+      child.kill();
+      await Promise.race([exit, delay(3000)]);
+    }
+    await fs.rm(workspace, {recursive: true, force: true});
+    await fs.rm(root, {recursive: true, force: true});
+  }
+}
+
+run().catch(error => { console.error(error); process.exitCode = 1; });

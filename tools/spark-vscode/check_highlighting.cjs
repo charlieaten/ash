@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const {blockEnd} = require("./block-edit.cjs");
+const grammarRoot = process.env.SPARK_GRAMMAR_ROOT || __dirname;
 
 const schemaMode = process.argv[2] === "--schema";
 const schemaFile = schemaMode ? process.argv[3] : undefined;
@@ -35,12 +36,12 @@ async function main() {
       createOnigString: source => new onig.OnigString(source),
     }),
     loadGrammar: async () => JSON.parse(fs.readFileSync(
-      path.join(__dirname, "syntaxes", "ash-spark.tmLanguage.json"), "utf8"
+      path.join(grammarRoot, "syntaxes", "ash-spark.tmLanguage.json"), "utf8"
     )),
   });
 
-  const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, "package.json"), "utf8"));
-  const language = JSON.parse(fs.readFileSync(path.join(__dirname, "language-configuration.json"), "utf8"));
+  const manifest = JSON.parse(fs.readFileSync(path.join(grammarRoot, "package.json"), "utf8"));
+  const language = JSON.parse(fs.readFileSync(path.join(grammarRoot, "language-configuration.json"), "utf8"));
   const grammarConfig = manifest.contributes.grammars[0];
   const grammar = await registry.loadGrammarWithConfiguration(grammarConfig.scopeName, 1, {
     balancedBracketSelectors: grammarConfig.balancedBracketScopes,

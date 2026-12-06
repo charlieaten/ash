@@ -628,3 +628,27 @@ For example, on macOS:
 SPARK_EDITOR_EXECUTABLE="/Applications/Visual Studio Code.app/Contents/MacOS/Code" \
   mix test test/spark_file/schema_coverage_test.exs
 ```
+
+## Check an installed VSIX
+
+Run the editor smoke test from the Ash checkout with Node.js 22 or later and a
+working Mix toolchain on `PATH`. It installs the supplied VSIX into a temporary
+profile, opens a Spark resource, and checks completion, source-located errors and
+warnings after an unsaved edit, and block insertion.
+
+The default mode also checks the rendered colors of matching `do` and `end`
+tokens through the editor's local debugger. Use `--tokenizer` for release builds
+that disable the renderer debugger, such as Cursor. This mode runs the installed
+grammar through the editor's bundled TextMate engine after the extension-host
+checks.
+
+```sh
+vsix=tools/spark-vscode/ash-spark-0.1.180.vsix
+app="/Applications/Visual Studio Code.app"
+node tools/spark-vscode/check_editor.cjs \
+  "$app/Contents/MacOS/Code" "$app/Contents/Resources/app/bin/code" "$vsix"
+
+app=/Applications/Cursor.app
+node tools/spark-vscode/check_editor.cjs \
+  "$app/Contents/MacOS/Cursor" "$app/Contents/Resources/app/bin/cursor" "$vsix" --tokenizer
+```

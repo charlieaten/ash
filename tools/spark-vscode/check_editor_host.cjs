@@ -1,0 +1,76 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const {setTimeout: delay} = require("node:timers/promises");
+const vscode = require("vscode");
+
+async function until(read, description) {
+  const deadline = Date.now() + 40000;
+  while (Date.now() < deadline) {
+    const result = await read();
+    if (result) return result;
+    await delay(200);
+  }
+  throw new Error("Timed out waiting for " + description);
+}
+
+exports.run = async () => {
+  const probe = JSON.parse(await fs.readFile(path.join(__dirname, "probe.json"), "utf8"));
+  const outcome = {editor: vscode.env.appName, version: vscode.version};
+  try {
+    const extension = vscode.extensions.getExtension("ash-local.ash-spark");
+    assert(extension, "Ash Spark must be installed in the test profile");
+    assert(extension.extensionPath.startsWith(probe.extensions + path.sep));
+    assert.equal(extension.packageJSON.version, probe.version);
+    outcome.extensionPath = extension.extensionPath;
+    assert(vscode.workspace.isTrusted);
+    outcome.extension = extension.packageJSON.version;
+
+    const open = name => vscode.workspace.openTextDocument(path.join(probe.workspace, name));
+    const document = await open("build.spark");
+    assert.equal(document.languageId, "ash-spark");
+    const editor = await vscode.window.showTextDocument(document);
+    const diagnostics = () => vscode.languages.getDiagnostics(document.uri).filter(item => item.source === "Ash Spark");
+    const error = await until(() => diagnostics().find(item => item.severity === vscode.DiagnosticSeverity.Error &&
+      item.message.includes("unknown option :limt")), "query option error");
+    assert(extension.isActive);
+    assert.equal(document.getText(error.range), "limt");
+    outcome.errorToken = document.getText(error.range);
+
+    const completion = await until(async () => {
+      const items = await vscode.commands.executeCommand("vscode.executeCompletionItemProvider",
+        document.uri, error.range.start);
+      return items?.items.find(item => item.label === "limit" && item.range instanceof vscode.Range);
+    }, "native query option completion");
+    assert.equal(document.getText(completion.range), "limt");
+    assert.equal(completion.insertText, "limit");
+    outcome.completion = completion.label;
+
+    assert(await editor.edit(edit => edit.replace(error.range, "limit")));
+    const warning = await until(() => {
+      const items = diagnostics();
+      if (items.some(item => item.severity === vscode.DiagnosticSeverity.Error)) return null;
+      return items.find(item => item.severity === vscode.DiagnosticSeverity.Warning &&
+        item.message.includes("Primary read action"));
+    }, "native warning after correcting the unsaved error");
+    assert(document.isDirty);
+    assert(warning.range.start.line >= 9 && warning.range.start.line <= 12);
+    outcome.warning = warning.message.split("\n")[0];
+
+    const block = await vscode.workspace.openTextDocument({language: "ash-spark", content: "spark 1\nresource EditorSmoke.Block do"});
+    const blockEditor = await vscode.window.showTextDocument(block);
+    blockEditor.options = {tabSize: 4, insertSpaces: true};
+    const end = block.lineAt(1).range.end;
+    blockEditor.selection = new vscode.Selection(end, end);
+    await vscode.commands.executeCommand("ashSpark.insertBlockEnd");
+    assert.equal(block.getText(), "spark 1\nresource EditorSmoke.Block do\n    \nend");
+    outcome.blockInsertion = true;
+
+    await vscode.window.showTextDocument(await open("highlight.spark"), {preview: false});
+    await fs.writeFile(probe.result, JSON.stringify(outcome));
+    await until(() => fs.stat(probe.release).catch(() => false), "renderer test");
+  } catch (error) {
+    await fs.writeFile(probe.result, JSON.stringify({...outcome, error: error.stack}));
+    throw error;
+  }
+};
