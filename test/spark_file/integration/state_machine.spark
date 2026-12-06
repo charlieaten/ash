@@ -1,0 +1,44 @@
+spark 1
+
+resource SparkIntegration.StateMachine.Ticket do
+  domain SparkIntegration.StateMachine
+  storage ets
+  use_options fragments: [SparkIntegration.StateMachine.Lifecycle]
+
+  attributes do
+    uuid_primary_key :id
+    attribute :title, :string
+  end
+
+  actions do
+    defaults [create: [:title]]
+
+    read :list do
+      primary? true
+      argument :search, :string
+      filter expr(contains(title, arg(:search)))
+    end
+
+    update :accept do
+      require_atomic? false
+      change transition_state(:accepted)
+    end
+
+    update :archive do
+      require_atomic? false
+      change next_state()
+    end
+  end
+end
+
+fragment SparkIntegration.StateMachine.Lifecycle for resource do
+  state_machine do
+    initial_states [:pending]
+    default_initial_state :pending
+
+    transitions do
+      transition :accept, from: :pending, to: :accepted
+      transition :archive, from: :accepted, to: :archived
+    end
+  end
+end

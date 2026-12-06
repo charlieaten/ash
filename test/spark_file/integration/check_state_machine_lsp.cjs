@@ -1,0 +1,126 @@
+// SPDX-FileCopyrightText: 2019 ash contributors <https://github.com/ash-project/ash/graphs/contributors>
+//
+// SPDX-License-Identifier: MIT
+
+const assert = require("node:assert/strict");
+const {spawn} = require("node:child_process");
+const {readFileSync} = require("node:fs");
+const path = require("node:path");
+const {pathToFileURL} = require("node:url");
+
+const extension = path.resolve(process.argv[2]);
+const {connect} = require(path.join(extension, "lsp-transport.cjs"));
+const fixture = path.join(__dirname, "state_machine.spark");
+const source = readFileSync(fixture, "utf8");
+const uri = pathToFileURL(fixture).href;
+const server = spawn(process.execPath, [path.join(extension, "lsp-server.cjs")], {
+  stdio: ["pipe", "pipe", "inherit"]
+});
+const queue = [];
+let wake;
+let request = 0;
+const send = connect(server.stdout, server.stdin, message => {
+  queue.push(message);
+  wake?.();
+});
+
+async function receive(predicate) {
+  let index;
+  while ((index = queue.findIndex(predicate)) === -1) {
+    await new Promise(resolve => { wake = resolve; });
+    wake = undefined;
+  }
+  return queue.splice(index, 1)[0];
+}
+
+async function ask(method, params) {
+  const id = ++request;
+  send({id, method, params});
+  const reply = await receive(message => message.id === id);
+  assert(!reply.error, JSON.stringify(reply.error));
+  return reply.result;
+}
+
+async function diagnostics() {
+  const message = await receive(message =>
+    message.method === "textDocument/publishDiagnostics" && message.params.uri === uri);
+  return message.params.diagnostics;
+}
+
+async function labels(text, segment) {
+  const lines = text.split("\n");
+  const line = lines.findIndex(line => line.includes(segment));
+  assert(line >= 0, "Missing completion marker " + segment);
+  const character = lines[line].indexOf(segment) + segment.length;
+  const items = await ask("textDocument/completion", {
+    textDocument: {uri}, position: {line, character}
+  });
+  return items.map(item => item.label);
+}
+
+function change(text, version) {
+  send({method: "textDocument/didChange", params: {
+    textDocument: {uri, version}, contentChanges: [{text}]
+  }});
+}
+
+function highlight(text, diagnostic) {
+  const {start, end} = diagnostic.range;
+  assert.equal(start.line, end.line);
+  return text.split("\n")[start.line].slice(start.character, end.character);
+}
+
+async function check() {
+  await ask("initialize", {
+    capabilities: {}, initializationOptions: {mixPath: path.resolve(process.argv[3])}
+  });
+  send({method: "textDocument/didOpen", params: {
+    textDocument: {uri, version: 1, languageId: "ash-spark", text: source}
+  }});
+  const feedback = await diagnostics();
+  assert.deepEqual(feedback.filter(item => item.severity === 1), []);
+  const warning = feedback.find(item => item.severity === 2 && item.message.includes("has arguments"));
+  assert(warning, JSON.stringify(feedback));
+  assert.equal(highlight(source, warning), "read");
+
+  const helpers = await labels(source, "      change ");
+  assert(helpers.includes("transition_state"));
+  assert(helpers.includes("next_state"));
+  const targets = await labels(source, "transition_state(");
+  assert.deepEqual(targets.filter(label => label.startsWith(":")), [":accepted"]);
+  assert((await labels(source, "expr(con")).includes("contains"));
+
+  const invalid = source.replace("transition_state(:accepted)", "transition_state(:accpted)");
+  change(invalid, 2);
+  const errors = (await diagnostics()).filter(item => item.severity === 1);
+  assert.equal(errors.length, 1, JSON.stringify(errors));
+  assert.match(errors[0].message, /transition_state: unknown state :accpted/);
+  assert.equal(highlight(invalid, errors[0]), ":accpted");
+
+  const inactive = source
+    .replace(/^  use_options fragments:.*\n/m, "")
+    .split("\nfragment ")[0];
+  change(inactive, 3);
+  const inactiveErrors = (await diagnostics()).filter(item => item.severity === 1);
+  assert(inactiveErrors.some(item => item.message.includes("unknown change 'transition_state'")));
+  const inactiveHelpers = await labels(inactive, "      change ");
+  assert(!inactiveHelpers.includes("transition_state"));
+  assert(!inactiveHelpers.includes("next_state"));
+
+  await ask("shutdown");
+  send({method: "exit"});
+}
+
+const timer = setTimeout(() => {
+  console.error("Timed out waiting for the packaged language server", queue);
+  server.kill();
+  process.exitCode = 1;
+}, 60000);
+
+check().then(() => {
+  console.log("Packaged LSP verified active AshStateMachine helpers, arguments, expression completion, and precise diagnostics.");
+}).catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+  server.kill();
+}).finally(() => clearTimeout(timer));

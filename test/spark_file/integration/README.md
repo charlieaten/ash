@@ -27,3 +27,24 @@ helper supplies the implementation in a resource aggregate, an inline Ash
 expression, and a query-local aggregate added by `prepare build(...)`. Each
 form is compared with its native Ash equivalent over the same rows, including
 an empty relationship.
+
+## AshStateMachine runtime and packaged language server
+
+Run this check with the Ash test dependencies installed, Node.js and `unzip`
+on `PATH`, and a compatible AshStateMachine dependency compiled in a local
+application. Give it the extension's `ebin` directory and the VSIX to verify.
+
+```sh
+sh test/spark_file/integration/check_state_machine.sh \
+  /path/to/app/_build/test/lib/ash_state_machine/ebin \
+  /path/to/ash-spark.vsix
+```
+
+The check compares equivalent native and Spark resources against the real
+extension. It checks both state changes, rejection of an invalid transition,
+and a read that uses an Ash expression. It then opens the Spark fixture over
+the VSIX's language server protocol transport, verifies completion for helpers
+from the attached fragment and for the read expression, and checks that the
+server reports the unknown state and primary read warning on the originating
+tokens. Removing the fragment in the open buffer verifies that its helper
+names disappear from completion.
