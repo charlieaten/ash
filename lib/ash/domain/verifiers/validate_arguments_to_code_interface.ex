@@ -14,34 +14,28 @@ defmodule Ash.Domain.Verifiers.ValidateArgumentsToCodeInterface do
 
   @impl true
   def verify(dsl) do
-    for reference <- Ash.Domain.Info.resource_references(dsl) do
-      for interface <- reference.definitions, match?(%Ash.Resource.Interface{}, interface) do
-        resource = reference.resource
+    module = Spark.Dsl.Verifier.get_persisted(dsl, :module)
 
-        action_name = interface.action || interface.name
+    errors =
+      Enum.flat_map(Ash.Domain.Info.resource_references(dsl), &reference_errors(&1, module))
 
-        action = Ash.Resource.Info.action(reference.resource, action_name)
+    if errors == [], do: :ok, else: {:error, errors}
+  end
 
-        resource_attributes = Ash.Resource.Info.attributes(reference.resource)
+  defp reference_errors(reference, module) do
+    resource = reference.resource
+    attributes = Ash.Resource.Info.attributes(resource)
 
-        ValidateArgumentsToCodeInterface.verify_interface!(
-          interface,
-          action,
-          resource_attributes,
-          resource
-        )
-      end
+    Enum.flat_map(reference.definitions, fn
+      %Ash.Resource.Interface{} = interface ->
+        action = Ash.Resource.Info.action(resource, interface.action || interface.name)
+        ValidateArgumentsToCodeInterface.action_errors(interface, action, attributes, module)
 
-      for interface <- reference.definitions,
-          match?(%Ash.Resource.CalculationInterface{}, interface) do
-        ValidateArgumentsToCodeInterface.verify_calculation_interface!(
-          interface,
-          reference.resource,
-          reference.resource
-        )
-      end
-    end
+      %Ash.Resource.CalculationInterface{} = interface ->
+        ValidateArgumentsToCodeInterface.calculation_errors(interface, resource, module)
 
-    :ok
+      _ ->
+        []
+    end)
   end
 end

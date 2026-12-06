@@ -455,6 +455,9 @@ In a resource or domain code interface, `define` completes action names and
 its attached fragments. In `args` lists, action interfaces suggest inputs
 and custom inputs. The editor completes `get_by_identity` from the resource’s
 declared identities and skips identity keys already supplied by the lookup.
+Native warnings underline each invalid `args` binding in resource and domain
+interfaces, including bindings inside `{:optional, ...}`, `{:arg, ...}`, and
+`{:ref, ...}` tuples.
 Calculation interfaces also support completion within
 `{:arg, :name}`, `{:ref, :name}`, and optional argument tuples.
 Sorts suggest sortable fields from the current or related resource and

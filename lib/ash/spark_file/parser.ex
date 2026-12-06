@@ -31,6 +31,7 @@ defmodule Ash.SparkFile.Parser do
       inline_call?: false,
       completion_aliases: %{},
       argument_tokens: [],
+      interface_argument_tokens: %{},
       behavior_call_tokens: %{},
       managed_relationship_tokens: %{},
       signal_mapping_tokens: %{},
@@ -2929,6 +2930,7 @@ defmodule Ash.SparkFile.Parser do
       unseparated_argument: unseparated_argument,
       argument_tokens:
         Enum.map(located_arguments, fn {_, token, position} -> {token, position} end),
+      interface_argument_tokens: interface_argument_tokens(name, located_arguments, tokens),
       behavior_call_tokens: behavior_call_tokens(located_arguments, tokens),
       managed_relationship_tokens: managed_relationship_tokens(name, located_arguments, tokens),
       signal_mapping_tokens: signal_mapping_tokens(name, located_arguments, tokens, children),
@@ -3361,6 +3363,50 @@ defmodule Ash.SparkFile.Parser do
     do: %{key: key, value: List.first(skip_lines(rest))}
 
   defp mapping_entry(token, _rest), do: %{key: token, value: token}
+
+  defp interface_argument_tokens("args", [{_, _, position}], tokens),
+    do: interface_argument_list(at_position(tokens, position))
+
+  defp interface_argument_tokens(name, arguments, tokens)
+       when name in ["define", "define_calculation"] do
+    with {{:option, "args", _}, _, position} <-
+           Enum.find(arguments, &match?({{:option, "args", _}, _, _}, &1)),
+         [_, {":", _} | values] <- at_position(tokens, position) do
+      interface_argument_list(skip_lines(values))
+    else
+      _ -> %{}
+    end
+  end
+
+  defp interface_argument_tokens(_name, _arguments, _tokens), do: %{}
+
+  defp interface_argument_list([{"[", _} | entries]),
+    do: interface_argument_list(entries, 0, %{})
+
+  defp interface_argument_list(_tokens), do: %{}
+
+  defp interface_argument_list(entries, index, locations) do
+    case skip_lines(entries) do
+      [] ->
+        locations
+
+      [{"]", _} | _] ->
+        locations
+
+      entry ->
+        locations = Map.put(locations, index, interface_binding_token(entry))
+        interface_argument_list(next_list_entry(entry, []), index + 1, locations)
+    end
+  end
+
+  defp interface_binding_token([{opener, _} = token | members]) when opener in ["{", "("] do
+    case skip_lines(next_list_entry(members, [])) do
+      [] -> token
+      binding -> interface_binding_token(binding)
+    end
+  end
+
+  defp interface_binding_token([token | _]), do: token
 
   @value_closers %{"(" => ")", "[" => "]", "{" => "}", "<<" => ">>"}
 

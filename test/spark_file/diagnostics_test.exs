@@ -3237,6 +3237,33 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "native interfaces report every invalid positional binding at its source" do
+    source =
+      [__DIR__, "fixtures", "domain_interfaces.spark"]
+      |> Path.join()
+      |> File.read!()
+      |> String.replace("SparkExamples.Interface", "SparkDiagnostics.InterfaceArguments")
+      |> String.replace("args [title]", "args [{:optional, :unaccepted}, :unknown]")
+      |> String.replace("{:arg, :suffix}", "{:arg, :arg}")
+      |> String.replace("(arg, suffix)", "(arg, :local_unknown)")
+      |> String.replace(
+        "attribute :title, :string, allow_nil?: false, public?: true",
+        """
+        attribute :title, :string, allow_nil?: false, public?: true
+        attribute :unaccepted, :string
+        """
+      )
+
+    diagnostics = Diagnostics.check([{"interface_args.spark", source}])
+
+    assert Enum.map(diagnostics, fn diagnostic ->
+             %{line: line, column: first, end_column: last, severity: :warning} = diagnostic
+             text = Enum.at(String.split(source, "\n"), line - 1)
+             binary_part(text, first, last - first)
+           end)
+           |> Enum.sort() == [":arg", ":local_unknown", ":unaccepted", ":unknown"]
+  end
+
   test "an unresolved lookup identity is reported on the code interface option" do
     source = """
     spark 1

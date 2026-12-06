@@ -832,6 +832,7 @@ defmodule Ash.SparkFile do
           end_column: end_column,
           option_locations: original_meta[:spark_option_locations] || [],
           argument_tokens: original_meta[:spark_argument_tokens] || [],
+          interface_argument_tokens: original_meta[:spark_interface_argument_tokens] || %{},
           expression_call_tokens: original_meta[:spark_expression_calls] || [],
           expression_input_tokens: original_meta[:spark_expression_inputs] || [],
           expression_reference_tokens: original_meta[:spark_expression_references] || [],

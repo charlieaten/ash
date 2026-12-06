@@ -10,146 +10,88 @@ defmodule Ash.Resource.Verifiers.ValidateArgumentsToCodeInterface do
   """
   use Spark.Dsl.Verifier
 
-  alias Spark.Dsl.Verifier
+  alias Ash.Resource.Info
+  alias Spark.Dsl.{Entity, Verifier}
   alias Spark.Error.DslError
 
   @impl true
   def verify(dsl) do
-    dsl
-    |> Ash.Resource.Info.interfaces()
-    |> Enum.each(fn interface ->
-      action = Ash.Resource.Info.action(dsl, interface.action || interface.name)
+    module = Verifier.get_persisted(dsl, :module)
+    attributes = Info.attributes(dsl)
 
-      attributes = Verifier.get_entities(dsl, [:attributes])
+    action_errors =
+      Enum.flat_map(Info.interfaces(dsl), fn interface ->
+        action = Info.action(dsl, interface.action || interface.name)
+        action_errors(interface, action, attributes, module)
+      end)
 
-      module = Spark.Dsl.Verifier.get_persisted(dsl, :module)
+    calculation_errors =
+      Enum.flat_map(Info.calculation_interfaces(dsl), &calculation_errors(&1, dsl, module))
 
-      verify_interface!(interface, action, attributes, module)
-    end)
-
-    module = Spark.Dsl.Verifier.get_persisted(dsl, :module)
-
-    dsl
-    |> Ash.Resource.Info.calculation_interfaces()
-    |> Enum.each(&verify_calculation_interface!(&1, dsl, module))
-
-    :ok
+    case action_errors ++ calculation_errors do
+      [] -> :ok
+      errors -> {:error, errors}
+    end
   end
 
-  def verify_interface!(
-        interface,
-        action,
-        attributes,
-        module
-      ) do
-    interface_name = interface.action || interface.name
-
-    interface_args = MapSet.new(interface.args || [])
-
+  @doc false
+  def action_errors(interface, action, attributes, module) do
     attribute_names = MapSet.new(attributes, & &1.name)
     action_arguments = MapSet.new(action.arguments, & &1.name)
+    action_accepts = Map.get(action, :accept)
+    accepted = MapSet.new(action_accepts || [])
+    custom_inputs = MapSet.new(interface.custom_inputs, & &1.name)
 
-    action_accepts = get_in(action, [Access.key(:accept)])
-
-    action_supports_accept? = action_accepts != nil
-
-    action_accepts = MapSet.new(action_accepts || [])
-
-    custom_input_names = MapSet.new(interface.custom_inputs, & &1.name)
-
-    errors =
-      interface_args
-      |> Enum.reduce(
-        %{
-          not_writable: [],
-          not_input: []
-        },
-        fn interface_arg, errors ->
-          interface_arg = to_non_optional_arg(interface_arg)
-
-          cond do
-            interface_arg in custom_input_names ->
-              errors
-
-            is_attribute?(attribute_names, interface_arg) &&
-              not is_argument?(action_arguments, interface_arg) &&
-              not is_accepted?(action_accepts, interface_arg) &&
-                action_supports_accept? ->
-              Map.update(errors, :not_writable, [interface_arg], &[interface_arg | &1])
-
-            is_attribute?(attribute_names, interface_arg) ->
-              errors
-
-            is_argument?(action_arguments, interface_arg) ->
-              errors
-
-            true ->
-              Map.update(errors, :not_input, [interface_arg], &[interface_arg | &1])
-          end
-        end
-      )
-
-    attribute_not_writable = Enum.reverse(errors.not_writable)
-    arguments_not_supported = Enum.reverse(errors.not_input)
-
-    result =
-      [
-        message(
-          "attributes",
-          attribute_not_writable,
-          "as args because they are not defined in the `accept` list of the `#{inspect(action.name)}` action, and are not listed as a custom input",
-          [:code_interface, interface_name]
-        ),
-        message(
-          "args",
-          arguments_not_supported,
-          "because they are not arguments or attributes supported by the `#{inspect(action.name)}` action, and are not listed as a custom input",
-          [:code_interface, interface_name]
-        )
-      ]
-      |> Enum.reject(&(&1 == ""))
-
-    if result == [] do
-      :ok
-    else
-      raise DslError,
-        module: module,
-        message: Enum.join(result, "\n"),
-        path: []
+    for {arg, index} <- Enum.with_index(Enum.map(interface.args || [], &to_non_optional_arg/1)),
+        arg not in custom_inputs and arg not in action_arguments,
+        error = action_arg_error(arg, action, attribute_names, action_accepts, accepted) do
+      invalid_argument(interface, module, index, error)
     end
   end
 
-  def verify_calculation_interface!(interface, resource, module) do
-    case Ash.Resource.Info.calculation(resource, interface.calculation) do
-      nil ->
-        :ok
+  defp action_arg_error(arg, action, attributes, action_accepts, accepted) do
+    cond do
+      arg in attributes and not is_nil(action_accepts) and arg not in accepted ->
+        "Cannot accept the attributes `#{inspect([arg])}` as args because they are not defined in the `accept` list of the `#{inspect(action.name)}` action, and are not listed as a custom input"
 
-      calculation ->
-        argument_names = MapSet.new(calculation.arguments, & &1.name)
-        field_names = resource |> Ash.Resource.Info.fields() |> MapSet.new(& &1.name)
-        custom_input_names = MapSet.new(interface.custom_inputs, & &1.name)
+      arg not in attributes ->
+        "Cannot accept the args `#{inspect([arg])}` because they are not arguments or attributes supported by the `#{inspect(action.name)}` action, and are not listed as a custom input"
 
-        invalid_args =
-          interface.args
-          |> List.wrap()
-          |> Enum.map(&to_non_optional_calc_arg/1)
-          |> Enum.reject(&valid_calc_arg?(&1, argument_names, field_names, custom_input_names))
-
-        if invalid_args == [] do
-          :ok
-        else
-          raise DslError,
-            module: module,
-            message:
-              message(
-                "args",
-                invalid_args,
-                "because they are not arguments of the `#{inspect(interface.calculation)}` calculation or fields on the resource, and are not listed as a custom input",
-                [:code_interface, interface.name]
-              ),
-            path: []
-        end
+      true ->
+        nil
     end
+  end
+
+  @doc false
+  def calculation_errors(interface, resource, module) do
+    if calculation = Info.calculation(resource, interface.calculation) do
+      arguments = MapSet.new(calculation.arguments, & &1.name)
+      fields = resource |> Info.fields() |> MapSet.new(& &1.name)
+      custom_inputs = MapSet.new(interface.custom_inputs, & &1.name)
+
+      args = Enum.map(List.wrap(interface.args), &to_non_optional_calc_arg/1)
+
+      for {arg, index} <- Enum.with_index(args),
+          not valid_calc_arg?(arg, arguments, fields, custom_inputs) do
+        invalid_argument(
+          interface,
+          module,
+          index,
+          "Cannot accept the args `#{inspect([arg])}` because they are not arguments of the `#{inspect(interface.calculation)}` calculation or fields on the resource, and are not listed as a custom input"
+        )
+      end
+    else
+      []
+    end
+  end
+
+  defp invalid_argument(interface, module, index, message) do
+    DslError.exception(
+      module: module,
+      location: Entity.property_anno(interface, :args) || Entity.anno(interface),
+      message: message,
+      path: [:code_interface, interface.name, :args, index]
+    )
   end
 
   defp to_non_optional_arg({:optional, interface_arg}), do: interface_arg
@@ -173,30 +115,5 @@ defmodule Ash.Resource.Verifiers.ValidateArgumentsToCodeInterface do
   defp valid_calc_arg?(name, argument_names, field_names, custom_input_names) do
     MapSet.member?(argument_names, name) or MapSet.member?(field_names, name) or
       MapSet.member?(custom_input_names, name)
-  end
-
-  defp is_attribute?(action_attributes, interface_arg) do
-    MapSet.member?(action_attributes, interface_arg)
-  end
-
-  defp is_accepted?(action_accepts, interface_arg) do
-    MapSet.member?(action_accepts, interface_arg)
-  end
-
-  defp is_argument?(action_arguments, interface_arg) do
-    MapSet.member?(action_arguments, interface_arg)
-  end
-
-  defp message(_type, keys, _message, _path) when keys == [] do
-    ""
-  end
-
-  defp message(type, keys, message, path) do
-    dsl_path = Enum.join(path, " -> ")
-    "#{dsl_path}:\n  #{get_message(type, keys, message)}"
-  end
-
-  defp get_message(type, keys, message) do
-    "Cannot accept the #{type} `#{inspect(keys)}` #{message}"
   end
 end

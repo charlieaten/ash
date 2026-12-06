@@ -48,7 +48,7 @@ fragment SparkExamples.Interface.BlogInterfaces for domain do
             end
             define_calculation :render do
                 namespace Formatting
-                args [{:ref, :title}, {:arg, :suffix}]
+                args [{:ref, :title}, {:optional, {:arg, :suffix}, "!"}]
                 calculation :headline
             end
         end

@@ -98,6 +98,7 @@ defmodule Ash.SparkFile.FragmentTest do
 
     assert {:ok, %{title: "Spark"}} = apply(Module.concat(domain, Posts), :publish, ["Spark"])
     assert {:ok, "Spark!"} = apply(Module.concat(domain, Formatting), :render, ["Spark", "!"])
+    assert {:ok, "Spark!"} = apply(Module.concat(domain, Formatting), :render, ["Spark"])
     assert {:ok, "Spark?"} = apply(Module.concat(resource, Local), :render, ["Spark", "?"])
   end
 
