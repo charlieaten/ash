@@ -2723,6 +2723,71 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            ]
   end
 
+  test "native sort errors locate calculation arguments and invalid fields" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.SortInputs.Child do
+      domain SparkDiagnostics.SortInputs
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :score, :integer
+      end
+      relationships do belongs_to :post, SparkDiagnostics.SortInputs.Post end
+      calculations do
+        calculate :rank, :integer, expr(score * arg(:weight)) do
+          argument :weight, :integer, allow_nil?: false
+        end
+      end
+    end
+    resource SparkDiagnostics.SortInputs.Post do
+      domain SparkDiagnostics.SortInputs
+      storage ets
+      attributes do uuid_primary_key :id end
+      relationships do
+        has_many :children, SparkDiagnostics.SortInputs.Child do
+          sort [rank: {%{"wieght" => 2}, :desc}]
+        end
+      end
+      aggregates do
+        first :top, :children, :score do
+          sort [rank: {[weight: "large"], :desc}]
+        end
+      end
+      actions do
+        read :invalid do
+          prepare build(sort: [unlisted: :asc])
+        end
+        read :paginated do
+          pagination do
+            keyset? true
+            stable_sort [id: :down]
+          end
+        end
+      end
+    end
+    """
+
+    on_exit(fn ->
+      for module <- [
+            SparkDiagnostics.SortInputs,
+            SparkDiagnostics.SortInputs.Child,
+            SparkDiagnostics.SortInputs.Post
+          ] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    diagnostics = Diagnostics.check([{"sort_inputs.spark", source}]) |> Enum.sort_by(& &1.line)
+    assert Enum.all?(diagnostics, &(&1.severity == :error))
+
+    assert Enum.map(diagnostics, fn diagnostic ->
+             line = Enum.at(String.split(source, "\n"), diagnostic.line - 1)
+             binary_part(line, diagnostic.column, diagnostic.end_column - diagnostic.column)
+           end) == [~s("wieght"), "weight", "unlisted", ":down"]
+  end
+
   test "read filters and fragment calculations report unknown functions in their own source" do
     resource = """
     spark 1

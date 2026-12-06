@@ -140,6 +140,7 @@ defmodule Ash.SparkFile.Completion.Compiled do
            section: section,
            sortable?: field.sortable?,
            destination: destination(field),
+           cardinality: Map.get(field, :cardinality),
            arguments:
              if(section == "calculations",
                do: Enum.map(field.arguments, &Atom.to_string(&1.name)),

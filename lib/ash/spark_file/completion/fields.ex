@@ -22,6 +22,9 @@ defmodule Ash.SparkFile.Completion.Fields do
         _ -> {segments, upsert_condition?(path)}
       end
 
+    sort_mode = if :public_sort in segments, do: :public_sort, else: :sort
+    segments = List.delete(segments, :public_sort)
+
     case List.pop_at(segments, -1) do
       {{:argument, spelling}, _scope} ->
         argument_items(root, path, sources, spelling)
@@ -53,7 +56,15 @@ defmodule Ash.SparkFile.Completion.Fields do
         )
 
       {{:sort_fields, relationships}, scope} ->
-        sort_items(root, path, scope ++ relationships, sources, registered_extensions, bindings)
+        sort_items(
+          root,
+          path,
+          scope ++ relationships,
+          sources,
+          registered_extensions,
+          bindings,
+          sort_mode
+        )
 
       {{kind, relationships, spelling}, scope}
       when kind in [:aggregate_target, :relationship_target] ->
@@ -118,6 +129,19 @@ defmodule Ash.SparkFile.Completion.Fields do
           name,
           selected,
           form
+        )
+
+      {{:sort_calculation_inputs, name, relationships, selected}, scope} ->
+        sort_calculation_items(
+          root,
+          path,
+          scope ++ relationships,
+          sources,
+          registered_extensions,
+          bindings,
+          name,
+          selected,
+          sort_mode
         )
 
       {{:calculation_call_inputs, name, relationships, selected}, scope} ->
@@ -286,6 +310,34 @@ defmodule Ash.SparkFile.Completion.Fields do
 
         _ ->
           expression_field_items(fields_at([module], scope, modules, schemas))
+      end
+    else
+      _ -> []
+    end
+  end
+
+  defp sort_calculation_items(
+         root,
+         path,
+         scope,
+         sources,
+         extensions,
+         bindings,
+         name,
+         selected,
+         mode
+       ) do
+    with {:ok, module} <- resource_name(root),
+         {:ok, scope} <- expression_scope(path, scope) do
+      {modules, schemas} = field_inventory(root, sources, extensions, bindings)
+
+      case Map.get(fields_at([module], scope, modules, schemas, mode), name) do
+        %{section: "calculations", sortable?: true, arguments: arguments, public?: public?}
+        when mode == :sort or public? ->
+          calculation_input_items(arguments, selected)
+
+        _ ->
+          []
       end
     else
       _ -> []
@@ -1229,14 +1281,15 @@ defmodule Ash.SparkFile.Completion.Fields do
         do: %{label: name, kind: 5, insertText: name}
   end
 
-  defp sort_items(root, path, scope, sources, registered_extensions, bindings) do
+  defp sort_items(root, path, scope, sources, registered_extensions, bindings, mode) do
     with {:ok, module} <- resource_name(root),
          {:ok, scope} <- expression_scope(path, scope) do
       {modules, schemas} = field_inventory(root, sources, registered_extensions, bindings)
-      fields = fields_at([module], scope, modules, schemas, :sort)
+      fields = fields_at([module], scope, modules, schemas, mode)
 
-      for {name, %{section: section, sortable?: true}} <- Enum.sort(fields),
-          section != "relationships" do
+      for {name, %{section: section, sortable?: true, public?: public?}} <- Enum.sort(fields),
+          section != "relationships",
+          mode == :sort or public? do
         text = if Identifier.field?(name), do: name, else: ":" <> Jason.encode!(name)
         %{label: name, kind: 5, insertText: text}
       end
@@ -1424,7 +1477,7 @@ defmodule Ash.SparkFile.Completion.Fields do
   defp fields_at(stack, path, modules, schemas, mode \\ :expression) do
     case resource_at(stack, path, modules, schemas, mode) do
       nil -> %{}
-      module -> fields_for(module, modules, schemas, MapSet.new(), mode)
+      module -> fields_for(module, modules, schemas, MapSet.new(), sort_lookup_mode(mode))
     end
   end
 
@@ -1459,8 +1512,16 @@ defmodule Ash.SparkFile.Completion.Fields do
     do: related_module(current, path, modules, schemas, mode)
 
   defp related_module(module, [segment | rest], modules, schemas, mode) do
-    case Map.get(fields_for(module, modules, schemas, MapSet.new(), mode), segment) do
-      %{sortable?: false} when mode == :sort ->
+    fields = fields_for(module, modules, schemas, MapSet.new(), sort_lookup_mode(mode))
+
+    case Map.get(fields, segment) do
+      %{sortable?: false} when mode in [:sort, :public_sort] ->
+        nil
+
+      %{cardinality: :many} when mode in [:sort, :public_sort] ->
+        nil
+
+      %{public?: false} when mode == :public_sort ->
         nil
 
       %{destination: destination} when is_binary(destination) ->
@@ -1472,6 +1533,9 @@ defmodule Ash.SparkFile.Completion.Fields do
   end
 
   defp related_module(module, [], _modules, _schemas, _mode), do: module
+
+  defp sort_lookup_mode(:public_sort), do: :sort
+  defp sort_lookup_mode(mode), do: mode
 
   defp fields_for(module, modules, schemas, visited, mode, kind \\ :resource) do
     module = canonical_module_name(module)
@@ -1626,6 +1690,7 @@ defmodule Ash.SparkFile.Completion.Fields do
     %{
       section: section,
       destination: destination(section, args, module),
+      cardinality: if(node.name in ["has_many", "many_to_many"], do: :many),
       arguments: if(section == "calculations", do: argument_names(node), else: []),
       sortable?: sortable?(node, options),
       public?: public?(node, options),

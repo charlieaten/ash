@@ -1310,6 +1310,66 @@ defmodule Ash.SparkFile.CompletionTest do
     end
   end
 
+  test "sorts complete calculation inputs in nested and related resource scopes" do
+    source = """
+    spark 1
+    resource Example.SortPost do
+      attributes do attribute :title, :string end
+      relationships do
+        belongs_to :author, Example.SortAuthor
+        has_many :authors, Example.SortAuthor
+      end
+      calculations do
+        calculate :rank, :integer, expr(0), public?: true do
+          argument :weight, :integer
+          argument :increment, :integer
+        end
+        calculate :private_rank, :integer, expr(0) do
+          argument :weight, :integer
+        end
+        calculate :hidden_rank, :integer, expr(0), sortable?: false do
+          argument :weight, :integer
+        end
+      end
+    """
+
+    related = """
+    spark 1
+    resource Example.SortAuthor do
+      attributes do attribute :name, :string end
+      calculations do
+        calculate :rank, :integer, expr(0) do
+          argument :factor, :integer
+        end
+      end
+    end
+    """
+
+    labels = fn rest ->
+      Completion.items(source <> rest, [], %{}, fn -> [related] end)
+      |> Enum.map(& &1.label)
+    end
+
+    read = "    actions do\n      read :list do\n        "
+    assert labels.(read <> "prepare build(sort: [rank: {%{") == ["increment", "weight"]
+    assert labels.(read <> "prepare build(sort: [rank: {[weight: 1, ") == ["increment"]
+    assert labels.(read <> ~s|prepare build(default_sort: [{:"author.rank", {%{|) == ["factor"]
+    assert ":desc" in labels.(read <> "prepare build(sort: [rank: {[weight: 1], :")
+    assert labels.(read <> "prepare build(sort: [hidden_rank: %{") == []
+    assert labels.(read <> "prepare build(sort: [title: %{") == []
+    assert labels.(read <> ~s|prepare build(sort: [{:"authors.rank", {%{|) == []
+    assert labels.(read <> "prepare build(sort_input: [rank: %{") == ["increment", "weight"]
+    assert labels.(read <> "prepare build(sort_input: [private_rank: %{") == []
+    assert labels.(read <> ~s|prepare build(sort_input: [{:"author.rank", {%{|) == []
+    assert labels.(read <> "prepare build(load: [rank: %{") == ["as", "increment", "weight"]
+
+    target = "    relationships do\n      belongs_to :author, Example.SortAuthor do\n        "
+    assert labels.(target <> "sort [rank: {%{") == ["factor"]
+
+    assert labels.(read <> "pagination do\n          stable_sort [rank: {[") ==
+             ["increment", "weight"]
+  end
+
   test "completes action argument names from both sides of the cursor" do
     prefix = """
     spark 1

@@ -404,6 +404,12 @@ Calculation calls inside Ash expressions report unknown or invalid inputs at the
 input name. A missing required input is reported on the call. Ash's warning
 about using `load` on an expression calculation points to the option.
 
+Sorts such as `prepare build(sort: [rank: {%{weight: 2}, :desc}])`
+complete the arguments of the selected calculation. Native sort validation
+checks preparations, relationship and aggregate sorts, and pagination's
+`stable_sort`. Preparations also complete calculation arguments in `load`
+and `strict_load`.
+
 Use **Trigger Suggest** in a Spark file to see the declarations or options
 available in the current block, including types in casts such as
 `type(points, :integer)` and `:auto` for inferred calculation types.

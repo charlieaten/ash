@@ -9,15 +9,19 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
 
   alias Ash.Error.Query.{
     InvalidCalculationArgument,
+    InvalidSortOrder,
     NoSuchField,
     NoSuchFunction,
-    NoSuchRelationship
+    NoSuchRelationship,
+    UnsortableField
   }
 
   alias Ash.Resource.{Aggregate, Change, Info, Preparation, Validation}
-  alias Ash.Resource.Actions.{Action, Emit, PipeThrough}
+  alias Ash.Resource.Actions.{Action, Emit, PipeThrough, Read}
+  alias Ash.Resource.Preparation.Build
   alias Ash.SparkFile.Parser
   alias Ash.SparkFile.Parser.Node
+  alias Spark.Dsl.Entity
 
   def scope(%Node{name: "resource", children: nodes}, module, fragments),
     do: {:resource, module, fragments, expression_nodes(nodes)}
@@ -78,16 +82,118 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
     end
   end
 
+  def sort_errors(locations, generated_file) do
+    entries = Map.new(Enum.flat_map(locations, & &1.entries), &{&1.first, &1})
+
+    for %{expression_scope: {:resource, resource, _, _}} <- locations,
+        {annotation, target, key, sort} <- resource_sorts(resource),
+        not is_nil(target) and sort not in [nil, []] and not runtime_template?(sort),
+        source = expression_source(annotation, entries, generated_file),
+        {:error, error} <- [validate_sort(target, key, sort)],
+        sort_error?(error),
+        uniq: true do
+      range =
+        sort_error_range(source, key, error) || Map.take(source, [:line, :column, :end_column])
+
+      Map.merge(range, %{file: source.file, severity: :error, message: Exception.message(error)})
+    end
+  end
+
+  defp resource_sorts(resource) do
+    relationships =
+      for relationship <- Info.relationships(resource), key <- [:sort, :default_sort] do
+        {option_annotation(relationship, key), relationship.destination, key,
+         Map.get(relationship, key)}
+      end
+
+    aggregates =
+      for aggregate <- Info.aggregates(resource) do
+        target = aggregate.resource || Info.related(resource, aggregate.relationship_path)
+        {option_annotation(aggregate, :sort), target, :sort, aggregate.sort}
+      end
+
+    pagination =
+      for %Read{pagination: %Read.Pagination{} = pagination} <- Info.actions(resource) do
+        {option_annotation(pagination, :stable_sort), resource, :stable_sort,
+         pagination.stable_sort}
+      end
+
+    preparations =
+      for %Preparation{preparation: {Build, options}} = preparation <- behavior_entities(resource),
+          {key, sort} <- List.wrap(options[:options]),
+          key in [:sort, :sort_input, :default_sort, :distinct_sort] do
+        {option_annotation(preparation, :preparation), resource, key, sort}
+      end
+
+    relationships ++ aggregates ++ pagination ++ preparations
+  end
+
+  defp option_annotation(entity, key),
+    do: Entity.property_anno(entity, key) || Entity.anno(entity)
+
+  defp validate_sort(resource, key, sort) do
+    if key == :sort_input,
+      do: Ash.Sort.parse_input(resource, sort),
+      else: Ash.Actions.Sort.process(resource, sort)
+  rescue
+    # Custom sort calculations can require application query context.
+    _error -> :unknown
+  end
+
+  defp sort_error?(%type{}) when type in [InvalidSortOrder, UnsortableField], do: true
+  defp sort_error?(error), do: editor_error?(error)
+
+  defp sort_error_range(source, key, error) do
+    tokens = tokens(source, :expression_reference_tokens)
+    spelling = Atom.to_string(key)
+
+    sort_tokens =
+      case Enum.split_while(tokens, &(elem(&1, 0) != spelling)) do
+        {_, [_option | rest]} -> rest
+        {_, []} -> tokens
+      end
+
+    case error do
+      %NoSuchInput{input: input, calculation: name} ->
+        unique_sort_token(source, sort_tokens, input) ||
+          unique_sort_token(source, sort_tokens, name)
+
+      %InvalidCalculationArgument{field: field, calculation: name} ->
+        unique_sort_token(source, sort_tokens, field) ||
+          unique_sort_token(source, sort_tokens, name)
+
+      %type{field: field} when type in [NoSuchField, UnsortableField] ->
+        unique_sort_token(source, sort_tokens, field)
+
+      %InvalidSortOrder{order: order} when is_atom(order) or is_binary(order) ->
+        unique_sort_token(source, sort_tokens, order)
+
+      _ ->
+        nil
+    end
+  end
+
+  defp unique_sort_token(source, tokens, name) do
+    name = to_string(name)
+
+    matches =
+      for {spelling, position} <- tokens,
+          key = input_key(spelling, position, source.file),
+          key == name or String.ends_with?(key, "." <> name),
+          do: {spelling, position}
+
+    case matches do
+      [{spelling, {line, column}}] -> range(line, column, spelling)
+      _ -> nil
+    end
+  end
+
   defp editor_error?(%NoSuchInput{calculation: name}), do: is_atom(name) and not is_nil(name)
 
   defp editor_error?(%InvalidCalculationArgument{value: value}) do
     # Ash fills runtime inputs before validating calculation arguments. A
     # captured template can become a literal even when allow_expr? is false.
-    not Ash.Expr.template_references?(value, fn
-      {tag, _} when tag in [:_actor, :_arg, :_context, :_atomic_ref] -> true
-      :_tenant -> true
-      _ -> false
-    end)
+    not runtime_template?(value)
   end
 
   defp editor_error?(%type{})
@@ -95,6 +201,14 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
        do: true
 
   defp editor_error?(_error), do: false
+
+  defp runtime_template?(value) do
+    Ash.Expr.template_references?(value, fn
+      {tag, _} when tag in [:_actor, :_arg, :_context, :_atomic_ref] -> true
+      :_tenant -> true
+      _ -> false
+    end)
+  end
 
   def expression_source(nil, _entries, _generated_file), do: nil
 

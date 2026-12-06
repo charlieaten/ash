@@ -528,6 +528,47 @@ defmodule Ash.SparkFile.ExpressionTest do
              Ash.calculate(struct!(resource, title: "Hello"), :composed, args: %{limit: 2})
   end
 
+  test "native read preparations sort by a parameterized calculation" do
+    source = """
+    spark 1
+    resource SparkExamples.ParameterizedSort.Post do
+      domain SparkExamples.ParameterizedSort
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :score, :integer
+      end
+      calculations do
+        calculate :rank, :integer, expr(score * arg(:weight)) do
+          argument :weight, :integer, allow_nil?: false
+        end
+      end
+      actions do
+        defaults [read, create: [:score]]
+        read :ordered do
+          prepare build(sort: [rank: {%{weight: -1}, :asc}])
+        end
+      end
+    end
+    """
+
+    resource = SparkExamples.ParameterizedSort.Post
+
+    on_exit(fn ->
+      Ash.DataLayer.Ets.stop(resource)
+
+      for module <- [resource, SparkExamples.ParameterizedSort] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    assert [] = Ash.SparkFile.Diagnostics.check([{"parameterized_sort.spark", source}])
+    assert %{score: 1} = Ash.create!(resource, %{score: 1})
+    assert %{score: 3} = Ash.create!(resource, %{score: 3})
+    assert [%{score: 3}, %{score: 1}] = Ash.read!(resource, action: :ordered)
+  end
+
   test "native cast expressions and inferred calculation types run through Ash" do
     load_score!()
     score = save!(%{id: 30, points: 12})

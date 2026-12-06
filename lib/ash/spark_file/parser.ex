@@ -213,7 +213,7 @@ defmodule Ash.SparkFile.Parser do
   defp next_root_declaration([], _previous_line, _max_indent), do: []
 
   @completion_marker "__ash_spark_completion__"
-  @sort_options ~w(sort stable_sort default_sort)
+  @sort_options ~w(sort stable_sort default_sort sort_input distinct_sort)
 
   def completion_context(prefix, select_behavior) do
     completion_path(prefix <> @completion_marker, :cursor, select_behavior) ||
@@ -463,6 +463,7 @@ defmodule Ash.SparkFile.Parser do
           case List.last(segments) do
             {kind, _} when kind in [:filter_keys, :filter_input_keys] -> completion
             {:query_load_entry, _, _, _} -> completion
+            {:sort_calculation_inputs, _, _, _} -> completion
             _ -> nil
           end
 
@@ -1315,10 +1316,10 @@ defmodule Ash.SparkFile.Parser do
 
   defp sort_cursor({:option, @completion_marker, _}), do: {:sort_fields, []}
 
-  defp sort_cursor({:option, _key, direction}), do: sort_direction_cursor(direction)
+  defp sort_cursor({:option, key, value}), do: sort_value_cursor(option_key(key), value)
 
-  defp sort_cursor({:tuple, [field, direction]}),
-    do: sort_cursor(field) || sort_direction_cursor(direction)
+  defp sort_cursor({:tuple, [field, value]}),
+    do: sort_cursor(field) || sort_value_cursor(field, value)
 
   defp sort_cursor({:list, values}), do: sort_cursor(values)
   defp sort_cursor(values) when is_list(values), do: Enum.find_value(values, &sort_cursor/1)
@@ -1327,6 +1328,30 @@ defmodule Ash.SparkFile.Parser do
   defp sort_cursor({:reference, path}), do: sort_field_cursor(path)
   defp sort_cursor(name) when is_binary(name), do: sort_field_cursor(String.split(name, "."))
   defp sort_cursor(_value), do: nil
+
+  defp sort_value_cursor(field, {:tuple, [inputs]}), do: sort_calculation_cursor(field, inputs)
+
+  defp sort_value_cursor(field, {:tuple, [inputs, direction]}) do
+    sort_direction_cursor(direction) || sort_calculation_cursor(field, inputs)
+  end
+
+  defp sort_value_cursor(field, value) do
+    sort_direction_cursor(value) || sort_calculation_cursor(field, value)
+  end
+
+  defp sort_calculation_cursor(field, {kind, entries}) when kind in [:map, :list],
+    do: sort_calculation_cursor(field, entries)
+
+  defp sort_calculation_cursor(field, entries) when is_list(entries) do
+    field = option_key(field)
+
+    if is_binary(field) and Enum.any?(entries, &filter_key_placeholder?/1) do
+      {relationships, name} = call_path(field)
+      {:sort_calculation_inputs, name, relationships, selected_query_keys(entries)}
+    end
+  end
+
+  defp sort_calculation_cursor(_field, _entries), do: nil
 
   defp sort_field_cursor(path) do
     case List.pop_at(path, -1) do
@@ -1622,8 +1647,14 @@ defmodule Ash.SparkFile.Parser do
 
   defp expression_completion({:call, "build", options}) do
     Enum.find_value(options, fn
-      {:option, "sort", value} -> sort_completion_segments(value) || expression_completion(value)
-      value -> expression_completion(value)
+      {:option, key, value} when key in @sort_options ->
+        sort_completion_segments(value, key) || expression_completion(value)
+
+      {:option, key, value} when key in ["load", "strict_load"] ->
+        query_load_cursor(value, :load)
+
+      value ->
+        expression_completion(value)
     end)
   end
 
@@ -1720,8 +1751,10 @@ defmodule Ash.SparkFile.Parser do
     if is_list(selectors), do: [{:filter_input_keys, selectors}]
   end
 
-  defp sort_completion_segments(value) do
-    if cursor = sort_cursor(value), do: [cursor]
+  defp sort_completion_segments(value, key) do
+    if cursor = sort_cursor(value) do
+      if key == "sort_input", do: [:public_sort, cursor], else: [cursor]
+    end
   end
 
   defp field_cursor({:reference, ["arg", @completion_marker]}),
@@ -1923,8 +1956,8 @@ defmodule Ash.SparkFile.Parser do
       else: Enum.find_value(options, &aggregate_option_cursor/1)
   end
 
-  defp aggregate_option_cursor({:option, "sort", value}),
-    do: sort_completion_segments(value) || field_cursor(value)
+  defp aggregate_option_cursor({:option, key, value}) when key in @sort_options,
+    do: sort_completion_segments(value, key) || field_cursor(value)
 
   defp aggregate_option_cursor({:option, "query", value}),
     do: expression_completion(value) || field_cursor(value)
@@ -2978,6 +3011,10 @@ defmodule Ash.SparkFile.Parser do
     header
     |> Enum.chunk_every(2, 1, [nil])
     |> Enum.reduce({[], []}, fn
+      [{<<quote, _::binary>>, _} = token, {separator, _}], {calls, references}
+      when quote in [?", ?'] and separator in [":", "=>"] ->
+        {calls, [token | references]}
+
       [{name, _} = token, {"(", _}], {calls, references} when is_binary(name) ->
         if Identifier.path?(name), do: {[token | calls], references}, else: {calls, references}
 
