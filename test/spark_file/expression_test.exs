@@ -751,6 +751,145 @@ defmodule Ash.SparkFile.ExpressionTest do
              Ash.read!(parent, action: :with_labels)
   end
 
+  test "write changes select attributes and load related calculations through native Ash" do
+    source = """
+    spark 1
+    resource SparkExamples.WriteSelection.Author do
+      domain SparkExamples.WriteSelection
+      storage ets
+      ets do private? true end
+
+      attributes do
+        uuid_primary_key :id
+        attribute :name, :string
+      end
+
+      actions do
+        defaults [:read, create: [:name]]
+      end
+
+      calculations do
+        calculate :display, :string, expr(arg(:prefix) <> name) do
+          argument :prefix, :string, allow_nil?: false
+        end
+      end
+    end
+
+    resource SparkExamples.WriteSelection.Post do
+      domain SparkExamples.WriteSelection
+      storage ets
+      ets do private? true end
+
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string
+        attribute :body, :string
+        attribute :teaser, :string
+      end
+
+      relationships do
+        belongs_to :author, SparkExamples.WriteSelection.Author
+      end
+
+      pipelines do
+        pipeline :article do
+          change load([author: [display: [prefix: "By-"]]])
+        end
+      end
+
+      actions do
+        defaults [:read, create: [:title, :body, :teaser, :author_id]]
+
+        update :native_reference do
+          require_atomic? false
+          accept [:title]
+        end
+
+        update :publish do
+          require_atomic? false
+          accept [:title]
+          change select([:title])
+          change ensure_selected([:teaser, :author_id])
+          pipe_through :article
+        end
+      end
+    end
+    """
+
+    author = SparkExamples.WriteSelection.Author
+    post = SparkExamples.WriteSelection.Post
+
+    on_exit(fn ->
+      for module <- [author, post, SparkExamples.WriteSelection] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    assert [] = Ash.SparkFile.Diagnostics.check([{"write_selection.spark", source}])
+    owner = Ash.create!(author, %{name: "Grace"})
+
+    record =
+      Ash.create!(post, %{title: "Draft", body: "Text", teaser: "Preview", author_id: owner.id})
+
+    native =
+      record
+      |> Ash.Changeset.for_update(:native_reference, %{title: "Ready"})
+      |> Ash.Changeset.select([:title])
+      |> Ash.Changeset.ensure_selected([:teaser, :author_id])
+      |> Ash.Changeset.load(author: [display: [prefix: "By-"]])
+      |> Ash.update!()
+
+    published = Ash.update!(record, %{title: "Ready"}, action: :publish)
+
+    assert Map.take(native, [:title, :body, :teaser, :author]) ==
+             Map.take(published, [:title, :body, :teaser, :author])
+
+    assert %{
+             title: "Ready",
+             body: %Ash.NotLoaded{},
+             teaser: "Preview",
+             author: %{display: "By-Grace"}
+           } =
+             published
+
+    invalid =
+      source
+      |> String.replace("select([:title])", "select([:titel])")
+      |> String.replace("ensure_selected([:teaser", "ensure_selected([:teasre")
+      |> String.replace(~s|display: [prefix: "By-"]|, ~s|:naem, display: [prefxi: "By-"]|)
+
+    diagnostics =
+      [{"write_selection.spark", invalid}]
+      |> Ash.SparkFile.Diagnostics.check()
+      |> Enum.sort_by(&{&1.line, &1.column})
+
+    assert Enum.map(diagnostics, fn item ->
+             assert item.severity == :error
+             text = Enum.at(String.split(invalid, "\n"), item.line - 1)
+             binary_part(text, item.column, item.end_column - item.column)
+           end) == [":naem", "prefxi", ":titel", ":teasre"]
+
+    complete = fn marker, suffix ->
+      [prefix, _rest] = String.split(source, marker, parts: 2)
+
+      Ash.SparkFile.Completion.items(
+        prefix <> marker <> suffix,
+        [],
+        %{},
+        fn -> [source] end,
+        source
+      )
+      |> Enum.map(& &1.label)
+    end
+
+    assert ":title" in complete.("change select([", ":")
+    refute ":author" in complete.("change select([", ":")
+    assert ":teaser" in complete.("change ensure_selected([", ":")
+    assert complete.("change load([author: [", ":") == [":display", ":id", ":name"]
+    assert complete.("change load([author: [display: [", "") == ["as", "prefix"]
+  end
+
   test "native cast expressions and inferred calculation types run through Ash" do
     load_score!()
     score = save!(%{id: 30, points: 12})

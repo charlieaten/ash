@@ -183,8 +183,7 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
     entries = Map.new(Enum.flat_map(locations, & &1.entries), &{&1.first, &1})
 
     for %{expression_scope: {:resource, resource, _, _}} <- locations,
-        {annotation, key, fields} <- build_options(resource),
-        key in [:select, :ensure_selected],
+        {annotation, key, fields} <- resource_selections(resource),
         not runtime_template?(fields),
         source = expression_source(annotation, entries, generated_file),
         %NoSuchAttribute{} = error <- Ash.Query.select(resource, fields).errors,
@@ -195,6 +194,13 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
 
       Map.merge(range, %{file: source.file, severity: :error, message: Exception.message(error)})
     end
+  end
+
+  defp resource_selections(resource) do
+    keys = [:select, :ensure_selected]
+    write_selections = change_targets(resource, Change.Select)
+
+    Enum.filter(build_options(resource), fn {_, key, _} -> key in keys end) ++ write_selections
   end
 
   defp resource_loads(resource) do
@@ -215,7 +221,19 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
         {option_annotation(publication, :load), :load, publication.load}
       end
 
-    preparations ++ calculations ++ publications
+    preparations ++ calculations ++ publications ++ change_targets(resource, Change.Load)
+  end
+
+  defp change_targets(resource, module) do
+    for %Change{change: {^module, options}} = change <- behavior_entities(resource) do
+      key =
+        case module do
+          Change.Load -> :load
+          Change.Select -> if options[:ensure?], do: :ensure_selected, else: :select
+        end
+
+      {option_annotation(change, :change), key, options[:target]}
+    end
   end
 
   defp load_statement_errors(resource, statement) do

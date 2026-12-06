@@ -1870,6 +1870,27 @@ defmodule Ash.SparkFile.Parser do
 
   defp reactor_module_cursor(_name, _arguments, _kind), do: nil
 
+  defp builtin_argument_cursor(name, [load], :change)
+       when name in [
+              "load",
+              "Ash.Resource.Change.Builtins.load",
+              "Elixir.Ash.Resource.Change.Builtins.load"
+            ] do
+    if segments = query_load_cursor(load, :load), do: {:behavior_scope, segments}
+  end
+
+  defp builtin_argument_cursor(name, [fields], :change)
+       when name in [
+              "select",
+              "ensure_selected",
+              "Ash.Resource.Change.Builtins.select",
+              "Ash.Resource.Change.Builtins.ensure_selected",
+              "Elixir.Ash.Resource.Change.Builtins.select",
+              "Elixir.Ash.Resource.Change.Builtins.ensure_selected"
+            ] do
+    if segments = query_fields_cursor(fields, :selection), do: {:behavior_scope, segments}
+  end
+
   defp builtin_argument_cursor(name, arguments, :preparation)
        when name in [
               "build",
