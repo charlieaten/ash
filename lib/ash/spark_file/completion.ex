@@ -98,6 +98,19 @@ defmodule Ash.SparkFile.Completion do
       {:behavior_argument, kind, name, position} ->
         registered_behavior_argument_items(registry, kind, name, position)
 
+      {:builtin_options, schema, {:keys, used}} ->
+        for {key, definition} <- Enum.sort(schema),
+            text = Atom.to_string(key),
+            text not in used do
+          item(text, 10, text <> ": ", definition[:doc])
+        end
+
+      {:builtin_options, schema, {:value, name}} ->
+        for {key, definition} <- schema,
+            Atom.to_string(key) == name,
+            item <- value_items([definition[:type]]),
+            do: item
+
       {:behavior_binding, kind, name, position, spelling, depth} ->
         registered_behavior_binding_items(
           registry,

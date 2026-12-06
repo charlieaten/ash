@@ -384,6 +384,7 @@ defmodule Ash.SparkFile.Parser do
 
   defp schema_behavior_at(value, position, node, parents) do
     if behavior_cursor(value, nil) || behavior_cursor(value, :validation) ||
+         behavior_cursor(value, :change) ||
          binding_completion(value) do
       {{position, value}, Enum.reverse([node | parents])}
     end
@@ -496,7 +497,8 @@ defmodule Ash.SparkFile.Parser do
       kind &&
           (Behaviors.builtin?(kind, name) || Behaviors.qualified_builtin_namespace?(kind, name)) ->
         builtin_callback_binding(name, arguments, kind) ||
-          builtin_field_cursor(name, arguments, kind)
+          builtin_field_cursor(name, arguments, kind) ||
+          builtin_option_cursor(name, arguments, kind)
 
       true ->
         arguments
@@ -873,6 +875,36 @@ defmodule Ash.SparkFile.Parser do
           nil
       end
     end)
+  end
+
+  defp builtin_option_cursor(name, arguments, kind) do
+    with {positional, schema} <- Behaviors.builtin_options(kind, name),
+         {required, supplied} <- Enum.split(arguments, positional),
+         true <-
+           length(required) == positional and Enum.all?(required, &(!cursor_placeholder?(&1))) do
+      entries =
+        case supplied do
+          [{:list, entries}] -> entries
+          entries -> entries
+        end
+
+      cond do
+        Enum.any?(entries, &cursor_placeholder?/1) ->
+          {:builtin_options, schema, {:keys, named_option_keys(entries)}}
+
+        true ->
+          Enum.find_value(entries, fn
+            {:option, key, value} ->
+              if cursor_placeholder?(value),
+                do: {:builtin_options, schema, {:value, option_key(key)}}
+
+            _ ->
+              nil
+          end)
+      end
+    else
+      _ -> nil
+    end
   end
 
   defp expression_completion({:call, "build", options}) do

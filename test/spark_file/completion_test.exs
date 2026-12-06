@@ -2228,6 +2228,30 @@ defmodule Ash.SparkFile.CompletionTest do
              [":body", ":owner", ":owner_id", ":title"]
   end
 
+  test "built-in helper options come from the native Ash schemas" do
+    prefix = "spark 1\nresource Example.Post do\n  actions do\n    create :publish do\n      "
+    items = fn body -> Completion.items(prefix <> body) end
+    names = fn body -> Enum.map(items.(body), & &1.label) end
+
+    assert names.("validate present(:title, ") == ~w(at_least at_most exactly)
+    assert names.("validate present(:title, at_least: 1, ") == ~w(at_most exactly)
+    assert names.("validate negate(absent(:title, [") == ~w(at_least at_most exactly)
+    assert names.("validate changing(:title, ") == ~w(from to touching?)
+    assert names.("change relate_actor(:owner, ") == ~w(allow_nil? field)
+    assert names.("change relate_actor(:owner, allow_nil?: ") == ~w(true false)
+    assert names.("change set_attribute(:title, \"Draft\", ") == ~w(new? set_when_nil?)
+
+    assert %{insertText: "allow_nil?: ", documentation: documentation} =
+             Enum.find(items.("change relate_actor(:owner, "), &(&1.label == "allow_nil?"))
+
+    assert documentation =~ "allow the actor to be nil"
+
+    assert %{documentation: documentation} =
+             Enum.find(items.("validate absent(:title, "), &(&1.label == "at_least"))
+
+    assert documentation =~ "must be absent"
+  end
+
   test "suggests named type options and valid subtype values" do
     enum = "spark 1\nenum Example.Status"
     type = "spark 1\nnew_type Example.Title"

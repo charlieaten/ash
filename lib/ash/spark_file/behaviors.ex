@@ -308,6 +308,57 @@ defmodule Ash.SparkFile.Behaviors do
 
   defp builtin_field_arguments(_kind, _name), do: []
 
+  def builtin_options(kind, name) do
+    name = String.replace_prefix(name, inspect(builtins_module(kind)) <> ".", "")
+
+    case builtin_option_source(kind, name) do
+      {positional, module, function, internal_keys} ->
+        schema =
+          for {key, options} <- apply(module, function, []),
+              key not in internal_keys,
+              !options[:hide] and !options[:private?] do
+            options =
+              if name in ~w(absent attributes_absent),
+                do: Keyword.update(options, :doc, nil, &String.replace(&1, "present", "absent")),
+                else: options
+
+            {key, options}
+          end
+
+        {positional, schema}
+
+      nil ->
+        nil
+    end
+  end
+
+  defp builtin_option_source(:validation, name) when name in ~w(present absent),
+    do: {1, Ash.Resource.Validation.Present, :opt_schema, [:attributes]}
+
+  defp builtin_option_source(:validation, name)
+       when name in ~w(attributes_present attributes_absent),
+       do: {1, Ash.Resource.Validation.AttributesPresent, :opt_schema, [:attributes]}
+
+  defp builtin_option_source(:validation, "changing"),
+    do: {1, Ash.Resource.Validation.Changing.Opts, :schema, [:field]}
+
+  defp builtin_option_source(:validation, "string_length"),
+    do: {1, Ash.Resource.Validation.StringLength, :opt_schema, [:attribute]}
+
+  defp builtin_option_source(:validation, "byte_size"),
+    do: {1, Ash.Resource.Validation.ByteSize, :opt_schema, [:attribute]}
+
+  defp builtin_option_source(:validation, name) when name in ~w(compare numericality),
+    do: {1, Ash.Resource.Validation.Compare, :opt_schema, [:attribute]}
+
+  defp builtin_option_source(:change, "relate_actor"),
+    do: {1, Ash.Resource.Change.RelateActor, :opt_schema, [:relationship]}
+
+  defp builtin_option_source(:change, "set_attribute"),
+    do: {2, Ash.Resource.Change.SetAttribute, :opt_schema, [:attribute, :value]}
+
+  defp builtin_option_source(_kind, _name), do: nil
+
   def resolve(registry, kind, name), do: get_in(registry, [registry_key(kind), name])
 
   def names(registry, kind) do
