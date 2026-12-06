@@ -2740,7 +2740,7 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            ) == [{11, "unknown_guard"}, {18, "unknown_guard"}, {20, "unknown_block_guard"}]
   end
 
-  test "a missing pipeline points to the pipe_through declaration" do
+  test "a missing pipeline points to its name inside a list" do
     source = """
     spark 1
     resource SparkDiagnostics.MissingPipeline.Post do
@@ -2756,18 +2756,74 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
     """
 
-    assert [
-             %{
-               file: "missing_pipeline.spark",
-               line: 9,
-               column: 6,
-               end_column: 18,
-               severity: :error,
-               message: message
-             }
-           ] = Diagnostics.check([{"missing_pipeline.spark", source}])
+    for options <- [[], [sections: %{{:resource, "custom"} => {__MODULE__, :unused}}]] do
+      assert [
+               %{
+                 file: "missing_pipeline.spark",
+                 line: 9,
+                 column: 20,
+                 end_column: 28,
+                 severity: :error,
+                 message: message
+               }
+             ] = Diagnostics.check([{"missing_pipeline.spark", source}], options)
 
-    assert message =~ "no pipeline named `missing` exists"
+      assert message =~ "no pipeline named `missing` exists"
+    end
+  end
+
+  test "unknown pipeline and increment targets are both reported on their atoms" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.PipelineTypos.Post do
+      domain SparkDiagnostics.PipelineTypos
+      storage mnesia
+
+      pipelines do
+        pipeline :test do
+          change increment(:versison)
+        end
+      end
+
+      actions do
+        defaults [read, create, destroy]
+
+        create :test do
+          pipe_through :foobar
+        end
+      end
+
+      attributes do
+        uuid_primary_key :id
+
+        attribute :version, :integer do
+          default 0
+        end
+
+        timestamps()
+      end
+
+      policies do
+        policy action(read) do
+          authorize_if actor_present()
+        end
+      end
+    end
+    """
+
+    diagnostics = Diagnostics.check([{"pipeline_typos.spark", source}])
+    lines = String.split(source, "\n")
+
+    assert Enum.map(diagnostics, fn diagnostic ->
+             assert diagnostic.file == "pipeline_typos.spark"
+             assert diagnostic.severity == :error
+             line = Enum.at(lines, diagnostic.line - 1)
+             binary_part(line, diagnostic.column, diagnostic.end_column - diagnostic.column)
+           end) == [":versison", ":foobar"]
+
+    assert [attribute, pipeline] = diagnostics
+    assert attribute.message =~ "Unknown attribute :versison"
+    assert pipeline.message =~ "no pipeline named `foobar` exists"
   end
 
   test "policy expressions report source calls across local, fragment, and domain policies" do

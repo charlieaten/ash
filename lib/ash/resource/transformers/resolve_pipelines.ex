@@ -86,7 +86,7 @@ defmodule Ash.Resource.Transformers.ResolvePipelines do
         :error ->
           raise DslError,
             module: Transformer.get_persisted(dsl_state, :module),
-            path: [:actions, action.type],
+            path: [:actions, action.type, action.name, :pipe_through, name],
             location: location,
             message:
               "Action `#{action.name}` references pipeline `#{name}` via `pipe_through`, but no pipeline named `#{name}` exists."

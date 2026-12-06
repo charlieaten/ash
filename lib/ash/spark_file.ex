@@ -776,6 +776,7 @@ defmodule Ash.SparkFile do
       extensions: Keyword.get(opts, :extensions, []),
       bindings: Keyword.get(opts, :bindings, %{}),
       check_declarations?: check_declarations?,
+      check_resource_references?: Keyword.get(opts, :check_resource_references?, false),
       catalogs: %{
         types: if(check_declarations?, do: Types.catalog(declarations), else: %{}),
         signals: if(check_declarations?, do: Signals.catalog(declarations), else: %{})

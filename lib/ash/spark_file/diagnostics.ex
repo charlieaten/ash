@@ -5,6 +5,8 @@
 defmodule Ash.SparkFile.Diagnostics do
   @moduledoc false
 
+  alias Ash.SparkFile.Parser
+
   @module_diagnostics [
     ~r/\A\*\* \(Spark\.Error\.DslError\) \[([^\]\r\n]+)\]/,
     ~r/\A(?:Domain|Resource) ([^\r\n]+?) is not present in\b/,
@@ -24,6 +26,8 @@ defmodule Ash.SparkFile.Diagnostics do
   end
 
   defp check_sources(sources, opts, catalog?) do
+    opts = Keyword.put(opts, :check_resource_references?, true)
+
     case Ash.SparkFile.compile_with_locations!(sources, opts) do
       {:invalid, diagnostics} -> {diagnostics, nil}
       {source, locations} -> compile(source, locations, catalog?)
@@ -79,6 +83,7 @@ defmodule Ash.SparkFile.Diagnostics do
             exception_line(error, generated) || stack_line(stacktrace, generated)
 
           location = location_at(locations, error_line) || List.first(locations).location
+          location = exception_range(error, location)
           {diagnostics ++ [diagnostic(location, :error, Exception.message(error))], nil}
         end
     end
@@ -182,6 +187,30 @@ defmodule Ash.SparkFile.Diagnostics do
 
   defp line({line, _column}), do: line
   defp line(line), do: line || 1
+
+  defp exception_range(
+         %Spark.Error.DslError{path: [:actions, _, _, :pipe_through, name]},
+         %{expression_reference_tokens: tokens} = location
+       ) do
+    name = Atom.to_string(name)
+
+    Enum.find_value(tokens, location, fn
+      {":" <> _ = token, {line, column} = position} ->
+        if Parser.symbol!(token, location.file, position) == {:symbol, name} do
+          %{
+            location
+            | line: line,
+              column: column,
+              end_column: column + Parser.utf16_length(token)
+          }
+        end
+
+      _ ->
+        nil
+    end)
+  end
+
+  defp exception_range(_error, location), do: location
 
   defp exception_line(%Spark.Error.DslError{location: annotation}, generated)
        when not is_nil(annotation) do

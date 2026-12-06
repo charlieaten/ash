@@ -15,6 +15,7 @@ defmodule Ash.SparkFile.Declarations do
     Literal,
     Parser,
     Parser.Node,
+    ResourceReferences,
     ResourceSyntax,
     Signals,
     Types
@@ -211,7 +212,8 @@ defmodule Ash.SparkFile.Declarations do
         fragment_diagnostics ++
           extension_diagnostics ++
           syntax_diagnostics ++
-          section_diagnostics(host, extensions, sections, config.catalogs)
+          section_diagnostics(host, extensions, sections, config.catalogs) ++
+          resource_reference_diagnostics(scope, sections, options, fragments, config, extensions)
       else
         []
       end
@@ -226,6 +228,24 @@ defmodule Ash.SparkFile.Declarations do
 
     {options, body}
   end
+
+  defp resource_reference_diagnostics(:resource, sections, options, fragments, config, extensions) do
+    if config.check_resource_references? && !options[:of] && config.sections == %{} do
+      ResourceReferences.diagnostics(sections, fragments, config.fragments, extensions)
+    else
+      []
+    end
+  end
+
+  defp resource_reference_diagnostics(
+         _scope,
+         _sections,
+         _options,
+         _fragments,
+         _config,
+         _extensions
+       ),
+       do: []
 
   defp normalize_resource(:resource, sections),
     do: Enum.map(sections, &ResourceSyntax.normalize/1)
