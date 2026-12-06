@@ -188,6 +188,10 @@ defmodule Ash.Resource do
       Ash.Schema.define_schema()
 
       if Ash.Schema.define?(__MODULE__) do
+        if conflict = Module.get_attribute(__MODULE__, :__ash_spark_inspect_conflict__) do
+          raise conflict
+        end
+
         module = __MODULE__
 
         defimpl Inspect do

@@ -690,6 +690,69 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "resource Inspect collisions use Ash's native schema decision after fragments" do
+    resource = """
+    spark 1
+    resource SparkDiagnostics.InspectConflict.Post do
+      domain SparkDiagnostics.InspectConflict
+      storage ets
+      use_options fragments: [SparkDiagnostics.InspectConflict.Fields]
+    end
+    fragment SparkDiagnostics.InspectConflict.Fields for resource do
+      attributes do uuid_primary_key :id end
+    end
+    """
+
+    owner = "Inspect.SparkDiagnostics.InspectConflict.Post"
+
+    declaration = """
+    spark 1
+    typed_struct #{owner} do
+      typed_struct do field :conflict, :string end
+    end
+    """
+
+    sources = [{"resource.spark", resource}, {"inspect.spark", declaration}]
+
+    assert [
+             %{
+               file: "inspect.spark",
+               line: 2,
+               column: first,
+               end_column: last,
+               severity: :error,
+               message: message
+             }
+           ] =
+             Diagnostics.check(sources)
+
+    text = Enum.at(String.split(declaration, "\n"), 1)
+    assert binary_part(text, first, last - first) == owner
+
+    assert message ==
+             "#{owner} conflicts with the Inspect implementation generated for SparkDiagnostics.InspectConflict.Post."
+
+    generated =
+      sources
+      |> Enum.map(fn {file, source} ->
+        {file, String.replace(source, "InspectConflict", "InspectBuildConflict")}
+      end)
+      |> Ash.SparkFile.compile!()
+
+    assert_raise Ash.SparkFile.Parser.Error, ~r/conflicts with the Inspect implementation/, fn ->
+      Code.compile_string(generated, "generated_inspect_conflict.ex")
+    end
+
+    resource =
+      String.replace(
+        resource,
+        "  attributes do uuid_primary_key :id end",
+        "  actions do action :ping end"
+      )
+
+    assert [] = Diagnostics.check([{"resource.spark", resource}, {"inspect.spark", declaration}])
+  end
+
   test "a section without a block does not break inferred domain registrations" do
     source = """
     spark 1

@@ -136,8 +136,9 @@ defmodule Ash.SparkFile.Diagnostics do
 
         {diagnostics, catalog, nil}
 
-      {:error, %Ash.SparkFile.Parser.Error{} = error, _stacktrace} ->
-        {diagnostics ++ [Ash.SparkFile.compile_error_diagnostic(error)], nil, nil}
+      {:error, %Ash.SparkFile.Parser.Error{} = error, stacktrace} ->
+        module = module_at_line(locations, stack_line(stacktrace, generated))
+        {diagnostics ++ [Ash.SparkFile.compile_error_diagnostic(error)], nil, module}
 
       {:error, error, stacktrace} ->
         error_line = exception_line(error, generated) || stack_line(stacktrace, generated)

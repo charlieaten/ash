@@ -980,7 +980,7 @@ defmodule Ash.SparkFile do
     declared_domains = Map.new(domains, &{declaration_module!(&1), &1})
     signal_types = Signals.generated_types(declarations)
 
-    {domain_sources, module_diagnostics} =
+    {domain_sources, module_diagnostics, inspect_conflicts} =
       generated_module_conflicts(
         declarations,
         domain_sources,
@@ -993,6 +993,7 @@ defmodule Ash.SparkFile do
     end
 
     domain_names = Enum.uniq(Map.keys(domain_sources) ++ Map.keys(declared_domains))
+    resources = Enum.map(resources, &add_inspect_conflict(&1, inspect_conflicts))
 
     signal_type_owners =
       Map.new(signal_types, fn {type, signals, _signal, _node} ->
@@ -1111,7 +1112,57 @@ defmodule Ash.SparkFile do
         &{&1.file, &1.line, &1.column}
       )
 
-    {Map.drop(domain_sources, Map.keys(collisions)), diagnostics}
+    domain_sources = Map.drop(domain_sources, Map.keys(collisions))
+
+    inspect_conflicts =
+      for {module, %{name: "resource"}} <- declared,
+          target = Module.concat(Inspect, module),
+          node = module_claim_source(target, declared, generated, domain_sources),
+          into: %{} do
+        {module,
+         module_conflict(
+           node,
+           "#{inspect(target)} conflicts with the Inspect implementation generated for #{inspect(module)}."
+         )}
+      end
+
+    {domain_sources, diagnostics, inspect_conflicts}
+  end
+
+  defp module_claim_source(target, declared, generated, domains) do
+    declared[target] ||
+      case {generated[target], domains[target]} do
+        {[{_, _, node} | _], _} -> node
+        {_, [{_, node} | _]} -> node
+        _ -> nil
+      end
+  end
+
+  # Native Ash decides whether a resource needs a schema after its transformers run.
+  defp add_inspect_conflict(
+         %{form: {:defmodule, meta, [module, [do: {:__block__, block_meta, [use | statements]}]]}} =
+           resource,
+         conflicts
+       ) do
+    case Map.fetch(conflicts, module) do
+      {:ok, conflict} ->
+        guard =
+          quote do
+            Module.put_attribute(
+              __MODULE__,
+              :__ash_spark_inspect_conflict__,
+              unquote(Macro.escape(conflict))
+            )
+          end
+
+        form =
+          {:defmodule, meta, [module, [do: {:__block__, block_meta, [use, guard | statements]}]]}
+
+        %{resource | form: form}
+
+      :error ->
+        resource
+    end
   end
 
   defp conflicting_module_description(%{name: kind}, _generated), do: "declared #{kind} module"
