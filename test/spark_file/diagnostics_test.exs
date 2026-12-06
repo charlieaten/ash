@@ -2389,6 +2389,124 @@ defmodule Ash.SparkFile.DiagnosticsTest do
              "No such function unknown_relation for resource SparkDiagnostics.FilterScope.Comment"
   end
 
+  test "policy expressions report source calls across local, fragment, and domain policies" do
+    post = """
+    spark 1
+    resource SparkDiagnostics.PolicyExpression.Post do
+      domain SparkDiagnostics.PolicyExpression
+      storage ets
+      use_options fragments: [SparkDiagnostics.PolicyExpression.Shared]
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string, public?: true
+      end
+      actions do defaults [:read] end
+      policies do
+        policy_group [action_type(:read), expr(unknown_group(title))] do
+          policy expr(unknown_local(title)) do
+            authorize_if expr(unknown_check(title))
+          end
+        end
+      end
+      field_policies do
+        field_policy :title do
+          condition expr(unknown_field(title))
+          authorize_if always()
+        end
+      end
+    end
+    resource SparkDiagnostics.PolicyExpression.Other do
+      domain SparkDiagnostics.PolicyExpression
+      storage ets
+      attributes do uuid_primary_key :id end
+      actions do defaults [:read] end
+      policies do policy always() do authorize_if always() end end
+    end
+    """
+
+    fragment = """
+    spark 1
+    fragment SparkDiagnostics.PolicyExpression.Shared for resource do
+      policies do
+        policy action_type(:read) do
+          forbid_if expr(unknown_fragment(title))
+        end
+      end
+    end
+    """
+
+    domain = """
+    spark 1
+    domain SparkDiagnostics.PolicyExpression do
+      use_options fragments: [SparkDiagnostics.PolicyExpression.DomainPolicies]
+      policies do
+        policy_group resource(SparkDiagnostics.PolicyExpression.Post) do
+          policy expr(title == actor(:name)) do
+            forbid_unless expr(unknown_domain(title))
+          end
+        end
+      end
+    end
+    """
+
+    domain_fragment = """
+    spark 1
+    fragment SparkDiagnostics.PolicyExpression.DomainPolicies for domain do
+      policies do
+        policy resource(SparkDiagnostics.PolicyExpression.Post) do
+          authorize_unless expr(unknown_domain_fragment(title))
+        end
+      end
+    end
+    """
+
+    on_exit(fn ->
+      for module <- [
+            SparkDiagnostics.PolicyExpression.Post,
+            SparkDiagnostics.PolicyExpression.Other,
+            SparkDiagnostics.PolicyExpression.Shared,
+            SparkDiagnostics.PolicyExpression.DomainPolicies,
+            SparkDiagnostics.PolicyExpression
+          ] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    sources = %{
+      "policy_post.spark" => post,
+      "policy_shared.spark" => fragment,
+      "policy_domain.spark" => domain,
+      "policy_domain_fragment.spark" => domain_fragment
+    }
+
+    diagnostics = Diagnostics.check(Enum.to_list(sources))
+
+    assert length(diagnostics) == 7
+
+    calls =
+      for diagnostic <- diagnostics do
+        assert diagnostic.severity == :error
+        line = sources[diagnostic.file] |> String.split("\n") |> Enum.at(diagnostic.line - 1)
+        name = binary_part(line, diagnostic.column, diagnostic.end_column - diagnostic.column)
+
+        assert diagnostic.message =~
+                 "No such function #{name} for resource SparkDiagnostics.PolicyExpression.Post"
+
+        {diagnostic.file, name}
+      end
+
+    assert Enum.sort(calls) == [
+             {"policy_domain.spark", "unknown_domain"},
+             {"policy_domain_fragment.spark", "unknown_domain_fragment"},
+             {"policy_post.spark", "unknown_check"},
+             {"policy_post.spark", "unknown_field"},
+             {"policy_post.spark", "unknown_group"},
+             {"policy_post.spark", "unknown_local"},
+             {"policy_shared.spark", "unknown_fragment"}
+           ]
+  end
+
   test "compiled expression functions follow the live resource's selected data layer" do
     source = """
     spark 1
@@ -2765,7 +2883,7 @@ defmodule Ash.SparkFile.DiagnosticsTest do
              )
   end
 
-  test "primary read warnings point to the action when annotations are available" do
+  test "primary read warnings point to the action even when host debug info is disabled" do
     debug_info = Code.get_compiler_option(:debug_info)
     on_exit(fn -> Code.put_compiler_option(:debug_info, debug_info) end)
 
@@ -2789,7 +2907,7 @@ defmodule Ash.SparkFile.DiagnosticsTest do
       :code.delete(SparkDiagnostics.PrimaryRead)
     end)
 
-    for {annotated?, line, column, end_column} <- [{true, 6, 4, 8}, {false, 2, 0, 8}] do
+    for annotated? <- [true, false] do
       Code.put_compiler_option(:debug_info, annotated?)
 
       {diagnostics, _output} =
@@ -2797,15 +2915,17 @@ defmodule Ash.SparkFile.DiagnosticsTest do
           Diagnostics.check([{"primary_read.spark", source}])
         end)
 
+      assert Code.get_compiler_option(:debug_info) == annotated?
+
       warnings = Enum.filter(diagnostics, &String.starts_with?(&1.message, "Primary read action"))
       assert length(warnings) == 2
 
       for warning <- warnings do
         assert %{
                  file: "primary_read.spark",
-                 line: ^line,
-                 column: ^column,
-                 end_column: ^end_column,
+                 line: 6,
+                 column: 4,
+                 end_column: 8,
                  severity: :warning
                } = warning
       end

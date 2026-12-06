@@ -39,7 +39,7 @@ defmodule Ash.SparkFile.Diagnostics do
     {result, messages} =
       Code.with_diagnostics(fn ->
         try do
-          {:ok, Code.compile_string(source, generated)}
+          {:ok, compile_with_annotations(source, generated)}
         rescue
           error -> {:error, error, __STACKTRACE__}
         end
@@ -62,6 +62,7 @@ defmodule Ash.SparkFile.Diagnostics do
         diagnostics =
           diagnostics ++
             Ash.SparkFile.PolicyDiagnostics.check(Enum.map(locations, & &1.policy_scope)) ++
+            Ash.SparkFile.PolicyDiagnostics.expression_errors(locations, generated) ++
             Ash.SparkFile.ExpressionDiagnostics.check(Enum.map(locations, & &1.expression_scope))
 
         {diagnostics, catalog}
@@ -77,6 +78,19 @@ defmodule Ash.SparkFile.Diagnostics do
           location = location_at(locations, error_line) || List.first(locations).location
           {diagnostics ++ [diagnostic(location, :error, Exception.message(error))], nil}
         end
+    end
+  end
+
+  defp compile_with_annotations(source, generated) do
+    # Spark uses this compiler option to attach entity and option locations.
+    # The diagnostic Mix task runs in its own VM.
+    previous = Code.get_compiler_option(:debug_info)
+    Code.put_compiler_option(:debug_info, true)
+
+    try do
+      Code.compile_string(source, generated)
+    after
+      Code.put_compiler_option(:debug_info, previous)
     end
   end
 

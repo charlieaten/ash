@@ -524,6 +524,12 @@ defmodule Ash.SparkFile.Completion do
             {:behavior_scope, segments} ->
               {{:policy_completion, segments}, [root | path]}
 
+            nil when kind == :policy_check ->
+              case fallback do
+                {{:expression, segments}, _} -> {{:policy_completion, segments}, [root | path]}
+                _ -> nil
+              end
+
             nil ->
               nil
 
@@ -559,8 +565,8 @@ defmodule Ash.SparkFile.Completion do
 
   defp common_policy_items([items | others]) do
     Enum.reduce(others, items, fn current, common ->
-      labels = MapSet.new(current, & &1.label)
-      Enum.filter(common, &MapSet.member?(labels, &1.label))
+      entries = MapSet.new(current, &{&1.label, &1.kind})
+      Enum.filter(common, &MapSet.member?(entries, {&1.label, &1.kind}))
     end)
   end
 

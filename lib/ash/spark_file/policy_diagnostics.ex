@@ -5,7 +5,8 @@
 defmodule Ash.SparkFile.PolicyDiagnostics do
   @moduledoc false
 
-  alias Ash.SparkFile.Parser
+  alias Ash.Policy.{Check, FieldPolicy, Policy, PolicyGroup}
+  alias Ash.SparkFile.{ExpressionDiagnostics, Parser}
   alias Ash.SparkFile.Parser.Node
 
   def references(%Node{children: children}), do: policy_sections(children || [])
@@ -170,6 +171,63 @@ defmodule Ash.SparkFile.PolicyDiagnostics do
         error = reference_error(resource, name, path, action) do
       context = if supplied_by != resource, do: " (applied to #{inspect(resource)})", else: ""
       Map.merge(location, %{severity: :error, message: "#{name}: #{error}#{context}"})
+    end
+  end
+
+  def expression_errors(locations, generated_file) do
+    entries = Map.new(Enum.flat_map(locations, & &1.entries), &{&1.first, &1})
+
+    for %{policy_scope: {kind, owner, _attachments, _checks}} <- locations,
+        resource <- expression_resources(kind, owner),
+        Ash.Policy.Authorizer in Ash.Resource.Info.authorizers(resource),
+        section <- policy_sections_for(kind),
+        policy <- Spark.Dsl.Extension.get_entities(owner, section),
+        {annotation, expression} <- policy_expressions(policy, resource),
+        source = expression_source(annotation, entries, generated_file),
+        diagnostic = ExpressionDiagnostics.unknown_function(source, expression, resource),
+        uniq: true,
+        do: diagnostic
+  end
+
+  defp expression_resources(:resource, resource), do: [resource]
+  defp expression_resources(:domain, domain), do: Ash.Domain.Info.resources(domain)
+
+  defp policy_sections_for(:resource), do: [[:policies], [:field_policies]]
+  defp policy_sections_for(:domain), do: [[:policies]]
+
+  defp policy_expressions(%Check{check_module: Check.Expression, check_opts: options} = check, _) do
+    [{Spark.Dsl.Entity.anno(check), options[:expr]}]
+  end
+
+  defp policy_expressions(%Check{}, _resource), do: []
+
+  defp policy_expressions(%kind{condition: conditions, policies: checks} = policy, resource)
+       when kind in [Policy, PolicyGroup, FieldPolicy] do
+    conditions = List.wrap(conditions)
+
+    if Enum.all?(conditions, &applies_to_resource?(&1, resource)) do
+      annotation =
+        Spark.Dsl.Entity.property_anno(policy, :condition) || Spark.Dsl.Entity.anno(policy)
+
+      expressions =
+        for {Check.Expression, options} <- conditions, do: {annotation, options[:expr]}
+
+      expressions ++ Enum.flat_map(checks, &policy_expressions(&1, resource))
+    else
+      []
+    end
+  end
+
+  defp applies_to_resource?({Check.Resource, options}, resource),
+    do: resource in options[:resource]
+
+  defp applies_to_resource?(_condition, _resource), do: true
+
+  defp expression_source(nil, _entries, _generated_file), do: nil
+
+  defp expression_source(annotation, entries, generated_file) do
+    if to_string(:erl_anno.file(annotation)) == generated_file do
+      Map.get(entries, :erl_anno.line(annotation))
     end
   end
 

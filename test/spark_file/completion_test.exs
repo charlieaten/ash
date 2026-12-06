@@ -2538,12 +2538,17 @@ defmodule Ash.SparkFile.CompletionTest do
     project = """
     spark 1
     resource Example.Post do
+      attributes do
+        attribute :title, :string
+        attribute :today, :date
+      end
       relationships do
         belongs_to :account, Example.Account
         belongs_to :team, Example.Team
       end
     end
     resource Example.Comment do
+      attributes do attribute :title, :string end
       relationships do
         belongs_to :account, Example.Account
         belongs_to :post, Example.Post
@@ -2574,6 +2579,15 @@ defmodule Ash.SparkFile.CompletionTest do
     assert labels.(narrowed <> "can_read(") == [":account", ":team"]
     assert labels.(narrowed <> "changing_relationship(") == [":account", ":team"]
     assert labels.(domain <> "policy always() do\n      authorize_if can_read(") == []
+
+    shared_expressions = Completion.items(shared <> "expr(", [], %{}, fn -> [project] end)
+    assert "title" in item_labels(shared_expressions, 5)
+    assert "today" in item_labels(shared_expressions, 3)
+    refute "today" in item_labels(shared_expressions, 5)
+
+    narrowed_expressions = Completion.items(narrowed <> "expr(", [], %{}, fn -> [project] end)
+    assert "today" in item_labels(narrowed_expressions, 5)
+    assert "team" in item_labels(narrowed_expressions, 5)
 
     fragment = "spark 1\nfragment Example.Policies for domain do\n  policies do\n    "
     compiled = fragment <> "policy resource(Ash.Test.Flow.Org) do\n      authorize_if "

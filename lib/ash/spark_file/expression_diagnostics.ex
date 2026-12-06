@@ -30,12 +30,20 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
         {node, owner} <- sourced_nodes(resource, nodes, attachments, fragments),
         node.name != "base_filter" or owner == base_filter_owner(resource, attachments),
         {node, expression, target, parents} <- expressions(node, resource),
-        {:error, %NoSuchFunction{function: function} = error} <-
-          [hydrate(expression, target, parents)],
-        uniq: true do
-      node
-      |> call_location(function)
-      |> Map.merge(%{file: node.file, severity: :error, message: Exception.message(error)})
+        diagnostic = unknown_function(node, expression, target, parents),
+        uniq: true,
+        do: diagnostic
+  end
+
+  def unknown_function(source, expression, resource, parents \\ []) do
+    case hydrate(expression, resource, parents) do
+      {:error, %NoSuchFunction{function: function} = error} ->
+        source
+        |> call_location(function)
+        |> Map.merge(%{file: source.file, severity: :error, message: Exception.message(error)})
+
+      _ ->
+        nil
     end
   end
 
@@ -182,11 +190,11 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
     _error -> :unknown
   end
 
-  defp call_location(node, function) do
+  defp call_location(source, function) do
     name = to_string(function)
 
     tokens =
-      [node | List.wrap(node.children)]
+      [source | List.wrap(Map.get(source, :children))]
       |> Enum.flat_map(& &1.expression_call_tokens)
       |> Enum.sort_by(&elem(&1, 1))
 
@@ -197,7 +205,7 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
         %{line: line, column: column, end_column: column + Parser.utf16_length(token)}
 
       nil ->
-        Map.take(node, [:line, :column, :end_column])
+        Map.take(source, [:line, :column, :end_column])
     end
   end
 end

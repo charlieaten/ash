@@ -703,7 +703,8 @@ defmodule Ash.SparkFile do
           file: file,
           line: line,
           column: column,
-          end_column: end_column
+          end_column: end_column,
+          expression_call_tokens: original_meta[:spark_expression_calls] || []
         }
 
         children ++ [location]

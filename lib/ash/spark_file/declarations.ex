@@ -1776,7 +1776,13 @@ defmodule Ash.SparkFile.Declarations do
       end
 
     arguments = if options == [], do: positional, else: positional ++ [options]
-    {name, [spark_range: {node.line, node.column, node.end_column}], arguments}
+
+    metadata = [
+      spark_range: {node.line, node.column, node.end_column},
+      spark_expression_calls: node.expression_call_tokens
+    ]
+
+    {name, metadata, arguments}
   end
 
   defp schema_value!(value, node, position, path, bindings) do
