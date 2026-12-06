@@ -3696,6 +3696,38 @@ defmodule Ash.SparkFile.CompletionTest do
     assert labels.(compiled <> "can_read(:users, action: ") == [":read"]
   end
 
+  test "build completes native query options and selects resource attributes" do
+    prefix = """
+    spark 1
+    resource Example.Prepared do
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string
+      end
+      calculations do
+        calculate :label, :string, expr(title)
+      end
+      actions do
+        read :list do
+          prepare build(
+    """
+
+    labels = fn body -> Enum.map(Completion.items(prefix <> body), & &1.label) end
+
+    assert labels.("") ==
+             Ash.Query.build_opts()
+             |> Keyword.keys()
+             |> Enum.map(&Atom.to_string/1)
+             |> Enum.sort()
+
+    refute "limit" in labels.("limit: 1, ")
+    assert labels.("offset: ") == ["nil"]
+    assert labels.("select: [:") == [":id", ":title"]
+    assert labels.("ensure_selected: [:id, :") == [":title"]
+    assert "title" in labels.("distinct: [")
+    assert "title" in labels.("filter: [")
+  end
+
   test "built-in helper options come from the native Ash schemas" do
     prefix = "spark 1\nresource Example.Post do\n  actions do\n    create :publish do\n      "
     items = fn body -> Completion.items(prefix <> body) end

@@ -3285,11 +3285,11 @@ defmodule Ash.Query do
       doc: "A distinct_sort list or keyword"
     ],
     limit: [
-      type: :integer,
+      type: {:or, [:integer, {:in, [nil]}]},
       doc: "A limit to apply"
     ],
     offset: [
-      type: :integer,
+      type: {:or, [:integer, {:in, [nil]}]},
       doc: "An offset to apply"
     ],
     load: [
@@ -3320,10 +3320,10 @@ defmodule Ash.Query do
     calculate: [
       type: :any,
       doc:
-        "A custom calculation to add to the query. Can be `{name, module_and_opts}` or `{name, module_and_opts, context}`"
+        "A custom calculation to add to the query. Can be `{name, type, module_and_opts}` or `{name, type, module_and_opts, arguments}`"
     ],
     distinct: [
-      type: {:list, :atom},
+      type: :any,
       doc: "A distinct clause to add to the query"
     ],
     lock: [
@@ -3331,7 +3331,7 @@ defmodule Ash.Query do
       doc: "A lock type supported by the data layer"
     ],
     context: [
-      type: :map,
+      type: {:or, [:map, {:in, [nil]}]},
       doc: "A map to merge into the query context"
     ]
   ]

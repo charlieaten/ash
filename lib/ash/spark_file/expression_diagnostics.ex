@@ -11,6 +11,7 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
     InvalidCalculationArgument,
     InvalidLoad,
     InvalidSortOrder,
+    NoSuchAttribute,
     NoSuchField,
     NoSuchFunction,
     NoSuchRelationship,
@@ -168,6 +169,24 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
     end
   end
 
+  def selection_errors(locations, generated_file) do
+    entries = Map.new(Enum.flat_map(locations, & &1.entries), &{&1.first, &1})
+
+    for %{expression_scope: {:resource, resource, _, _}} <- locations,
+        {annotation, key, fields} <- build_options(resource),
+        key in [:select, :ensure_selected],
+        not runtime_template?(fields),
+        source = expression_source(annotation, entries, generated_file),
+        %NoSuchAttribute{} = error <- Ash.Query.select(resource, fields).errors,
+        uniq: true do
+      range =
+        query_option_error_range(source, key, error) ||
+          Map.take(source, [:line, :column, :end_column])
+
+      Map.merge(range, %{file: source.file, severity: :error, message: Exception.message(error)})
+    end
+  end
+
   defp resource_loads(resource) do
     preparations =
       for {annotation, key, load} <- build_options(resource),
@@ -279,7 +298,7 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
 
     preparations =
       for {annotation, key, sort} <- build_options(resource),
-          key in [:sort, :sort_input, :default_sort, :distinct_sort],
+          key in [:sort, :sort_input, :default_sort, :distinct_sort, :distinct],
           do: {annotation, resource, key, sort}
 
     relationships ++ aggregates ++ pagination ++ preparations
@@ -327,6 +346,9 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
 
       %type{field: field} when type in [NoSuchField, UnsortableField] ->
         unique_option_token(source, option_tokens, field)
+
+      %NoSuchAttribute{attribute: attribute} ->
+        unique_option_token(source, option_tokens, attribute)
 
       %InvalidLoad{load: field} when is_atom(field) ->
         unique_option_token(source, option_tokens, field)

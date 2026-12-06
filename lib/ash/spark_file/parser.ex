@@ -1820,6 +1820,18 @@ defmodule Ash.SparkFile.Parser do
 
   defp reactor_module_cursor(_name, _arguments, _kind), do: nil
 
+  defp builtin_argument_cursor(name, arguments, :preparation)
+       when name in [
+              "build",
+              "Ash.Resource.Preparation.Builtins.build",
+              "Elixir.Ash.Resource.Preparation.Builtins.build"
+            ] do
+    case query_build_cursor(arguments) do
+      nil -> builtin_option_cursor(name, arguments, :preparation)
+      segments -> {:behavior_scope, segments}
+    end
+  end
+
   defp builtin_argument_cursor(name, arguments, kind) do
     fields = builtin_field_cursor(name, arguments, kind)
     options = builtin_option_cursor(name, arguments, kind)
@@ -1884,20 +1896,30 @@ defmodule Ash.SparkFile.Parser do
 
   defp builtin_option_arguments(arguments, positional), do: Enum.split(arguments, positional)
 
-  defp expression_completion({:call, "build", options}) do
-    Enum.find_value(options, fn
-      {:option, key, value} when key in @sort_options ->
+  @query_selections ~w(select deselect ensure_selected)
+
+  defp query_build_cursor(arguments) do
+    arguments
+    |> builtin_option_entries()
+    |> Enum.find_value(fn
+      {:option, key, value} when key in @sort_options or key == "distinct" ->
         sort_completion_segments(value, key) || expression_completion(value)
+
+      {:option, key, value} when key in @query_selections ->
+        query_fields_cursor(value, :selection)
 
       {:option, key, value} when key in ["load", "strict_load"] ->
         query_load_cursor(value, :load)
+
+      {:option, key, _} = option when key in ["filter", "filter_input"] ->
+        aggregate_option_cursor(option)
 
       value ->
         expression_completion(value)
     end)
   end
 
-  @query_selections ~w(select deselect ensure_selected)
+  defp expression_completion({:call, "build", options}), do: query_build_cursor(options)
 
   defp expression_completion({:call, "Ash.Query." <> _, _}), do: nil
 

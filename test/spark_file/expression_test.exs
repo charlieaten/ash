@@ -593,6 +593,45 @@ defmodule Ash.SparkFile.ExpressionTest do
     assert [%{score: 3}, %{score: 1}] = Ash.read!(resource, action: :ordered)
   end
 
+  test "build uses native selection, limits, and offsets on the prepared query" do
+    source = """
+    spark 1
+    resource SparkExamples.PreparedQuery.Post do
+      domain SparkExamples.PreparedQuery
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :points, :integer
+        attribute :label, :string
+      end
+      actions do
+        defaults [read, create: [:points, :label]]
+        read :ranked do
+          prepare build(limit: nil, offset: nil, context: nil)
+          prepare build(sort: [points: :desc], select: [:points], limit: 1, offset: 1)
+        end
+      end
+    end
+    """
+
+    resource = SparkExamples.PreparedQuery.Post
+
+    on_exit(fn ->
+      Ash.DataLayer.Ets.stop(resource)
+
+      for module <- [resource, SparkExamples.PreparedQuery] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    assert [] = Ash.SparkFile.Diagnostics.check([{"prepared_query.spark", source}])
+
+    for points <- [1, 2, 3], do: Ash.create!(resource, %{points: points, label: "Post"})
+
+    assert [%{points: 2, label: %Ash.NotLoaded{}}] = Ash.read!(resource, action: :ranked)
+  end
+
   test "native reads load relationship calculations with declared inputs and aliases" do
     source = """
     spark 1

@@ -5382,6 +5382,39 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            end) == ["skip_atomc?", ":sometimes", "1", ~s("one")]
   end
 
+  test "build highlights unknown options, invalid literals and missing selected attributes" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.PreparedQuery.Post do
+      domain SparkDiagnostics.PreparedQuery
+      storage ets
+      attributes do uuid_primary_key :id end
+      actions do
+        read :list do
+          prepare build(limt: 2, offset: "none", select: [:missing])
+        end
+      end
+    end
+    """
+
+    check = fn source ->
+      Enum.map(Diagnostics.check([{"prepare_query.spark", source}]), fn
+        %{line: line, column: first, end_column: last, severity: :error, message: message} ->
+          text = Enum.at(String.split(source, "\n"), line - 1)
+          {binary_part(text, first, last - first), message}
+      end)
+    end
+
+    assert [{"limt", "build: unknown option :limt"}, {~s("none"), offset}] = check.(source)
+    assert offset =~ "offset"
+
+    source = source |> String.replace("limt", "limit") |> String.replace(~s("none"), "nil")
+    assert [{":missing", missing}] = check.(source)
+    assert missing =~ "missing"
+
+    assert [] = check.(String.replace(source, ":missing", ":id"))
+  end
+
   test "native managed relationship warnings point to the originating pipeline arguments and options" do
     resource = """
     spark 1

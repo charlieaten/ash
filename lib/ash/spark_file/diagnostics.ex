@@ -134,6 +134,7 @@ defmodule Ash.SparkFile.Diagnostics do
             Ash.SparkFile.ResourceReferences.compiled_diagnostics(locations, generated) ++
             Ash.SparkFile.StateMachine.diagnostics(locations, generated) ++
             Ash.SparkFile.ExpressionDiagnostics.sort_errors(locations, generated) ++
+            Ash.SparkFile.ExpressionDiagnostics.selection_errors(locations, generated) ++
             Ash.SparkFile.ExpressionDiagnostics.load_errors(locations, generated) ++
             reactor_diagnostics
 

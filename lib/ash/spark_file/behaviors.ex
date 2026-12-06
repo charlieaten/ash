@@ -500,6 +500,9 @@ defmodule Ash.SparkFile.Behaviors do
   defp builtin_option_source(:change, "cascade_destroy"),
     do: {1, Ash.Resource.Change.CascadeDestroy, :opt_schema, [:relationship, :resource]}
 
+  defp builtin_option_source(:preparation, "build"),
+    do: {0, Ash.Query, :build_opts, []}
+
   defp builtin_option_source(_kind, _name), do: nil
 
   def resolve(registry, kind, name) do
