@@ -42,6 +42,10 @@ resources, actions, relationship names, and multiline policy expressions.
 
 ## Compiler diagnostics
 
+In `signal_in(module, signal)`, completion offers signal modules and then names
+from the selected module, including attached fragments. Unknown modules and
+signal names are underlined in policies.
+
 An inferred domain, signal struct, or signal index must have its own module
 name. Spark reports a conflicting name on the corresponding `domain` reference
 or module declaration. During compilation, Ash checks that a resource which

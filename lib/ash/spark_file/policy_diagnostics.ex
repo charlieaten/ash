@@ -6,7 +6,7 @@ defmodule Ash.SparkFile.PolicyDiagnostics do
   @moduledoc false
 
   alias Ash.Policy.{Check, FieldPolicy, Policy, PolicyGroup}
-  alias Ash.SparkFile.{ExpressionDiagnostics, Parser}
+  alias Ash.SparkFile.{Aliases, ExpressionDiagnostics, Parser}
   alias Ash.SparkFile.Parser.Node
 
   def references(%Node{children: children}), do: policy_sections(children || [])
@@ -109,25 +109,49 @@ defmodule Ash.SparkFile.PolicyDiagnostics do
   end
 
   defp calls({:call, name, [target | options]}, path, node) do
-    name = policy_helper(name)
+    case policy_helper(name) do
+      "signal_in" ->
+        signal_call(target, options, path, node)
 
-    with true <- name in ["can_read", "relates_to_actor_via"],
-         {:ok, relationships} <- static_path(target),
-         {token, {line, column}} <- Map.get(node.behavior_call_tokens, path) do
-      location = %{
-        file: node.file,
-        line: line,
-        column: column,
-        end_column: column + Parser.utf16_length(token)
-      }
+      name when name in ["can_read", "relates_to_actor_via"] ->
+        with {:ok, relationships} <- static_path(target),
+             token when not is_nil(token) <- Map.get(node.behavior_call_tokens, path) do
+          [{token_location(node, token), name, relationships, explicit_action(options)}]
+        else
+          _ -> []
+        end
 
-      [{location, name, relationships, explicit_action(options)}]
+      _ ->
+        []
+    end
+  end
+
+  defp calls(_value, _path, _node), do: []
+
+  defp signal_call(target, [{:symbol, signal}], path, node) do
+    with {:ok, [module]} <- resource_names(target),
+         {_, position} <- Map.get(node.behavior_call_tokens, path),
+         [module_token, signal_token | _] <-
+           Enum.drop_while(node.expression_reference_tokens, &(elem(&1, 1) <= position)) do
+      [
+        {:signal, module, signal, token_location(node, module_token),
+         token_location(node, signal_token)}
+      ]
     else
       _ -> []
     end
   end
 
-  defp calls(_value, _path, _node), do: []
+  defp signal_call(_target, _options, _path, _node), do: []
+
+  defp token_location(node, {token, {line, column}}) do
+    %{
+      file: node.file,
+      line: line,
+      column: column,
+      end_column: column + Parser.utf16_length(token)
+    }
+  end
 
   defp policy_helper(name) do
     name
@@ -161,16 +185,56 @@ defmodule Ash.SparkFile.PolicyDiagnostics do
   def check(scopes) do
     fragments = for {:fragment, module, checks} <- scopes, into: %{}, do: {module, checks}
 
-    for {kind, owner, attachments, checks} <- scopes,
-        {supplied_by, checks} <- [
-          {owner, checks} | Enum.map(attachments, &{&1, Map.get(fragments, &1, [])})
-        ],
-        {selected, {location, name, path, action}} <- checks,
-        resource <- candidates(kind, owner, selected),
-        policy_resource?(resource),
-        error = reference_error(resource, name, path, action) do
-      context = if supplied_by != resource, do: " (applied to #{inspect(resource)})", else: ""
-      Map.merge(location, %{severity: :error, message: "#{name}: #{error}#{context}"})
+    references =
+      for {kind, owner, attachments, checks} <- scopes,
+          {supplied_by, checks} <- [
+            {owner, checks} | Enum.map(attachments, &{&1, Map.get(fragments, &1, [])})
+          ],
+          {selected, {location, name, path, action}} <- checks,
+          resource <- candidates(kind, owner, selected),
+          policy_resource?(resource),
+          error = reference_error(resource, name, path, action) do
+        context = if supplied_by != resource, do: " (applied to #{inspect(resource)})", else: ""
+        Map.merge(location, %{severity: :error, message: "#{name}: #{error}#{context}"})
+      end
+
+    signal_diagnostics(scopes) ++ references
+  end
+
+  defp signal_diagnostics(scopes) do
+    for scope <- scopes,
+        {_, {:signal, module, signal, module_location, signal_location}} <- scope_checks(scope),
+        diagnostic <- invalid_signal_reference(module, signal, module_location, signal_location),
+        uniq: true,
+        do: diagnostic
+  end
+
+  defp scope_checks({_, _, _, checks}), do: checks
+  defp scope_checks({:fragment, _, checks}), do: checks
+  defp scope_checks(_), do: []
+
+  defp invalid_signal_reference(name, signal, module_location, signal_location) do
+    module = Aliases.compiled_module(name)
+
+    cond do
+      is_nil(module) || !Code.ensure_loaded?(module) || !Spark.Dsl.is?(module, Ash.Signals) ->
+        [
+          Map.merge(module_location, %{
+            severity: :error,
+            message: "signal_in: unknown signal module #{name}"
+          })
+        ]
+
+      Enum.any?(Ash.Signals.Info.signals(module), &(Atom.to_string(&1.name) == signal)) ->
+        []
+
+      true ->
+        [
+          Map.merge(signal_location, %{
+            severity: :error,
+            message: "signal_in: unknown signal :#{signal} in #{name}"
+          })
+        ]
     end
   end
 

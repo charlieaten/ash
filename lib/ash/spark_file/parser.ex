@@ -1661,22 +1661,41 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp builtin_policy_cursor(name, [target | options], :policy_check) do
-    name = String.replace_prefix(name, "Ash.Policy.Check.Builtins.", "")
+    name =
+      name
+      |> String.replace_prefix("Elixir.", "")
+      |> String.replace_prefix("Ash.Policy.Check.Builtins.", "")
 
-    if name in ["relates_to_actor_via", "can_read"] do
-      case aggregate_target_cursor(target) do
-        [{:aggregate_target, [], _}] ->
-          {:behavior_scope, [{:relationship_target, [], :symbol}]}
+    case name do
+      "signal_in" ->
+        cond do
+          cursor_placeholder?(target) ->
+            {:behavior_signal, :signal_modules}
 
-        [{:aggregate_target, path, :list}] ->
-          {:behavior_scope, [{:relationship_target, path, :list}]}
+          match?([_], options) && cursor_placeholder?(hd(options)) ->
+            {:behavior_signal, {:signal_names, target}}
 
-        _ when name == "can_read" ->
-          policy_read_action_cursor(target, options)
+          true ->
+            nil
+        end
 
-        _ ->
-          nil
-      end
+      name when name in ["relates_to_actor_via", "can_read"] ->
+        case aggregate_target_cursor(target) do
+          [{:aggregate_target, [], _}] ->
+            {:behavior_scope, [{:relationship_target, [], :symbol}]}
+
+          [{:aggregate_target, path, :list}] ->
+            {:behavior_scope, [{:relationship_target, path, :list}]}
+
+          _ when name == "can_read" ->
+            policy_read_action_cursor(target, options)
+
+          _ ->
+            nil
+        end
+
+      _ ->
+        nil
     end
   end
 

@@ -335,7 +335,7 @@ defmodule Ash.SparkFile.Completion do
         end
 
       {:signal_modules, [root | _path]} ->
-        if scope(root) == :resource do
+        if scope(root) in [:resource, :domain] do
           sources.()
           |> Kernel.++([document || prefix])
           |> Parser.project_declarations()
@@ -358,7 +358,7 @@ defmodule Ash.SparkFile.Completion do
         end
 
       {{:signal_names, signal_module}, [root | _path]} ->
-        if scope(root) == :resource do
+        if scope(root) in [:resource, :domain] do
           catalog =
             (sources.() ++ [document || prefix])
             |> Parser.project_declarations()
@@ -628,6 +628,9 @@ defmodule Ash.SparkFile.Completion do
           case behavior_completion(kind, value, position, fallback) do
             :reactor_module ->
               {:reactor_module, [root | path]}
+
+            {:behavior_signal, context} ->
+              {context, [root | path]}
 
             :comparison_reference ->
               groups =

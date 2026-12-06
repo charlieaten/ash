@@ -3042,6 +3042,42 @@ defmodule Ash.SparkFile.CompletionTest do
     assert labels.("changing_relationships([:") == [":account"]
   end
 
+  test "signal_in completes signal modules and their declared and inherited signals" do
+    project = """
+    spark 1
+    signals Example.Events do
+      use_options fragments: [Example.EventsFragment]
+      signals do signal :started end
+    end
+    fragment Example.EventsFragment for signals do
+      signals do signal :relayed end
+    end
+    signals Example.OtherEvents do
+      signals do signal :unrelated end
+    end
+    """
+
+    prefix = """
+    spark 1
+    domain Example.Domain do
+      policies do
+        policy always() do
+    """
+
+    labels = fn tail ->
+      Completion.items(prefix <> tail, [], %{}, fn -> [project] end)
+      |> Enum.map(& &1.label)
+    end
+
+    assert "Example.Events" in labels.("      authorize_if signal_in(")
+    assert labels.("      authorize_if signal_in(Example.Events, :") == [":relayed", ":started"]
+
+    assert labels.(
+             "      authorize_if Ash.Policy.Check.Builtins.signal_in(Example.OtherEvents, :"
+           ) ==
+             [":unrelated"]
+  end
+
   test "code interfaces complete actions and calculations for their target resource" do
     inventory = """
     spark 1

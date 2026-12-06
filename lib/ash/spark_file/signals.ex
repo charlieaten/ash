@@ -354,6 +354,7 @@ defmodule Ash.SparkFile.Signals do
   end
 
   defp reference_name({:symbol, name}), do: name
+  defp reference_name({:reference, parts}), do: Enum.join(parts, ".")
   defp reference_name(name) when is_binary(name), do: name
   defp reference_name(name) when is_atom(name) and not is_nil(name), do: Atom.to_string(name)
   defp reference_name(_), do: nil

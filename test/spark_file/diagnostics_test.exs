@@ -1875,6 +1875,48 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert required =~ "read action :private_read requires arguments"
   end
 
+  test "signal_in underlines unknown signal modules and names across policy scopes" do
+    source = """
+    spark 1
+    signals SparkDiagnostics.PolicySignals.Events do
+      signals do signal :started end
+    end
+    domain SparkDiagnostics.PolicySignals do
+      policies do
+        policy always() do
+          authorize_if signal_in(SparkDiagnostics.PolicySignals.Events, :startd)
+        end
+      end
+    end
+    resource SparkDiagnostics.PolicySignals.Listener do
+      domain SparkDiagnostics.PolicySignals
+      storage ets
+      attributes do uuid_primary_key :id end
+      policies do
+        policy always() do
+          authorize_if Ash.Policy.Check.Builtins.signal_in(SparkDiagnostics.PolicySignals.Missing, :started)
+          authorize_if signal_in(SparkDiagnostics.PolicySignals.Events, :started)
+        end
+      end
+    end
+    """
+
+    diagnostics =
+      Diagnostics.check([{"signal_policy.spark", source}])
+      |> Enum.sort_by(& &1.line)
+
+    assert Enum.map(diagnostics, fn diagnostic ->
+             assert diagnostic.severity == :error
+             text = Enum.at(String.split(source, "\n"), diagnostic.line - 1)
+             binary_part(text, diagnostic.column, diagnostic.end_column - diagnostic.column)
+           end) == [":startd", "SparkDiagnostics.PolicySignals.Missing"]
+
+    assert Enum.map(diagnostics, & &1.message) == [
+             "signal_in: unknown signal :startd in SparkDiagnostics.PolicySignals.Events",
+             "signal_in: unknown signal module SparkDiagnostics.PolicySignals.Missing"
+           ]
+  end
+
   test "policy fragment diagnostics use each consuming resource and point to the shared source" do
     fragments = """
     spark 1
