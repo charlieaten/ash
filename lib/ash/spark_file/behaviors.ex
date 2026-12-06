@@ -560,15 +560,6 @@ defmodule Ash.SparkFile.Behaviors do
 
   defp builtin_exports(module), do: module.__info__(:functions) ++ module.__info__(:macros)
 
-  def bind(registration, positional, named) do
-    with {:ok, options} <- arguments(registration, positional, named) do
-      case Spark.Options.validate(options, registration.schema) do
-        {:ok, options} -> {:ok, {registration.implementation, options}}
-        {:error, error} -> {:error, Exception.message(error)}
-      end
-    end
-  end
-
   def bind!(implementation, schema, options, file, position, label) do
     case Spark.Options.validate(options, schema) do
       {:ok, options} ->
@@ -577,11 +568,21 @@ defmodule Ash.SparkFile.Behaviors do
       {:error, error} ->
         Ash.SparkFile.Parser.error!(
           file,
-          position,
+          argument_error_position(error, position),
           "invalid #{label}: #{Exception.message(error)}"
         )
     end
   end
+
+  defp argument_error_position(error, %{call: call, arguments: arguments}) do
+    case error do
+      %{keys_path: [key | _]} -> Map.get(arguments, {:value, key}, call)
+      %{key: [key]} -> Map.get(arguments, {:key, key}, call)
+      %{key: key} -> Map.get(arguments, {:value, key}, call)
+    end
+  end
+
+  defp argument_error_position(_error, position), do: position
 
   def arguments(registration, positional, named) do
     keys = Keyword.keys(registration.arguments)

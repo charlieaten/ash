@@ -384,8 +384,8 @@ defmodule Ash.SparkFile.BehaviorsTest do
       String.replace(source, "implementation(uppercase_title)", "implementation(actor_is_editor)")
 
     assert [
-             %{line: 12, column: 13, message: direct_error},
-             %{line: 16, column: 13, message: list_error}
+             %{line: 12, column: 45, end_column: 76, message: direct_error},
+             %{line: 16, column: 45, end_column: 106, message: list_error}
            ] =
              Diagnostics.check([{"callback_behavior.spark", invalid}],
                behaviors: behaviors,
@@ -471,7 +471,7 @@ defmodule Ash.SparkFile.BehaviorsTest do
 
     invalid = String.replace(source, "implementation(uppercase)", "implementation(split)")
 
-    assert [%{line: 10, column: 13, message: message}] =
+    assert [%{line: 10, column: 26, message: message}] =
              Diagnostics.check([{"pipeline.spark", invalid}],
                behaviors: behaviors,
                bindings: bindings
@@ -873,7 +873,7 @@ defmodule Ash.SparkFile.BehaviorsTest do
          String.replace(source, "ExpressionBehavior", "InvalidExpressionBehavior")}
       ]
 
-    assert [%{line: 14, column: 13, message: message}] =
+    assert [%{line: 14, column: 24, end_column: 45, message: message}] =
              Task.await(
                Task.async(fn ->
                  SparkFile.Diagnostics.check(invalid_sources, behaviors: behaviors.(:integer))
@@ -884,79 +884,82 @@ defmodule Ash.SparkFile.BehaviorsTest do
     assert message =~ "expected integer"
   end
 
-  test "behaviors resolve by kind and report argument errors at the call" do
-    for {from, to, message} <- [
-          {"actor_is_admin()", "actor_is_admin",
+  test "behaviors resolve by kind and highlight the call, invalid argument, or unknown key" do
+    for {from, to, target, message} <- [
+          {"actor_is_admin()", "actor_is_admin", "actor_is_admin",
            "write the 'actor_is_admin' helper call with parentheses"},
-          {"actor_is_admin()", "valid_tax_id(:tax_id)", "unknown policy check 'valid_tax_id'"},
-          {"actor_is_admin()", "actor_is_admin(:extra)",
+          {"actor_is_admin()", "valid_tax_id(:tax_id)", "valid_tax_id",
+           "unknown policy check 'valid_tax_id'"},
+          {"actor_is_admin()", "actor_is_admin(:extra)", "actor_is_admin",
            "expected at most 0 positional arguments"},
-          {"valid_tax_id(:tax_id)", "valid_tax_id(:title)", "invalid validation 'valid_tax_id'"},
-          {"normalize_title(field: :title)", "normalize_title()",
+          {"valid_tax_id(:tax_id)", "valid_tax_id(:title)", ":title",
+           "invalid validation 'valid_tax_id'"},
+          {"normalize_title(field: :title)", "normalize_title()", "normalize_title",
            "invalid change 'normalize_title'"},
-          {~s|with_title("Example")|, ~s|with_title("Missing")|,
+          {"normalize_title(field: :title)", ~s|normalize_title(field: "title")|, ~s|"title"|,
+           "invalid change 'normalize_title'"},
+          {"normalize_title(field: :title)", "normalize_title(fild: :title)", "fild",
+           "unknown options [:fild]"},
+          {~s|with_title("Example")|, ~s|with_title("Missing")|, ~s|"Missing"|,
            "invalid preparation 'with_title'"},
-          {~s|with_title("Example")|, "valid_tax_id(:tax_id)",
+          {~s|with_title("Example")|, "valid_tax_id(:tax_id)", "valid_tax_id",
            "unknown preparation 'valid_tax_id'"},
-          {~s|display_label("Post")|, ~s|display_label("Unknown")|,
+          {~s|display_label("Post")|, ~s|display_label("Unknown")|, ~s|"Unknown"|,
            "invalid calculation 'display_label'"},
-          {~s|greeting("Hi ")|, ~s|display_label("Post")|,
+          {~s|greeting("Hi ")|, ~s|display_label("Post")|, "display_label",
            "unknown generic action implementation 'display_label'"}
         ] do
       source = String.replace(@source, from, to, global: false)
 
-      {line, index} =
-        @source
-        |> String.split("\n")
-        |> Enum.with_index(1)
-        |> Enum.find(fn {line, _} -> String.contains?(line, from) end)
-
-      {column, _} = :binary.match(line, from)
-
-      assert [%{line: ^index, column: ^column, message: actual}] =
+      assert [%{message: actual} = diagnostic] =
                Diagnostics.check([{"registered.spark", source}],
                  behaviors: @behaviors,
                  bindings: @bindings
                )
 
+      assert highlighted_text(source, diagnostic) == target
       assert actual =~ message
     end
   end
 
-  test "conditions highlight the offending call name in nested or repeated validations" do
-    for {from, to, call, message} <- [
+  test "conditions locate errors inside nested or repeated validations" do
+    for {from, to, target, message} <- [
           {"where: [valid_tax_id(:tax_id)]",
            ~s|where: [attribute_equals(:title, "🍕"), actor_is_admin()]|, "actor_is_admin",
            "unknown validation 'actor_is_admin'"},
           {"all([valid_tax_id(:tax_id)])",
-           "all([valid_tax_id(:tax_id), any([negate(valid_tax_id(:title))])])", "valid_tax_id",
+           "all([valid_tax_id(:tax_id), any([negate(valid_tax_id(:title))])])", ":title",
            "invalid validation 'valid_tax_id'"},
           {"all([valid_tax_id(:tax_id)])",
            "all([\n        valid_tax_id(:tax_id),\n        valid_tax_id(:title)\n      ])",
-           "valid_tax_id", "invalid validation 'valid_tax_id'"}
+           ":title", "invalid validation 'valid_tax_id'"}
         ] do
       source = String.replace(@source, from, to, global: false)
-      offending_call = if call == "valid_tax_id", do: call <> "(:title)", else: call <> "()"
 
-      {text, line} =
-        source
-        |> String.split("\n")
-        |> Enum.with_index(1)
-        |> Enum.find(fn {text, _} -> String.contains?(text, offending_call) end)
-
-      [before_call, _] = String.split(text, offending_call, parts: 2)
-      column = div(byte_size(:unicode.characters_to_binary(before_call, :utf8, :utf16)), 2)
-      end_column = column + String.length(call)
-
-      assert [%{line: ^line, column: ^column, end_column: ^end_column, message: actual}] =
+      assert [%{line: line, message: actual} = diagnostic] =
                Diagnostics.check([{"registered.spark", source}],
                  behaviors: @behaviors,
                  bindings: @bindings
                )
 
+      assert highlighted_text(source, diagnostic) == target
+
+      assert line_text(source, line) =~
+               to |> String.split("\n") |> Enum.find(&String.contains?(&1, target))
+
       assert actual =~ message
     end
   end
+
+  defp highlighted_text(source, %{line: line, column: column, end_column: end_column}) do
+    utf16 = :unicode.characters_to_binary(line_text(source, line), :utf8, :utf16)
+
+    utf16
+    |> binary_part(column * 2, (end_column - column) * 2)
+    |> :unicode.characters_to_binary(:utf16)
+  end
+
+  defp line_text(source, line), do: source |> String.split("\n") |> Enum.at(line - 1)
 
   test "one declaration reports independent errors in its arguments and nested conditions" do
     source =
@@ -989,7 +992,7 @@ defmodule Ash.SparkFile.BehaviorsTest do
     expected = [
       {"missing_change", "unknown change 'missing_change'"},
       {"missing_validation", "unknown validation 'missing_validation'"},
-      {"valid_tax_id", "invalid validation 'valid_tax_id'"},
+      {":title", "invalid validation 'valid_tax_id'"},
       {"implementation(wrong_behavior)",
        "implementation 'wrong_behavior' does not match the expected validation type"}
     ]
@@ -1076,7 +1079,7 @@ defmodule Ash.SparkFile.BehaviorsTest do
 
     assert message =~ "invalid calculation 'display_label'"
     text = Enum.at(String.split(invalid, "\n"), line - 1)
-    assert binary_part(text, first, last - first) == "display_label"
+    assert binary_part(text, first, last - first) == ":invalid"
   end
 
   test "each invalid custom aggregate reference inside an expression has its own diagnostic" do
@@ -1393,7 +1396,7 @@ defmodule Ash.SparkFile.BehaviorsTest do
 
     invalid = String.replace(source, ~s|with_prefix("Draft: ")|, "with_prefix(:invalid)")
 
-    assert [%{line: 7, column: 10, message: message}] =
+    assert [%{line: 7, column: 22, message: message}] =
              Diagnostics.check([{"custom_behavior.spark", invalid}], behaviors: registrations)
 
     assert message =~ "invalid #{inspect(TextFormatter)} behavior 'with_prefix'"

@@ -1883,8 +1883,8 @@ defmodule Ash.SparkFile.Declarations do
   end
 
   @doc false
-  def emit_behavior_reference!(value, node, token, bindings, kind) do
-    node = %{node | behavior_call_tokens: %{[0] => token}}
+  def emit_behavior_reference!(value, node, locations, bindings, kind) do
+    node = %{node | behavior_call_tokens: locations}
     emit_schema_value!(value, node, [0], bindings, [], kind)
   end
 
@@ -2175,29 +2175,30 @@ defmodule Ash.SparkFile.Declarations do
     label = "#{Behaviors.label(kind)} '#{name}'"
 
     with {:ok, options} <- Behaviors.arguments(registration, positional, named) do
+      position = behavior_argument_positions(node, path, options, length(positional))
+      implementation = registration.implementation
+      schema = registration.schema
+      file = node.file
+
       case behavior_argument_ast(options, marker) do
         {ast, true} ->
-          %{file: file, line: line, column: column, end_column: end_column} =
-            behavior_call_node(node, path)
-
           quote do
             require Ash.Expr
 
             Ash.SparkFile.Behaviors.bind!(
-              unquote(registration.implementation),
-              unquote(Macro.escape(registration.schema)),
+              unquote(implementation),
+              unquote(Macro.escape(schema)),
               unquote(ast),
               unquote(file),
-              unquote({:{}, [], [line, column, end_column]}),
+              unquote(Macro.escape(position)),
               unquote(label)
             )
           end
 
         {_ast, false} ->
-          case Behaviors.bind(registration, positional, named) do
-            {:ok, reference} -> Macro.escape(reference)
-            {:error, message} -> behavior_error!(node, path, "invalid #{label}: #{message}")
-          end
+          implementation
+          |> Behaviors.bind!(schema, options, file, position, label)
+          |> Macro.escape()
       end
     else
       {:error, message} -> behavior_error!(node, path, "invalid #{label}: #{message}")
@@ -2211,6 +2212,33 @@ defmodule Ash.SparkFile.Declarations do
         path,
         "cannot emit options for #{label}. Use implementation(name) with a remote function capture for callback options"
       )
+  end
+
+  defp behavior_argument_positions(node, path, options, positional_count) do
+    %{line: line, column: column, end_column: end_column} = behavior_call_node(node, path)
+
+    arguments =
+      options
+      |> Keyword.keys()
+      |> Enum.with_index()
+      |> Enum.flat_map(fn
+        {key, index} when index < positional_count ->
+          [{{:value, key}, [{:argument, index} | path]}]
+
+        {key, _index} ->
+          name = Atom.to_string(key)
+
+          [
+            {{:key, key}, [{:option, name, :key} | path]},
+            {{:value, key}, [{:argument_value, name} | path]}
+          ]
+      end)
+      |> Map.new(fn {slot, token_path} ->
+        {slot, Map.get(node.behavior_call_tokens, token_path)}
+      end)
+      |> Map.reject(fn {_slot, token} -> is_nil(token) end)
+
+    %{call: {line, column, end_column}, arguments: arguments}
   end
 
   defp behavior_argument_ast({marker, expression}, marker), do: {expression, true}

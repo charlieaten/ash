@@ -3572,6 +3572,9 @@ defmodule Ash.SparkFile.Parser do
   defp contains_call?(entries) when is_list(entries), do: Enum.any?(entries, &contains_call?/1)
   defp contains_call?(_value), do: false
 
+  @doc false
+  def helper_call_locations(value, tokens), do: behavior_call_tokens(value, tokens, [0], %{})
+
   defp behavior_call_tokens(value, tokens, path, locations) do
     case {value, skip_lines(tokens)} do
       {value, [{"(", _} | rest]} ->
@@ -3648,10 +3651,13 @@ defmodule Ash.SparkFile.Parser do
 
         locations =
           case skip_lines(rest) do
-            [value_token | _] ->
+            [value_token | _] = value_tokens ->
+              {last, _rest} = scan_to_separator(value_tokens, [], ",", value_token)
+
               locations
               |> Map.put_new([{:option, key, :key} | path], key_token)
               |> Map.put_new([{:option, key, :value} | path], value_token)
+              |> Map.put_new([{:argument_value, key} | path], argument_range(value_token, last))
 
             [] ->
               locations
@@ -3677,12 +3683,31 @@ defmodule Ash.SparkFile.Parser do
       entries
       |> Enum.with_index()
       |> Enum.reduce({locations, tokens}, fn {entry, index}, {locations, tokens} ->
-        {behavior_call_tokens(entry, tokens, [index | path], locations),
-         next_list_entry(tokens, [])}
+        tokens = skip_lines(tokens)
+        {last, rest} = scan_to_separator(tokens, [], ",", nil)
+
+        locations =
+          case tokens do
+            [first | _] ->
+              Map.put_new(locations, [{:argument, index} | path], argument_range(first, last))
+
+            [] ->
+              locations
+          end
+
+        {behavior_call_tokens(entry, tokens, [index | path], locations), rest}
       end)
 
     locations
   end
+
+  defp argument_range({_token, {line, column}}, {last, {line, last_column}})
+       when is_binary(last) do
+    first_line = last |> String.split(@newline, parts: 2) |> hd()
+    {line, column, last_column + utf16_length(first_line)}
+  end
+
+  defp argument_range(first, _last), do: first
 
   defp managed_relationship_tokens(
          "change",
@@ -3861,23 +3886,31 @@ defmodule Ash.SparkFile.Parser do
 
   defp next_list_entry(tokens, stack), do: tokens_after_separator(tokens, stack, ",")
 
-  defp tokens_after_separator([{separator, _} | rest], [], separator), do: rest
+  defp tokens_after_separator(tokens, stack, separator) do
+    {_last, rest} = scan_to_separator(tokens, stack, separator, nil)
+    rest
+  end
 
-  defp tokens_after_separator([{close, _} | _], [], _separator)
+  defp scan_to_separator([{separator, _} | rest], [], separator, last), do: {last, rest}
+
+  defp scan_to_separator([{close, _} | _], [], _separator, last)
        when close in ["]", ")", "}"],
-       do: []
+       do: {last, []}
 
-  defp tokens_after_separator([{close, _} | rest], [close | stack], separator),
-    do: tokens_after_separator(rest, stack, separator)
+  defp scan_to_separator([{close, _} = token | rest], [close | stack], separator, _last),
+    do: scan_to_separator(rest, stack, separator, token)
 
-  defp tokens_after_separator([{open, _} | rest], stack, separator)
+  defp scan_to_separator([{open, _} = token | rest], stack, separator, _last)
        when is_map_key(@value_closers, open),
-       do: tokens_after_separator(rest, [@value_closers[open] | stack], separator)
+       do: scan_to_separator(rest, [@value_closers[open] | stack], separator, token)
 
-  defp tokens_after_separator([_ | rest], stack, separator),
-    do: tokens_after_separator(rest, stack, separator)
+  defp scan_to_separator([{:end_line, _} | rest], stack, separator, last),
+    do: scan_to_separator(rest, stack, separator, last)
 
-  defp tokens_after_separator([], _stack, _separator), do: []
+  defp scan_to_separator([token | rest], stack, separator, _last),
+    do: scan_to_separator(rest, stack, separator, token)
+
+  defp scan_to_separator([], _stack, _separator, last), do: {last, []}
 
   defp declaration_arguments([{"(", position} | rest], file, position, name) do
     case located_values(rest, ")", file, position, [], name) do

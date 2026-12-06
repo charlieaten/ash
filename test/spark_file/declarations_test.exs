@@ -2056,7 +2056,20 @@ defmodule Ash.SparkFile.DeclarationsTest do
     assert message =~ "invalid custom aggregate 'join_titles'"
 
     assert binary_part(Enum.at(String.split(invalid, "\n"), line - 1), first, last - first) ==
-             "join_titles"
+             ":wrong"
+
+    invalid_inline = String.replace(source, ~s|join_titles("~")|, "join_titles(:wrong)")
+
+    assert [%{line: line, column: first, end_column: last, message: message}] =
+             Ash.SparkFile.Diagnostics.check(
+               [{"registered_aggregate.spark", invalid_inline}],
+               opts
+             )
+
+    assert message =~ "invalid custom aggregate 'join_titles'"
+
+    assert binary_part(Enum.at(String.split(invalid_inline, "\n"), line - 1), first, last - first) ==
+             ":wrong"
 
     invalid_query = String.replace(source, ~s|join_titles(" / ")|, "missing_join()")
 
@@ -2186,7 +2199,7 @@ defmodule Ash.SparkFile.DeclarationsTest do
 
     invalid = String.replace(source, ~s|configured("Fetched")|, "configured(:wrong)")
 
-    assert [%{line: 16, column: 13, message: message}] =
+    assert [%{line: 16, column: 24, end_column: 30, message: message}] =
              Ash.SparkFile.Diagnostics.check([{"registered_manual.spark", invalid}],
                behaviors: registrations
              )

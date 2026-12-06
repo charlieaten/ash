@@ -354,9 +354,9 @@ defmodule Ash.SparkFile.Expression do
   defp emit({:map, entries}, context),
     do: {:%{}, [], Enum.map(entries, &emit(&1, context))}
 
-  defp emit({:inline_aggregate_implementation, value, token}, {node, bindings}) do
+  defp emit({:inline_aggregate_implementation, value, locations}, {node, bindings}) do
     reference =
-      Declarations.emit_behavior_reference!(value, node, token, bindings, :custom_aggregate)
+      Declarations.emit_behavior_reference!(value, node, locations, bindings, :custom_aggregate)
 
     call(:^, [reference])
   end
@@ -634,8 +634,8 @@ defmodule Ash.SparkFile.Expression do
         {{:option, key, {:call, name, _} = implementation}, [_, {":", _} | value_tokens]}
         when key in ["implementation", {:symbol, "implementation"}, {:string, "implementation"}] and
                name != "implementation" ->
-          token = value_tokens |> skip_lines() |> hd()
-          {:option, key, {:inline_aggregate_implementation, implementation, token}}
+          locations = Parser.helper_call_locations(implementation, value_tokens)
+          {:option, key, {:inline_aggregate_implementation, implementation, locations}}
 
         {{:list, options}, [{"[", opening} | entries]} ->
           if Enum.any?(options, &match?({:option, _, _}, &1)) do
