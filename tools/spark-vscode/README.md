@@ -412,6 +412,10 @@ selected resource, including under relationships. Native argument validation
 checks preparation loads, calculation dependencies, and PubSub loads without
 running calculation load callbacks.
 
+Native aggregate diagnostics point to the failing relationship hop, join
+filter path, field, or read action. Explicit read actions must accept empty
+input, so a required argument needs a default.
+
 Use **Trigger Suggest** in a Spark file to see the declarations or options
 available in the current block, including types in casts such as
 `type(points, :integer)` and `:auto` for inferred calculation types.

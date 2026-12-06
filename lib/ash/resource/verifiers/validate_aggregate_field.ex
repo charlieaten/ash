@@ -4,48 +4,104 @@
 
 defmodule Ash.Resource.Verifiers.ValidateAggregateField do
   @moduledoc """
-  Ensures that the aggregate field references an attribute, calculation, or aggregate (not a relationship).
+  Validates field, read action, and join filter references in resource aggregates.
   """
   use Spark.Dsl.Verifier
 
+  alias Ash.Resource.Info
+  alias Spark.Dsl.{Entity, Verifier}
+  alias Spark.Error.DslError
+
+  @impl true
   def verify(dsl) do
-    aggregates = Ash.Resource.Info.aggregates(dsl)
+    module = Verifier.get_persisted(dsl, :module)
 
-    for aggregate <- aggregates do
-      %{field: field, relationship_path: paths, related?: related?, resource: resource} =
-        aggregate
-
-      if is_nil(field) do
-        :ok
-      else
+    errors =
+      Enum.flat_map(Info.aggregates(dsl), fn aggregate ->
         destination =
-          if related? do
-            Ash.Resource.Info.related(dsl, paths)
-          else
-            # For unrelated aggregates, use the target resource directly
-            resource
+          if aggregate.related?,
+            do: Info.related(dsl, aggregate.relationship_path),
+            else: aggregate.resource
+
+        destination_errors(aggregate, destination, module) ++
+          join_filter_errors(aggregate, module)
+      end)
+
+    if errors == [], do: :ok, else: {:error, errors}
+  end
+
+  defp destination_errors(aggregate, destination, module) do
+    if Info.resource?(destination) do
+      List.wrap(field_error(aggregate, destination, module)) ++
+        List.wrap(read_action_error(aggregate, destination, module))
+    else
+      []
+    end
+  end
+
+  defp field_error(%{field: field} = aggregate, destination, module) when not is_nil(field) do
+    if !(Info.attribute(destination, field) || Info.calculation(destination, field) ||
+           Info.aggregate(destination, field)) do
+      invalid_reference(
+        module,
+        aggregate,
+        :field,
+        field,
+        "Aggregate field must be an attribute, calculation, or aggregate. Got: #{inspect(field)} on #{inspect(destination)}"
+      )
+    end
+  end
+
+  defp field_error(_aggregate, _destination, _module), do: nil
+
+  defp read_action_error(%{read_action: action} = aggregate, destination, module)
+       when not is_nil(action) do
+    message =
+      case Info.action(destination, action) do
+        %{type: :read, arguments: arguments} ->
+          required = for arg <- arguments, !arg.allow_nil? and is_nil(arg.default), do: arg.name
+
+          if required != [] do
+            "Read action #{inspect(action)} on #{inspect(destination)} requires arguments #{inspect(required)}. An aggregate's read action must accept an empty input."
           end
 
-        case destination do
-          nil ->
-            :ok
-
-          destination ->
-            attribute = Ash.Resource.Info.attribute(destination, field)
-            calculation = Ash.Resource.Info.calculation(destination, field)
-            aggregate = Ash.Resource.Info.aggregate(destination, field)
-
-            if !attribute and !calculation and !aggregate do
-              raise Spark.Error.DslError,
-                module: Spark.Dsl.Verifier.get_persisted(dsl, :module),
-                message:
-                  "Aggregate field must be an attribute, calculation, or aggregate. Got: #{inspect(field)}",
-                path: [:aggregates, field]
-            end
-        end
+        _ ->
+          "No read action #{inspect(action)} exists on #{inspect(destination)} for aggregate #{inspect(aggregate.name)}."
       end
-    end
 
-    :ok
+    if message, do: invalid_reference(module, aggregate, :read_action, action, message)
+  end
+
+  defp read_action_error(_aggregate, _destination, _module), do: nil
+
+  defp join_filter_errors(aggregate, module) do
+    for join <- aggregate.join_filters,
+        {resource, hop, index} <-
+          List.wrap(missing_hop(module, List.wrap(join.relationship_path), 0)) do
+      DslError.exception(
+        module: module,
+        location: Entity.property_anno(join, :relationship_path) || Entity.anno(join),
+        path: [:aggregates, aggregate.name, :join_filter, hop, index],
+        message: "No such relationship: #{inspect(resource)}.#{hop} in join_filter"
+      )
+    end
+  end
+
+  defp missing_hop(resource, [hop | rest], index) do
+    case Info.relationship(resource, hop) do
+      nil -> {resource, hop, index}
+      relationship -> missing_hop(relationship.destination, rest, index + 1)
+    end
+  end
+
+  defp missing_hop(_resource, [], _index), do: nil
+
+  defp invalid_reference(module, aggregate, option, value, message) do
+    DslError.exception(
+      module: module,
+      location: Entity.property_anno(aggregate, option) || Entity.anno(aggregate),
+      message: message,
+      path: [:aggregates, aggregate.name, option, value]
+    )
   end
 end

@@ -234,6 +234,7 @@ defmodule Ash.SparkFile.Diagnostics do
     |> publication_range(path)
     |> calculation_option_range(path)
     |> relationship_option_range(path)
+    |> aggregate_reference_range(path)
   end
 
   defp reported_location(
@@ -405,12 +406,63 @@ defmodule Ash.SparkFile.Diagnostics do
        ]),
        do: token_range(location, destination)
 
-  defp relationship_option_range(%{name: declaration, option_locations: options} = location, [
-         "relationships",
-         _name,
-         option | reference
-       ])
-       when option in @relationship_options do
+  defp relationship_option_range(location, ["relationships", _name, option | reference])
+       when option in @relationship_options,
+       do: option_reference_range(location, option, reference) || location
+
+  defp relationship_option_range(location, _path), do: location
+
+  defp aggregate_reference_range(location, ["aggregates", _name, option, reference]) do
+    option_reference_range(location, option, [reference]) ||
+      aggregate_argument_range(location, option, reference) ||
+      location
+  end
+
+  defp aggregate_reference_range(location, ["aggregates", _name, option, hop, index])
+       when option in ["relationship_path", "join_filter"] do
+    with {index, ""} <- Integer.parse(index) do
+      argument = if option == "join_filter", do: 0, else: 1
+
+      location
+      |> positional_reference_tokens(argument)
+      |> Enum.slice(index, 1)
+      |> reference_token_range([hop], location)
+    else
+      _ -> location
+    end
+  end
+
+  defp aggregate_reference_range(location, _path), do: location
+
+  defp aggregate_argument_range(%{name: kind} = location, "field", field)
+       when kind in ~w(first sum list max min avg),
+       do: reference_token_range(positional_reference_tokens(location, 2), [field], location)
+
+  defp aggregate_argument_range(_location, _option, _reference), do: nil
+
+  defp positional_reference_tokens(%{argument_tokens: arguments} = location, index) do
+    case Enum.at(arguments, index) do
+      {_, start} ->
+        after_argument =
+          case Enum.at(arguments, index + 1) do
+            {_, position} -> position
+            nil -> nil
+          end
+
+        positions_between(location.expression_reference_tokens, start, after_argument)
+
+      nil ->
+        []
+    end
+  end
+
+  defp positional_reference_tokens(_location, _index), do: []
+
+  defp option_reference_range(
+         %{name: declaration, option_locations: options} = location,
+         option,
+         reference
+       ) do
     tokens = location.expression_reference_tokens
 
     case Enum.split_while(options, &(elem(&1, 0) != option)) do
@@ -421,26 +473,28 @@ defmodule Ash.SparkFile.Diagnostics do
             [] -> nil
           end
 
-        value_tokens =
-          Enum.filter(tokens, fn token ->
-            position = elem(token, 1)
-            position >= {line, end_column} and (is_nil(before) or position < before)
-          end)
-
+        value_tokens = positions_between(tokens, {line, end_column}, before)
         fallback = %{location | line: line, column: column, end_column: end_column}
-        relationship_reference_range(value_tokens, reference, fallback)
+        reference_token_range(value_tokens, reference, fallback)
 
       {_, []} when declaration == option ->
-        relationship_reference_range(tokens, reference, location)
+        reference_token_range(tokens, reference, location)
 
       _ ->
-        location
+        nil
     end
   end
 
-  defp relationship_option_range(location, _path), do: location
+  defp option_reference_range(_location, _option, _reference), do: nil
 
-  defp relationship_reference_range(tokens, [name], location) do
+  defp positions_between(tokens, start, before) do
+    Enum.filter(tokens, fn token ->
+      position = elem(token, 1)
+      position >= start and (is_nil(before) or position < before)
+    end)
+  end
+
+  defp reference_token_range(tokens, [name], location) do
     Enum.find_value(tokens, location, fn
       {":" <> _ = spelling, position} = token ->
         if Parser.symbol!(spelling, location.file, position) == {:symbol, name},
@@ -454,7 +508,7 @@ defmodule Ash.SparkFile.Diagnostics do
     end)
   end
 
-  defp relationship_reference_range(_tokens, _reference, location), do: location
+  defp reference_token_range(_tokens, _reference, location), do: location
 
   defp signal_mapping_range(
          %{signal_mapping_tokens: tokens} = location,

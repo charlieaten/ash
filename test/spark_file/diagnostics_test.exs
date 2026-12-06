@@ -3883,6 +3883,72 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "native aggregate diagnostics underline paths, fields, join hops, and read actions" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.AggregateReferences.Child do
+      domain SparkDiagnostics.AggregateReferences
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :score, :integer
+      end
+      actions do
+        defaults [read, create: []]
+        read :search do argument :subject, :string, allow_nil?: false end
+      end
+      relationships do belongs_to :parent, SparkDiagnostics.AggregateReferences.Parent end
+    end
+    resource SparkDiagnostics.AggregateReferences.Parent do
+      domain SparkDiagnostics.AggregateReferences
+      storage ets
+      attributes do uuid_primary_key :id end
+      actions do defaults [:read] end
+      relationships do has_many :children, SparkDiagnostics.AggregateReferences.Child end
+      aggregates do
+        first :bad_field, :children, :scroe
+        count :bad_relationship_field, :children, field: :parent
+        count :bad_hop, [:children, :typo]
+        count :repeated_hop, [:children, :children]
+        count :bad_action, :children, read_action: :create
+        count :bad_required, :children do
+          read_action :search
+        end
+        count :bad_join, :children do
+          join_filter [:chilren], expr(true)
+        end
+      end
+    end
+    """
+
+    on_exit(fn ->
+      for module <- [
+            SparkDiagnostics.AggregateReferences,
+            SparkDiagnostics.AggregateReferences.Child,
+            SparkDiagnostics.AggregateReferences.Parent
+          ] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    diagnostics =
+      Diagnostics.check([{"aggregate_references.spark", source}]) |> Enum.sort_by(& &1.line)
+
+    assert Enum.all?(diagnostics, &(&1.severity == :warning))
+
+    assert Enum.map(diagnostics, fn diagnostic ->
+             line = Enum.at(String.split(source, "\n"), diagnostic.line - 1)
+             binary_part(line, diagnostic.column, diagnostic.end_column - diagnostic.column)
+           end) == [":scroe", ":parent", ":typo", ":children", ":create", ":search", ":chilren"]
+
+    repeated = Enum.at(diagnostics, 3)
+    repeated_line = Enum.at(String.split(source, "\n"), repeated.line - 1)
+    assert {repeated.column, 9} == List.last(:binary.matches(repeated_line, ":children"))
+
+    assert Enum.any?(diagnostics, &(&1.message =~ "requires arguments [:subject]"))
+  end
+
   test "aggregate filter diagnostics resolve target and join expressions in their own scopes" do
     source = """
     spark 1

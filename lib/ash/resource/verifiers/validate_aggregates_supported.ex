@@ -16,20 +16,21 @@ defmodule Ash.Resource.Verifiers.ValidateAggregatesSupported do
   def verify(dsl_state) do
     resource = Verifier.get_persisted(dsl_state, :module)
 
-    dsl_state
-    |> Ash.Resource.Info.aggregates()
-    |> Enum.each(fn aggregate ->
-      if Map.get(aggregate, :related?, true) do
-        check_aggregatable(dsl_state, resource, resource, aggregate, aggregate.relationship_path)
-      else
-        check_unrelated_aggregate_supported(dsl_state, resource, aggregate)
-      end
-    end)
+    errors =
+      for aggregate <- Ash.Resource.Info.aggregates(dsl_state),
+          error = support_error(resource, aggregate),
+          do: error
 
-    :ok
+    if errors == [], do: :ok, else: {:error, errors}
   end
 
-  defp check_unrelated_aggregate_supported(_dsl_state, resource, aggregate) do
+  defp support_error(resource, %{related?: false} = aggregate),
+    do: unrelated_aggregate_error(resource, aggregate)
+
+  defp support_error(resource, aggregate),
+    do: relationship_path_error(resource, resource, aggregate, aggregate.relationship_path)
+
+  defp unrelated_aggregate_error(resource, aggregate) do
     name = aggregate.name
     kind = aggregate.kind
     location = Entity.anno(aggregate)
@@ -38,53 +39,67 @@ defmodule Ash.Resource.Verifiers.ValidateAggregatesSupported do
 
     cond do
       not can_do_aggregate_kind? ->
-        raise DslError,
+        DslError.exception(
           module: resource,
           location: location,
           message: "data layer does not support #{kind} aggregates",
           path: [:aggregates, name]
+        )
 
       not can_do_unrelated? ->
-        raise DslError,
+        DslError.exception(
           module: resource,
           location: location,
           message: "data layer does not support unrelated aggregates",
           path: [:aggregates, name]
+        )
 
       true ->
-        :ok
+        nil
     end
   end
 
-  defp check_aggregatable(_dsl_state, _resource, _root_resource, _aggregate, []), do: :ok
+  defp relationship_path_error(_resource, _root, _aggregate, []), do: nil
 
-  defp check_aggregatable(dsl_state, resource, root_resource, aggregate, [
-         relationship_name | rest
-       ]) do
-    name = aggregate.name
-    location = Entity.anno(aggregate)
-    relationship = Ash.Resource.Info.relationship(resource, relationship_name)
+  defp relationship_path_error(resource, root, aggregate, [hop | rest]) do
+    relationship = Ash.Resource.Info.relationship(resource, hop)
 
-    if !relationship do
-      raise DslError,
-        module: root_resource,
-        location: location,
-        message:
-          "relationship referenced in aggregate `#{inspect(resource)}.#{relationship_name}` does not exist",
-        path: [:aggregates, name]
+    cond do
+      is_nil(relationship) ->
+        invalid_hop(
+          root,
+          aggregate,
+          hop,
+          rest,
+          "relationship referenced in aggregate `#{inspect(resource)}.#{hop}` does not exist"
+        )
+
+      Ash.DataLayer.data_layer_can?(resource, {:aggregate_relationship, relationship}) ->
+        relationship_path_error(relationship.destination, root, aggregate, rest)
+
+      true ->
+        invalid_hop(
+          root,
+          aggregate,
+          hop,
+          rest,
+          "`#{inspect(resource)}.#{hop}` is not aggregatable"
+        )
     end
+  end
 
-    if Ash.DataLayer.data_layer_can?(
-         resource,
-         {:aggregate_relationship, relationship}
-       ) do
-      check_aggregatable(dsl_state, relationship.destination, root_resource, aggregate, rest)
-    else
-      raise DslError,
-        module: root_resource,
-        location: location,
-        message: "#{inspect(resource)}.#{relationship.name} is not aggregatable",
-        path: [:aggregates, name]
-    end
+  defp invalid_hop(root, aggregate, hop, rest, message) do
+    DslError.exception(
+      module: root,
+      location: Entity.property_anno(aggregate, :relationship_path) || Entity.anno(aggregate),
+      message: message,
+      path: [
+        :aggregates,
+        aggregate.name,
+        :relationship_path,
+        hop,
+        length(aggregate.relationship_path) - length(rest) - 1
+      ]
+    )
   end
 end

@@ -64,6 +64,59 @@ defmodule Ash.SparkFile.RelationshipsTest do
     :ok
   end
 
+  test "an aggregate runs the read action named in its Spark declaration" do
+    source = """
+    spark 1
+    resource SparkExamples.AggregateRead.Child do
+      domain SparkExamples.AggregateRead
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :published?, :boolean
+      end
+      relationships do belongs_to :parent, SparkExamples.AggregateRead.Parent end
+      actions do
+        defaults [read, create: [:published?, :parent_id]]
+        read :public_only do
+          filter expr(published? == true)
+        end
+      end
+    end
+    resource SparkExamples.AggregateRead.Parent do
+      domain SparkExamples.AggregateRead
+      storage ets
+      attributes do uuid_primary_key :id end
+      relationships do has_many :children, SparkExamples.AggregateRead.Child end
+      actions do defaults [read, create: []] end
+      aggregates do
+        count :all_children, :children
+        count :public_children, :children, read_action: :public_only
+      end
+    end
+    """
+
+    parent = SparkExamples.AggregateRead.Parent
+    child = SparkExamples.AggregateRead.Child
+
+    on_exit(fn ->
+      Ash.DataLayer.Ets.stop(parent)
+      Ash.DataLayer.Ets.stop(child)
+
+      for module <- [parent, child, SparkExamples.AggregateRead] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    assert [] = Ash.SparkFile.Diagnostics.check([{"aggregate_read.spark", source}])
+    record = Ash.create!(parent, %{})
+    Ash.create!(child, %{parent_id: record.id, published?: true})
+    Ash.create!(child, %{parent_id: record.id, published?: false})
+
+    assert %{all_children: 2, public_children: 1} =
+             Ash.load!(record, [:all_children, :public_children])
+  end
+
   test "manage_relationship runs both native forms with action arguments" do
     source = """
     spark 1
