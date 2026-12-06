@@ -372,11 +372,21 @@ defmodule Ash.SparkFile.Completion.Fields do
 
           case load_destination(field, kind, catalog) do
             {:union_load, members} ->
-              for member <- Enum.sort(Map.keys(members) -- selected), do: filter_item(member, 10)
+              variants = Map.keys(members)
 
-            destination when is_binary(destination) ->
+              variants =
+                if wildcard_resources(members, catalog) == [],
+                  do: variants,
+                  else: ["*" | variants]
+
+              for member <- Enum.sort(variants -- selected), do: filter_item(member, 10)
+
+            destination when is_binary(destination) or elem(destination, 0) == :shared_load ->
               fields = fields_at([destination], [], modules, schemas, :filter)
-              for field <- Enum.sort(Map.keys(fields) -- selected), do: symbol_item(field)
+
+              for {name, %{section: section}} <- Enum.sort(fields), name not in selected do
+                if section == "union_members", do: filter_item(name, 10), else: symbol_item(name)
+              end
 
             _ ->
               []
@@ -2148,6 +2158,19 @@ defmodule Ash.SparkFile.Completion.Fields do
 
   defp related_module(module, [], _modules, _schemas, _mode), do: module
 
+  defp load_destination(%{variants: variants}, kind, catalog) do
+    destinations = Enum.map(variants, &load_destination(&1, kind, catalog))
+
+    if Enum.all?(destinations), do: {:shared_load, Enum.uniq(destinations)}
+  end
+
+  defp load_destination(%{wildcard: members}, :value, catalog) do
+    case wildcard_resources(members, catalog) do
+      [] -> nil
+      resources -> {:shared_load, resources}
+    end
+  end
+
   defp load_destination(%{destination: destination}, :value, _catalog)
        when is_binary(destination),
        do: destination
@@ -2172,6 +2195,17 @@ defmodule Ash.SparkFile.Completion.Fields do
 
   defp load_destination(_field, _kind, _catalog), do: nil
 
+  defp wildcard_resources(members, catalog) do
+    members
+    |> Enum.flat_map(fn {_key, %{type: type}} ->
+      case Types.embedded_resource(type, catalog) do
+        nil -> []
+        resource -> [inspect_module(resource)]
+      end
+    end)
+    |> Enum.uniq()
+  end
+
   defp sort_lookup_mode({:load, _catalog}), do: :filter
   defp sort_lookup_mode(:public_sort), do: :sort
   defp sort_lookup_mode(mode), do: mode
@@ -2179,7 +2213,21 @@ defmodule Ash.SparkFile.Completion.Fields do
   defp fields_for(module, modules, schemas, visited, mode, kind \\ :resource)
 
   defp fields_for({:union_load, members}, _modules, _schemas, _visited, _mode, _kind) do
-    Map.new(members, fn {name, member} -> {name, Map.put(member, :section, "union_members")} end)
+    members
+    |> Map.new(fn {name, member} -> {name, Map.put(member, :section, "union_members")} end)
+    |> Map.put("*", %{section: "union_members", wildcard: members})
+  end
+
+  defp fields_for({:shared_load, destinations}, modules, schemas, visited, mode, kind) do
+    [first | rest] =
+      Enum.map(destinations, &fields_for(&1, modules, schemas, visited, mode, kind))
+
+    for {name, %{section: section} = field} <- first,
+        variants = Enum.map(rest, &Map.get(&1, name)),
+        Enum.all?(variants, &match?(%{section: ^section}, &1)),
+        into: %{} do
+      {name, Map.put(field, :variants, [field | variants])}
+    end
   end
 
   defp fields_for(module, modules, schemas, visited, mode, kind) do

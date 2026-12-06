@@ -312,8 +312,8 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
 
   defp union_load_errors(members, loads) when is_list(loads) or is_map(loads) do
     Enum.flat_map(loads, fn
-      {:*, _nested} ->
-        []
+      {:*, nested} ->
+        wildcard_load_errors(members, nested)
 
       {member, nested} when is_atom(member) ->
         case Map.fetch(members, Atom.to_string(member)) do
@@ -330,6 +330,42 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
   end
 
   defp union_load_errors(_members, load), do: [InvalidLoad.exception(load: load)]
+
+  defp wildcard_load_errors(members, nested) do
+    # Wildcard loads are applied to the variants present at runtime. Only report
+    # errors that hold for every inspectable target, and defer to opaque types.
+    targets =
+      Enum.map(members, fn {_name, %{type: type, constraints: constraints}} ->
+        cond do
+          resource = Types.embedded_resource(type) -> resource
+          Ash.Type.can_load?(type, constraints || []) -> :opaque
+          true -> nil
+        end
+      end)
+
+    case targets |> Enum.reject(&is_nil/1) |> Enum.uniq() do
+      [] ->
+        []
+
+      [first | rest] = resources ->
+        if :opaque in resources do
+          []
+        else
+          alternatives =
+            Enum.map(
+              rest,
+              &MapSet.new(load_statement_errors(&1, nested), fn error ->
+                Exception.message(error)
+              end)
+            )
+
+          Enum.filter(load_statement_errors(first, nested), fn error ->
+            message = Exception.message(error)
+            Enum.all?(alternatives, &MapSet.member?(&1, message))
+          end)
+        end
+    end
+  end
 
   defp validate_load_inputs(calculation, arguments) do
     if Keyword.keyword?(arguments) || (is_map(arguments) && !is_struct(arguments)) do

@@ -1031,12 +1031,25 @@ defmodule Ash.SparkFile.ExpressionTest do
       end
     end
 
+    resource SparkExamples.UnionLoads.Glossary do
+      storage embedded
+
+      attributes do
+        attribute :caption, :string, public?: true
+      end
+
+      calculations do
+        calculate :summary, :string, expr(caption <> "!")
+      end
+    end
+
     new_type SparkExamples.UnionLoads.Payload do
       subtype_of :union
       constraints [
         types: [
           note: [type: SparkExamples.UnionLoads.Note, tag: :kind, tag_value: "note"],
           notes: [type: {:array, SparkExamples.UnionLoads.Note}],
+          glossary: [type: SparkExamples.UnionLoads.Glossary, tag: :caption, tag_value: "Term"],
           plain: [type: :string]
         ]
       ]
@@ -1056,7 +1069,11 @@ defmodule Ash.SparkFile.ExpressionTest do
         defaults [:read, create: [:content]]
 
         read :with_notes do
-          prepare build(load: [content: [note: [:summary], notes: [:summary]]])
+          prepare build(load: [content: [note: [:summary], notes: [:summary], glossary: [:summary]]])
+        end
+
+        read :wildcard do
+          prepare build(load: [content: ["*": [:summary]]])
         end
       end
     end
@@ -1068,6 +1085,7 @@ defmodule Ash.SparkFile.ExpressionTest do
       for module <- [
             post,
             SparkExamples.UnionLoads.Note,
+            SparkExamples.UnionLoads.Glossary,
             SparkExamples.UnionLoads.Payload,
             SparkExamples.UnionLoads
           ] do
@@ -1083,21 +1101,38 @@ defmodule Ash.SparkFile.ExpressionTest do
       content: %Ash.Union{type: :notes, value: [%{kind: "note", text: "Second"}]}
     })
 
+    Ash.create!(post, %{content: %Ash.Union{type: :glossary, value: %{caption: "Term"}}})
+    contents = fn records -> Map.new(records, &{&1.content.type, &1.content.value}) end
+
+    assert contents.(Ash.read!(post, action: :wildcard)) ==
+             contents.(Ash.read!(post, load: [content: [*: [:summary]]]))
+
     Ash.create!(post, %{content: "Plain"})
 
-    native = Ash.read!(post, load: [content: [note: [:summary], notes: [:summary]]])
+    assert {:error, %Ash.Error.Invalid{}} = Ash.read(post, action: :wildcard)
+    assert {:error, %Ash.Error.Invalid{}} = Ash.read(post, load: [content: [*: [:summary]]])
+
+    native =
+      Ash.read!(post,
+        load: [content: [note: [:summary], notes: [:summary], glossary: [:summary]]]
+      )
+
     spark = Ash.read!(post, action: :with_notes)
-    contents = fn records -> Map.new(records, &{&1.content.type, &1.content.value}) end
     assert contents.(spark) == contents.(native)
 
-    assert %{note: %{summary: "First!"}, notes: [%{summary: "Second!"}], plain: "Plain"} =
+    assert %{
+             note: %{summary: "First!"},
+             notes: [%{summary: "Second!"}],
+             glossary: %{summary: "Term!"},
+             plain: "Plain"
+           } =
              contents.(spark)
 
     invalid =
       String.replace(
         source,
-        "content: [note: [:summary], notes: [:summary]]",
-        "content: [noet: [:summary], notes: [:sumary]]"
+        "note: [:summary], notes: [:summary]",
+        "noet: [:summary], notes: [:sumary]"
       )
 
     diagnostics = Ash.SparkFile.Diagnostics.check([{"union_load.spark", invalid}])
@@ -1123,8 +1158,20 @@ defmodule Ash.SparkFile.ExpressionTest do
       |> Enum.map(& &1.label)
     end
 
-    assert complete.("content: [", "") == ["note", "notes", "plain"]
+    assert complete.("content: [", "") == ["*", "glossary", "note", "notes", "plain"]
     assert complete.("note: [:summary], notes: [", ":") == [":kind", ":summary", ":text"]
+    assert complete.(~s|"*": [|, "") == [":summary"]
+    assert complete.(~s|"*": [|, ":") == [":summary"]
+
+    shared_typo = String.replace(source, ~s|"*": [:summary]|, ~s|"*": [:unknown]|)
+
+    assert [%{message: message}] =
+             Ash.SparkFile.Diagnostics.check([{"union_load.spark", shared_typo}])
+
+    assert message =~ ":unknown is not a valid load"
+
+    data_dependent = String.replace(source, ~s|"*": [:summary]|, ~s|"*": [:caption]|)
+    assert [] = Ash.SparkFile.Diagnostics.check([{"union_load.spark", data_dependent}])
   end
 
   test "native cast expressions and inferred calculation types run through Ash" do
