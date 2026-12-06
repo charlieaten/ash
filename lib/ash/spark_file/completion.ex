@@ -63,6 +63,12 @@ defmodule Ash.SparkFile.Completion do
         )
       end)
 
+    {context, registry} =
+      case context do
+        {:scoped_behavior, context, registry} -> {context, registry}
+        context -> {context, registry}
+      end
+
     {context, keyword_container} =
       case context do
         {{:keyword_argument, count, candidate, fallback}, [root | path]} ->
@@ -418,6 +424,12 @@ defmodule Ash.SparkFile.Completion do
       container =
         declaration_container(scope, root, path, extensions, bindings, sources, document)
 
+      registry =
+        case Behaviors.with_extensions(registry, Map.get(container, :active_extensions, [])) do
+          {:ok, scoped} -> scoped
+          {:error, _} -> registry
+        end
+
       types = slot_types(container, path, position)
       kind = types |> Behaviors.kind_for_types() |> Behaviors.active_kind(registry)
 
@@ -436,8 +448,11 @@ defmodule Ash.SparkFile.Completion do
             {:behavior_scope, segments} ->
               {{:policy_completion, segments}, [root | path]}
 
+            nil ->
+              nil
+
             context ->
-              context
+              {:scoped_behavior, context, registry}
           end
       end
     end
@@ -966,6 +981,7 @@ defmodule Ash.SparkFile.Completion do
 
     %{
       schema: Enum.flat_map(top_level, & &1.schema),
+      active_extensions: selected,
       sections: sections,
       entities: Enum.flat_map(top_level, &section_completion_entities(&1, [&1.name], schemas))
     }

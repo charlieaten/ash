@@ -175,6 +175,15 @@ defmodule Ash.SparkFile.Declarations do
     extensions = enabled_extensions(scope, host, options, inherited)
     options = if inherited_layer?, do: Keyword.delete(options, :data_layer), else: options
 
+    behaviors =
+      case Behaviors.with_extensions(config.behaviors, extensions) do
+        {:ok, registry} ->
+          registry
+
+        {:error, message} ->
+          raise CompileError, file: "config/config.exs", line: 1, description: message
+      end
+
     {top_level_schemas, section_schemas} =
       extensions |> Enum.flat_map(& &1.sections()) |> Enum.split_with(& &1.top_level?)
 
@@ -210,7 +219,7 @@ defmodule Ash.SparkFile.Declarations do
     body =
       Enum.map(
         sections,
-        &emit_node(&1, config.bindings, config.check_declarations?, config.behaviors)
+        &emit_node(&1, config.bindings, config.check_declarations?, behaviors)
       )
 
     body = if diagnostics == [], do: body, else: [diagnostic_form(diagnostics) | body]
@@ -1856,33 +1865,22 @@ defmodule Ash.SparkFile.Declarations do
         {positional, named} =
           Enum.split_while(arguments, fn argument -> !match?({:option, _, _}, argument) end)
 
-        positional = Enum.map(positional, &static_behavior_argument!(&1, node, path, bindings))
+        marker = make_ref()
+
+        positional =
+          Enum.map(positional, &static_behavior_argument!(&1, node, path, bindings, marker))
 
         named =
           Enum.map(named, fn
             {:option, key, argument} ->
-              {option_name!(key, node), static_behavior_argument!(argument, node, path, bindings)}
+              {option_name!(key, node),
+               static_behavior_argument!(argument, node, path, bindings, marker)}
 
             _ ->
               behavior_error!(node, path, "write positional arguments before keyword arguments")
           end)
 
-        case Behaviors.bind(registration, positional, named) do
-          {:ok, reference} ->
-            try do
-              Macro.escape(reference)
-            rescue
-              ArgumentError ->
-                behavior_error!(
-                  node,
-                  path,
-                  "cannot emit options for #{Behaviors.label(kind)} '#{name}'. Use a remote function capture for callback options"
-                )
-            end
-
-          {:error, message} ->
-            behavior_error!(node, path, "invalid #{Behaviors.label(kind)} '#{name}': #{message}")
-        end
+        emit_registered_behavior!(registration, positional, named, marker, node, path, kind, name)
 
       length(arguments) == 1 && Behaviors.validation_combiner?(kind, name) ->
         [condition] = arguments
@@ -1926,35 +1924,113 @@ defmodule Ash.SparkFile.Declarations do
     end
   end
 
-  defp static_behavior_argument!({:call, "implementation", [argument]}, node, path, bindings) do
+  defp emit_registered_behavior!(registration, positional, named, marker, node, path, kind, name) do
+    label = "#{Behaviors.label(kind)} '#{name}'"
+
+    with {:ok, options} <- Behaviors.arguments(registration, positional, named) do
+      case behavior_argument_ast(options, marker) do
+        {ast, true} ->
+          %{file: file, line: line, column: column, end_column: end_column} =
+            behavior_call_node(node, path)
+
+          quote do
+            require Ash.Expr
+
+            Ash.SparkFile.Behaviors.bind!(
+              unquote(registration.implementation),
+              unquote(Macro.escape(registration.schema)),
+              unquote(ast),
+              unquote(file),
+              unquote({:{}, [], [line, column, end_column]}),
+              unquote(label)
+            )
+          end
+
+        {_ast, false} ->
+          case Behaviors.bind(registration, positional, named) do
+            {:ok, reference} -> Macro.escape(reference)
+            {:error, message} -> behavior_error!(node, path, "invalid #{label}: #{message}")
+          end
+      end
+    else
+      {:error, message} -> behavior_error!(node, path, "invalid #{label}: #{message}")
+    end
+  rescue
+    ArgumentError ->
+      label = "#{Behaviors.label(kind)} '#{name}'"
+
+      behavior_error!(
+        node,
+        path,
+        "cannot emit options for #{label}. Use implementation(name) with a remote function capture for callback options"
+      )
+  end
+
+  defp behavior_argument_ast({marker, expression}, marker), do: {expression, true}
+
+  defp behavior_argument_ast(values, marker) when is_list(values) do
+    Enum.map_reduce(values, false, fn value, deferred? ->
+      {ast, expression?} = behavior_argument_ast(value, marker)
+      {ast, deferred? or expression?}
+    end)
+  end
+
+  defp behavior_argument_ast(tuple, marker) when is_tuple(tuple) do
+    {items, deferred?} = behavior_argument_ast(Tuple.to_list(tuple), marker)
+    {{:{}, [], items}, deferred?}
+  end
+
+  defp behavior_argument_ast(map, marker) when is_map(map) do
+    {entries, deferred?} = behavior_argument_ast(Map.to_list(map), marker)
+
+    ast =
+      {:%{}, [], Enum.map(entries, fn {:{}, _, [key, value]} -> {key, value} end)}
+
+    {ast, deferred?}
+  end
+
+  defp behavior_argument_ast(value, _marker), do: {Macro.escape(value), false}
+
+  defp static_behavior_argument!({:call, "expr", [expression]}, node, path, bindings, marker) do
+    expression = Expression.emit(expression, behavior_call_node(node, path), bindings)
+    {marker, {{:., [], [Ash.Expr, :expr]}, [], [expression]}}
+  end
+
+  defp static_behavior_argument!(
+         {:call, "implementation", [argument]},
+         node,
+         path,
+         bindings,
+         _marker
+       ) do
     {_name, implementation} =
       Expression.resolve_binding!(argument, behavior_call_node(node, path), bindings)
 
     implementation
   end
 
-  defp static_behavior_argument!({:list, values}, node, path, bindings),
-    do: static_behavior_argument!(values, node, path, bindings)
+  defp static_behavior_argument!({:list, values}, node, path, bindings, marker),
+    do: static_behavior_argument!(values, node, path, bindings, marker)
 
-  defp static_behavior_argument!(values, node, path, bindings) when is_list(values),
-    do: Enum.map(values, &static_behavior_argument!(&1, node, path, bindings))
+  defp static_behavior_argument!(values, node, path, bindings, marker) when is_list(values),
+    do: Enum.map(values, &static_behavior_argument!(&1, node, path, bindings, marker))
 
-  defp static_behavior_argument!({:tuple, values}, node, path, bindings),
-    do: values |> static_behavior_argument!(node, path, bindings) |> List.to_tuple()
+  defp static_behavior_argument!({:tuple, values}, node, path, bindings, marker),
+    do: values |> static_behavior_argument!(node, path, bindings, marker) |> List.to_tuple()
 
-  defp static_behavior_argument!({:map, entries}, node, path, bindings),
-    do: Map.new(entries, &static_behavior_argument!(&1, node, path, bindings))
+  defp static_behavior_argument!({:map, entries}, node, path, bindings, marker),
+    do: Map.new(entries, &static_behavior_argument!(&1, node, path, bindings, marker))
 
-  defp static_behavior_argument!({kind, key, value}, node, path, bindings)
+  defp static_behavior_argument!({kind, key, value}, node, path, bindings, marker)
        when kind in [:entry, :map_entry],
        do:
-         {static_behavior_argument!(key, node, path, bindings),
-          static_behavior_argument!(value, node, path, bindings)}
+         {static_behavior_argument!(key, node, path, bindings, marker),
+          static_behavior_argument!(value, node, path, bindings, marker)}
 
-  defp static_behavior_argument!({:option, key, value}, node, path, bindings),
-    do: {option_name!(key, node), static_behavior_argument!(value, node, path, bindings)}
+  defp static_behavior_argument!({:option, key, value}, node, path, bindings, marker),
+    do: {option_name!(key, node), static_behavior_argument!(value, node, path, bindings, marker)}
 
-  defp static_behavior_argument!(value, node, path, bindings) do
+  defp static_behavior_argument!(value, node, path, bindings, _marker) do
     quoted = call_arg!(value, node, bindings)
 
     if Macro.quoted_literal?(quoted) do

@@ -205,6 +205,18 @@ Names are scoped to their behavior kind. Registrations that conflict with
 Ash built-ins fail, and the editor suggests names and schema values in the
 corresponding declaration.
 
+Arguments whose schema accepts an Ash expression can use `expr(...)`.
+For instance, a change that accepts a filter expression can be called
+as `change only_where(expr(state == :ready))`. Spark lowers the expression
+through Ash and validates the resulting value against the registered schema.
+
+An Ash extension can expose helpers by exporting `spark_file_behaviors/0`
+with the same registration format. These helpers are available only where
+the extension is active, including through attached fragments. Set a
+registration's `qualifier` to the module that provides its qualified spelling.
+Spark also supplies registrations for AshStateMachine's
+`transition_state(...)` and `next_state(...)` helpers.
+
 A registered helper can also take an explicit host callback. For example, a
 change registered as `format_title` with a `formatter` argument of type
 `{:fun, 1}` can use `change format_title(:title, formatter: implementation(uppercase_title))`.

@@ -51,6 +51,10 @@ defmodule Ash.SparkFile.Diagnostics do
         diagnostics ++
           Ash.SparkFile.PolicyDiagnostics.check(Enum.map(locations, & &1.policy_scope))
 
+      match?({%Ash.SparkFile.Parser.Error{}, _}, failure) ->
+        {error, _stacktrace} = failure
+        diagnostics ++ [Ash.SparkFile.compile_error_diagnostic(error)]
+
       !Enum.any?(diagnostics, &(&1.severity == :error)) ->
         {error, stacktrace} = failure
         error_line = Map.get(error, :line) || stack_line(stacktrace, generated)

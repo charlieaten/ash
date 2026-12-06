@@ -204,6 +204,61 @@ defmodule Ash.SparkFile.Behaviors do
 
   def new(_registrations), do: {:error, "Spark behavior registrations must be a keyword list"}
 
+  def with_extensions(registry, extensions) do
+    Enum.reduce_while(extensions, {:ok, registry}, fn extension, {:ok, registry} ->
+      with {:ok, entries} <- new(extension_registrations(extension)),
+           {:ok, registry} <- merge_extension(registry, entries) do
+        {:cont, {:ok, registry}}
+      else
+        {:error, message} -> {:halt, {:error, "#{inspect(extension)}: #{message}"}}
+      end
+    end)
+  end
+
+  defp extension_registrations(extension) do
+    if function_exported?(extension, :spark_file_behaviors, 0) do
+      extension.spark_file_behaviors()
+    else
+      legacy_extension_registrations(extension)
+    end
+  end
+
+  defp legacy_extension_registrations(AshStateMachine) do
+    [
+      change: [
+        transition_state: [
+          implementation: AshStateMachine.BuiltinChanges.TransitionState,
+          qualifier: AshStateMachine.BuiltinChanges,
+          arguments: [
+            target: [type: :atom, required: true],
+            recheck?: [type: :boolean, default: false]
+          ]
+        ],
+        next_state: [
+          implementation: AshStateMachine.BuiltinChanges.NextState,
+          qualifier: AshStateMachine.BuiltinChanges,
+          arguments: [recheck?: [type: :boolean, default: false]]
+        ]
+      ]
+    ]
+  end
+
+  defp legacy_extension_registrations(_extension), do: []
+
+  defp merge_extension(registry, entries) do
+    collision =
+      Enum.find_value(Enum.sort(entries), fn {group, offered} ->
+        current = Map.get(registry, group, %{})
+        offered |> Map.keys() |> Enum.sort() |> Enum.find(&Map.has_key?(current, &1))
+      end)
+
+    if collision do
+      {:error, "Spark behavior '#{collision}' conflicts with an existing registration"}
+    else
+      {:ok, Map.merge(registry, entries, fn _kind, left, right -> Map.merge(left, right) end)}
+    end
+  end
+
   defp registration_kind(kind) when is_map_key(@kinds, kind), do: kind
 
   defp registration_kind(module) do
@@ -246,6 +301,7 @@ defmodule Ash.SparkFile.Behaviors do
     behavior = behavior_module(kind)
     implementation = options[:implementation]
     arguments = Keyword.get(options, :arguments, [])
+    qualifier = options[:qualifier]
 
     cond do
       !Identifier.name?(name) or name == "implementation" ->
@@ -257,6 +313,9 @@ defmodule Ash.SparkFile.Behaviors do
       Map.has_key?(registry, name) ->
         {:error, "duplicate Spark #{label(kind)} '#{name}'"}
 
+      not is_nil(qualifier) and not is_atom(qualifier) ->
+        {:error, "invalid qualifier for Spark #{label(kind)} '#{name}'"}
+
       is_nil(implementation) or !is_atom(implementation) or
           (Code.ensure_loaded?(implementation) and
              !Spark.implements_behaviour?(implementation, behavior)) ->
@@ -266,7 +325,14 @@ defmodule Ash.SparkFile.Behaviors do
       true ->
         # A project can generate Spark resources before compiling its own implementation modules.
         schema = Spark.Options.new!(arguments)
-        {:ok, %{implementation: implementation, arguments: arguments, schema: schema}}
+
+        {:ok,
+         %{
+           implementation: implementation,
+           arguments: arguments,
+           schema: schema,
+           qualifier: qualifier
+         }}
     end
   rescue
     error in [ArgumentError, Spark.Options.ValidationError] ->
@@ -387,7 +453,23 @@ defmodule Ash.SparkFile.Behaviors do
 
   defp builtin_option_source(_kind, _name), do: nil
 
-  def resolve(registry, kind, name), do: get_in(registry, [registry_key(kind), name])
+  def resolve(registry, kind, name) do
+    entries = Map.get(registry, registry_key(kind), %{})
+
+    case name |> String.replace_prefix("Elixir.", "") |> String.split(".") |> Enum.split(-1) do
+      {[], [function]} ->
+        Map.get(entries, function)
+
+      {qualifier, [function]} ->
+        case Map.get(entries, function) do
+          %{qualifier: module} = registration when not is_nil(module) ->
+            if Enum.join(qualifier, ".") == inspect(module), do: registration
+
+          _ ->
+            nil
+        end
+    end
+  end
 
   def names(registry, kind) do
     module = builtins_module(kind)
@@ -421,6 +503,29 @@ defmodule Ash.SparkFile.Behaviors do
   defp builtin_exports(module), do: module.__info__(:functions) ++ module.__info__(:macros)
 
   def bind(registration, positional, named) do
+    with {:ok, options} <- arguments(registration, positional, named) do
+      case Spark.Options.validate(options, registration.schema) do
+        {:ok, options} -> {:ok, {registration.implementation, options}}
+        {:error, error} -> {:error, Exception.message(error)}
+      end
+    end
+  end
+
+  def bind!(implementation, schema, options, file, position, label) do
+    case Spark.Options.validate(options, schema) do
+      {:ok, options} ->
+        {implementation, options}
+
+      {:error, error} ->
+        Ash.SparkFile.Parser.error!(
+          file,
+          position,
+          "invalid #{label}: #{Exception.message(error)}"
+        )
+    end
+  end
+
+  def arguments(registration, positional, named) do
     keys = Keyword.keys(registration.arguments)
     positional_options = Enum.zip(keys, positional)
     options = positional_options ++ named
@@ -434,10 +539,7 @@ defmodule Ash.SparkFile.Behaviors do
         {:error, "an argument was supplied more than once"}
 
       true ->
-        case Spark.Options.validate(options, registration.schema) do
-          {:ok, options} -> {:ok, {registration.implementation, options}}
-          {:error, error} -> {:error, Exception.message(error)}
-        end
+        {:ok, options}
     end
   end
 end

@@ -65,6 +65,22 @@ defmodule Ash.SparkFile.BehaviorsTest do
     end
   end
 
+  defmodule TitleExtension do
+    use Spark.Dsl.Extension, sections: []
+
+    def spark_file_behaviors do
+      [
+        change: [
+          trim_title: [
+            qualifier: __MODULE__,
+            implementation: NormalizeTitle,
+            arguments: [field: [type: {:in, [:title]}, required: true]]
+          ]
+        ]
+      ]
+    end
+  end
+
   defmodule RunPipeline do
     use Ash.Resource.Change
 
@@ -575,6 +591,138 @@ defmodule Ash.SparkFile.BehaviorsTest do
 
     assert [%Ash.Error.Changes.InvalidAttribute{field: :tax_id, message: "must start with TAX-"}] =
              errors
+  end
+
+  test "enabled extensions contribute behavior calls to the compiler and completion" do
+    header = """
+    spark 1
+    resource SparkExamples.ExtensionBehavior.Post do
+      domain SparkExamples.ExtensionBehavior
+      storage ets
+    """
+
+    extension = "  use_options extensions: [#{inspect(TitleExtension)}]\n"
+
+    body = """
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string, public?: true
+      end
+      actions do
+        create :publish do
+          accept [:title]
+          change trim_title(:title)
+          change #{inspect(TitleExtension)}.trim_title(:title)
+        end
+      end
+    end
+    """
+
+    source = header <> extension <> body
+    prefix = source |> String.split("trim_title", parts: 2) |> hd()
+
+    labels = fn prefix -> Enum.map(Completion.items(prefix), & &1.label) end
+    assert "trim_title" in labels.(prefix)
+    assert ":title" in labels.(prefix <> "trim_title(")
+    refute "trim_title" in labels.(String.replace(prefix, extension, ""))
+
+    assert_raise CompileError, ~r/unknown change 'trim_title'/, fn ->
+      SparkFile.compile!([{"without_extension.spark", header <> body}])
+    end
+
+    assert_raise CompileError, ~r/trim_title.*conflicts with an existing registration/, fn ->
+      SparkFile.compile!([{"extension.spark", source}],
+        behaviors: TitleExtension.spark_file_behaviors()
+      )
+    end
+
+    modules = [{"extension.spark", source}] |> SparkFile.compile!() |> Code.compile_string()
+    resource = SparkExamples.ExtensionBehavior.Post
+
+    on_exit(fn ->
+      Ash.DataLayer.Ets.stop(resource)
+
+      for {module, _binary} <- modules do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    assert %{title: "Spark"} = Ash.create!(resource, %{title: " Spark "}, action: :publish)
+  end
+
+  test "a registered change accepts an Ash expression and validates it as an option" do
+    source = """
+    spark 1
+    resource SparkExamples.ExpressionBehavior.Post do
+      domain SparkExamples.ExpressionBehavior
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :state, :atom, public?: true
+        attribute :title, :string, public?: true
+      end
+      actions do
+        defaults [:read, create: [:state, :title]]
+        update :rename do
+          accept [:title]
+          change only_where(expr(state == :ready))
+        end
+      end
+    end
+    """
+
+    behaviors = fn type ->
+      [
+        change: [
+          only_where: [
+            implementation: Ash.Resource.Change.Filter,
+            arguments: [filter: [type: type, required: true]]
+          ]
+        ]
+      ]
+    end
+
+    sources = [{"expression_argument.spark", source}]
+
+    modules =
+      sources
+      |> SparkFile.compile!(behaviors: behaviors.(:any))
+      |> Code.compile_string()
+
+    resource = SparkExamples.ExpressionBehavior.Post
+
+    on_exit(fn ->
+      Ash.DataLayer.Ets.stop(resource)
+
+      for {module, _binary} <- modules do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    ready = Ash.create!(resource, %{state: :ready, title: "Original"})
+    draft = Ash.create!(resource, %{state: :draft, title: "Original"})
+
+    assert {:ok, %{title: "Updated"}} = Ash.update(ready, %{title: "Updated"}, action: :rename)
+    assert {:error, _} = Ash.update(draft, %{title: "Updated"}, action: :rename)
+    assert %{title: "Original"} = Ash.get!(resource, draft.id)
+
+    invalid_sources =
+      [
+        {"expression_argument.spark",
+         String.replace(source, "ExpressionBehavior", "InvalidExpressionBehavior")}
+      ]
+
+    assert [%{line: 14, column: 13, message: message}] =
+             Task.await(
+               Task.async(fn ->
+                 SparkFile.Diagnostics.check(invalid_sources, behaviors: behaviors.(:integer))
+               end)
+             )
+
+    assert message =~ "invalid change 'only_where'"
+    assert message =~ "expected integer"
   end
 
   test "behaviors resolve by kind and report argument errors at the call" do
