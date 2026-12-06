@@ -6,38 +6,43 @@ defmodule Ash.SparkFile.NativeParityTest do
   use ExUnit.Case, async: false
 
   alias Ash.Resource.Info
+  alias Ash.Test.Manifest
   alias Ash.Test.Manifest.{TenantSetting, TodoComment}
   alias Ash.Test.Support.PolicyField.{Post, Ticket, User}
+  alias Ash.Test.Temporal.{EtsVersioned, Precise}
 
   @test_root Path.expand("..", __DIR__)
   @native_files Enum.map(
                   ~w(aggregate_child aggregate_holder aggregate_source post_comment tenant_setting
-                    todo_comment user_settings),
+                    todo_comment user_settings user),
                   &"support/manifest/resources/#{&1}.ex"
-                ) ++ Enum.map(~w(post ticket user), &"support/policy_field/resources/#{&1}.ex")
+                ) ++
+                  Enum.map(~w(post ticket user), &"support/policy_field/resources/#{&1}.ex") ++
+                  Enum.map(~w(ets_versioned precise), &"support/temporal/#{&1}.ex")
 
   setup_all do
     resources =
       for path <- @native_files do
         source = File.read!(Path.join(@test_root, path))
-        [_, native] = Regex.run(~r/^defmodule (\S+) do$/m, source)
-        native = Module.concat([native])
         [header, declarations] = String.split(source, "\n  ets do", parts: 2)
+        [_, native] = Regex.scan(~r/^defmodule (\S+) do$/m, header) |> List.last()
+        native = Module.concat([native])
 
         %{
           file: path,
           native: native,
-          spark: Module.concat(SparkExamples.NativeParity, Module.split(native) |> List.last()),
+          spark: spark_module(native),
           header: header,
           declarations: "  ets do" <> declarations
         }
       end
 
     names = Map.new(resources, &{&1.native, &1.spark})
+    references = Map.put(names, Manifest.Domain, SparkExamples.NativeParity)
 
     modules =
       resources
-      |> Enum.map(&spark_source(&1, names))
+      |> Enum.map(&spark_source(&1, references))
       |> Ash.SparkFile.compile!()
       |> Code.compile_string("generated_native_resource_parity.ex")
 
@@ -48,10 +53,13 @@ defmodule Ash.SparkFile.NativeParityTest do
       end
     end)
 
-    %{names: names}
+    %{names: names, references: references}
   end
 
-  test "whole resources expose the same metadata after native compilation", %{names: names} do
+  test "whole resources expose the same metadata after native compilation", %{
+    names: names,
+    references: references
+  } do
     sections = [
       :attributes,
       :relationships,
@@ -61,18 +69,22 @@ defmodule Ash.SparkFile.NativeParityTest do
       :aggregates,
       :primary_key,
       :multitenancy_strategy,
-      :multitenancy_attribute
+      :multitenancy_attribute,
+      :temporal_strategy,
+      :temporal_attribute,
+      :temporal_period,
+      :temporal_inner_constraints
     ]
 
     for {native, spark} <- names do
       for section <- sections do
-        assert normalize(apply(Info, section, [native]), names) ==
+        assert normalize(apply(Info, section, [native]), references) ==
                  normalize(apply(Info, section, [spark]), %{}),
                "#{inspect(native)} differs in #{section}"
       end
 
       for section <- [:policies, :field_policies] do
-        assert normalize(apply(Ash.Policy.Info, section, [native]), names) ==
+        assert normalize(apply(Ash.Policy.Info, section, [native]), references) ==
                  normalize(apply(Ash.Policy.Info, section, [spark]), %{}),
                "#{inspect(native)} differs in #{section}"
       end
@@ -99,6 +111,66 @@ defmodule Ash.SparkFile.NativeParityTest do
     for resource <- [TodoComment, Map.fetch!(names, TodoComment)] do
       assert Ash.calculate!(resource, :weighted_score, refs: %{rating: 3, is_helpful: true}) == 6
       assert Ash.calculate!(resource, :weighted_score, refs: %{rating: 3, is_helpful: false}) == 3
+    end
+  end
+
+  test "native identities and self-referencing calculation types work through Ash", %{
+    names: names
+  } do
+    for resource <- [Manifest.User, Map.fetch!(names, Manifest.User)] do
+      params = %{email: "actor@example.test", name: "Actor"}
+      %{id: id} = Ash.create!(resource, params, action: :create)
+
+      assert {:error, %Ash.Error.Invalid{}} = Ash.create(resource, params, action: :create)
+      assert Info.calculation(resource, :self).constraints[:instance_of] == resource
+
+      assert %{self: %{__struct__: ^resource, id: ^id, name: "Actor"}} =
+               Ash.get!(resource, id, load: [:self])
+    end
+  end
+
+  test "native temporal resources preserve each version across actions and history reads", %{
+    names: names
+  } do
+    first = ~U[2020-01-01 00:00:00Z]
+    renamed_at = ~U[2020-06-01 00:00:00Z]
+    loaded_at = ~U[2021-06-01 00:00:00Z]
+    cancelled_at = ~U[2022-06-01 00:00:00Z]
+
+    for resource <- [EtsVersioned, Map.fetch!(names, EtsVersioned)] do
+      original = Ash.create!(resource, %{id: 1, name: "original"}, as_of: first)
+
+      renamed =
+        Ash.update!(original, %{name: "renamed"}, action: :update_before_2021, as_of: renamed_at)
+
+      with_calculation =
+        Ash.update!(renamed, %{name: "loaded"}, action: :update_and_load, as_of: loaded_at)
+
+      assert with_calculation.shout == "loaded!"
+
+      assert %{name: "cancelled", valid_at: %Ash.Range{lower: ^cancelled_at}} =
+               Ash.destroy!(with_calculation,
+                 action: :cancel,
+                 as_of: cancelled_at,
+                 return_destroyed?: true
+               )
+
+      for {instant, name, upper} <- [
+            {first, "original", renamed_at},
+            {renamed_at, "renamed", loaded_at},
+            {loaded_at, "loaded", cancelled_at},
+            {cancelled_at, "cancelled", nil}
+          ] do
+        assert %{name: ^name, valid_at: %Ash.Range{lower: ^instant, upper: ^upper}} =
+                 Ash.get!(resource, 1, as_of: instant)
+      end
+    end
+
+    precise = ~U[2020-01-01 00:00:00.123456Z]
+
+    for resource <- [Precise, Map.fetch!(names, Precise)] do
+      assert %{valid_at: %Ash.Range{lower: ^precise}} =
+               Ash.create!(resource, %{id: 1, name: "precise"}, as_of: precise)
     end
   end
 
@@ -150,7 +222,9 @@ defmodule Ash.SparkFile.NativeParityTest do
             representative_id: representative.id,
             reporter_id: reporter.id,
             internal_status: "open"
-          }, authorize?: false)
+          },
+          authorize?: false
+        )
 
       direct = Ash.get!(ticket_resource, ticket.id, actor: reporter, authorize?: true)
       assert %Ash.ForbiddenField{field: :internal_status} = direct.internal_status
@@ -165,6 +239,11 @@ defmodule Ash.SparkFile.NativeParityTest do
     |> Ash.Changeset.for_create(action)
     |> Ash.Changeset.load(:see_if_just_created)
     |> Ash.create!(authorize?: true)
+  end
+
+  defp spark_module(resource) do
+    ["Ash", "Test" | name] = Module.split(resource)
+    Module.concat([SparkExamples.NativeParity | name])
   end
 
   defp spark_source(resource, names) do

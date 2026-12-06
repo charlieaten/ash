@@ -204,7 +204,8 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
   end
 
   if System.get_env("SPARK_EDITOR_MODULES") || System.get_env("SPARK_EDITOR_EXECUTABLE") do
-    @tag :tmp_dir
+    # VS Code and Cursor checks may run in separate Mix processes from the same checkout.
+    @tag tmp_dir: System.pid()
     test "the installed TextMate engine highlights core DSL samples", %{tmp_dir: tmp_dir} do
       path = Path.join(tmp_dir, "schema_probes.json")
       File.write!(path, Jason.encode!(editor_probes()))
