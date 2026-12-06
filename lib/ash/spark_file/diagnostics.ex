@@ -61,7 +61,9 @@ defmodule Ash.SparkFile.Diagnostics do
       end)
 
     diagnostics =
-      Enum.flat_map(messages, fn message ->
+      messages
+      |> Enum.flat_map(&expand_verifier_warning(&1, generated))
+      |> Enum.flat_map(fn message ->
         case reported_location(message, generated, locations) do
           nil -> []
           location -> [diagnostic(location, message.severity, message.message)]
@@ -113,8 +115,43 @@ defmodule Ash.SparkFile.Diagnostics do
     end
   end
 
-  defp reported_location(%{file: generated, position: position}, generated, locations),
-    do: location_at(locations, line(position))
+  defp expand_verifier_warning(
+         %{message: "** (Spark.Error.DslError) Multiple Errors Occurred\n\n" <> details} = warning,
+         generated
+       ) do
+    location =
+      Regex.compile!("defined in " <> Regex.escape(Path.basename(generated)) <> ":(\\d+):")
+
+    for message <- String.split(details, "\n---\n") do
+      position =
+        case String.split(message, "\n", parts: 3) do
+          [_, header | _] ->
+            case Regex.run(location, header, capture: :all_but_first) do
+              [line] -> String.to_integer(line)
+              nil -> nil
+            end
+
+          _ ->
+            nil
+        end
+
+      if position do
+        %{warning | file: generated, position: position, message: message}
+      else
+        %{warning | message: message}
+      end
+    end
+  end
+
+  defp expand_verifier_warning(warning, _generated), do: [warning]
+
+  defp reported_location(
+         %{file: generated, position: position, message: message},
+         generated,
+         locations
+       ) do
+    locations |> location_at(line(position)) |> managed_relationship_range(message)
+  end
 
   defp reported_location(
          %{file: nil, message: "resource.base_filter is being overwritten from " <> details},
@@ -188,6 +225,37 @@ defmodule Ash.SparkFile.Diagnostics do
     end
   end
 
+  defp managed_relationship_range(
+         %{managed_relationship_tokens: %{call: call} = tokens} = location,
+         message
+       ) do
+    case String.split(message, "\n", parts: 3) do
+      ["** (Spark.Error.DslError) [" <> _, path | _] ->
+        # Spark renders the verifier path in warnings. The generated line
+        # identifies the originating change, even when a pipeline supplied it.
+        case Regex.run(
+               ~r/ -> change -> manage_relationship(?: -> (argument|relationship|option)(?: -> (.+?))?)? +defined in /,
+               path,
+               capture: :all_but_first
+             ) do
+          ["argument"] -> token_range(location, tokens.argument)
+          ["relationship"] -> token_range(location, tokens.relationship)
+          ["option", key] -> token_range(location, Map.get(tokens, {:option, key}, call))
+          [] -> token_range(location, call)
+          nil -> location
+        end
+
+      _ ->
+        location
+    end
+  end
+
+  defp managed_relationship_range(location, _message), do: location
+
+  defp token_range(location, {token, {line, column}}) do
+    %{location | line: line, column: column, end_column: column + Parser.utf16_length(token)}
+  end
+
   defp contains_line?(location, line), do: line >= location.first && line <= location.last
 
   defp diagnostic(location, severity, message) do
@@ -208,12 +276,7 @@ defmodule Ash.SparkFile.Diagnostics do
     Enum.find_value(tokens, location, fn
       {":" <> _ = token, {line, column} = position} ->
         if Parser.symbol!(token, location.file, position) == {:symbol, name} do
-          %{
-            location
-            | line: line,
-              column: column,
-              end_column: column + Parser.utf16_length(token)
-          }
+          token_range(location, {token, {line, column}})
         end
 
       _ ->

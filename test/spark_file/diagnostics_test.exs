@@ -2935,6 +2935,75 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            ] = Diagnostics.check([{"increment_types.spark", source}])
   end
 
+  test "native managed relationship warnings point to the originating pipeline arguments and options" do
+    resource = """
+    spark 1
+    resource SparkDiagnostics.ManagedRelationships.Post do
+      domain SparkDiagnostics.ManagedRelationships
+      storage ets
+      use_options fragments: [SparkDiagnostics.ManagedRelationships.Steps]
+      attributes do uuid_primary_key :id end
+      relationships do
+        has_many :replies, SparkDiagnostics.ManagedRelationships.Post
+      end
+      actions do
+        defaults [:read]
+        create :publish do
+          argument :replies, {:array, :map}
+          pipe_through :manage
+        end
+      end
+    end
+    """
+
+    on_exit(fn ->
+      for module <- [
+            SparkDiagnostics.ManagedRelationships,
+            SparkDiagnostics.ManagedRelationships.Post,
+            SparkDiagnostics.ManagedRelationships.Steps
+          ] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    for {arguments, token, message} <- [
+          {":other, :replies, type: :create", ":other", "has no argument `:other`"},
+          {":replies, :unknown, type: :create", ":unknown", "No such relationship unknown"},
+          {":replies, type: :unknown", "type", "invalid value for :type"},
+          {":replies, nil, [unknown?: true]", "unknown?", "unknown options [:unknown?]"}
+        ] do
+      fragment = """
+      spark 1
+      fragment SparkDiagnostics.ManagedRelationships.Steps for resource do
+        pipelines do
+          pipeline :manage do
+            change manage_relationship(#{arguments})
+          end
+        end
+      end
+      """
+
+      diagnostics =
+        Diagnostics.check([{"post.spark", resource}, {"managed_steps.spark", fragment}])
+
+      assert [%{file: "managed_steps.spark", severity: :warning} = diagnostic] =
+               Enum.filter(diagnostics, &(&1.file == "managed_steps.spark"))
+
+      assert [%{file: "post.spark", severity: :warning, message: relationship_warning}] =
+               Enum.filter(diagnostics, &(&1.file == "post.spark"))
+
+      assert relationship_warning =~ "expects destination field `post_id`"
+
+      assert diagnostic.message =~ message
+      assert diagnostic.line == 5
+      line = Enum.at(String.split(fragment, "\n"), diagnostic.line - 1)
+
+      assert binary_part(line, diagnostic.column, diagnostic.end_column - diagnostic.column) ==
+               token
+    end
+  end
+
   test "policy expressions report source calls across local, fragment, and domain policies" do
     post = """
     spark 1

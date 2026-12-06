@@ -32,6 +32,7 @@ defmodule Ash.SparkFile.Parser do
       completion_aliases: %{},
       argument_tokens: [],
       behavior_call_tokens: %{},
+      managed_relationship_tokens: %{},
       expression_call_tokens: [],
       expression_reference_tokens: [],
       schema_types: %{},
@@ -2585,6 +2586,7 @@ defmodule Ash.SparkFile.Parser do
       argument_tokens:
         Enum.map(located_arguments, fn {_, token, position} -> {token, position} end),
       behavior_call_tokens: behavior_call_tokens(located_arguments, tokens),
+      managed_relationship_tokens: managed_relationship_tokens(name, located_arguments, tokens),
       expression_call_tokens: expression_calls,
       expression_reference_tokens: expression_references,
       option_locations: option_locations(located_arguments),
@@ -2806,10 +2808,63 @@ defmodule Ash.SparkFile.Parser do
     locations
   end
 
+  defp managed_relationship_tokens(
+         "change",
+         [{{:call, name, [_ | _] = arguments}, _, position} | _],
+         tokens
+       ) do
+    with "manage_relationship" <- name |> String.split(".") |> List.last(),
+         [call, {"(", _} | tokens] <- at_position(tokens, position),
+         [argument_token | _] = tokens <- skip_lines(tokens) do
+      {positional, options} = builtin_option_arguments(arguments, 1..2)
+      option_tokens = next_list_entry(tokens, [])
+
+      {relationship_token, option_tokens} =
+        case {positional, skip_lines(option_tokens)} do
+          {[_argument, relationship], [token | _] = remaining} ->
+            token = if relationship == {:literal, nil}, do: argument_token, else: token
+            {token, next_list_entry(remaining, [])}
+
+          _ ->
+            {argument_token, option_tokens}
+        end
+
+      managed_option_tokens(options, option_tokens, %{
+        call: call,
+        argument: argument_token,
+        relationship: relationship_token
+      })
+    else
+      _ -> %{}
+    end
+  end
+
+  defp managed_relationship_tokens(_name, _arguments, _tokens), do: %{}
+
+  defp managed_option_tokens([{:list, entries}], tokens, locations) do
+    case skip_lines(tokens) do
+      [{"[", _} | rest] -> managed_option_tokens(entries, rest, locations)
+      _ -> locations
+    end
+  end
+
+  defp managed_option_tokens([{:option, key, _} | entries], tokens, locations) do
+    case skip_lines(tokens) do
+      [token | _] = remaining ->
+        locations = Map.put_new(locations, {:option, option_key(key)}, token)
+        managed_option_tokens(entries, next_list_entry(remaining, []), locations)
+
+      [] ->
+        locations
+    end
+  end
+
+  defp managed_option_tokens(_entries, _tokens, locations), do: locations
+
   @value_closers %{"(" => ")", "[" => "]", "{" => "}", "<<" => ">>"}
 
   defp next_list_entry([{",", _} | rest], []), do: rest
-  defp next_list_entry([{"]", _} | _], []), do: []
+  defp next_list_entry([{close, _} | _], []) when close in ["]", ")"], do: []
   defp next_list_entry([{close, _} | rest], [close | stack]), do: next_list_entry(rest, stack)
 
   defp next_list_entry([{open, _} | rest], stack) when is_map_key(@value_closers, open),
