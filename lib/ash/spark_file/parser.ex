@@ -3103,8 +3103,6 @@ defmodule Ash.SparkFile.Parser do
 
     unseparated_argument = unseparated_argument(tokens, located_arguments)
 
-    {located_arguments, children} = expand_keyword_options(located_arguments, children)
-
     trailing_keyword_locations =
       case List.last(located_arguments) do
         {{:located_keyword_list, entries}, _, _} -> option_locations(entries)
@@ -3699,16 +3697,6 @@ defmodule Ash.SparkFile.Parser do
 
   defp tokens_after_separator([], _stack, _separator), do: []
 
-  defp expand_keyword_options(arguments, children) do
-    case List.pop_at(arguments, -1) do
-      {{{:keyword_options, options}, _, _}, positional} ->
-        {positional ++ options, children || []}
-
-      _ ->
-        {arguments, children}
-    end
-  end
-
   defp declaration_arguments([{"(", position} | rest], file, position, name) do
     case located_values(rest, ")", file, position, [], name) do
       {:keyword_block, arguments, children, rest, opener} ->
@@ -3978,18 +3966,6 @@ defmodule Ash.SparkFile.Parser do
   defp parenthesized_helper_value(tokens, file) do
     Expression.require_call_parentheses!(tokens, file)
     value(tokens, file)
-  end
-
-  defp located_argument_value([{"[", opening} | rest], file, name, arguments)
-       when (name == "use_options" and arguments == []) or
-              (name in ["enum", "new_type"] and length(arguments) == 1) do
-    {entries, rest} = located_values(rest, "]", file, opening, [], nil)
-
-    if Enum.all?(entries, &match?({{:option, _, _}, _, _}, &1)) do
-      {{:keyword_options, entries}, rest}
-    else
-      {Enum.map(entries, &elem(&1, 0)), rest}
-    end
   end
 
   defp located_argument_value([{"[", opening} | rest], file, name, _arguments)

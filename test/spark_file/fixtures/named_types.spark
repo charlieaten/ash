@@ -22,6 +22,7 @@ enum SparkExamples.Types.Status values: [
     published: [label: "Published post", description: "Shown publicly"],
     :"ready-to-publish": [label: "Ready to publish"]
 ]
-new_type SparkExamples.Types.Title subtype_of: :string do
+new_type SparkExamples.Types.Title do
+    subtype_of :string
     constraints [min_length: 3, max_length: 50]
 end

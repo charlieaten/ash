@@ -1342,7 +1342,9 @@ defmodule Ash.SparkFile.DeclarationsTest do
         end
     end
     resource SparkExamples.Declarations.InlineOptions.Post do
-        use_options domain: SparkExamples.Declarations.InlineOptions, data_layer: Ash.DataLayer.Ets do
+        use_options do
+            domain SparkExamples.Declarations.InlineOptions
+            data_layer Ash.DataLayer.Ets
             primary_read_warning? false
         end
         attributes do

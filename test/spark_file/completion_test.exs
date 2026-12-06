@@ -278,16 +278,16 @@ defmodule Ash.SparkFile.CompletionTest do
            )
   end
 
-  test "completes explicit keyword lists for use options and named types" do
+  test "completes inline use options and named types" do
     resource = "spark 1\nresource Example.Post do\n    "
-    assert "domain" in labels(resource <> "use_options([")
-    assert "boolean" not in labels(resource <> "use_options([")
-    assert "string" in labels("spark 1\nnew_type(Example.Label, [subtype_of: ")
-    assert "values" in labels("spark 1\nenum(Example.State, [")
+    assert "domain" in labels(resource <> "use_options ")
+    assert "boolean" not in labels(resource <> "use_options ")
+    assert "string" in labels("spark 1\nnew_type Example.Label subtype_of: ")
+    assert "values" in labels("spark 1\nenum Example.State ")
 
     sources = fn ->
       [
-        "spark 1\nnew_type(Example.Label, [subtype_of: :string])\nenum(Example.State, [values: [:draft]])"
+        "spark 1\nnew_type Example.Label subtype_of: :string\nenum Example.State values: [:draft]"
       ]
     end
 
@@ -666,7 +666,7 @@ defmodule Ash.SparkFile.CompletionTest do
     spark 1
     resource Example.Post do
         domain Example
-        use_options(["fragments": [Example.Fields]])
+        use_options fragments: [Example.Fields]
         use_options do
             fragments [Example.Summary]
         end
@@ -3966,7 +3966,6 @@ defmodule Ash.SparkFile.CompletionTest do
     for prefix <- [
           named <> " subtype_of: :string, constraints: [",
           named <> " do\n  subtype_of :string\n  constraints [",
-          "spark 1\nnew_type(Example.Title, [subtype_of: :string, constraints: [",
           attributes <> "attribute :title, :string, constraints: [",
           attributes <> "attribute :title, :string do\n      constraints [",
           attributes <> "attribute :title, Ash.Type.String, constraints: [",

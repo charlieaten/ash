@@ -174,6 +174,9 @@ block options use bare syntax. Calls used as argument values keep their
 parentheses, as in `validate present(:title)` or `change relate_actor(:user)`.
 A zero-argument helper such as `timestamps()` keeps its parentheses. Active
 extensions use the same bare declarations and `do`/`end` blocks.
+Write `use_options`, `enum`, and `new_type` options as inline keywords or
+inside a block. For example, use `new_type MyApp.Title subtype_of: :string`
+or put `subtype_of :string` inside its block.
 
 Use Ash expressions, changes, validations, preparations, and policy checks to
 describe resource behavior. Keep application logic and programmatic query

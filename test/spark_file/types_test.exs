@@ -156,15 +156,14 @@ defmodule Ash.SparkFile.TypesTest do
              Ash.create(article, %{wrapper: %{summary: %{title: "Spark"}}})
   end
 
-  test "literal keyword lists configure types and resources" do
+  test "inline options preserve literal lists in types and resources" do
     source = """
     spark 1
-    new_type(SparkExamples.KeywordOptions.Label, [subtype_of: :string, constraints: [min_length: 2]])
-    enum(SparkExamples.KeywordOptions.State, [values: [:draft, :published]])
+    new_type SparkExamples.KeywordOptions.Label subtype_of: :string, constraints: [min_length: 2]
+    enum SparkExamples.KeywordOptions.State values: [:draft, :published]
 
     resource SparkExamples.KeywordOptions.Post do
-        use_options([])
-        use_options([data_layer: embedded, primary_read_warning?: false])
+        use_options data_layer: embedded, primary_read_warning?: false
         attributes do
             attribute :title, SparkExamples.KeywordOptions.Label, public?: true
             attribute :state, SparkExamples.KeywordOptions.State, default: :draft
@@ -478,10 +477,11 @@ defmodule Ash.SparkFile.TypesTest do
     assert {:ok, %{name: "Native"}} = Ash.Type.cast_input(resource, %{"name" => "Native"})
   end
 
-  test "rejects duplicate named type options across inline and block forms" do
+  test "rejects duplicate named type options inside a block" do
     source = """
     spark 1
-    new_type Example.Title subtype_of: :string do
+    new_type Example.Title do
+        subtype_of :string
         subtype_of :integer
     end
     """

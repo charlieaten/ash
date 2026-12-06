@@ -943,12 +943,12 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert message =~ "unclosed block"
   end
 
-  test "an invalid explicit use option highlights its key" do
+  test "an invalid inline use option highlights its key" do
     source = """
     spark 1
     resource Example.Options do
-      use_options([data_layer: embedded,
-        unrecognized?: true])
+      use_options data_layer: embedded,
+        unrecognized?: true
     end
     """
 
@@ -964,21 +964,83 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            ] = Diagnostics.check([{"use_options.spark", source}])
   end
 
-  test "an invalid explicit named type option highlights its key" do
+  test "an invalid inline named type option highlights its key" do
     source = """
     spark 1
-    new_type(Example.Label, [subtype_of: :string, constaints: []])
+    new_type Example.Label subtype_of: :string, constaints: []
     """
 
     assert [
              %{
                line: 2,
-               column: 46,
-               end_column: 56,
+               column: 44,
+               end_column: 54,
                severity: :error,
                message: "unknown new_type option 'constaints'"
              }
            ] = Diagnostics.check([{"type.spark", source}])
+  end
+
+  test "setup directives and named types reject alternate option spellings at their source" do
+    for {source, token, message} <- [
+          {"resource Example.Options do storage embedded; use_options([data_layer: embedded]) end",
+           "(", "write use_options declarations without parentheses"},
+          {"resource Example.Options do storage embedded; use_options [data_layer: embedded] end",
+           "[", "write use_options options as keywords or a 'do' and 'end' block"},
+          {"resource Example.Options do storage embedded; use_options data_layer: embedded do end end",
+           "do", "put use_options options inside the 'do' block"},
+          {"resource Example.Options do storage embedded; use_options do data_layer(embedded) end end",
+           "(", "write the 'data_layer' option without parentheses"},
+          {"enum(Example.Status, [values: [:open]])", "(",
+           "write enum declarations without parentheses"},
+          {"new_type Example.Label subtype_of: :string do end", "do",
+           "put new_type options inside the 'do' block"},
+          {"new_type Example.Label do subtype_of(:string) end", "(",
+           "write the 'subtype_of' option without parentheses"}
+        ] do
+      assert [%{severity: :error, line: 2, message: ^message, column: first, end_column: last}] =
+               Diagnostics.check([{"setup_syntax.spark", "spark 1\n" <> source <> "\n"}])
+
+      assert binary_part(source, first, last - first) == token
+    end
+  end
+
+  test "named type syntax errors preserve independent setup errors and native warnings" do
+    source = """
+    spark 1
+    enum(SparkDiagnostics.Setup.Status, [values: [:draft]])
+    resource SparkDiagnostics.Setup.Card do
+      storage embedded
+      use_options([primary_read_warning?: false])
+    end
+    """
+
+    ready = """
+    spark 1
+    resource SparkDiagnostics.Setup.Ready do
+      domain SparkDiagnostics.Setup
+      storage ets
+      attributes do uuid_primary_key :id end
+      actions do
+        read :list do
+          primary? true
+          argument :page, :integer
+        end
+      end
+    end
+    """
+
+    diagnostics = Diagnostics.check([{"setup.spark", source}, {"ready.spark", ready}])
+
+    assert [
+             %{file: "ready.spark", severity: :warning, message: warning},
+             %{file: "setup.spark", severity: :error, message: enum},
+             %{file: "setup.spark", severity: :error, message: use_options}
+           ] = diagnostics
+
+    assert warning =~ "has arguments"
+    assert enum == "write enum declarations without parentheses"
+    assert use_options == "write use_options declarations without parentheses"
   end
 
   test "an unfinished option reports a syntax error at the option" do

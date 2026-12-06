@@ -99,29 +99,24 @@ defmodule Ash.SparkFile.Declarations do
     {use_options, sections} = Enum.split_with(declarations, &(&1.name == "use_options"))
 
     {options, fragment_sources, diagnostics} =
-      use_options
-      |> Enum.map(&inline_section_options/1)
-      |> Enum.reduce({options, %{}, []}, fn
-        %Node{arguments: [], children: children}, state when is_list(children) ->
-          Enum.reduce(children, state, &prepare_use_option(&1, &2, host, bindings, check?))
-
-        node, {options, fragment_sources, diagnostics} when check? ->
-          diagnostic = %{
-            file: node.file,
-            line: node.line,
-            column: node.column,
-            end_column: node.end_column,
-            severity: :error,
-            message: "expected named use options or a use_options block"
-          }
-
-          {options, fragment_sources, [diagnostic | diagnostics]}
-
-        node, _state ->
-          error!(node, "expected named use options or a use_options block")
+      Enum.reduce(use_options, {options, %{}, []}, fn node, state ->
+        prepare_use_options(node, state, host, bindings, check?)
       end)
 
     {sections, options, fragment_sources, diagnostics}
+  end
+
+  defp prepare_use_options(node, state, host, bindings, check?) do
+    node = declaration_options!(node)
+    Enum.reduce(node.children, state, &prepare_use_option(&1, &2, host, bindings, check?))
+  rescue
+    error in Parser.Error ->
+      if check? do
+        {options, fragments, diagnostics} = state
+        {options, fragments, [Ash.SparkFile.compile_error_diagnostic(error) | diagnostics]}
+      else
+        reraise error, __STACKTRACE__
+      end
   end
 
   defp prepare_use_option(node, {options, fragment_sources, diagnostics}, host, bindings, check?) do
@@ -526,75 +521,54 @@ defmodule Ash.SparkFile.Declarations do
 
   defp wrapped_optional_options?(_entity, _value), do: false
 
-  # Host use options and named type declarations also accept keywords.
-  defp inline_section_options(%Node{arguments: []} = node), do: node
+  defp declaration_options!(node) do
+    Parser.validate_bare_declaration!(node)
 
-  defp inline_section_options(
-         %Node{arguments: [options], trailing_keyword_locations: [_ | _] = locations} = node
-       )
-       when is_list(options) do
-    inline = %{
-      node
-      | arguments: options,
-        option_locations: locations,
-        trailing_keyword_locations: []
-    }
+    cond do
+      node.arguments == [] && is_list(node.children) ->
+        node
 
-    case inline_section_options(inline) do
-      %Node{arguments: []} = normalized -> normalized
-      _ -> node
-    end
-  end
+      node.block_opener && node.arguments != [] ->
+        Parser.error!(
+          node.file,
+          node.block_opener,
+          "put #{node.name} options inside the 'do' block"
+        )
 
-  defp inline_section_options(%Node{} = node) do
-    if Enum.all?(node.arguments, &match?({:option, _, _}, &1)) do
-      {blocks, options} =
-        node.arguments
-        |> Enum.with_index()
-        |> Enum.split_with(fn {{:option, key, _}, _index} -> option_key(key) == "do" end)
+      node.arguments != [] && Enum.all?(node.arguments, &match?({:option, _, _}, &1)) ->
+        children =
+          for {{:option, key, value}, index} <- Enum.with_index(node.arguments) do
+            name = option_key(key)
 
-      case {blocks, node.children} do
-        {[], children} ->
-          inline_section(node, options, children || [])
+            {_, line, column, end_column} =
+              Enum.at(
+                node.option_locations,
+                index,
+                {name, node.line, node.column, node.end_column}
+              )
 
-        {[{{:option, _, {:call, name, arguments}}, index}], nil} ->
-          if Identifier.name?(name) do
-            child = inline_section_node(node, name, arguments, index, :call)
-            inline_section(node, options, [child])
-          else
-            node
+            %Node{
+              name: name,
+              arguments: [value],
+              file: node.file,
+              line: line,
+              column: column,
+              end_column: end_column,
+              inline_call?: node.inline_call?
+            }
           end
 
-        _ ->
-          node
-      end
-    else
-      node
+        %{node | arguments: [], children: children}
+
+      true ->
+        location = Enum.at(node.argument_tokens, 0) || {node.line, node.column, node.end_column}
+
+        Parser.error!(
+          node.file,
+          location,
+          "write #{node.name} options as keywords or a 'do' and 'end' block"
+        )
     end
-  end
-
-  defp inline_section(node, options, children) do
-    setters =
-      Enum.map(options, fn {{:option, key, value}, index} ->
-        inline_section_node(node, option_key(key), [value], index, :option)
-      end)
-
-    %{node | arguments: [], children: setters ++ children}
-  end
-
-  defp inline_section_node(node, name, arguments, index, origin) do
-    {_, line, column, end_column} =
-      Enum.at(node.option_locations, index, {name, node.line, nil, nil})
-
-    %Node{
-      name: name,
-      arguments: arguments,
-      file: node.file,
-      line: line,
-      column: column,
-      end_column: end_column,
-      inline_call?: origin == :call or node.inline_call?
-    }
   end
 
   defp section_diagnostics(host, extensions, nodes, catalogs) do
@@ -1068,15 +1042,19 @@ defmodule Ash.SparkFile.Declarations do
         end
 
       %Node{name: "use_options"} = node, options ->
-        node = inline_section_options(node)
-
-        Enum.reduce(List.wrap(node.children), options, fn child, options ->
-          completion_option(child, host, bindings, options)
-        end)
+        completion_use_options(node, host, bindings, options)
 
       _, options ->
         options
     end)
+  end
+
+  defp completion_use_options(node, host, bindings, options) do
+    node = declaration_options!(node)
+
+    Enum.reduce(node.children, options, &completion_option(&1, host, bindings, &2))
+  rescue
+    _ in Parser.Error -> options
   end
 
   defp completion_option(child, host, bindings, options) do
@@ -1129,15 +1107,17 @@ defmodule Ash.SparkFile.Declarations do
   end
 
   def type_options!(%Node{arguments: [_module | args]} = declaration, required, keys, bindings) do
-    node = inline_section_options(%{declaration | arguments: args})
-
-    if node.arguments != [] do
-      error!(node, "expected named #{declaration.name} options")
-    end
+    node =
+      declaration_options!(%{
+        declaration
+        | arguments: args,
+          argument_tokens: Enum.drop(declaration.argument_tokens, 1)
+      })
 
     options =
-      Enum.map(node.children || [], fn
+      Enum.map(node.children, fn
         %Node{name: name, arguments: [value], children: nil} = node ->
+          validate_setter_syntax!(node, Enum.map(keys, &{&1, []}))
           key = identifier!(node, name)
 
           if key not in keys do
@@ -1179,6 +1159,7 @@ defmodule Ash.SparkFile.Declarations do
       )
     end
 
+    validate_setter_syntax!(node, [{name, []}])
     {name, section_value!(value, node, bindings)}
   end
 

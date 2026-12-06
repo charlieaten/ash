@@ -163,8 +163,7 @@ defmodule Ash.SparkFile do
   generated configuration and provides its usual defaults. Resources and domains
   support `use_options` as a block or inline. For example,
   `use_options domain: nil, primary_read_warning?: false` sets two resource
-  options. An explicit keyword list works too, as in
-  `use_options([domain: nil, primary_read_warning?: false])`. Embedded resources can omit the domain with
+  options. Embedded resources can omit the domain with
   `storage embedded`, `use_options do data_layer embedded end`, or a
   resource fragment that sets `data_layer: embedded`. Use
   `storage simple` for the data layer that reads supplied records in memory.
@@ -186,9 +185,7 @@ defmodule Ash.SparkFile do
 
   Named types can also put options on the declaration, for example
   `new_type MyApp.Title subtype_of: :string, constraints: [min_length: 3]`.
-  Named types also accept an explicit keyword list, as in
-  `new_type(MyApp.Title, [subtype_of: :string])`. An inline declaration
-  can still have a block for additional options.
+  When a named type uses a block, put all its options inside the block.
 
   Use `{:array, :element_type}` or `(array, element_type)` for an array.
   Tuples can use braces, as in `default {:draft}`, `default: {"draft", 1}`,
@@ -1015,8 +1012,11 @@ defmodule Ash.SparkFile do
 
     {embedded, persisted} = Enum.split_with(resources, & &1.embedded?)
 
+    {type_modules, type_diagnostics} =
+      Enum.flat_map_reduce(types, [], &prepare_named_type(&1, &2, config))
+
     early_modules =
-      Enum.map(types, &{&1, emit_named_type(&1, config)}) ++
+      type_modules ++
         Enum.map(early_fragments, &{&1.node, &1.form}) ++
         Enum.map(supporting, &{&1, emit_other(&1, config)}) ++
         Enum.map(embedded, &{&1.node, &1.form})
@@ -1065,7 +1065,8 @@ defmodule Ash.SparkFile do
     modules = Enum.map(modules, &add_generated_module_guards(&1, module_guards))
     reactors = order_modules(reactor_modules, &reactor_dependencies/3, :reactors)
 
-    {modules ++ reactors, Enum.map(module_diagnostics, &compile_error_diagnostic/1)}
+    {modules ++ reactors,
+     type_diagnostics ++ Enum.map(module_diagnostics, &compile_error_diagnostic/1)}
   end
 
   defp generated_module_conflicts(declarations, domain_sources, domains, signal_types) do
@@ -1434,6 +1435,17 @@ defmodule Ash.SparkFile do
         def __ash_spark_fragment_attachments__, do: unquote(attachments)
       end
     ]
+  end
+
+  defp prepare_named_type(node, diagnostics, config) do
+    {[{node, emit_named_type(node, config)}], diagnostics}
+  rescue
+    error in [Parser.Error, CompileError] ->
+      if config.check_declarations? do
+        {[], [compile_error_diagnostic(error, node) | diagnostics]}
+      else
+        reraise error, __STACKTRACE__
+      end
   end
 
   defp emit_named_type(%Node{name: "typed_struct"} = node, config),
