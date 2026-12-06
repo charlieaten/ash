@@ -632,7 +632,9 @@ defmodule Ash.SparkFile do
     blocked_files = MapSet.new(diagnostics, & &1.file)
 
     {blocked, candidates} =
-      Enum.split_with(modules, &MapSet.member?(blocked_files, elem(&1, 0).file))
+      Enum.split_with(modules, fn {node, {:defmodule, meta, _}} ->
+        !meta[:spark_inferred_domain_sources] && MapSet.member?(blocked_files, node.file)
+      end)
 
     # The failing declaration may be absent from the generated source altogether.
     # Include names from its original header to avoid secondary errors from
@@ -662,6 +664,9 @@ defmodule Ash.SparkFile do
     # Native verifiers can depend on those modules too.
     {_, dependencies} =
       Macro.prewalk(form, MapSet.new(), fn
+        {_, meta, _} = value, dependencies when is_list(meta) ->
+          if meta[:spark_inferred_resource], do: {nil, dependencies}, else: {value, dependencies}
+
         value, dependencies when is_atom(value) ->
           owner = Map.get(owner_by_type, value, value)
 
@@ -680,18 +685,49 @@ defmodule Ash.SparkFile do
 
   defp exclude_dependents(candidates, unavailable) do
     {eligible, excluded} =
-      Enum.split_with(candidates, fn {_, _, dependencies} ->
-        MapSet.disjoint?(dependencies, unavailable)
+      Enum.split_with(candidates, fn {{node, {:defmodule, meta, _}}, _, dependencies} ->
+        MapSet.disjoint?(dependencies, unavailable) &&
+          diagnostic_domain_source(node, meta[:spark_inferred_domain_sources], unavailable) != nil
       end)
 
     case excluded do
       [] ->
-        Enum.map(eligible, &elem(&1, 0))
+        Enum.map(eligible, fn {{node, {:defmodule, meta, _} = form}, _, _} ->
+          node = diagnostic_domain_source(node, meta[:spark_inferred_domain_sources], unavailable)
+          {node, prune_inferred_registrations(form, unavailable)}
+        end)
 
       _ ->
         unavailable = Enum.reduce(excluded, unavailable, &MapSet.put(&2, elem(&1, 1)))
         exclude_dependents(eligible, unavailable)
     end
+  end
+
+  defp diagnostic_domain_source(node, nil, _unavailable), do: node
+
+  defp diagnostic_domain_source(_node, sources, unavailable) do
+    Enum.find_value(sources, fn {resource, node} ->
+      if !MapSet.member?(unavailable, resource), do: node
+    end)
+  end
+
+  defp prune_inferred_registrations(form, unavailable) do
+    Macro.prewalk(form, fn
+      {:resources, meta, [[do: {:__block__, block_meta, entries}]]} ->
+        entries =
+          Enum.reject(entries, fn
+            {_, entry_meta, _} when is_list(entry_meta) ->
+              MapSet.member?(unavailable, entry_meta[:spark_inferred_resource])
+
+            _ ->
+              false
+          end)
+
+        {:resources, meta, [[do: {:__block__, block_meta, entries}]]}
+
+      value ->
+        value
+    end)
   end
 
   defp sort_diagnostics(diagnostics),
@@ -885,9 +921,11 @@ defmodule Ash.SparkFile do
       |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
 
     domain_sources =
-      for %{domain_node: node, domain: {domain, :generated}} <- resources, into: %{} do
-        {domain, node}
+      for %{node: resource, domain_node: node, domain: {domain, :generated}} <- resources do
+        {domain, {declaration_module!(resource), node}}
       end
+      |> Enum.reverse()
+      |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
 
     declared_domains = Map.new(domains, &{declaration_module!(&1), &1})
     domain_names = Enum.uniq(Map.keys(domain_sources) ++ Map.keys(declared_domains))
@@ -940,8 +978,14 @@ defmodule Ash.SparkFile do
     domains =
       Enum.map(Enum.sort(domain_names), fn name ->
         declaration = declared_domains[name]
-        node = declaration || Map.fetch!(domain_sources, name)
-        {node, emit_domain(name, declaration, Map.get(memberships, name, []), config)}
+        form = emit_domain(name, declaration, Map.get(memberships, name, []), config)
+
+        if declaration do
+          {declaration, form}
+        else
+          [{_, node} | _] = sources = Map.fetch!(domain_sources, name)
+          {node, annotate(form, :spark_inferred_domain_sources, sources)}
+        end
       end)
 
     modules =
@@ -1511,22 +1555,29 @@ defmodule Ash.SparkFile do
     end
   end
 
-  defp inferred_registrations(resources, []), do: Enum.map(resources, &call(:resource, [&1]))
+  defp inferred_registrations(resources, []) do
+    Enum.map(resources, &annotate(call(:resource, [&1]), :spark_inferred_resource, &1))
+  end
 
   defp inferred_registrations(resources, fragments) do
     # The fragment may be declared in this generation batch, so inspect it when the
     # generated domain compiles. A bare registration would take precedence over
     # the fragment's namespace when Ash merges resource references.
     Enum.map(resources, fn resource ->
-      quote do
-        if !Enum.any?(unquote(fragments), fn fragment ->
-             unquote(resource) in Ash.Domain.Info.resources(fragment.spark_dsl_config())
-           end) do
-          resource(unquote(resource))
+      entry =
+        quote do
+          if !Enum.any?(unquote(fragments), fn fragment ->
+               unquote(resource) in Ash.Domain.Info.resources(fragment.spark_dsl_config())
+             end) do
+            resource(unquote(resource))
+          end
         end
-      end
+
+      annotate(entry, :spark_inferred_resource, resource)
     end)
   end
+
+  defp annotate({name, meta, args}, key, value), do: {name, Keyword.put(meta, key, value), args}
 
   defp emit_sections(scope, nodes, config, options) do
     scope

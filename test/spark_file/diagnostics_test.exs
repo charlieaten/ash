@@ -216,6 +216,79 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert Map.has_key?(catalog, "SparkDiagnostics.Independent.Ready")
   end
 
+  test "partial diagnostics keep healthy resources in a shared inferred domain" do
+    ready = """
+    spark 1
+    resource SparkDiagnostics.SharedDomain.Ready do
+      domain SparkDiagnostics.SharedDomain
+      storage ets
+      attributes do uuid_primary_key :id end
+      actions do
+        read :list do
+          primary? true
+          argument :match, :string
+        end
+      end
+    end
+    """
+
+    dependent = """
+    spark 1
+    resource SparkDiagnostics.SharedDomain.Dependent do
+      domain SparkDiagnostics.SharedDomain
+      storage ets
+      attributes do uuid_primary_key :id end
+      relationships do belongs_to :broken, SparkDiagnostics.SharedDomain.Broken end
+    end
+    """
+
+    broken = """
+    spark 1
+    resource SparkDiagnostics.SharedDomain.Broken do
+      domain SparkDiagnostics.SharedDomain
+      storage ets
+      attributes do invalid :title, :string end
+    end
+    """
+
+    on_exit(fn ->
+      for module <- [
+            SparkDiagnostics.SharedDomain,
+            SparkDiagnostics.SharedDomain.Ready,
+            SparkDiagnostics.SharedDomain.Dependent,
+            SparkDiagnostics.SharedDomain.Broken
+          ] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    {diagnostics, catalog} =
+      Diagnostics.check_with_expression_catalog(
+        [{"ready.spark", ready}, {"dependent.spark", dependent}, {"broken.spark", broken}],
+        []
+      )
+
+    assert [
+             %{
+               file: "broken.spark",
+               severity: :error,
+               message: "Unknown declaration 'invalid' in the 'attributes' section"
+             },
+             %{file: "ready.spark", line: 7, severity: :warning, message: message}
+           ] = diagnostics
+
+    assert message =~ "Primary read action"
+
+    assert Ash.Domain.Info.resources(SparkDiagnostics.SharedDomain) == [
+             SparkDiagnostics.SharedDomain.Ready
+           ]
+
+    assert Map.keys(catalog) == ["SparkDiagnostics.SharedDomain.Ready"]
+    refute :code.is_loaded(SparkDiagnostics.SharedDomain.Broken)
+    refute :code.is_loaded(SparkDiagnostics.SharedDomain.Dependent)
+  end
+
   test "syntax errors preserve independent checks before and after the broken resource" do
     source = """
     spark 1
