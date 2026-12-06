@@ -7,6 +7,56 @@ defmodule Ash.TypedStructTest do
 
   alias Ash.Test.Domain, as: Domain
 
+  defmodule SharedFields do
+    use Spark.Dsl.Fragment, of: Ash.TypedStruct
+
+    typed_struct do
+      field :value, :string
+    end
+  end
+
+  test "native typed structs reject duplicate fields across fragments and reserved struct keys" do
+    for {field, message} <- [
+          {"field :value, :integer, default: 1", ~r/"value" is declared more than once/},
+          {"field :__struct__, :integer", ~r/`__struct__` is reserved/}
+        ] do
+      assert_raise Spark.Error.DslError, message, fn ->
+        Code.compile_string("""
+        defmodule Ash.TypedStructTest.InvalidStruct do
+          use Ash.TypedStruct, fragments: [#{inspect(SharedFields)}]
+
+          typed_struct do
+            #{field}
+          end
+        end
+        """)
+      end
+
+      refute Code.ensure_loaded?(Ash.TypedStructTest.InvalidStruct)
+    end
+
+    module = Ash.TypedStructTest.InvalidStruct
+
+    Code.compile_string("""
+    defmodule #{inspect(module)} do
+      use Ash.TypedStruct, fragments: [#{inspect(SharedFields)}]
+
+      typed_struct do
+        field :count, :integer, default: 0
+      end
+    end
+    """)
+
+    on_exit(fn ->
+      for compiled <- [module, Module.concat(module, EctoType)] do
+        :code.purge(compiled)
+        :code.delete(compiled)
+      end
+    end)
+
+    assert {:ok, %{value: "Shared", count: 0}} = apply(module, :new, [%{value: "Shared"}])
+  end
+
   defmodule Thing do
     use Ash.TypedStruct
 

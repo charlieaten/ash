@@ -245,6 +245,14 @@ defmodule Ash.SparkFile.Declarations do
           extension_diagnostics ++
           syntax_diagnostics ++
           section_diagnostics(host, extensions, sections, config.catalogs) ++
+          typed_struct_diagnostics(
+            scope,
+            sections,
+            attachments,
+            fragments,
+            fragment_sources,
+            config
+          ) ++
           resource_reference_diagnostics(scope, sections, options, fragments, config, extensions)
       else
         []
@@ -259,6 +267,43 @@ defmodule Ash.SparkFile.Declarations do
     body = if diagnostics == [], do: body, else: [diagnostic_form(diagnostics) | body]
 
     {options, body}
+  end
+
+  defp typed_struct_diagnostics(:typed_struct, sections, attachments, fragments, sources, config) do
+    inherited =
+      Enum.flat_map(fragments, fn module ->
+        case Map.fetch(config.fragments, module) do
+          {:ok, %{node: node}} ->
+            Types.typed_struct_fields(node.children)
+
+          :error ->
+            compiled_typed_struct_fields(module, attachments, sources, config.fragments)
+        end
+      end)
+
+    Types.typed_struct_field_diagnostics(Types.typed_struct_fields(sections) ++ inherited)
+  end
+
+  defp typed_struct_diagnostics(_scope, _sections, _attachments, _fragments, _sources, _config),
+    do: []
+
+  defp compiled_typed_struct_fields(module, attachments, sources, fragments) do
+    if loaded_fragment?(module, Ash.TypedStruct) do
+      attachment =
+        Enum.find(attachments, &(module in expand_fragments([&1], :typed_struct, fragments)))
+
+      {node, token} = Map.fetch!(sources, attachment)
+
+      location =
+        node
+        |> fragment_reference_source(token)
+        |> Map.take([:file, :line, :column, :end_column])
+
+      fields = Spark.Dsl.Extension.get_entities(module.spark_dsl_config(), [:typed_struct])
+      Enum.map(fields, &{Atom.to_string(&1.name), location})
+    else
+      []
+    end
   end
 
   defp resource_reference_diagnostics(:resource, sections, options, fragments, config, extensions) do

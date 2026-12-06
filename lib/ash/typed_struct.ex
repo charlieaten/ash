@@ -92,6 +92,21 @@ defmodule Ash.TypedStruct do
             default: nil | term | (-> term),
             __spark_metadata__: Spark.Dsl.Entity.spark_meta()
           }
+
+    @doc false
+    def name_errors(names) do
+      for {name, count} <- Enum.frequencies(names),
+          message = name_error(name, count),
+          into: %{},
+          do: {name, message}
+    end
+
+    defp name_error("__struct__", _count), do: "`__struct__` is reserved for the struct itself."
+
+    defp name_error(name, count) when count > 1,
+      do: "Typed struct field #{inspect(name)} is declared more than once."
+
+    defp name_error(_name, _count), do: nil
   end
 
   defmodule Dsl do
@@ -175,6 +190,20 @@ defmodule Ash.TypedStruct do
 
   @doc false
   def __define_from_fields__(module, fields) do
+    errors = Field.name_errors(Enum.map(fields, &Atom.to_string(&1.name)))
+
+    if field = Enum.find(fields, &Map.has_key?(errors, Atom.to_string(&1.name))) do
+      # This callback runs before Spark's before-compile cleanup.
+      for {{^module, :spark, _path} = key, _value} <- Process.get(), do: Process.delete(key)
+      Process.delete({module, :spark_sections})
+
+      raise Spark.Error.DslError,
+        module: module,
+        path: [:typed_struct, :field, field.name],
+        location: Spark.Dsl.Entity.anno(field),
+        message: Map.fetch!(errors, Atom.to_string(field.name))
+    end
+
     fields_with_defaults = Enum.map(fields, &{&1.name, &1.default})
     defaults = Map.new(Enum.reject(fields_with_defaults, &is_nil(elem(&1, 1))))
 

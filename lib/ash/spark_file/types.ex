@@ -299,6 +299,42 @@ defmodule Ash.SparkFile.Types do
       end)
   end
 
+  def typed_struct_fields(nodes) do
+    Enum.flat_map(nodes || [], fn
+      %{name: "dsl", children: children} ->
+        typed_struct_fields(children)
+
+      %{name: "typed_struct", children: children} ->
+        for %{name: "field", arguments: [name | _]} = field <- children || [],
+            name = field_name(name) do
+          {name, field_location(field)}
+        end
+
+      _ ->
+        []
+    end)
+  end
+
+  def typed_struct_field_diagnostics(fields) do
+    errors = Ash.TypedStruct.Field.name_errors(Enum.map(fields, &elem(&1, 0)))
+
+    for {name, location} <- Enum.uniq(fields),
+        message = errors[name] do
+      Map.merge(location, %{severity: :error, message: message})
+    end
+  end
+
+  defp field_name({:symbol, name}), do: name
+  defp field_name(name) when is_binary(name), do: name
+  defp field_name(_name), do: nil
+
+  defp field_location(%{argument_tokens: [{token, {line, column}} | _], file: file})
+       when is_binary(token) do
+    %{file: file, line: line, column: column, end_column: column + Parser.utf16_length(token)}
+  end
+
+  defp field_location(field), do: Map.take(field, [:file, :line, :column, :end_column])
+
   def diagnostics(node, entities, catalog) do
     locations = constraint_locations(node)
 

@@ -477,6 +477,76 @@ defmodule Ash.SparkFile.TypesTest do
     assert {:ok, %{name: "Native"}} = Ash.Type.cast_input(resource, %{"name" => "Native"})
   end
 
+  test "typed struct field conflicts are located across nested fragments" do
+    host = """
+    spark 1
+    typed_struct SparkExamples.ConflictingFields.Receipt do
+      use_options fragments: [SparkExamples.ConflictingFields.Shared]
+      typed_struct do
+        field :value, :integer, default: 1
+      end
+    end
+    """
+
+    fragments = """
+    spark 1
+    fragment SparkExamples.ConflictingFields.Shared for typed_struct do
+      use_options fragments: [SparkExamples.ConflictingFields.Nested]
+      typed_struct do field :__struct__, :string end
+    end
+    fragment SparkExamples.ConflictingFields.Nested for typed_struct do
+      typed_struct do field :value, :string end
+    end
+    """
+
+    sources = [{"receipt.spark", host}, {"shared.spark", fragments}]
+    diagnostics = Ash.SparkFile.Diagnostics.check(sources)
+
+    assert Enum.map(diagnostics, fn diagnostic ->
+             %{file: file, line: line, column: first, end_column: last, severity: :error} =
+               diagnostic
+
+             text = sources |> List.keyfind(file, 0) |> elem(1) |> String.split("\n")
+             token = binary_part(Enum.at(text, line - 1), first, last - first)
+             {file, token, diagnostic.message}
+           end) == [
+             {"receipt.spark", ":value",
+              ~s(Typed struct field "value" is declared more than once.)},
+             {"shared.spark", ":__struct__", "`__struct__` is reserved for the struct itself."},
+             {"shared.spark", ":value",
+              ~s(Typed struct field "value" is declared more than once.)}
+           ]
+  end
+
+  defmodule CompiledTypedFields do
+    use Spark.Dsl.Fragment, of: Ash.TypedStruct
+
+    typed_struct do
+      field :serial, :string
+    end
+  end
+
+  test "a compiled fragment field points to its attachment when it conflicts" do
+    source = """
+    spark 1
+    typed_struct SparkExamples.CompiledConflict.Receipt do
+      use_options fragments: [#{inspect(CompiledTypedFields)}]
+      typed_struct do field :serial, :integer end
+    end
+    """
+
+    assert [attachment, field] = Ash.SparkFile.Diagnostics.check([{"receipt.spark", source}])
+
+    for {diagnostic, token} <- [{attachment, inspect(CompiledTypedFields)}, {field, ":serial"}] do
+      line = Enum.at(String.split(source, "\n"), diagnostic.line - 1)
+
+      assert binary_part(line, diagnostic.column, diagnostic.end_column - diagnostic.column) ==
+               token
+
+      assert diagnostic.message =~ ~s(Typed struct field "serial" is declared more than once.)
+    end
+  end
+
   test "rejects duplicate named type options inside a block" do
     source = """
     spark 1

@@ -635,7 +635,7 @@ defmodule Ash.SparkFile do
         diagnostics
       end)
 
-    diagnostics = parser_diagnostics ++ schema_diagnostics
+    diagnostics = Enum.uniq(parser_diagnostics ++ schema_diagnostics)
 
     cond do
       diagnostics == [] && MapSet.size(failed_modules) == 0 ->
