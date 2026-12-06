@@ -1180,7 +1180,7 @@ defmodule Ash.SparkFile.Parser do
       {{:argument, 0}, "return"} ->
         if cursor_placeholder?(value), do: {{:reactor_reference, "return"}, Enum.drop(path, -1)}
 
-      {{:option, "return"}, owner} when owner in ["map", "match", "default"] ->
+      {{:option, "return"}, owner} when owner in ["map", "matches?", "default"] ->
         if cursor_placeholder?(value), do: {{:reactor_reference, "return"}, path}
 
       _ ->
@@ -3146,7 +3146,7 @@ defmodule Ash.SparkFile.Parser do
 
   defp reactor_reference_tokens(calls, tokens) do
     for {kind, position} <- calls,
-        kind in ["input", "result"],
+        kind in ["input", "result", "element"],
         [_, {"(", _} | arguments] <- [at_position(tokens, position)],
         [{name, _} = token | _] <- [skip_lines(arguments)],
         is_binary(name) and (Identifier.path?(name) or String.starts_with?(name, ":")),

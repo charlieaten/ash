@@ -3281,6 +3281,64 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "nested Reactor references use the map and switch branch scopes" do
+    source = """
+    spark 1
+    reactor SparkDiagnostics.NestedFlowRefs.Workflow do
+      input :title
+      input :items
+      collect :root do argument :title, input(title) end
+      map :each do
+        source input(items)
+        collect :prepared do argument :value, element(each) end
+        collect :output do
+          argument :missing_result, result(:prepard)
+          argument :missing_map, element(:other_map)
+          argument :local, result(prepared)
+          argument :outer, result(root)
+        end
+        return output
+      end
+      switch :choose do
+        on input(title)
+        matches? implementation(always) do
+          collect :only_match do argument :title, input(title) end
+          collect :branch_result do argument :title, result(only_match) end
+          return branch_result
+        end
+        default do
+          collect :branch_result do
+            argument :missing_input, input(:titel)
+            argument :wrong_branch, result(:only_match)
+          end
+          return branch_result
+        end
+      end
+      return choose
+    end
+    """
+
+    diagnostics =
+      Diagnostics.check([{"nested_flow_refs.spark", source}],
+        bindings: %{"always" => &__MODULE__.always/1}
+      )
+      |> Enum.filter(&String.starts_with?(&1.message, "Step "))
+      |> Enum.sort_by(&{&1.line, &1.column})
+
+    assert Enum.map(diagnostics, fn diagnostic ->
+             %{line: line, column: first, end_column: last, severity: severity} = diagnostic
+             text = Enum.at(String.split(source, "\n"), line - 1)
+             {binary_part(text, first, last - first), severity}
+           end) == [
+             {":prepard", :warning},
+             {":other_map", :warning},
+             {":titel", :error},
+             {":only_match", :warning}
+           ]
+  end
+
+  def always(_), do: true
+
   test "Reactor errors underline unknown input, result, and return references" do
     source = """
     spark 1

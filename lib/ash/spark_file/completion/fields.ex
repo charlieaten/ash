@@ -665,7 +665,7 @@ defmodule Ash.SparkFile.Completion.Fields do
 
     scopes =
       for node <- ancestors,
-          node.name in ["reactor", "map", "match", "default", "group", "around", "transaction"] do
+          node.name in ["reactor", "map", "matches?", "default", "group", "around", "transaction"] do
         locate_reactor_step([document_root], node) || node
       end
 

@@ -130,7 +130,7 @@ defmodule Ash.SparkFile.Diagnostics do
             Ash.SparkFile.ExpressionDiagnostics.behavior_errors(locations, generated) ++
             Ash.SparkFile.ExpressionDiagnostics.sort_errors(locations, generated) ++
             Ash.SparkFile.ExpressionDiagnostics.load_errors(locations, generated) ++
-            reactor_input_diagnostics(modules, locations)
+            reactor_scope_diagnostics(modules, locations)
 
         {diagnostics, catalog, nil}
 
@@ -760,26 +760,136 @@ defmodule Ash.SparkFile.Diagnostics do
 
   defp reactor_plan_range(_error, _line, _locations), do: {nil, nil}
 
-  defp reactor_input_diagnostics(modules, locations) do
+  defp reactor_scope_diagnostics(modules, locations) do
     reactors = Map.new(modules, fn {module, _binary} -> {inspect(module), module} end)
 
     for %{definition: "reactor", entries: entries, module: name} <- locations,
         module = Map.get(reactors, name),
         function_exported?(module, :reactor, 0),
         reactor = module.reactor(),
-        inputs = MapSet.new(reactor.inputs, & &1.name),
-        %Reactor.Step{name: step, arguments: arguments} <- Multigraph.vertices(reactor.plan),
-        %{source: %Reactor.Template.Input{name: input}} <- arguments,
-        is_atom(input) and input not in inputs,
-        [range] <- [reactor_reference_ranges(entries, step, "input", Atom.to_string(input))],
-        uniq: true do
-      diagnostic(
-        range,
-        :error,
-        "Step #{inspect(step)} references unknown Reactor input #{inspect(input)}."
-      )
+        diagnostic <- reactor_step_diagnostics(reactor, entries),
+        uniq: true,
+        do: diagnostic
+  end
+
+  defp reactor_step_diagnostics(reactor, entries) do
+    context = %{
+      entries: Enum.group_by(entries, & &1.parent),
+      inputs: MapSet.new(reactor.inputs, & &1.name),
+      results: MapSet.new(Map.keys(reactor.intermediate_results)),
+      maps: MapSet.new()
+    }
+
+    root =
+      Enum.find_value(entries, fn
+        %{parent: {:defmodule, _} = scope} -> scope
+        _ -> nil
+      end)
+
+    reactor_step_diagnostics(Multigraph.vertices(reactor.plan), root, context, :root)
+  end
+
+  defp reactor_step_diagnostics(steps, scope, context, level) do
+    results = for %Reactor.Step{name: name} <- steps, into: context.results, do: name
+
+    maps =
+      for %Reactor.Step{name: name, impl: {Reactor.Step.Map, _}} <- steps,
+          into: context.maps,
+          do: name
+
+    context = %{context | results: results, maps: maps}
+    declarations = Map.get(context.entries, scope, [])
+
+    for %Reactor.Step{} = step <- steps,
+        [declaration] <- [reactor_step_declarations(declarations, step.name)],
+        diagnostic <-
+          step_reference_diagnostics(step, declaration, context, level) ++
+            nested_reactor_diagnostics(step, declaration, context),
+        do: diagnostic
+  end
+
+  defp reactor_step_declarations(entries, name) do
+    Enum.filter(entries, &(&1.declaration_name == name and &1.name not in ["input", "return"]))
+  end
+
+  defp nested_reactor_diagnostics(%{impl: {Reactor.Step.Map, options}}, declaration, context) do
+    reactor_step_diagnostics(options[:steps], declaration.scope, context, :nested)
+  end
+
+  defp nested_reactor_diagnostics(%{impl: {Reactor.Step.Switch, options}}, declaration, context) do
+    branches = Map.get(context.entries, declaration.scope, [])
+    matches = branches |> Enum.filter(&(&1.name == "matches?")) |> Enum.sort_by(& &1.first)
+    default = Enum.find(branches, &(&1.name == "default"))
+
+    matched_diagnostics =
+      if length(matches) == length(options[:matches]) do
+        Enum.zip_with(matches, options[:matches], fn branch, {_predicate, steps} ->
+          reactor_step_diagnostics(steps, branch.scope, context, :nested)
+        end)
+        |> Enum.concat()
+      else
+        []
+      end
+
+    if default,
+      do:
+        matched_diagnostics ++
+          reactor_step_diagnostics(options[:default], default.scope, context, :nested),
+      else: matched_diagnostics
+  end
+
+  defp nested_reactor_diagnostics(_step, _declaration, _context), do: []
+
+  defp step_reference_diagnostics(step, declaration, context, level) do
+    sources = [declaration | Map.get(context.entries, declaration.scope, [])]
+
+    for argument <- step.arguments,
+        {kind, reference, severity, message} <-
+          List.wrap(unknown_reactor_reference(argument, context, level)),
+        source <- sources,
+        {^kind, token} <- source.reactor_reference_tokens,
+        range = reference_token_range([token], [reference], source),
+        range != source,
+        do: diagnostic(range, severity, "Step #{inspect(step.name)} #{message}")
+  end
+
+  defp unknown_reactor_reference(
+         %{name: argument, source: %Reactor.Template.Input{name: input}},
+         context,
+         _level
+       )
+       when argument != :_ and is_atom(input) do
+    if input not in context.inputs,
+      do:
+        {"input", Atom.to_string(input), :error,
+         "references unknown Reactor input #{inspect(input)}."}
+  end
+
+  defp unknown_reactor_reference(
+         %{source: %Reactor.Template.Result{name: result}},
+         context,
+         :nested
+       )
+       when is_atom(result) do
+    if result not in context.results do
+      {"result", Atom.to_string(result), :warning,
+       "references the result of #{inspect(result)}, which is not declared in this Reactor scope."}
     end
   end
+
+  defp unknown_reactor_reference(
+         %{name: argument, source: %Reactor.Template.Element{name: map}},
+         context,
+         :nested
+       )
+       when argument != :_ and is_atom(map) do
+    if map not in context.maps do
+      {"element", Atom.to_string(map), :warning,
+       "references an element of #{inspect(map)}, which is not a map in this Reactor scope."}
+    end
+  end
+
+  defp unknown_reactor_reference(_argument, _context, _level), do: nil
 
   defp reactor_reference_ranges(entries, step, kind, name) do
     for %{declaration_name: ^step, parent: {:defmodule, _}} = declaration <- entries,

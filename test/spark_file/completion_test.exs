@@ -780,6 +780,33 @@ defmodule Ash.SparkFile.CompletionTest do
            ) == [":mapped"]
   end
 
+  test "switch references complete in the selected branch only" do
+    prefix = """
+    spark 1
+    reactor Example.Switch do
+      input :title
+      collect :outer do argument :title, input(title) end
+      switch :choose do
+        on input(title)
+        matches? implementation(first) do
+          collect :branch_one do argument :title, input(title) end
+          return branch_one
+        end
+        default do
+          collect :branch_two do argument :title, input(title) end
+    """
+
+    labels = fn line ->
+      Completion.items(prefix <> line, [], %{}, fn -> [] end)
+      |> Enum.map(& &1.label)
+    end
+
+    assert labels.("      collect :consumer do argument :title, result(:") ==
+             [":branch_two", ":outer"]
+
+    assert labels.("      return :") == [":branch_two"]
+  end
+
   test "compose and recurse arguments complete unused inputs from the child Reactor" do
     project = """
     spark 1

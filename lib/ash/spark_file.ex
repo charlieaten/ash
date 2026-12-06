@@ -835,6 +835,7 @@ defmodule Ash.SparkFile do
           first: first,
           last: last,
           name: Atom.to_string(name),
+          scope: scope,
           parent: parent,
           declaration_name: List.first(original_args),
           reactor_reference_tokens: original_meta[:spark_reactor_reference_tokens] || [],
