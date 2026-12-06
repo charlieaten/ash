@@ -929,7 +929,10 @@ defmodule Ash.SparkFile.Completion.Fields do
 
   def reactor_reference_items(kind, [root | _] = path, project) do
     document_root =
-      Enum.find(project, root, &(&1.name == "reactor" and &1.arguments == root.arguments))
+      project
+      |> Enum.reverse()
+      |> Enum.find(root, &same_reactor_declaration?(&1, root))
+      |> with_reactor_fragments(project)
 
     ancestors =
       if kind == "return" do
@@ -944,8 +947,11 @@ defmodule Ash.SparkFile.Completion.Fields do
 
     scopes =
       for node <- ancestors,
-          node.name in ["reactor", "map", "matches?", "default", "group", "around", "transaction"] do
-        locate_reactor_step([document_root], node) || node
+          same_reactor_declaration?(node, root) or
+            node.name in ["map", "matches?", "default", "group", "around", "transaction"] do
+        if same_reactor_declaration?(node, root),
+          do: document_root,
+          else: locate_reactor_step([document_root], node) || node
       end
 
     names =
@@ -1011,18 +1017,18 @@ defmodule Ash.SparkFile.Completion.Fields do
              %Node{name: "reactor", arguments: [name]} -> canonical_module_name(name) == target
              _ -> false
            end) do
-        nil -> Compiled.reactor_inputs(target)
-        reactor -> reactor_names(reactor.children, "input")
+        nil ->
+          Compiled.reactor_inputs(target)
+
+        reactor ->
+          reactor = with_reactor_fragments(reactor, project)
+          reactor_names(reactor.children, "input")
       end
 
     current =
-      Enum.find_value(Enum.reverse(project), step, fn
-        %Node{name: "reactor", arguments: arguments, children: children}
-        when arguments == root.arguments ->
-          locate_reactor_step(children, step)
-
-        _ ->
-          nil
+      Enum.find_value(Enum.reverse(project), step, fn declaration ->
+        if same_reactor_declaration?(declaration, root),
+          do: locate_reactor_step(declaration.children, step)
       end)
 
     supplied =
@@ -1033,6 +1039,40 @@ defmodule Ash.SparkFile.Completion.Fields do
     |> Enum.sort()
     |> Enum.uniq()
     |> Enum.map(&symbol_item/1)
+  end
+
+  defp same_reactor_declaration?(left, right),
+    do: left.name == right.name and left.arguments == right.arguments
+
+  defp with_reactor_fragments(root, project) do
+    fragments =
+      for %Node{name: "fragment", arguments: [name, "for", "reactor"]} = fragment <- project,
+          into: %{},
+          do: {canonical_module_name(name), fragment}
+
+    {children, _seen} = reactor_fragment_children(root, fragments, MapSet.new())
+    %{root | children: children}
+  end
+
+  defp reactor_fragment_children(root, fragments, seen) do
+    {inherited, seen} =
+      root
+      |> Parser.resource_fragments()
+      |> Enum.flat_map_reduce(seen, fn attachment, seen ->
+        name = canonical_module_name(attachment)
+
+        case Map.fetch(fragments, name) do
+          {:ok, fragment} ->
+            if MapSet.member?(seen, name),
+              do: {[], seen},
+              else: reactor_fragment_children(fragment, fragments, MapSet.put(seen, name))
+
+          :error ->
+            {[], seen}
+        end
+      end)
+
+    {List.wrap(root.children) ++ inherited, seen}
   end
 
   defp reactor_names(nodes, kind) do

@@ -133,6 +133,17 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
     end
   end
 
+  test "the Grok grammar distinguishes fragment host kinds" do
+    path = Path.expand("../../.grok/syntaxes/ash-spark.sublime-syntax", __DIR__)
+    %{"contexts" => %{"main" => rules}} = YamlElixir.read_from_file!(path)
+    rule = Enum.find(rules, &(get_in(&1, ["captures", 4]) == "storage.type.fragment.ash-spark"))
+    pattern = Regex.compile!(rule["match"])
+
+    for host <- ~w(resource domain signals typed_struct reactor) do
+      assert Regex.run(pattern, "fragment Example.Fields for #{host} do", capture: [4]) == [host]
+    end
+  end
+
   test "the Grok grammar identifies helper calls and separates block delimiters from option keys" do
     path = Path.expand("../../.grok/syntaxes/ash-spark.sublime-syntax", __DIR__)
 

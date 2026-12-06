@@ -152,59 +152,20 @@ defmodule Ash.TypedStruct do
     # sobelow_skip ["RCE.CodeModule"]
     def after_define do
       quote do
-        fields = Spark.Dsl.Extension.get_entities(__MODULE__, [:typed_struct])
-        fields_with_defaults = Enum.map(fields, &{&1.name, &1.default})
-        module = __MODULE__
+        if !Module.has_attribute?(__MODULE__, :spark_fragment_of) do
+          fields = Spark.Dsl.Extension.get_entities(__MODULE__, [:typed_struct])
 
-        defaults =
-          Map.new(Enum.reject(fields_with_defaults, &is_nil(elem(&1, 1))))
+          shared_fields =
+            Enum.flat_map(List.wrap(@_spark_dsl_opts[:fragments]), fn fragment ->
+              Spark.Dsl.Extension.get_entities(fragment.spark_dsl_config(), [:typed_struct])
+            end)
 
-        enforce_keys =
-          Enum.flat_map(fields, fn field ->
-            if field.allow_nil? == false and is_nil(field.default) do
-              [field.name]
-            else
-              []
-            end
-          end)
-
-        # map_required_fields_match =
-        #   enforce_keys
-        #   |> Enum.reject(&(&1 in Map.keys(defaults)))
-        #   |> Enum.map(&{&1, {:_, [], Elixir}})
-        #   |> then(&{:%{}, [], &1})
-
-        map_constraints =
-          [
-            fields:
-              Keyword.new(fields, fn field ->
-                {field.name,
-                 Keyword.new(
-                   Map.take(field, [
-                     :type,
-                     :constraints,
-                     :description,
-                     :constraints,
-                     :allow_nil?
-                   ])
-                 )
-                 |> Enum.reject(&is_nil(elem(&1, 1)))}
-              end),
-            instance_of: module
-          ]
-
-        # sobelow_skip ["RCE.CodeModule"]
-        Code.eval_quoted(
-          Ash.TypedStruct.__define_typed_struct__(
-            enforce_keys,
-            fields_with_defaults,
-            map_constraints,
-            defaults
-            # map_required_fields_match
-          ),
-          [],
-          __ENV__
-        )
+          Code.eval_quoted(
+            Ash.TypedStruct.__define_from_fields__(__MODULE__, fields ++ shared_fields),
+            [],
+            __ENV__
+          )
+        end
       end
     end
 
@@ -213,13 +174,31 @@ defmodule Ash.TypedStruct do
   end
 
   @doc false
-  def __define_typed_struct__(
-        enforce_keys,
-        fields_with_defaults,
-        map_constraints,
-        defaults
-        # map_required_fields_match
-      ) do
+  def __define_from_fields__(module, fields) do
+    fields_with_defaults = Enum.map(fields, &{&1.name, &1.default})
+    defaults = Map.new(Enum.reject(fields_with_defaults, &is_nil(elem(&1, 1))))
+
+    enforce_keys =
+      for %{name: name, allow_nil?: false, default: nil} <- fields, do: name
+
+    map_constraints = [
+      fields:
+        Keyword.new(fields, fn field ->
+          opts =
+            field
+            |> Map.take([:type, :constraints, :description, :allow_nil?])
+            |> Enum.reject(fn {_key, value} -> is_nil(value) end)
+
+          {field.name, opts}
+        end),
+      instance_of: module
+    ]
+
+    __define_typed_struct__(enforce_keys, fields_with_defaults, map_constraints, defaults)
+  end
+
+  @doc false
+  def __define_typed_struct__(enforce_keys, fields_with_defaults, map_constraints, defaults) do
     keyed_defaults =
       Enum.reduce(defaults, %{}, fn {k, v}, acc ->
         Map.put(acc, k, {to_string(k), v})

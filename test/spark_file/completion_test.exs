@@ -1037,6 +1037,39 @@ defmodule Ash.SparkFile.CompletionTest do
            |> Enum.map(& &1.label) == [":title"]
   end
 
+  test "Reactor completion follows nested fragment attachments across files" do
+    project = """
+    spark 1
+    fragment Example.Shared for reactor do
+      input :title
+      collect :payload do argument :title, input(:title) end
+    end
+    fragment Example.Nested for reactor do
+      use_options fragments: [Example.Shared]
+    end
+    reactor Example.Child do
+      use_options fragments: [Example.Nested]
+      return :payload
+    end
+    """
+
+    labels = fn prefix ->
+      Completion.items(prefix, [], %{}, fn -> [project] end)
+      |> Enum.map(& &1.label)
+    end
+
+    root = "spark 1\nreactor Example.Workflow do\n  use_options fragments: [Example.Nested]\n  "
+    assert labels.(root <> "return ") == [":payload"]
+    assert labels.(root <> "collect :local do argument :value, input(:") == [":title"]
+
+    fragment =
+      "spark 1\nfragment Example.More for reactor do\n" <>
+        "  use_options fragments: [Example.Nested]\n  "
+
+    assert labels.(fragment <> "collect :local do argument :value, result(:") == [":payload"]
+    assert labels.(fragment <> "compose :child, Example.Child do\n    argument :") == [":title"]
+  end
+
   test "temporal relationship keys complete each configured period from source and fragments" do
     project = """
     spark 1

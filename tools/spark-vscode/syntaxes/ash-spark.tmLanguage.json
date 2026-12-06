@@ -42,7 +42,7 @@
         {
           "name": "meta.module.path.ash-spark",
           "begin": "(?:^|(?<=[{;}])|(?<=\\bdo)|(?<=\\bdo:)|(?<=\\bend))[ \\t]*(resource|domain|typed_struct|signals|reactor|fragment|enum|new_type)[ \\t]+([A-Z][A-Za-z_0-9]*(?:\\.[A-Z][A-Za-z_0-9]*)*)(\\.)(?=[ \\t]*(?:#|$))",
-          "end": "^(?:[ \\t]*([A-Z][A-Za-z_0-9]*(?:\\.[A-Z][A-Za-z_0-9]*)*)\\b(?!\\.)(?:[ \\t]+(for)[ \\t]+(resource|domain|signals)\\b)?|(?=[ \\t]*[^A-Z \\t#\\r\\n]))",
+          "end": "^(?:[ \\t]*([A-Z][A-Za-z_0-9]*(?:\\.[A-Z][A-Za-z_0-9]*)*)\\b(?!\\.)(?:[ \\t]+(for)[ \\t]+(resource|domain|signals|typed_struct|reactor)\\b)?|(?=[ \\t]*[^A-Z \\t#\\r\\n]))",
           "beginCaptures": {
             "1": {
               "name": "keyword.declaration.ash-spark"
@@ -83,7 +83,7 @@
           ]
         },
         {
-          "match": "(?:^|(?<=[{;}])|(?<=\\bdo)|(?<=\\bdo:)|(?<=\\bend))[ \\t]*(fragment)[ \\t]+([A-Z][A-Za-z_0-9]*(?:\\.[A-Z][A-Za-z_0-9]*)*)[ \\t]+(for)[ \\t]+(resource|domain|signals)\\b",
+          "match": "(?:^|(?<=[{;}])|(?<=\\bdo)|(?<=\\bdo:)|(?<=\\bend))[ \\t]*(fragment)[ \\t]+([A-Z][A-Za-z_0-9]*(?:\\.[A-Z][A-Za-z_0-9]*)*)[ \\t]+(for)[ \\t]+(resource|domain|signals|typed_struct|reactor)\\b",
           "captures": {
             "1": {
               "name": "keyword.declaration.ash-spark"

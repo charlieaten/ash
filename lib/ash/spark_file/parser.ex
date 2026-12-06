@@ -1216,7 +1216,12 @@ defmodule Ash.SparkFile.Parser do
 
   defp pipeline_completion(_value, _position, _path), do: nil
 
-  defp reactor_reference_completion(value, position, [%Node{name: "reactor"} | _] = path) do
+  defguardp reactor_root?(root)
+            when root.name == "reactor" or
+                   (root.name == "fragment" and tl(root.arguments) == ["for", "reactor"])
+
+  defp reactor_reference_completion(value, position, [%Node{} = root | _] = path)
+       when reactor_root?(root) do
     case {position, List.last(path).name} do
       {{:argument, 0}, "return"} ->
         if cursor_placeholder?(value), do: {{:reactor_reference, "return"}, Enum.drop(path, -1)}
@@ -1253,7 +1258,8 @@ defmodule Ash.SparkFile.Parser do
 
   defp reactor_template_cursor(_), do: nil
 
-  defp reactor_input_completion(value, {:argument, 0}, [%Node{name: "reactor"} | _] = path) do
+  defp reactor_input_completion(value, {:argument, 0}, [%Node{} = root | _] = path)
+       when reactor_root?(root) do
     case Enum.take(path, -2) do
       [%Node{name: kind, arguments: [_, target | _]} = step, %Node{name: "argument"}]
       when kind in ["compose", "recurse"] and is_binary(target) ->

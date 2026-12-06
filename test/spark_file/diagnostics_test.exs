@@ -4281,6 +4281,48 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "Reactor diagnostics point to invalid references in attached fragments" do
+    host = """
+    spark 1
+    reactor SparkDiagnostics.ReactorFragments.Flow do
+      use_options fragments: [SparkDiagnostics.ReactorFragments.Steps]
+      input :title
+      return :payload
+    end
+    """
+
+    fragment = """
+    spark 1
+    fragment SparkDiagnostics.ReactorFragments.Steps for reactor do
+      collect :payload do argument :title, REFERENCE end
+    end
+    """
+
+    for {reference, token, expected} <- [
+          {"input(:titel)", ":titel", "references unknown Reactor input"},
+          {"result(:missing)", ":missing", "which cannot be found"}
+        ] do
+      source = String.replace(fragment, "REFERENCE", reference)
+
+      assert [
+               %{
+                 file: "steps.spark",
+                 line: line,
+                 column: first,
+                 end_column: last,
+                 message: message
+               }
+             ] =
+               Diagnostics.check([{"flow.spark", host}, {"steps.spark", source}])
+               |> Enum.filter(&(&1.severity == :error))
+
+      assert binary_part(Enum.at(String.split(source, "\n"), line - 1), first, last - first) ==
+               token
+
+      assert message =~ expected
+    end
+  end
+
   test "Reactor cycle errors underline the dependencies that form each cycle" do
     root = """
     spark 1

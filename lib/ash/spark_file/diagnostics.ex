@@ -154,19 +154,21 @@ defmodule Ash.SparkFile.Diagnostics do
 
       {:error, error, stacktrace} ->
         error_line = exception_line(error, generated) || stack_line(stacktrace, generated)
-        {plan_owner, plan_ranges} = reactor_plan_ranges(error, error_line, locations)
+        reactors = reactor_locations(locations)
+        {plan_owner, plan_ranges} = reactor_plan_ranges(error, error_line, reactors)
         failed_module = plan_owner || failed_module(error, error_line, locations)
 
         if Enum.any?(diagnostics, &(&1.severity == :error)) do
           {diagnostics, nil, failed_module}
         else
           owner = Enum.find(locations, &(&1.module == failed_module))
+          reactor_owner = Enum.find(reactors, &(&1.module == failed_module))
 
           ranges =
             case plan_ranges do
               [] ->
                 location =
-                  reactor_return_range(error, owner, error_line) ||
+                  reactor_return_range(error, reactor_owner, error_line) ||
                     relationship_compile_range(error, owner) ||
                     reactor_compile_range(error, owner, generated) ||
                     location_at(locations, error_line) ||
@@ -973,10 +975,30 @@ defmodule Ash.SparkFile.Diagnostics do
     end)
   end
 
+  defp reactor_locations(locations) do
+    owners = Map.new(locations, &{&1.module, &1})
+
+    for %{definition: "reactor"} = reactor <- locations do
+      root = {:defmodule, reactor.location.first}
+
+      inherited =
+        for name <- reactor.reactor_fragments,
+            %{definition: "fragment", entries: entries} <- List.wrap(owners[name]),
+            entry <- entries do
+          case entry do
+            %{parent: {:defmodule, _}} -> %{entry | parent: root}
+            _ -> entry
+          end
+        end
+
+      %{reactor | entries: reactor.entries ++ inherited}
+    end
+  end
+
   defp reactor_scope_diagnostics(modules, locations) do
     reactors = Map.new(modules, fn {module, _binary} -> {inspect(module), module} end)
 
-    for %{definition: "reactor", entries: entries, module: name} <- locations,
+    for %{entries: entries, module: name} <- reactor_locations(locations),
         module = Map.get(reactors, name),
         function_exported?(module, :reactor, 0),
         reactor = module.reactor(),

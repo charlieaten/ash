@@ -447,6 +447,8 @@ resource App.Next do end`;
   expect("reactor Fixture { ash { default_domain App.Domain }; middlewares {} }", "ash", "keyword.control.section");
   expect("reactor Fixture { ash { default_domain App.Domain }; middlewares {} }", "middlewares", "keyword.control.section");
   expect("fragment App.Shared for resource", "resource", "storage.type.fragment");
+  expect("fragment App.Shared for typed_struct", "typed_struct", "storage.type.fragment");
+  expect("fragment App.Shared for reactor", "reactor", "storage.type.fragment");
   const sectionValue = "resource App.Post { attributes { attribute kind, atom, default: domain\n} }";
   assert(!tokenize(sectionValue).tokens.some(token =>
     token.text === "domain" && token.scopes.includes("keyword.control.section.ash-spark")

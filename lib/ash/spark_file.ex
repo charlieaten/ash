@@ -290,8 +290,9 @@ defmodule Ash.SparkFile do
   A tuple can end in keyword options, as in
   `{MyApp.Change, enabled?: true}`, which passes the module and its options list.
 
-  Share declarations through a Spark fragment. Attach the fragment under
-  `use_options do fragments [MyApp.SharedFields] end` in a resource. Attached
+  Share declarations through a Spark fragment for a resource, domain, signal
+  module, typed struct, or Reactor. Attach it to a host of the same kind using
+  `use_options do fragments [MyApp.SharedFields] end`. Attached
   fragments also make their extensions available to the host's sections.
   You can attach fragments across multiple `fragments` options. A fragment can
   also attach fragments of the same kind. The generator includes each
@@ -467,7 +468,9 @@ defmodule Ash.SparkFile do
   @fragment_hosts %{
     "resource" => {:resource, Ash.Resource},
     "domain" => {:domain, Ash.Domain},
-    "signals" => {:signals, Ash.Signals}
+    "signals" => {:signals, Ash.Signals},
+    "typed_struct" => {:typed_struct, Ash.TypedStruct},
+    "reactor" => {:reactor, Reactor}
   }
 
   @doc false
@@ -777,6 +780,7 @@ defmodule Ash.SparkFile do
               location: location,
               module: inspect(module),
               definition: node.name,
+              reactor_fragments: reactor_fragment_names(node, form),
               fragments: Enum.map(fragments, &inspect/1),
               entries: entries,
               signal_locations: Ash.SparkFile.Signals.source_locations(node),
@@ -790,6 +794,18 @@ defmodule Ash.SparkFile do
 
     {@header <> Enum.join(forms, "\n\n") <> "\n", Enum.reverse(locations)}
   end
+
+  defp reactor_fragment_names(%Node{name: "reactor"}, {:defmodule, _, arguments}) do
+    case block_entries(arguments) do
+      [{:use, _, [Ash.Reactor, options]} | _] ->
+        Enum.map(List.wrap(options[:fragments]), &inspect/1)
+
+      _ ->
+        []
+    end
+  end
+
+  defp reactor_fragment_names(_node, _form), do: []
 
   defp policy_scope(%Node{name: "resource"} = node, module, {:defmodule, _, arguments}) do
     [{:use, _, [Ash.Resource, options]} | _] = block_entries(arguments)
@@ -1002,7 +1018,8 @@ defmodule Ash.SparkFile do
         {Module.concat([type]), Module.concat([signals])}
       end)
 
-    {domain_fragments, early_fragments} = Enum.split_with(fragments, &(&1.scope == :domain))
+    {domain_fragments, fragments} = Enum.split_with(fragments, &(&1.scope == :domain))
+    {reactor_fragments, early_fragments} = Enum.split_with(fragments, &(&1.scope == :reactor))
 
     {types, other} =
       Enum.split_with(
@@ -1023,7 +1040,9 @@ defmodule Ash.SparkFile do
         Enum.map(supporting, &{&1, emit_other(&1, config)}) ++
         Enum.map(embedded, &{&1.node, &1.form})
 
-    reactor_modules = Enum.map(reactors, &{&1, emit_other(&1, config)})
+    reactor_modules =
+      Enum.map(reactor_fragments, &{&1.node, &1.form}) ++
+        Enum.map(reactors, &{&1, emit_other(&1, config)})
 
     # Types and fragments can need compile-time expansion. Persisted resource
     # names normally resolve at runtime, but a struct literal needs its module.
@@ -1307,7 +1326,7 @@ defmodule Ash.SparkFile do
     do:
       error!(
         node,
-        "expected 'fragment ModuleName for resource|domain|signals do ... end'"
+        "expected 'fragment ModuleName for resource|domain|signals|typed_struct|reactor do ... end'"
       )
 
   defp declaration_module!(node),
@@ -1411,6 +1430,7 @@ defmodule Ash.SparkFile do
       end
 
       inherited = Declarations.inherited_extensions(scope, expanded_attachments, config.fragments)
+      extensions = if scope == :reactor, do: [Ash.Reactor | extensions], else: extensions
       options = with_extensions(options, extensions ++ inherited)
       body = [use(Spark.Dsl.Fragment, options, []) | statements] ++ fragment_metadata(attachments)
       form = block(:defmodule, [module], body)
@@ -1524,6 +1544,10 @@ defmodule Ash.SparkFile do
   defp reactor_dependencies(_name, body, names) do
     {_body, dependencies} =
       Macro.prewalk(body, MapSet.new(), fn
+        {:use, _, [Ash.Reactor, options]} = node, dependencies when is_list(options) ->
+          attachments = MapSet.new(List.wrap(options[:fragments]))
+          {node, MapSet.union(dependencies, MapSet.intersection(attachments, names))}
+
         {step, _, [_, target | _]} = node, dependencies when step in [:compose, :recurse] ->
           if MapSet.member?(names, target),
             do: {node, MapSet.put(dependencies, target)},
@@ -1639,6 +1663,16 @@ defmodule Ash.SparkFile do
   defp emit_other(declaration, config) do
     {scope, module} = Map.fetch!(@other_declarations, declaration.name)
     {options, statements, extensions} = emit_sections(scope, declaration.children, config, [])
+
+    # Ash.TypedStruct defines its struct when the section closes, including when
+    # every field comes from a fragment.
+    statements =
+      if scope == :typed_struct and options[:fragments] not in [nil, []] and
+           not Enum.any?(statements, &match?({:typed_struct, _, _}, &1)) do
+        [block(:typed_struct, [], []) | statements]
+      else
+        statements
+      end
 
     block(:defmodule, [declaration_module!(declaration)], [
       use(module, options, extensions) | statements

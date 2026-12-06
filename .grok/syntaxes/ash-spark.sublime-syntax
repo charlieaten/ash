@@ -21,6 +21,12 @@ contexts:
       captures:
         1: keyword.control.ash-spark
         2: constant.numeric.integer.ash-spark
+    - match: '^[ \t]*(fragment)[ \t]+([A-Z][A-Za-z_0-9]*(?:\.[A-Z][A-Za-z_0-9]*)*)[ \t]+(for)[ \t]+(resource|domain|signals|typed_struct|reactor)\b'
+      captures:
+        1: keyword.declaration.ash-spark
+        2: entity.name.type.ash-spark
+        3: keyword.control.ash-spark
+        4: storage.type.fragment.ash-spark
     - match: '^[ \t]*(resource|domain|fragment|enum|new_type|typed_struct|signals|reactor)\b(?=[ \t(]+[A-Z])'
       captures:
         1: keyword.declaration.ash-spark

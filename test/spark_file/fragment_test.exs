@@ -218,6 +218,109 @@ defmodule Ash.SparkFile.FragmentTest do
              Ash.Signals.Info.signal(SparkExamples.Fragment.Events, :published)
   end
 
+  test "typed structs inherit nested fields and their constraints from fragments" do
+    source = """
+    spark 1
+    typed_struct SparkExamples.Fragment.Receipt do
+        use_options fragments: [SparkExamples.Fragment.ReceiptFields]
+    end
+    typed_struct SparkExamples.Fragment.DetailedReceipt do
+        use_options fragments: [SparkExamples.Fragment.ReceiptFields]
+        typed_struct do field :note, :string, default: "Printed" end
+    end
+    fragment SparkExamples.Fragment.ReceiptFields for typed_struct do
+        use_options fragments: [SparkExamples.Fragment.ReceiptTitle]
+        typed_struct do field :copies, :integer, default: 1 end
+    end
+    fragment SparkExamples.Fragment.ReceiptTitle for typed_struct do
+        typed_struct do field :title, SparkExamples.Fragment.Title, allow_nil?: false end
+    end
+    new_type SparkExamples.Fragment.Title do
+        subtype_of :string
+        constraints [min_length: 3]
+    end
+    """
+
+    modules =
+      [{"typed_struct_fragments.spark", source}]
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string("generated_typed_struct_fragments.ex")
+
+    on_exit(fn ->
+      Enum.each(modules, fn {module, _binary} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    receipt = SparkExamples.Fragment.Receipt
+    assert function_exported?(receipt, :handle_change, 3)
+    assert {:ok, %{title: "Blog", copies: 1}} = apply(receipt, :new, [%{title: "Blog"}])
+    assert {:error, _} = apply(receipt, :new, [%{title: "Hi"}])
+
+    assert {:ok, %{title: "Blog", copies: 1, note: "Printed"}} =
+             apply(SparkExamples.Fragment.DetailedReceipt, :new, [%{title: "Blog"}])
+  end
+
+  test "Reactor fragments add native and Ash steps and can compose forward-declared Reactors" do
+    source = """
+    spark 1
+    reactor SparkExamples.Fragment.Workflow do
+        use_options fragments: [SparkExamples.Fragment.WorkflowSteps]
+        input :title
+        return :payload
+    end
+    fragment SparkExamples.Fragment.WorkflowSteps for reactor do
+        action :confirmed, SparkExamples.Fragment.WorkflowResource do
+            inputs %{title: input(:title)}
+        end
+        compose :payload, SparkExamples.Fragment.Payload do
+            argument :title, result(:confirmed)
+        end
+    end
+    reactor SparkExamples.Fragment.Payload do
+        use_options fragments: [SparkExamples.Fragment.PayloadSteps]
+        input :title
+        return :data
+    end
+    fragment SparkExamples.Fragment.PayloadSteps for reactor do
+        collect :data do argument :title, input(:title) end
+    end
+    resource SparkExamples.Fragment.WorkflowResource do
+        domain SparkExamples.Fragment.Flows
+        actions do
+            action :confirm, :string do
+                primary? true
+                argument :title, :string, allow_nil?: false
+                run implementation(confirm_title)
+            end
+        end
+    end
+    """
+
+    sources = [{"reactor_fragments.spark", source}]
+    options = [bindings: %{"confirm_title" => &__MODULE__.confirm_title/2}]
+    assert Ash.SparkFile.Diagnostics.check(sources, options) == []
+
+    modules =
+      sources
+      |> Ash.SparkFile.compile!(options)
+      |> Code.compile_string("generated_reactor_fragments.ex")
+
+    on_exit(fn ->
+      Enum.each(modules, fn {module, _binary} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    assert {:ok, %{title: "Confirmed Blog"}} =
+             Reactor.run(SparkExamples.Fragment.Workflow, %{title: "Blog"})
+  end
+
+  def confirm_title(input, _context),
+    do: {:ok, "Confirmed " <> Ash.ActionInput.get_argument(input, :title)}
+
   test "circular fragment attachments report the Spark source" do
     source = """
     spark 1
