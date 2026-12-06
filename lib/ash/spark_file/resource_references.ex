@@ -26,6 +26,8 @@ defmodule Ash.SparkFile.ResourceReferences do
     "relate_actor" => {Change.RelateActor, nil}
   }
 
+  @managed_action_options ~w(on_no_match on_match on_missing on_lookup)
+
   @arithmetic_changes ["increment", "optimistic_lock"]
 
   @non_arithmetic_types [
@@ -131,6 +133,9 @@ defmodule Ash.SparkFile.ResourceReferences do
           _ -> []
         end
 
+      helper == "manage_relationship" and module == Change.ManageRelationship ->
+        managed_action_errors(resource, options, target)
+
       match?({^module, _}, @relationship_changes[helper]) ->
         {_, action_type} = @relationship_changes[helper]
         relationship_change_errors(resource, options, target, action_type)
@@ -139,6 +144,84 @@ defmodule Ash.SparkFile.ResourceReferences do
         []
     end
   end
+
+  defp managed_action_errors(resource, options, target) do
+    with %{type: type, destination: destination} = relationship <-
+           Info.relationship(resource, options[:relationship]),
+         false <- is_list(Map.get(relationship, :through)) do
+      for {key, tuple} <- options[:opts] || [],
+          is_tuple(tuple) and tuple_size(tuple) > 1,
+          [operation | arguments] = Tuple.to_list(tuple),
+          is_atom(operation),
+          {name, index} <- Enum.with_index(arguments),
+          is_atom(name) and not is_nil(name),
+          {scope, kind} <-
+            List.wrap(
+              managed_action_slot(
+                Atom.to_string(key),
+                Atom.to_string(operation),
+                Atom.to_string(type),
+                index,
+                length(arguments)
+              )
+            ),
+          related = if(scope == :join, do: Map.get(relationship, :through), else: destination),
+          not is_nil(related) and Info.resource?(related),
+          not match?(%{type: ^kind}, Info.action(related, name)),
+          token when not is_nil(token) <- [target.options[{Atom.to_string(key), index}]] do
+        {token, "manage_relationship: no #{kind} action #{inspect(name)} on #{inspect(related)}."}
+      end
+    else
+      _ -> []
+    end
+  end
+
+  def managed_action_slot("on_no_match", "create", _type, 0, _arity), do: {:destination, :create}
+
+  def managed_action_slot("on_no_match", "create", "many_to_many", 1, _arity),
+    do: {:join, :create}
+
+  def managed_action_slot("on_match", "update", _type, 0, _arity), do: {:destination, :update}
+  def managed_action_slot("on_match", "update", "many_to_many", 1, _arity), do: {:join, :update}
+
+  def managed_action_slot("on_match", "update_join", "many_to_many", 0, _arity),
+    do: {:join, :update}
+
+  def managed_action_slot("on_match", "destroy", "many_to_many", 0, arity) when arity <= 1 do
+    if Application.get_env(:ash, :many_to_many_destroy_destination_on_match?, false),
+      do: {:destination, :destroy},
+      else: {:join, :destroy}
+  end
+
+  def managed_action_slot(key, "destroy", _type, 0, _arity) when key in ~w(on_match on_missing),
+    do: {:destination, :destroy}
+
+  def managed_action_slot(key, "destroy", "many_to_many", 1, _arity)
+      when key in ~w(on_match on_missing),
+      do: {:join, :destroy}
+
+  def managed_action_slot(key, "unrelate", type, 0, _arity) when key in ~w(on_match on_missing) do
+    case type do
+      "many_to_many" -> {:join, :destroy}
+      type when type in ~w(has_many has_one) -> {:destination, :update}
+      _ -> nil
+    end
+  end
+
+  def managed_action_slot("on_lookup", operation, type, 0, _arity)
+      when operation in ~w(relate relate_and_update) do
+    case type do
+      "many_to_many" -> {:join, :create}
+      type when type in ~w(has_many has_one) -> {:destination, :update}
+      _ -> nil
+    end
+  end
+
+  def managed_action_slot("on_lookup", operation, _type, 1, _arity)
+      when operation in ~w(relate relate_and_update),
+      do: {:destination, :read}
+
+  def managed_action_slot(_key, _operation, _type, _index, _arity), do: nil
 
   defp relationship_change_errors(resource, options, target, action_type) do
     name = options[:relationship]
@@ -363,7 +446,8 @@ defmodule Ash.SparkFile.ResourceReferences do
       |> String.replace_prefix("Elixir.", "")
       |> String.replace_prefix("Ash.Resource.Change.Builtins.", "")
 
-    if Map.has_key?(@attribute_changes, helper) or Map.has_key?(@relationship_changes, helper) do
+    if Map.has_key?(@attribute_changes, helper) or Map.has_key?(@relationship_changes, helper) or
+         helper == "manage_relationship" do
       if token = Map.get(node.behavior_call_tokens, [{:argument, 0}, 0]) do
         options =
           for key <- [:action, :read_action],
@@ -371,6 +455,16 @@ defmodule Ash.SparkFile.ResourceReferences do
                 Map.get(node.behavior_call_tokens, [{:argument_value, Atom.to_string(key)}, 0]),
               into: %{},
               do: {key, position}
+
+        options =
+          if helper == "manage_relationship" do
+            Map.filter(node.managed_relationship_tokens, fn
+              {{key, _index}, _token} -> key in @managed_action_options
+              _ -> false
+            end)
+          else
+            options
+          end
 
         %{helper: helper, argument: token, options: options}
       end

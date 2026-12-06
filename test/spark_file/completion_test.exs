@@ -3869,6 +3869,55 @@ defmodule Ash.SparkFile.CompletionTest do
     end
   end
 
+  test "managed relationship tuples complete action names on the destination and join resources" do
+    source = """
+    spark 1
+    resource Example.Article do
+      relationships do
+        many_to_many :tags, Example.Tag, through: Example.ArticleTag
+      end
+      actions do
+        update :set_tags do
+          argument :tags, {:array, :map}
+          change manage_relationship(:tags, on_no_match: {:create, :add_tag, :add_link})
+        end
+      end
+    end
+    resource Example.Tag do
+      actions do
+        read :find_tag
+        create :add_tag
+        update :edit_tag
+        destroy :delete_tag
+      end
+    end
+    resource Example.ArticleTag do
+      actions do
+        create :add_link
+        update :edit_link
+        destroy :delete_link
+      end
+    end
+    """
+
+    [prefix, _] = String.split(source, "change manage_relationship")
+
+    for {call, action} <- [
+          {":tags, on_no_match: {:create, :", ":add_tag"},
+          {":tags, [on_no_match: {:create, :add_tag, :", ":add_link"},
+          {":tags, on_match: {:update_join, :", ":edit_link"},
+          {":tags, on_missing: {:destroy, :", ":delete_tag"},
+          {":tags, on_missing: {:destroy, :delete_tag, :", ":delete_link"},
+          {":tags, on_lookup: {:relate, :", ":add_link"},
+          {":tags, on_lookup: {:relate, :add_link, :", ":find_tag"}
+        ] do
+      assert [%{label: ^action}] =
+               Completion.items(prefix <> "change manage_relationship(" <> call, [], %{}, fn ->
+                 [source]
+               end)
+    end
+  end
+
   test "suggests named type options and valid subtype values" do
     enum = "spark 1\nenum Example.Status"
     type = "spark 1\nnew_type Example.Title"

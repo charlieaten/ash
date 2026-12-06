@@ -887,7 +887,7 @@ defmodule Ash.SparkFile.Parser do
           builtin_schema_binding(name, arguments, kind) ||
           builtin_policy_cursor(name, arguments, kind) ||
           validation_action_cursor(name, arguments, kind) ||
-          managed_relationship_attribute_cursor(name, arguments, kind) ||
+          managed_relationship_cursor(name, arguments, kind) ||
           cascade_action_cursor(name, arguments, kind) ||
           reactor_module_cursor(name, arguments, kind) ||
           builtin_argument_cursor(name, arguments, kind)
@@ -1839,27 +1839,41 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
-  defp managed_relationship_attribute_cursor(name, arguments, :change)
-       when name in ["manage_relationship", "Ash.Resource.Change.Builtins.manage_relationship"] do
+  defp managed_relationship_cursor(name, arguments, :change)
+       when name in [
+              "manage_relationship",
+              "Ash.Resource.Change.Builtins.manage_relationship",
+              "Elixir.Ash.Resource.Change.Builtins.manage_relationship"
+            ] do
     {positional, options} = builtin_option_arguments(arguments, 1..2)
 
-    with {:symbol, relationship} <- managed_relationship_name(positional),
-         true <- Enum.any?(builtin_option_entries(options), &managed_attribute_cursor?/1) do
-      {:behavior_scope, [{:enter, {:path, [relationship]}}, :attribute_field]}
+    with {:symbol, relationship} <- managed_relationship_name(positional) do
+      Enum.find_value(builtin_option_entries(options), fn
+        {:option, key, {:tuple, [{:symbol, operation} | arguments]}} ->
+          with index when is_integer(index) <- Enum.find_index(arguments, &cursor_placeholder?/1) do
+            {:behavior_scope,
+             [
+               {:managed_action, relationship, option_key(key), operation, index,
+                length(arguments)}
+             ]}
+          end
+
+        {:option, key, value} ->
+          if option_key(key) in ["value_is_key", "order_is_key"] && cursor_placeholder?(value),
+            do: {:behavior_scope, [{:enter, {:path, [relationship]}}, :attribute_field]}
+
+        _ ->
+          nil
+      end)
     else
       _ -> nil
     end
   end
 
-  defp managed_relationship_attribute_cursor(_name, _arguments, _kind), do: nil
+  defp managed_relationship_cursor(_name, _arguments, _kind), do: nil
 
   defp managed_relationship_name([argument, {:literal, nil}]), do: argument
   defp managed_relationship_name(positional), do: List.last(positional)
-
-  defp managed_attribute_cursor?({:option, key, value}),
-    do: option_key(key) in ["value_is_key", "order_is_key"] && cursor_placeholder?(value)
-
-  defp managed_attribute_cursor?(_option), do: false
 
   defp cascade_action_cursor(name, [{:symbol, relationship} | options], :change) do
     name =
@@ -3879,10 +3893,12 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
-  defp managed_option_tokens([{:option, key, _} | entries], tokens, locations) do
+  defp managed_option_tokens([{:option, key, value} | entries], tokens, locations) do
     case skip_lines(tokens) do
       [token | _] = remaining ->
-        locations = Map.put_new(locations, {:option, option_key(key)}, token)
+        key = option_key(key)
+        locations = Map.put_new(locations, {:option, key}, token)
+        locations = managed_tuple_tokens(value, remaining, key, locations)
         managed_option_tokens(entries, next_list_entry(remaining, []), locations)
 
       [] ->
@@ -3891,6 +3907,35 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp managed_option_tokens(_entries, _tokens, locations), do: locations
+
+  defp managed_tuple_tokens(
+         {:tuple, [_operation | arguments]},
+         [_, {":", _} | rest],
+         key,
+         locations
+       ) do
+    case skip_lines(rest) do
+      [{"{", _} | tokens] ->
+        arguments
+        |> Enum.with_index()
+        |> Enum.reduce({locations, next_list_entry(tokens, [])}, fn {_argument, index},
+                                                                    {locations, tokens} ->
+          case skip_lines(tokens) do
+            [token | _] = entry ->
+              {Map.put(locations, {key, index}, token), next_list_entry(entry, [])}
+
+            [] ->
+              {locations, []}
+          end
+        end)
+        |> elem(0)
+
+      _ ->
+        locations
+    end
+  end
+
+  defp managed_tuple_tokens(_value, _tokens, _key, locations), do: locations
 
   @signal_mapping_options ~w(fields values inputs args get_by)
 

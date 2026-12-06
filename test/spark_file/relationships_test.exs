@@ -298,7 +298,7 @@ defmodule Ash.SparkFile.RelationshipsTest do
         update :add_reaction do
           require_atomic? false
           argument :type, :atom
-          change manage_relationship(:type, :reactions, value_is_key: :type, type: :create)
+          change manage_relationship(:type, :reactions, value_is_key: :type, on_no_match: {:create, :add})
         end
       end
     end
@@ -314,9 +314,28 @@ defmodule Ash.SparkFile.RelationshipsTest do
       end
       actions do
         defaults [:read, :destroy, create: [:type], update: [:type]]
+        create :add do
+          accept [:type]
+        end
       end
     end
     """
+
+    assert [] = Ash.SparkFile.Diagnostics.check([{"managed_relationships.spark", source}])
+
+    invalid =
+      String.replace(source, "on_no_match: {:create, :add}", "on_no_match: {:create, :read}")
+
+    assert [%{message: message, line: line, column: start, end_column: finish}] =
+             Ash.SparkFile.Diagnostics.check([{"managed_relationships.spark", invalid}])
+
+    assert message =~ "no create action :read on SparkExamples.ManagedRelationships.Reaction"
+
+    assert invalid
+           |> String.split("\n")
+           |> Enum.at(line - 1)
+           |> binary_part(start, finish - start) ==
+             ":read"
 
     modules =
       [{"managed_relationships.spark", source}]

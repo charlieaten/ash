@@ -176,6 +176,14 @@ defmodule Ash.SparkFile.Completion.Compiled do
            constraints: Map.get(field, :constraints),
            sortable?: field.sortable?,
            destination: destination(field),
+           relationship_kind:
+             if(section == "relationships" and not is_list(Map.get(field, :through)),
+               do: Atom.to_string(field.type)
+             ),
+           join_resource:
+             if(section == "relationships" and field.type == :many_to_many,
+               do: if(field.through, do: inspect(field.through))
+             ),
            cardinality: Map.get(field, :cardinality),
            belongs_to?: match?(%Ash.Resource.Relationships.BelongsTo{}, field),
            arguments:

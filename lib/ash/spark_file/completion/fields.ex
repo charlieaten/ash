@@ -127,6 +127,30 @@ defmodule Ash.SparkFile.Completion.Fields do
       {{:policy_load_path, load_path}, []} ->
         policy_load_fields(root, load_path, sources, registered_extensions, bindings)
 
+      {{:managed_action, relationship, key, operation, index, arity}, []} ->
+        with {:ok, module} <- resource_name(root) do
+          {modules, schemas} = field_inventory(root, sources, registered_extensions, bindings)
+          fields = fields_for(module, modules, schemas, MapSet.new(), :expression)
+
+          with %{relationship_kind: kind} = field <- Map.get(fields, relationship),
+               {scope, type} <-
+                 ResourceReferences.managed_action_slot(key, operation, kind, index, arity) do
+            target = if scope == :join, do: field.join_resource, else: field.destination
+
+            typed_action_items(
+              target,
+              Atom.to_string(type),
+              modules,
+              registered_extensions,
+              bindings
+            )
+          else
+            _ -> []
+          end
+        else
+          _ -> []
+        end
+
       {{:related_change_actions, relationship, type}, []} ->
         related_change_actions(root, relationship, type, sources, registered_extensions, bindings)
 
@@ -1305,22 +1329,23 @@ defmodule Ash.SparkFile.Completion.Fields do
     with {:ok, module} <- resource_name(root) do
       {modules, schemas} = field_inventory(root, sources, extensions, bindings)
 
-      case related_module(module, [relationship], modules, schemas, :expression) do
-        nil ->
-          []
-
-        destination ->
-          {actions, _default_accept} =
-            interface_action_candidates(destination, modules, extensions, bindings)
-
-          for action <- Enum.sort_by(actions, & &1.name),
-              action.type == type,
-              uniq: true,
-              do: symbol_item(action.name)
-      end
+      destination = related_module(module, [relationship], modules, schemas, :expression)
+      typed_action_items(destination, type, modules, extensions, bindings)
     else
       _ -> []
     end
+  end
+
+  defp typed_action_items(nil, _type, _modules, _extensions, _bindings), do: []
+
+  defp typed_action_items(resource, type, modules, extensions, bindings) do
+    {actions, _default_accept} =
+      interface_action_candidates(resource, modules, extensions, bindings)
+
+    for action <- Enum.sort_by(actions, & &1.name),
+        action.type == type,
+        uniq: true,
+        do: symbol_item(action.name)
   end
 
   defp action_name_items(root, types, selected, sources, extensions, bindings) do
@@ -2448,6 +2473,14 @@ defmodule Ash.SparkFile.Completion.Fields do
       type: if(section == "calculations", do: List.first(args)),
       constraints: if(section == "calculations", do: option(node, "constraints", nil)),
       destination: destination(section, args, module),
+      relationship_kind:
+        if(section == "relationships" and not match?({:list, _}, option(node, "through", nil)),
+          do: node.name
+        ),
+      join_resource:
+        if(node.name == "many_to_many",
+          do: destination("relationships", [option(node, "through", nil)], module)
+        ),
       cardinality: if(node.name in ["has_many", "many_to_many"], do: :many),
       belongs_to?: node.name == "belongs_to" and section == "relationships",
       arguments: if(section == "calculations", do: argument_names(node), else: []),
