@@ -433,6 +433,54 @@ defmodule Ash.SparkFile.CompletionTest do
            |> Enum.map(& &1.label) == [":common"]
   end
 
+  test "pipeline completions use callers that can pass the invocation and step guards" do
+    source = """
+    spark 1
+    resource Example.GuardedPipeline do
+      pipelines do
+        pipeline :search do
+          prepare build(filter: expr(arg(:query))) do
+            where STEP_GUARD
+          end
+        end
+      end
+
+      actions do
+        read :find do
+          argument :query, :string
+          pipe_through :search
+        end
+
+        read :browse do
+          argument :browse_only, :string
+          pipe_through :search, where: INVOCATION_GUARD
+        end
+      end
+    end
+    """
+
+    for {invocation, step, expected} <- [
+          {"action_is(:find)", "present(:id)", ["query"]},
+          {"negate(action_is(:browse))", "present(:id)", ["query"]},
+          {"all([action_is([:find, :preview]), present(:id)])", "present(:id)", ["query"]},
+          {"any([action_is(:find), present(:id)])", "present(:id)", []},
+          {"Custom.action_is(:find)", "present(:id)", []},
+          {"present(:id)", "action_is(:find)", ["query"]},
+          {"present(:id)", "action_is(:browse)", ["browse_only"]},
+          {"action_is(:find)", "action_is(:browse)", []}
+        ] do
+      document =
+        source
+        |> String.replace("INVOCATION_GUARD", invocation)
+        |> String.replace("STEP_GUARD", step)
+
+      [before, _] = String.split(document, "arg(:", parts: 2)
+
+      assert Completion.items(before <> "arg(:", [], %{}, fn -> [document] end, document)
+             |> Enum.map(& &1.label) == expected
+    end
+  end
+
   test "pipe_through completes pipelines from the resource and its attached fragments" do
     prefix = """
     spark 1

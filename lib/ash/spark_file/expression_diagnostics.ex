@@ -23,7 +23,7 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
   alias Ash.Resource.{Aggregate, Calculation, Change, Info, Preparation, Validation}
   alias Ash.Resource.Actions.{Action, Create, Destroy, Emit, PipeThrough, Read, Update}
   alias Ash.Resource.Preparation.Build
-  alias Ash.SparkFile.{Parser, Types}
+  alias Ash.SparkFile.{ActionGuards, Parser, Types}
   alias Ash.SparkFile.Parser.Node
   alias Spark.Dsl.Entity
 
@@ -207,10 +207,9 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
   end
 
   defp action_behavior_entities(action) do
-    Enum.flat_map(
-      [:filters, :changes, :validations, :preparations, :emits],
-      &Map.get(action, &1, [])
-    )
+    [:filters, :changes, :validations, :preparations, :emits]
+    |> Enum.flat_map(&Map.get(action, &1, []))
+    |> Enum.filter(&ActionGuards.possible?(Map.get(&1, :where), action.name))
   end
 
   defp action_templates(action, entities) do

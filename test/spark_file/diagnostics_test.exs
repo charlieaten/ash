@@ -6462,6 +6462,7 @@ defmodule Ash.SparkFile.DiagnosticsTest do
         end
 
         read :browse do
+          argument :browse_only, :string
           pipe_through :shared, where: action_is(:find)
         end
 
@@ -6491,11 +6492,12 @@ defmodule Ash.SparkFile.DiagnosticsTest do
 
     assert [%{id: id}] = post |> Ash.Query.for_read(:find, %{query: "Wanted"}) |> Ash.read!()
     assert id == wanted.id
+    assert length(Ash.read!(post, action: :browse)) == 2
     assert %{title: "Renamed"} = Ash.update!(wanted, %{new_title: "Renamed"}, action: :rename)
 
     invalid =
       source
-      |> String.replace("arg(:query)", "arg(:qeury)")
+      |> String.replace("arg(:query)", "arg(:browse_only)")
       |> String.replace(~s|arg("new_title")|, ~s|arg("newtitel")|)
 
     warnings = Diagnostics.check([{file, invalid}]) |> Enum.sort_by(& &1.line)
@@ -6505,7 +6507,7 @@ defmodule Ash.SparkFile.DiagnosticsTest do
              token = binary_part(text, warning.column, warning.end_column - warning.column)
              {warning.severity, token, warning.message}
            end) == [
-             {:warning, ":qeury", "Undefined argument `qeury` in actions :browse, :find."},
+             {:warning, ":browse_only", "Undefined argument `browse_only` in action :find."},
              {:warning, ~s|"newtitel"|, "Undefined argument `newtitel` in action :rename."}
            ]
   end

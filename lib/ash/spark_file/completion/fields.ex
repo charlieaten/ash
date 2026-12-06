@@ -6,6 +6,7 @@ defmodule Ash.SparkFile.Completion.Fields do
   @moduledoc false
 
   alias Ash.SparkFile.{
+    ActionGuards,
     Declarations,
     Identifier,
     Parser,
@@ -631,7 +632,7 @@ defmodule Ash.SparkFile.Completion.Fields do
     root
     |> pipeline_argument_names(
       field_name(name),
-      step.name,
+      step,
       Parser.project_declarations(sources.())
     )
     |> Enum.flat_map(&argument_item(&1, spelling))
@@ -662,6 +663,15 @@ defmodule Ash.SparkFile.Completion.Fields do
   end
 
   defp pipeline_argument_names(root, pipeline, step, project) do
+    full_step =
+      project
+      |> Enum.find_value(fn node ->
+        if node.name == root.name && node.arguments == root.arguments,
+          do: argument_owner_at(node.children, step)
+      end)
+
+    step_guard = option(full_step || step, "where", nil)
+
     callers =
       for consumer <- pipeline_consumers(root, project),
           action <-
@@ -672,9 +682,10 @@ defmodule Ash.SparkFile.Completion.Fields do
               :all,
               &Ash.Resource.Info.actions/1
             ),
-          {type, names, arguments} <- [pipeline_action(action)],
+          {name, type, names, arguments} <- [pipeline_action(action)],
           pipeline in names,
-          pipeline_step_runs?(step, type),
+          pipeline_step_runs?(step.name, type),
+          ActionGuards.possible?(step_guard, name),
           do: MapSet.new(arguments)
 
     case callers do
@@ -698,23 +709,27 @@ defmodule Ash.SparkFile.Completion.Fields do
   defp pipeline_consumers(root, _project), do: [root]
 
   defp pipeline_action(%Node{name: type} = action) do
+    action_name = action.arguments |> List.first() |> field_name()
+
     names =
-      for %Node{name: "pipe_through", arguments: [names | _]} <- action.children || [],
+      for %Node{name: "pipe_through", arguments: [names | _]} = reference <- action.children || [],
+          ActionGuards.possible?(option(reference, "where", nil), action_name),
           name <- pipeline_names(names),
           do: name
 
-    {type, names, argument_names(action)}
+    {action_name, type, names, argument_names(action)}
   end
 
   defp pipeline_action(%{type: type, arguments: arguments} = action) do
     steps = Map.get(action, :changes, []) ++ Map.get(action, :preparations, [])
 
     names =
-      for %Ash.Resource.Actions.PipeThrough{names: names} <- steps,
+      for %Ash.Resource.Actions.PipeThrough{names: names, where: conditions} <- steps,
+          ActionGuards.possible?(conditions, action.name),
           name <- names,
           do: Atom.to_string(name)
 
-    {Atom.to_string(type), names, Enum.map(arguments, &Atom.to_string(&1.name))}
+    {action.name, Atom.to_string(type), names, Enum.map(arguments, &Atom.to_string(&1.name))}
   end
 
   defp pipeline_names({:list, values}), do: pipeline_names(values)
