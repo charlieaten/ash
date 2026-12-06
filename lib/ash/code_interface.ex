@@ -13,7 +13,8 @@ defmodule Ash.CodeInterface do
 
     if !action do
       # Get location info from the interface entity
-      location = Spark.Dsl.Entity.anno(interface)
+      location =
+        Spark.Dsl.Entity.property_anno(interface, :action) || Spark.Dsl.Entity.anno(interface)
 
       raise Spark.Error.DslError,
         module: resource,
@@ -24,6 +25,19 @@ defmodule Ash.CodeInterface do
     end
 
     action
+  end
+
+  @doc false
+  def require_calculation(resource, interface) do
+    Ash.Resource.Info.calculation(resource, interface.calculation) ||
+      raise Spark.Error.DslError,
+        module: resource,
+        location:
+          Spark.Dsl.Entity.property_anno(interface, :calculation) ||
+            Spark.Dsl.Entity.anno(interface),
+        message:
+          "The interface of #{inspect(resource)} refers to a non-existent calculation #{interface.calculation}",
+        path: [:interfaces, :calculation, interface.name]
   end
 
   @doc false
@@ -515,8 +529,8 @@ defmodule Ash.CodeInterface do
     for {{name, arity, optional_arity}, interfaces} <- interfaces_for_defaults do
       args =
         case interfaces do
-          [%{args: args, calculation: calculation}] ->
-            calculation = Ash.Resource.Info.calculation(resource, calculation)
+          [%{args: args} = interface] ->
+            calculation = Ash.CodeInterface.require_calculation(resource, interface)
 
             {arg_bindings, _arg_access} =
               args
@@ -535,7 +549,7 @@ defmodule Ash.CodeInterface do
               interface.args
               |> Enum.flat_map(fn
                 {:optional, value} ->
-                  calculation = Ash.Resource.Info.calculation(resource, interface.calculation)
+                  calculation = Ash.CodeInterface.require_calculation(resource, interface)
                   [Ash.CodeInterface.default_calc_value(resource, calculation.arguments, value)]
 
                 {:optional, _, value} ->
@@ -549,7 +563,7 @@ defmodule Ash.CodeInterface do
             |> case do
               [_] ->
                 interface = hd(multiple)
-                calculation = Ash.Resource.Info.calculation(resource, interface.calculation)
+                calculation = Ash.CodeInterface.require_calculation(resource, interface)
 
                 {arg_bindings, _arg_access} =
                   interface.args
@@ -591,7 +605,7 @@ defmodule Ash.CodeInterface do
     end
 
     for interface <- calculation_interfaces do
-      calculation = Ash.Resource.Info.calculation(resource, interface.calculation)
+      calculation = Ash.CodeInterface.require_calculation(resource, interface)
       custom_inputs = Macro.escape(interface.custom_inputs)
 
       {arg_bindings, arg_access} =

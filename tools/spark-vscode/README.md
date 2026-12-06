@@ -406,6 +406,9 @@ relationships and inline aggregate `query:` options. Inside a field's predicate 
 `[status: [...]]`, completion offers predicates such as `eq` and `in`. A
 `filter_input:` option suggests public fields and relationships. An
 attribute with `filterable? :simple_equality` suggests equality predicates.
+In a resource or domain code interface, `define` completes action names and
+`define_calculation` completes calculation names from the target resource and
+its attached fragments.
 Sorts suggest sortable fields from the current or related resource and
 directions such as `:asc` and `:desc_nils_last`. Inline aggregate query
 options suggest fields for selections and follow nested relationship loads.

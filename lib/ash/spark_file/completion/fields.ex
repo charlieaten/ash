@@ -555,6 +555,28 @@ defmodule Ash.SparkFile.Completion.Fields do
     end
   end
 
+  def interface_target_items(target, kind, sources, extensions, bindings) do
+    with {:ok, module} <- resource_name(target) do
+      {modules, schemas} = field_inventory(target, sources, extensions, bindings)
+
+      names =
+        case kind do
+          :actions ->
+            {actions, _default_accept} = action_candidates(module, modules)
+            for action <- actions, do: action.name
+
+          :calculations ->
+            for {name, %{section: "calculations"}} <-
+                  fields_for(module, modules, schemas, MapSet.new(), :expression),
+                do: name
+        end
+
+      names |> Enum.reject(&is_nil/1) |> Enum.uniq() |> Enum.sort() |> Enum.map(&symbol_item/1)
+    else
+      _ -> []
+    end
+  end
+
   def listener_mapping_names(root, listener, key, sources, extensions, bindings) do
     with {:ok, module} <- resource_name(root) do
       {modules, schemas} = field_inventory(root, sources, extensions, bindings)
@@ -582,19 +604,8 @@ defmodule Ash.SparkFile.Completion.Fields do
   end
 
   defp listener_action_names(module, modules, name, kind, fields) do
-    {sections, _visited} = listener_action_sections(module, modules, MapSet.new())
-    defaults = last_listener_option(sections, :defaults)
-    default_accept = last_listener_option(sections, :default_accept) || []
-
-    generated =
-      for {type, accept} <- defaults || [] do
-        accept = if type == "destroy", do: [], else: accept
-        %{name: type, type: type, primary?: false, arguments: [], accept: accept, reject: []}
-      end
-
-    candidates =
-      (generated ++ Enum.flat_map(sections, & &1.actions))
-      |> Enum.filter(&action_kind?(&1.type, kind))
+    {candidates, default_accept} = action_candidates(module, modules)
+    candidates = Enum.filter(candidates, &action_kind?(&1.type, kind))
 
     chosen =
       if name do
@@ -613,6 +624,20 @@ defmodule Ash.SparkFile.Completion.Fields do
       nil ->
         []
     end
+  end
+
+  defp action_candidates(module, modules) do
+    {sections, _visited} = listener_action_sections(module, modules, MapSet.new())
+    defaults = last_listener_option(sections, :defaults)
+    default_accept = last_listener_option(sections, :default_accept) || []
+
+    generated =
+      for {type, accept} <- defaults || [] do
+        accept = if type == "destroy", do: [], else: accept
+        %{name: type, type: type, primary?: false, arguments: [], accept: accept, reject: []}
+      end
+
+    {generated ++ Enum.flat_map(sections, & &1.actions), default_accept}
   end
 
   defp last_listener_option(sections, key),
@@ -636,10 +661,10 @@ defmodule Ash.SparkFile.Completion.Fields do
           :error ->
             case Compiled.fragment(module) do
               {:ok, config, attachments} ->
-                {[Compiled.listener_action_section(config)], attachments}
+                {[Compiled.action_section(config)], attachments}
 
               :error ->
-                {[], []}
+                {List.wrap(Compiled.action_section(module)), []}
             end
         end
 

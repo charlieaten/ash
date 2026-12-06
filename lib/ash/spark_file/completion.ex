@@ -367,6 +367,15 @@ defmodule Ash.SparkFile.Completion do
           []
         end
 
+      {{:interface_targets, kind, target}, _path} ->
+        Fields.interface_target_items(
+          target,
+          kind,
+          fn -> sources.() ++ [document || prefix] end,
+          extensions,
+          bindings
+        )
+
       {{:list_element, position, selected}, [root | path]} ->
         Fields.attribute_items(root, path, position, selected, sources, extensions, bindings)
 

@@ -192,7 +192,14 @@ defmodule Ash.SparkFile.Completion.Compiled do
     end
   end
 
-  def listener_action_section(config) do
+  def action_section(name) when is_binary(name) do
+    case resource(name) do
+      {:ok, resource} -> action_section(resource)
+      :error -> nil
+    end
+  end
+
+  def action_section(config) do
     default_accept = Spark.Dsl.Extension.get_opt(config, [:actions], :default_accept)
     defaults = Spark.Dsl.Extension.get_opt(config, [:actions], :defaults)
 

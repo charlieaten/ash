@@ -74,7 +74,9 @@ defmodule Ash.SparkFile.Diagnostics do
         if Enum.any?(diagnostics, &(&1.severity == :error)) do
           {diagnostics, nil}
         else
-          error_line = Map.get(error, :line) || stack_line(stacktrace, generated)
+          error_line =
+            exception_line(error, generated) || stack_line(stacktrace, generated)
+
           location = location_at(locations, error_line) || List.first(locations).location
           {diagnostics ++ [diagnostic(location, :error, Exception.message(error))], nil}
         end
@@ -179,6 +181,16 @@ defmodule Ash.SparkFile.Diagnostics do
 
   defp line({line, _column}), do: line
   defp line(line), do: line || 1
+
+  defp exception_line(%Spark.Error.DslError{location: annotation}, generated)
+       when not is_nil(annotation) do
+    case :erl_anno.file(annotation) do
+      :undefined -> nil
+      file -> if Path.expand(to_string(file)) == generated, do: :erl_anno.line(annotation)
+    end
+  end
+
+  defp exception_line(error, _generated), do: Map.get(error, :line)
 
   defp stack_line(stacktrace, generated) do
     Enum.find_value(stacktrace, 1, fn {_, _, _, location} ->

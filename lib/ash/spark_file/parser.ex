@@ -407,6 +407,7 @@ defmodule Ash.SparkFile.Parser do
     signal_completion(@completion_marker, {:argument, 0}, path) ||
       pipeline_completion(@completion_marker, {:argument, 0}, path) ||
       identity_completion(@completion_marker, {:argument, 0}, path) ||
+      interface_completion(@completion_marker, {:argument, 0}, path) ||
       relationship_attribute_completion(@completion_marker, {:argument, 0}, path) ||
       declared_aggregate_completion(@completion_marker, {:argument, 0}, path) ||
       {{:block_value, node.name}, Enum.reverse([%{node | arguments: []} | parents])}
@@ -500,6 +501,7 @@ defmodule Ash.SparkFile.Parser do
   defp option_completion(key, @completion_marker, path),
     do:
       identity_completion(@completion_marker, {:option, key}, path) ||
+        interface_completion(@completion_marker, {:option, key}, path) ||
         relationship_attribute_completion(@completion_marker, {:option, key}, path) ||
         declared_aggregate_completion(@completion_marker, {:option, key}, path) ||
         {{:value, key}, path}
@@ -530,6 +532,9 @@ defmodule Ash.SparkFile.Parser do
       identity = identity_completion(value, position, path) ->
         identity
 
+      interface = interface_completion(value, position, path) ->
+        interface
+
       relationship = relationship_attribute_completion(value, position, path) ->
         relationship
 
@@ -557,6 +562,43 @@ defmodule Ash.SparkFile.Parser do
 
       true ->
         expression_or_binding(value, path)
+    end
+  end
+
+  defp interface_completion(value, position, [root | path] = cursor) do
+    if cursor_placeholder?(value) do
+      owners =
+        case {position, path |> Enum.reject(&(&1.name == "dsl")) |> Enum.reverse()} do
+          {{:option, "action"}, [%Node{name: "define"} | parents]} ->
+            {:actions, parents}
+
+          {{:option, "calculation"}, [%Node{name: "define_calculation"} | parents]} ->
+            {:calculations, parents}
+
+          {{:argument, 0}, [%Node{name: "action"}, %Node{name: "define"} | parents]} ->
+            {:actions, parents}
+
+          {{:argument, 0},
+           [%Node{name: "calculation"}, %Node{name: "define_calculation"} | parents]} ->
+            {:calculations, parents}
+
+          _ ->
+            nil
+        end
+
+      case owners do
+        {kind, [%Node{name: "code_interface"}]} ->
+          {{:interface_targets, kind, root}, cursor}
+
+        {kind, [%Node{name: "resource", arguments: [target]}, %Node{name: "resources"}]} ->
+          case expression_target(target) do
+            {:module, name} when is_binary(name) -> {{:interface_targets, kind, name}, cursor}
+            _ -> nil
+          end
+
+        _ ->
+          nil
+      end
     end
   end
 

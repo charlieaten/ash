@@ -2389,6 +2389,41 @@ defmodule Ash.SparkFile.DiagnosticsTest do
              "No such function unknown_relation for resource SparkDiagnostics.FilterScope.Comment"
   end
 
+  test "missing code interface targets point back to the domain fragment options" do
+    source = File.read!(Path.join([__DIR__, "fixtures", "domain_interfaces.spark"]))
+
+    for {option, original, replacement, base} <- [
+          {"action", "create", "missing_write", SparkDiagnostics.InterfaceAction},
+          {"calculation", "headline", "missing_headline", SparkDiagnostics.InterfaceCalculation}
+        ] do
+      broken =
+        source
+        |> String.replace("SparkExamples.Interface", inspect(base))
+        |> String.replace("#{option} :#{original}", "#{option} :#{replacement}")
+
+      on_exit(fn ->
+        for suffix <- [Post, Draft, Blog, BlogInterfaces, Posts, Formatting, Post.Local] do
+          module = Module.concat(base, suffix)
+          :code.purge(module)
+          :code.delete(module)
+        end
+
+        :code.purge(base)
+        :code.delete(base)
+      end)
+
+      diagnostics = Diagnostics.check([{"interfaces.spark", broken}])
+
+      assert [%{line: line, column: column, end_column: end_column, message: message}] =
+               Enum.filter(diagnostics, &(&1.severity == :error))
+
+      source_line = broken |> String.split("\n") |> Enum.at(line - 1)
+      assert String.trim(source_line) == "#{option} :#{replacement}"
+      assert binary_part(source_line, column, end_column - column) == option
+      assert message =~ "refers to a non-existent #{option} #{replacement}"
+    end
+  end
+
   test "policy expressions report source calls across local, fragment, and domain policies" do
     post = """
     spark 1

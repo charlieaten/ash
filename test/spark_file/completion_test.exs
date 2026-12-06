@@ -2534,6 +2534,76 @@ defmodule Ash.SparkFile.CompletionTest do
     assert labels.("changing_relationships([:") == [":account"]
   end
 
+  test "code interfaces complete actions and calculations for their target resource" do
+    inventory = """
+    spark 1
+    resource Example.Post do
+      domain Example.Blog
+      storage ets
+      use_options fragments: [Example.SharedInterfaces]
+      actions do
+        defaults [:read, create: [:title]]
+        update :republish
+      end
+    end
+    fragment Example.SharedInterfaces for resource do
+      actions do update :promote end
+      calculations do calculate :headline, :string, expr("headline") end
+    end
+    resource Example.Draft do
+      actions do read :unrelated end
+      calculations do calculate :unrelated, :string, expr("draft") end
+    end
+    """
+
+    matches = fn prefix, sources ->
+      Completion.items(prefix, [], %{}, fn -> sources end) |> Enum.map(& &1.label)
+    end
+
+    resource = """
+    spark 1
+    resource Example.Post do
+      use_options fragments: [Example.SharedInterfaces]
+      actions do
+        defaults [:read, create: [:title]]
+        update :republish
+      end
+      code_interface do
+    """
+
+    domain = """
+    spark 1
+    domain Example.Blog do
+      resources do
+        resource Example.Post do
+    """
+
+    fragment =
+      String.replace(domain, "domain Example.Blog", "fragment Example.BlogInterfaces for domain")
+
+    compiled = String.replace(domain, "resource Example.Post", "resource Ash.Test.Flow.Org")
+
+    for prefix <- [resource, domain, fragment] do
+      for ending <- ["define :publish do\n  action ", "define :publish, action: :"] do
+        assert matches.(prefix <> ending, [inventory]) == [
+                 ":create",
+                 ":promote",
+                 ":read",
+                 ":republish"
+               ]
+      end
+
+      for ending <- [
+            "define_calculation :render do\n  calculation :",
+            "define_calculation :render, calculation: "
+          ] do
+        assert matches.(prefix <> ending, [inventory]) == [":headline"]
+      end
+    end
+
+    assert ":read" in matches.(compiled <> "define :lookup, action: ", [])
+  end
+
   test "domain policy completion uses the resources selected by enclosing conditions" do
     project = """
     spark 1
