@@ -6,6 +6,11 @@ signals SparkExamples.Workflow.Events do
             argument :article_id, :uuid, allow_nil?: false
             argument :title, :string, allow_nil?: false
         end
+        signal :renamed do
+            phase :after_action
+            argument :title, :string, allow_nil?: false
+            argument :previous_title, :string, allow_nil?: false
+        end
     end
 end
 resource SparkExamples.Workflow.Article do
@@ -39,6 +44,12 @@ resource SparkExamples.Workflow.Article do
             pipe_through [:stamp]
             emit SparkExamples.Workflow.Events, # Emit the public signal.
                 :published, fields: [article_id: :id, title: :title]
+        end
+        update :rename do
+            accept [:title]
+            require_atomic? false
+            emit SparkExamples.Workflow.Events, :renamed,
+                values: [previous_title: previous(:title)]
         end
     end
     pub_sub do

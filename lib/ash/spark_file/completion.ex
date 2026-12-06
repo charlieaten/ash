@@ -243,6 +243,9 @@ defmodule Ash.SparkFile.Completion do
           compiled_names
         )
 
+      {:signal_previous_helper, [_root | _path]} ->
+        [call_snippet("previous", "${1::field}")]
+
       {:signal_modules, [root | _path]} ->
         if scope(root) == :resource do
           sources.()

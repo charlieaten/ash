@@ -645,7 +645,9 @@ defmodule Ash.SparkFile do
             %{
               location: location,
               module: inspect(module),
+              fragments: Enum.map(fragments, &inspect/1),
               entries: entries,
+              signal_locations: Ash.SparkFile.Signals.emit_locations(node),
               expression_scope:
                 Ash.SparkFile.ExpressionDiagnostics.scope(node, module, fragments),
               policy_scope: policy_scope

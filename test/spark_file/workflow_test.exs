@@ -5,6 +5,8 @@
 defmodule Ash.SparkFile.WorkflowTest do
   use ExUnit.Case, async: false
 
+  import Ash.Signals.Test, only: [assert_emits_signal: 4]
+
   test "wildcard actions, pipelines, signals, and a core notifier compose through Ash" do
     fixture = Path.join([__DIR__, "fixtures", "signal_publications.spark"])
 
@@ -61,6 +63,13 @@ defmodule Ash.SparkFile.WorkflowTest do
     query = Ash.Query.for_read(SparkExamples.Workflow.Article, :editorial)
     assert query.limit == 1
     assert [%{id: ^id}] = Ash.read!(query)
+
+    assert_emits_signal(
+      SparkExamples.Workflow.Events,
+      :renamed,
+      %{title: "Revised", previous_title: "Spark"},
+      fn -> Ash.update!(result, %{title: "Revised"}, action: :rename) end
+    )
   end
 
   test "generic actions call Reactors defined in the same batch" do

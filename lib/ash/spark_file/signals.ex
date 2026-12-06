@@ -32,6 +32,26 @@ defmodule Ash.SparkFile.Signals do
     Enum.sort(Enum.uniq(names))
   end
 
+  def emit_locations(%{children: nodes}), do: emit_section_locations(nodes || [])
+
+  defp emit_section_locations(nodes) do
+    Enum.flat_map(nodes, fn
+      %{name: "dsl", children: children} ->
+        emit_section_locations(children || [])
+
+      %{name: "actions", children: actions} ->
+        for %{name: type, arguments: [action | _], children: children} <- actions || [],
+            action = reference_name(action),
+            %{name: "emit", arguments: [_, signal | _]} = emit <- children || [],
+            signal = reference_name(signal) do
+          {[type, action, signal], Map.take(emit, [:file, :line, :column, :end_column])}
+        end
+
+      _ ->
+        []
+    end)
+  end
+
   def diagnostics(node, entities, catalog) do
     case Enum.uniq_by(entities, & &1.target) do
       [%{target: Ash.Resource.Actions.Emit}] ->

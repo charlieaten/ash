@@ -95,12 +95,32 @@ defmodule Ash.SparkFile.Diagnostics do
       end)
 
     case Enum.find(locations, &(&1.module == module)) do
-      %{location: location} -> location
+      %{location: location} = owner -> signal_location(message, owner, locations) || location
       nil -> nil
     end
   end
 
   defp reported_location(_, _, _), do: nil
+
+  defp signal_location(message, owner, locations) do
+    pattern = ~r/\nactions -> ([^\r\n]+?) -> ([^\r\n]+?) -> emit -> ([^\r\n]+?) :\r?\n/
+
+    with [type, action, signal] <- Regex.run(pattern, message, capture: :all_but_first) do
+      scopes = [owner | Enum.filter(locations, &(&1.module in owner.fragments))]
+
+      case for(
+             scope <- scopes,
+             {key, location} <- scope.signal_locations,
+             key == [type, action, signal],
+             do: location
+           ) do
+        [location] -> location
+        _ -> nil
+      end
+    else
+      _ -> nil
+    end
+  end
 
   defp location_at(locations, line) do
     with %{location: location, entries: entries} <-

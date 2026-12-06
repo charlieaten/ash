@@ -512,6 +512,9 @@ defmodule Ash.SparkFile.Parser do
       signal = signal_completion(value, position, path) ->
         signal
 
+      previous = signal_previous_completion(value, position, path) ->
+        previous
+
       pipelines = pipeline_completion(value, position, path) ->
         pipelines
 
@@ -714,6 +717,44 @@ defmodule Ash.SparkFile.Parser do
       end
     end
   end
+
+  defp signal_previous_completion(value, position, path) do
+    case {position, Enum.reverse(path)} do
+      {{:option, key}, [%Node{name: "emit"}, %Node{name: action}, %Node{name: "actions"} | _]}
+      when action in ["update", "destroy"] ->
+        if option_key(key) == "values", do: signal_previous_cursor(value, path)
+
+      {{:argument, 0},
+       [
+         %Node{name: "values"},
+         %Node{name: "emit"},
+         %Node{name: action},
+         %Node{name: "actions"} | _
+       ]}
+      when action in ["update", "destroy"] ->
+        signal_previous_cursor(value, path)
+
+      _ ->
+        nil
+    end
+  end
+
+  defp signal_previous_cursor({:list, values}, path), do: signal_previous_cursor(values, path)
+
+  defp signal_previous_cursor(entries, path) when is_list(entries) do
+    Enum.find_value(entries, fn
+      {:option, _key, {:call, "previous", [field]}} ->
+        if cursor_placeholder?(field), do: {{:expression, [:signal_previous_field]}, path}
+
+      {:option, _key, value} ->
+        if cursor_placeholder?(value), do: {:signal_previous_helper, path}
+
+      _ ->
+        nil
+    end)
+  end
+
+  defp signal_previous_cursor(_value, _path), do: nil
 
   defp pipeline_completion(value, {:argument, 0}, path) do
     case Enum.reject(path, &(&1.name == "dsl")) do

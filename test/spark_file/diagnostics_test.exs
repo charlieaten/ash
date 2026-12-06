@@ -1709,6 +1709,57 @@ defmodule Ash.SparkFile.DiagnosticsTest do
              )
   end
 
+  test "invalid previous signal values report native errors at the emit declaration" do
+    for {action, field, expected} <- [
+          {"create", "title", "only for update and destroy actions"},
+          {"update", "missing", "is not an attribute of the resource"}
+        ] do
+      resource = "SparkDiagnostics.Previous#{String.capitalize(action)}"
+      signals = resource <> ".Events"
+
+      source = """
+      spark 1
+      signals #{signals} do
+        signals do
+          signal :edited do
+            phase :after_action
+            argument :old_title, :string
+          end
+        end
+      end
+      resource #{resource} do
+        storage embedded
+        attributes do attribute :title, :string end
+        actions do
+          #{action} :edit do
+            emit #{signals}, :edited, values: [old_title: previous(:#{field})]
+          end
+        end
+      end
+      """
+
+      on_exit(fn ->
+        for name <- [resource, signals], module = Module.concat([name]) do
+          :code.purge(module)
+          :code.delete(module)
+        end
+      end)
+
+      assert [
+               %{
+                 file: "previous.spark",
+                 line: 15,
+                 column: 6,
+                 severity: :warning,
+                 message: message
+               }
+             ] =
+               Task.await(Task.async(fn -> Diagnostics.check([{"previous.spark", source}]) end))
+
+      assert message =~ expected
+    end
+  end
+
   test "unknown setters in section blocks retain their ranges" do
     source = """
     spark 1

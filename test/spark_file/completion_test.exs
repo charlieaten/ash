@@ -822,6 +822,37 @@ defmodule Ash.SparkFile.CompletionTest do
              []
   end
 
+  test "signal values complete previous only on update and destroy actions" do
+    prefix = """
+    spark 1
+    resource Example.Article do
+      attributes do attribute :title, :string end
+      relationships do belongs_to :author, Example.Author end
+      calculations do calculate :summary, :string, expr(title) end
+      actions do
+    """
+
+    for action <- ["update", "destroy"] do
+      action_prefix = prefix <> "    #{action} :edit do\n"
+      emit = action_prefix <> "      emit Example.Events, :edited"
+
+      assert [%{label: "previous", insertText: "previous(${1::field})"}] =
+               Completion.items(emit <> ", values: [old_title: ")
+
+      for values <- [", values: [old_title: ", " do\n        values [old_title: "] do
+        assert labels(emit <> values <> "previous(:") == [":author_id", ":title"]
+      end
+
+      refute "previous" in labels(action_prefix <> "      change ")
+    end
+
+    for action <- ["create", "action"] do
+      emit = prefix <> "    #{action} :publish do\n      emit Example.Events, :edited"
+      refute "previous" in labels(emit <> ", values: [old_title: ")
+      refute ":title" in labels(emit <> ", values: [old_title: previous(")
+    end
+  end
+
   test "suggests structured filter fields, relationship scopes, and predicates" do
     prefix = """
     spark 1

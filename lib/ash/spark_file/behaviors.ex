@@ -348,6 +348,8 @@ defmodule Ash.SparkFile.Behaviors do
     function in builtin_names(module)
   end
 
+  def qualified_builtin_namespace?(:change, "Ash.Resource.Change.Builtins.previous"), do: false
+
   def qualified_builtin_namespace?(kind, name) do
     module = builtins_module(kind)
     not is_nil(module) && String.starts_with?(name, inspect(module) <> ".")
@@ -500,6 +502,12 @@ defmodule Ash.SparkFile.Behaviors do
   end
 
   defp builtin_exports(nil), do: []
+
+  defp builtin_exports(Ash.Resource.Change.Builtins = module) do
+    # previous/1 builds a signal payload value, rather than an Ash change.
+    (module.__info__(:functions) ++ module.__info__(:macros)) -- [previous: 1]
+  end
+
   defp builtin_exports(module), do: module.__info__(:functions) ++ module.__info__(:macros)
 
   def bind(registration, positional, named) do

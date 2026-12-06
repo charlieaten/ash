@@ -344,7 +344,9 @@ The editor suggests pipeline names from the resource and its attached fragments
 and omits names already in the current list.
 For signal emitters and listeners, the editor suggests signal modules and then the
 events from the selected module and its fragments. It underlines unknown event
-names when the module's declarations are available.
+names when the module's declarations are available. On update and destroy
+actions, `emit` values support `previous(:field)` to use the attribute's
+pre-action value. Completion offers the helper and resource attributes there.
 
 Read filters, pagination, and PubSub declarations use bare syntax such as
 `filter expr(title == ^arg(:title))`, `pagination keyset?: true, required?: false`,
