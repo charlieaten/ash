@@ -28,3 +28,23 @@ the grammar for `.spark` paths, and markdown fences can use `spark` or
 declarations, block keywords, comments, strings, sigils, options, symbols,
 types, and literals. The TextMate grammar in `tools/spark-vscode` provides
 the more detailed VS Code and Cursor scopes.
+
+## Verify the local build
+
+From the Ash checkout, run the built CLI with `inspect --json` and check that
+`lspServers` lists `ash-spark` for `.spark`, with its source set to the checkout's
+`.grok/lsp.json`.
+
+Copy the terminal test to the Grok checkout and run it against the built binary.
+The test uses Grok's own terminal harness and a local mock model. It verifies
+syntax colors in a `.spark` edit diff and in both supported Markdown fences.
+
+```sh
+cp "$ash_checkout/tools/spark-grok/spark_highlighting.rs" \
+  "$grok_checkout/crates/codegen/xai-grok-pager-pty-harness/tests/spark_highlighting.rs"
+
+cd "$grok_checkout"
+PAGER_BINARY="$grok_checkout/target/debug/xai-grok-pager" \
+  cargo test --locked -p xai-grok-pager-pty-harness --test spark_highlighting \
+  highlights_spark_file_diffs_and_markdown_fences -- --nocapture
+```
