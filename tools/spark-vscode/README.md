@@ -70,7 +70,10 @@ leaves sibling declarations available for DSL checks. The server reports indepen
 resource directives, unknown use options, unknown sections, ambiguous
 extensions, unbound implementations, and invalid static literals.
 Unknown declarations and inline options are underlined at their source. When the Ash type is known, unknown constraint keys
-are also underlined, including keys nested under array `items`.
+are also underlined. Completion and diagnostics follow array `items`, typed
+fields in maps, keywords, tuples, and structs, union arms, and range bounds.
+For example, a map field declared with `type: :string` suggests `min_length`
+and `trim?` inside that field's `constraints`.
 Constraint checks and suggestions also follow `new_type` declarations through
 other Spark files before the generated Elixir modules are compiled.
 Once these checks pass, Ash compiler errors and

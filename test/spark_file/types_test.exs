@@ -97,6 +97,38 @@ defmodule Ash.SparkFile.TypesTest do
              apply(envelope, :new!, [%{payload: payload}])
   end
 
+  test "Ash casts arrays of typed maps and union arms declared in Spark" do
+    source = """
+    spark 1
+    typed_struct SparkExamples.Types.Nested do
+      typed_struct do
+        field :details, {:array, :map}, constraints: [
+          items: [fields: [name: [type: :string, allow_nil?: false, constraints: [min_length: 2]]]]
+        ]
+        field :choice, :union, constraints: [
+          types: [count: [type: :integer, constraints: [min: 0]]]
+        ]
+      end
+    end
+    """
+
+    sources = [{"nested.spark", source}]
+    assert [] = Ash.SparkFile.Diagnostics.check(sources)
+
+    type = SparkExamples.Types.Nested
+
+    on_exit(fn ->
+      :code.purge(type)
+      :code.delete(type)
+    end)
+
+    assert {:ok, %{details: [%{name: "Hi"}], choice: %Ash.Union{type: :count, value: 2}}} =
+             apply(type, :new, [%{details: [%{"name" => "Hi"}], choice: "2"}])
+
+    assert {:error, _} = apply(type, :new, [%{details: [%{"name" => "H"}], choice: 2}])
+    assert {:error, _} = apply(type, :new, [%{details: [%{"name" => "Hi"}], choice: -1}])
+  end
+
   test "embedded resources and declarative types can be composed across file order" do
     fixture = Path.join([__DIR__, "fixtures", "embedded_types.spark"])
     generated = Ash.SparkFile.compile!([{fixture, File.read!(fixture)}])

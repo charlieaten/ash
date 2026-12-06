@@ -831,7 +831,13 @@ defmodule Ash.SparkFile.Completion do
     end
   end
 
-  defp scoped_items(container, root, path, {:type_constraints, {kind, depth, selector}}, sources) do
+  defp scoped_items(
+         container,
+         root,
+         path,
+         {:type_constraints, {kind, constraint_path, selector}},
+         sources
+       ) do
     path = if match?(%{name: "constraints"}, List.last(path)), do: Enum.drop(path, -1), else: path
 
     catalog = sources.() |> Parser.project_declarations() |> Types.catalog()
@@ -839,15 +845,20 @@ defmodule Ash.SparkFile.Completion do
     container
     |> declaration_types(root, path)
     |> Enum.flat_map(fn reference ->
-      schema = reference |> Types.resolve(catalog) |> Types.constraints(depth) || []
+      schema = Types.constraint_schema(reference, constraint_path, catalog) || []
 
       case kind do
         :keys ->
-          container_items(%{schema: schema}, :options, nil)
+          container_items(%{schema: Keyword.delete(schema, :*)}, :options, nil)
           |> Enum.reject(&(&1.label in selector))
 
         :value ->
-          [%{schema: schema}] |> option_types(selector) |> value_items()
+          {key, spelling} = selector
+
+          Enum.flat_map(option_types([%{schema: schema}], key), fn
+            :ash_type -> type_items(spelling)
+            type -> value_items_for(type)
+          end)
       end
     end)
   end

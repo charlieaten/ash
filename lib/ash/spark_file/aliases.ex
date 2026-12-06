@@ -47,7 +47,11 @@ defmodule Ash.SparkFile.Aliases do
 
   defp file_entry(%Node{} = node, aliases, mode) do
     arguments = expand(node.arguments, aliases, mode)
-    node = %{node | arguments: arguments} |> record_scope(aliases, mode)
+
+    node =
+      %{node | arguments: arguments}
+      |> expand_constraint_locations(aliases, mode)
+      |> record_scope(aliases, mode)
 
     case node do
       %Node{children: children} when is_list(children) ->
@@ -124,6 +128,7 @@ defmodule Ash.SparkFile.Aliases do
       | arguments: expand(node.arguments, aliases, mode),
         children: expand(node.children, aliases, mode)
     }
+    |> expand_constraint_locations(aliases, mode)
     |> record_scope(aliases, mode)
   end
 
@@ -158,6 +163,15 @@ defmodule Ash.SparkFile.Aliases do
 
   defp expand(name, aliases, _mode) when is_binary(name), do: replace_prefix(name, aliases)
   defp expand(value, _aliases, _mode), do: value
+
+  defp expand_constraint_locations(node, aliases, mode) do
+    locations =
+      Enum.map(node.constraint_locations, fn {key, path, line, column, end_column} ->
+        {key, expand(path, aliases, mode), line, column, end_column}
+      end)
+
+    %{node | constraint_locations: locations}
+  end
 
   def completion_names(module, aliases) do
     canonical = String.replace_prefix(module, "Elixir.", "")

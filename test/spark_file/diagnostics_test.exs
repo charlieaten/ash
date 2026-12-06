@@ -972,6 +972,44 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "nested type diagnostics underline each invalid field, arm or bound option" do
+    source = """
+    spark 1
+    alias Ash.Type.String, as: Text
+    resource SparkDiagnostics.Composite do
+      storage embedded
+      attributes do
+        attribute :fields, {:array, :map},
+          constraints: [items: [fields: [name: [type: Text, constraints: [min_lenght: 2]]]]]
+        attribute :choice, :union do
+          constraints types: [number: [type: :integer, constraints: [minimum: 0]]]
+        end
+        attribute :dates, :range,
+          constraints: [inner_type: :date, lower: [requird?: true]]
+      end
+    end
+    """
+
+    diagnostics = Diagnostics.check([{"nested_constraints.spark", source}])
+    lines = String.split(source, "\n")
+
+    assert Enum.map(diagnostics, fn diagnostic ->
+             token =
+               lines
+               |> Enum.at(diagnostic.line - 1)
+               |> binary_part(diagnostic.column, diagnostic.end_column - diagnostic.column)
+
+             {diagnostic.line, diagnostic.severity, token, diagnostic.message}
+           end) == [
+             {7, :error, "min_lenght",
+              "Unknown constraint 'min_lenght' on the 'attribute' declaration"},
+             {9, :error, "minimum",
+              "Unknown constraint 'minimum' on the 'attribute' declaration"},
+             {12, :error, "requird?",
+              "Unknown constraint 'requird?' on the 'attribute' declaration"}
+           ]
+  end
+
   defmodule CompiledConstraintType do
     use Ash.Type.NewType, subtype_of: :integer
   end

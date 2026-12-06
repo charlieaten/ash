@@ -389,7 +389,7 @@ defmodule Ash.SparkFile.Parser do
        )
        when first == @completion_marker or
               (is_tuple(first) and elem(first, 0) == :option) do
-    if cursor = constraint_entries(arguments, 0) do
+    if cursor = constraint_entries(arguments, []) do
       {{:type_constraints, cursor}, Enum.reverse([node | parents])}
     else
       find_value_completion(node, parents)
@@ -1351,33 +1351,39 @@ defmodule Ash.SparkFile.Parser do
 
   defp constraint_cursor(value, {:option, key}, _path)
        when key in ["constraints", {:symbol, "constraints"}, {:string, "constraints"}],
-       do: constraint_entries(value, 0)
+       do: constraint_entries(value, [])
 
   defp constraint_cursor(value, {:argument, 0}, path) do
-    if List.last(path).name == "constraints", do: constraint_entries(value, 0)
+    if List.last(path).name == "constraints", do: constraint_entries(value, [])
   end
 
   defp constraint_cursor(_value, _position, _path), do: nil
 
-  defp constraint_entries(values, depth) when is_list(values) do
-    entries =
-      for {:option, key, value} <- values do
-        key = if is_tuple(key), do: elem(key, 1), else: key
-        {key, value}
-      end
+  defp constraint_entries(values, path) when is_list(values) do
+    entries = for {:option, key, value} <- values, do: {option_key(key), value}
 
     if @completion_marker in values do
-      {:keys, depth, Enum.map(entries, &elem(&1, 0))}
+      {:keys, Enum.reverse(path), Enum.map(entries, &elem(&1, 0))}
     else
-      Enum.find_value(entries, fn
-        {key, @completion_marker} -> {:value, depth, key}
-        {"items", items} -> constraint_entries(items, depth + 1)
-        _ -> nil
+      Enum.find_value(entries, fn {key, value} ->
+        if cursor_placeholder?(value) do
+          spelling = if value == {:symbol, @completion_marker}, do: :symbol, else: :bare
+          {:value, Enum.reverse(path), {key, spelling}}
+        else
+          constraint_entries(value, [constraint_step(key, entries) | path])
+        end
       end)
     end
   end
 
-  defp constraint_entries(_value, _depth), do: nil
+  defp constraint_entries(_value, _path), do: nil
+
+  defp constraint_step("constraints" = key, entries), do: {key, List.keyfind(entries, "type", 0)}
+
+  defp constraint_step("inner_constraints" = key, entries),
+    do: {key, List.keyfind(entries, "inner_type", 0)}
+
+  defp constraint_step(key, _entries), do: {key, nil}
 
   defp filter_key_cursor({kind, entries}, selectors) when kind in [:list, :map],
     do: filter_key_cursor(entries, selectors)
@@ -2855,10 +2861,10 @@ defmodule Ash.SparkFile.Parser do
   # by the compiler unchanged.
   defp constraint_locations("constraints", [{value, _, position}], tokens, file)
        when is_list(value) or (is_tuple(value) and elem(value, 0) == :located_keyword_list),
-       do: constraint_list_locations(at_position(tokens, position), file, 0)
+       do: constraint_list_locations(at_position(tokens, position), file, [])
 
   defp constraint_locations("constraints", arguments, tokens, file),
-    do: constraint_entry_locations(arguments, tokens, file, 0)
+    do: constraint_entry_locations(arguments, tokens, file, [])
 
   defp constraint_locations(_name, arguments, tokens, file) do
     arguments
@@ -2870,28 +2876,31 @@ defmodule Ash.SparkFile.Parser do
       {{:option, key, value}, _, position}
       when key in ["constraints", {:symbol, "constraints"}, {:string, "constraints"}] and
              is_list(value) ->
-        constraint_option_locations(tokens, position, file, 0)
+        constraint_option_locations(tokens, position, file, [])
 
       _ ->
         []
     end)
   end
 
-  defp constraint_list_locations([{"[", opening} | rest], file, depth) do
+  defp constraint_list_locations([{"[", opening} | rest], file, path) do
     {entries, _rest} = located_values(rest, "]", file, opening, [], nil)
-    constraint_entry_locations(entries, rest, file, depth)
+    constraint_entry_locations(entries, rest, file, path)
   end
 
-  defp constraint_list_locations(_tokens, _file, _depth), do: []
+  defp constraint_list_locations(_tokens, _file, _path), do: []
 
-  defp constraint_entry_locations(entries, tokens, file, depth) do
+  defp constraint_entry_locations(entries, tokens, file, path) do
+    options = for {{:option, key, value}, _, _} <- entries, do: {option_key(key), value}
+
     Enum.flat_map(entries, fn
       {{:option, key, value}, token, {line, column} = position} ->
         key = option_key(key)
-        location = {key, depth, line, column, column + utf16_length(token)}
+        location = {key, Enum.reverse(path), line, column, column + utf16_length(token)}
 
-        if key == "items" and is_list(value) do
-          [location | constraint_option_locations(tokens, position, file, depth + 1)]
+        if is_list(value) do
+          child_path = [constraint_step(key, options) | path]
+          [location | constraint_option_locations(tokens, position, file, child_path)]
         else
           [location]
         end
@@ -2901,9 +2910,9 @@ defmodule Ash.SparkFile.Parser do
     end)
   end
 
-  defp constraint_option_locations(tokens, position, file, depth) do
+  defp constraint_option_locations(tokens, position, file, path) do
     case at_position(tokens, position) do
-      [_, {":", _} | rest] -> constraint_list_locations(skip_lines(rest), file, depth)
+      [_, {":", _} | rest] -> constraint_list_locations(skip_lines(rest), file, path)
       _ -> []
     end
   end

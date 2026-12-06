@@ -3003,6 +3003,36 @@ defmodule Ash.SparkFile.CompletionTest do
     assert "max_length" in labels(array <> "items: [")
   end
 
+  test "constraint suggestions follow composite fields, union arms, and range bounds" do
+    prefix = "spark 1\nresource Example.Post do\n  attributes do\n    "
+    sources = fn -> ["spark 1\nnew_type Example.Caption subtype_of: :string\n"] end
+    items = fn ending -> Completion.items(prefix <> ending, [], %{}, sources) end
+    labels = fn ending -> Enum.map(items.(ending), & &1.label) end
+
+    fields = "attribute :value, {:array, :map}, constraints: [items: [fields: [title: ["
+    assert labels.(fields) == ["allow_nil?", "constraints", "description", "init?", "type"]
+    assert labels.(fields <> "allow_nil?: ") == ["false", "true"]
+
+    assert [%{insertText: ":string"}] =
+             Enum.filter(items.(fields <> "type: :"), &(&1.label == ":string"))
+
+    assert "Example.Caption" in labels.(fields <> "type: ")
+
+    options = fields <> "type: Example.Caption, constraints: [min_length: 2, "
+    assert "max_length" in labels.(options)
+    refute "min_length" in labels.(options)
+    refute "min" in labels.(options)
+
+    union = "attribute :value, :union, constraints: [types: [count: ["
+    assert "cast_tag?" in labels.(union)
+    refute "*" in labels.(union)
+    assert labels.(union <> "type: :integer, constraints: [") == ["max", "min"]
+
+    range = "attribute :value, :range do\n      constraints inner_type: :integer, "
+    assert labels.(range <> "lower: [") == ["inclusive?", "limit", "required?"]
+    assert labels.(range <> "inner_constraints: [") == ["max", "min"]
+  end
+
   defmodule CustomArrayType do
     use Ash.Type.NewType, subtype_of: :string
 

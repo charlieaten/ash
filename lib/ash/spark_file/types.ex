@@ -120,13 +120,67 @@ defmodule Ash.SparkFile.Types do
       end)
   end
 
-  def constraints({:array, type}, 0), do: array_constraints(type)
-  def constraints({:array, type}, depth), do: constraints(type, depth - 1)
-  def constraints({:new_type, subtype}, 0), do: constraints(subtype, 0)
-  def constraints({:source_enum}, 0), do: []
-  def constraints(nil, _depth), do: nil
-  def constraints(type, 0), do: Ash.Type.constraints(type)
-  def constraints(_type, _depth), do: nil
+  def constraint_schema(reference, path, catalog) do
+    reference
+    |> resolve(catalog)
+    |> type_schema()
+    |> schema_at(path, catalog)
+  end
+
+  defp type_schema({:array, type}),
+    do: {array_constraints(type), {:array, type}}
+
+  defp type_schema({:new_type, subtype}), do: type_schema(subtype)
+  defp type_schema({:source_enum}), do: {[], nil}
+  defp type_schema(nil), do: nil
+  defp type_schema(type), do: {Ash.Type.constraints(type), type}
+
+  defp schema_at(nil, _path, _catalog), do: nil
+  defp schema_at({schema, _type}, [], _catalog), do: schema
+
+  defp schema_at({_schema, {:array, item}}, [{"items", _} | path], catalog),
+    do: schema_at(type_schema(item), path, catalog)
+
+  defp schema_at({schema, type}, [{key, reference} | path], catalog) do
+    nested =
+      case {type, key, reference, definition(schema, key)} do
+        {Ash.Type.Union, "types", _, _} ->
+          {[*: [keys: union_arm_schema()]], nil}
+
+        {Ash.Type.Range, "inner_constraints", {"inner_type", reference}, _} ->
+          type_schema(resolve(reference, catalog))
+
+        {_, "constraints", {"type", reference}, config} when not is_nil(config) ->
+          if match?({:spark_type, Ash.Type, :builtins, _}, definition(schema, "type")[:type]) do
+            type_schema(resolve(reference, catalog))
+          end
+
+        {_, _, _, config} ->
+          if keys = config[:keys], do: {keys, nil}
+      end
+
+    schema_at(nested, path, catalog)
+  end
+
+  defp definition(schema, key) do
+    Enum.find_value(schema, fn {name, config} ->
+      if Atom.to_string(name) == key, do: config
+    end) || schema[:*]
+  end
+
+  # Union's custom validator accepts extra arm options. Expose the native
+  # documented keys for completion without rejecting additional options.
+  defp union_arm_schema do
+    [
+      type: [type: Ash.OptionsHelpers.ash_type()],
+      constraints: [type: :keyword_list],
+      tag: [type: :atom],
+      tag_value: [type: :any],
+      cast_tag?: [type: :boolean],
+      init?: [type: :boolean],
+      *: [type: :any]
+    ]
+  end
 
   defp array_constraints({:array, type}), do: [items: array_constraints(type)]
 
@@ -146,11 +200,11 @@ defmodule Ash.SparkFile.Types do
     if locations == [] do
       []
     else
-      types = Enum.map(entities, &resolve(declaration_type(node, &1), catalog))
+      types = Enum.map(entities, &declaration_type(node, &1))
 
-      for {key, depth, line, column, end_column} <- locations,
+      for {key, path, line, column, end_column} <- locations,
           types != [],
-          Enum.all?(types, &unknown_constraint?(&1, depth, key)) do
+          Enum.all?(types, &unknown_constraint?(&1, path, key, catalog)) do
         %{
           file: node.file,
           line: line,
@@ -163,10 +217,10 @@ defmodule Ash.SparkFile.Types do
     end
   end
 
-  defp unknown_constraint?(type, depth, key) do
-    case constraints(type, depth) do
+  defp unknown_constraint?(reference, path, key, catalog) do
+    case constraint_schema(reference, path, catalog) do
       nil -> false
-      schema -> !Enum.any?(schema, fn {name, _} -> Atom.to_string(name) == key end)
+      schema -> is_nil(definition(schema, key))
     end
   end
 end
