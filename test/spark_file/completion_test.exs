@@ -2168,6 +2168,66 @@ defmodule Ash.SparkFile.CompletionTest do
     end
   end
 
+  test "built-in helper arguments complete attributes, action arguments, and relationships by position" do
+    prefix =
+      """
+      spark 1
+      alias Ash.Resource.Validation.Builtins, as: Checks
+      resource Example.Post do
+        domain Example.Blog
+        use_options fragments: [Example.BodyFields]
+        attributes do
+          attribute :title, :string
+        end
+        relationships do
+          belongs_to :owner, Example.User
+        end
+        actions do
+          create :publish do
+            argument :confirmation, :string
+      """ <> "      "
+
+    fragment = """
+    spark 1
+    fragment Example.BodyFields for resource do
+      attributes do
+        attribute :body, :string
+      end
+    end
+    """
+
+    labels = fn declaration ->
+      Completion.items(prefix <> declaration, [], %{}, fn -> [fragment] end)
+      |> Enum.map(& &1.label)
+    end
+
+    assert labels.("validate present(") == [":body", ":confirmation", ":owner_id", ":title"]
+
+    assert labels.("validate Checks.present([:title, :") == [
+             ":body",
+             ":confirmation",
+             ":owner_id"
+           ]
+
+    assert labels.("validate negate(absent(") == [":body", ":confirmation", ":owner_id", ":title"]
+
+    assert labels.("validate confirm(:title, ") == [
+             ":body",
+             ":confirmation",
+             ":owner_id",
+             ":title"
+           ]
+
+    assert labels.("change relate_actor(") == [":owner"]
+    assert labels.("change set_attribute(") == [":body", ":owner_id", ":title"]
+    refute ":title" in labels.("change set_attribute(:title, ")
+    assert labels.("change manage_relationship(") == [":confirmation"]
+    assert labels.("change manage_relationship(:confirmation, ") == [":owner"]
+
+    assert labels.("change relate_actor(:owner), where: [changing(") ==
+             [":body", ":owner", ":owner_id", ":title"]
+  end
+
   test "suggests named type options and valid subtype values" do
     enum = "spark 1\nenum Example.Status"
     type = "spark 1\nnew_type Example.Title"

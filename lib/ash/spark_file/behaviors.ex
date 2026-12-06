@@ -265,6 +265,49 @@ defmodule Ash.SparkFile.Behaviors do
     not is_nil(module) && String.starts_with?(name, inspect(module) <> ".")
   end
 
+  def builtin_field_argument(kind, name, index) do
+    name = String.replace_prefix(name, inspect(builtins_module(kind)) <> ".", "")
+    kind |> builtin_field_arguments(name) |> Enum.at(index)
+  end
+
+  defp builtin_field_arguments(:validation, name) when name in ~w(present absent),
+    do: [{[:attributes, :arguments], :list}]
+
+  defp builtin_field_arguments(:validation, name)
+       when name in ~w(attributes_present attributes_absent),
+       do: [{[:attributes], :list}]
+
+  defp builtin_field_arguments(:validation, "confirm"),
+    do: List.duplicate({[:attributes, :arguments], :single}, 2)
+
+  defp builtin_field_arguments(:validation, "changing"),
+    do: [{[:attributes, :relationships], :single}]
+
+  defp builtin_field_arguments(:validation, name)
+       when name in ~w(one_of string_length byte_size numericality compare match),
+       do: [{[:attributes, :arguments], :single}]
+
+  defp builtin_field_arguments(:validation, name)
+       when name in ~w(attribute_equals attribute_does_not_equal attribute_in data_one_of),
+       do: [{[:attributes], :single}]
+
+  defp builtin_field_arguments(:validation, name)
+       when name in ~w(argument_equals argument_does_not_equal argument_in),
+       do: [{[:arguments], :single}]
+
+  defp builtin_field_arguments(:change, "manage_relationship"),
+    do: [{[:arguments], :single}, {[:relationships], :single}]
+
+  defp builtin_field_arguments(:change, name)
+       when name in ~w(relate_actor cascade_update cascade_destroy),
+       do: [{[:relationships], :single}]
+
+  defp builtin_field_arguments(:change, name)
+       when name in ~w(set_attribute set_new_attribute update_change atomic_set atomic_update increment optimistic_lock prevent_change),
+       do: [{[:attributes], :single}]
+
+  defp builtin_field_arguments(_kind, _name), do: []
+
   def resolve(registry, kind, name), do: get_in(registry, [registry_key(kind), name])
 
   def names(registry, kind) do

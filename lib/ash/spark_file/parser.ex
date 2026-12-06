@@ -495,7 +495,8 @@ defmodule Ash.SparkFile.Parser do
 
       kind &&
           (Behaviors.builtin?(kind, name) || Behaviors.qualified_builtin_namespace?(kind, name)) ->
-        builtin_callback_binding(name, arguments, kind)
+        builtin_callback_binding(name, arguments, kind) ||
+          builtin_field_cursor(name, arguments, kind)
 
       true ->
         arguments
@@ -847,6 +848,31 @@ defmodule Ash.SparkFile.Parser do
          {:binding, spelling} <- binding_completion(callback) do
       {:binding, spelling, arity}
     end
+  end
+
+  defp builtin_field_cursor(name, arguments, kind) do
+    arguments
+    |> Enum.with_index()
+    |> Enum.find_value(fn {value, index} ->
+      case Behaviors.builtin_field_argument(kind, name, index) do
+        {groups, shape} ->
+          cond do
+            cursor_placeholder?(value) ->
+              {:behavior_fields, groups, []}
+
+            shape == :list && match?({:list, _}, value) ->
+              {:list, values} = value
+
+              if Enum.any?(values, &cursor_placeholder?/1), do: {:behavior_fields, groups, values}
+
+            true ->
+              nil
+          end
+
+        nil ->
+          nil
+      end
+    end)
   end
 
   defp expression_completion({:call, "build", options}) do

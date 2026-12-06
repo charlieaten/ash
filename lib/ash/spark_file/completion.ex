@@ -381,7 +381,10 @@ defmodule Ash.SparkFile.Completion do
           {:typed_binding, binding_types_at_depth(types, depth), spelling, form}
 
         _ ->
-          behavior_completion(kind, value, position, fallback)
+          case behavior_completion(kind, value, position, fallback) do
+            {:behavior_fields, _, _} = context -> {{:expression, [context]}, [root | path]}
+            context -> context
+          end
       end
     end
   end

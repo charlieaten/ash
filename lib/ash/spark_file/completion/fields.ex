@@ -20,6 +20,17 @@ defmodule Ash.SparkFile.Completion.Fields do
       {{:argument, spelling}, _scope} ->
         argument_items(root, path, sources, spelling)
 
+      {{:behavior_fields, groups, selected}, _scope} ->
+        behavior_field_items(
+          root,
+          path,
+          groups,
+          selected,
+          sources,
+          registered_extensions,
+          bindings
+        )
+
       {{:filter_keys, selectors}, scope} ->
         filter_items(root, path, selectors, sources, registered_extensions, bindings, scope)
 
@@ -449,6 +460,37 @@ defmodule Ash.SparkFile.Completion.Fields do
   end
 
   defp argument_item(name, insert), do: %{label: name, kind: 6, insertText: insert}
+
+  defp behavior_field_items(root, path, groups, selected, sources, extensions, bindings) do
+    arguments =
+      if :arguments in groups, do: argument_items(root, path, sources, :symbol), else: []
+
+    sections = Enum.map(groups -- [:arguments], &Atom.to_string/1)
+
+    fields =
+      with [_ | _] <- sections,
+           {:ok, module} <- resource_name(root) do
+        {modules, schemas} = field_inventory(root, module, sources, extensions, bindings)
+
+        for {name, %{section: section}} <-
+              fields_for(module, modules, schemas, MapSet.new(), :filter),
+            section in sections,
+            do: symbol_item(name)
+      else
+        _ -> []
+      end
+
+    omitted =
+      for value <- selected,
+          name = field_name(value),
+          into: MapSet.new(),
+          do: symbol_item(name).label
+
+    (arguments ++ fields)
+    |> Enum.reject(&MapSet.member?(omitted, &1.label))
+    |> Enum.uniq_by(& &1.label)
+    |> Enum.sort_by(& &1.label)
+  end
 
   @action_attribute_options ~w(accept require_attributes allow_nil_input action_select upsert_fields)
   @write_actions ~w(create update destroy)
