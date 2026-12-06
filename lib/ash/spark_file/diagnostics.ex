@@ -126,7 +126,8 @@ defmodule Ash.SparkFile.Diagnostics do
             Ash.SparkFile.PolicyDiagnostics.expression_errors(locations, generated) ++
             Ash.SparkFile.ExpressionDiagnostics.check(Enum.map(locations, & &1.expression_scope)) ++
             Ash.SparkFile.ExpressionDiagnostics.behavior_errors(locations, generated) ++
-            Ash.SparkFile.ExpressionDiagnostics.sort_errors(locations, generated)
+            Ash.SparkFile.ExpressionDiagnostics.sort_errors(locations, generated) ++
+            Ash.SparkFile.ExpressionDiagnostics.load_errors(locations, generated)
 
         {diagnostics, catalog, nil}
 

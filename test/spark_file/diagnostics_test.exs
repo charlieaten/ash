@@ -2788,6 +2788,98 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            end) == [~s("wieght"), "weight", "unlisted", ":down"]
   end
 
+  defmodule LoadCallback do
+    use Ash.Resource.Calculation
+
+    def default_suffix do
+      send(self(), :load_default_called)
+      "!"
+    end
+
+    @impl true
+    def calculate(records, _opts, _context), do: Enum.map(records, & &1.title)
+
+    @impl true
+    def load(_query, _opts, _context) do
+      send(self(), :calculation_load_called)
+      []
+    end
+  end
+
+  test "native input diagnostics cover nested loads without running callbacks" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.LoadInputs.Child do
+      domain SparkDiagnostics.LoadInputs
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string
+      end
+      relationships do belongs_to :parent, SparkDiagnostics.LoadInputs.Parent end
+      calculations do
+        calculate :label, :string, expr(title) do
+          argument :suffix, :string, allow_nil?: false
+        end
+        calculate :host_label, :string, #{inspect(LoadCallback)} do
+          argument :suffix, :string, allow_nil?: false, default: implementation(suffix)
+        end
+      end
+    end
+    resource SparkDiagnostics.LoadInputs.Parent do
+      domain SparkDiagnostics.LoadInputs
+      storage ets
+      attributes do uuid_primary_key :id end
+      relationships do has_many :children, SparkDiagnostics.LoadInputs.Child end
+      calculations do
+        calculate :summary, :string, #{inspect(LoadCallback)} do
+          load [children: [label: %{sufix: "!"}]]
+        end
+      end
+      actions do
+        defaults [create: []]
+        read :list do
+          prepare build(load: [children: [label: %{}, host_label: %{as: :named_host_label}, :typo]])
+        end
+        read :strict do
+          prepare build(strict_load: [children: [label: {%{"extra" => 3}, []}]])
+        end
+      end
+      pub_sub do
+        module #{inspect(LoadCallback)}
+        publish :create, "created", load: [children: [label: %{suffx: "!"}]]
+      end
+    end
+    """
+
+    on_exit(fn ->
+      for module <- [
+            SparkDiagnostics.LoadInputs,
+            SparkDiagnostics.LoadInputs.Child,
+            SparkDiagnostics.LoadInputs.Parent
+          ] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    diagnostics =
+      Diagnostics.check([{"load_inputs.spark", source}],
+        bindings: %{"suffix" => &LoadCallback.default_suffix/0}
+      )
+      |> Enum.sort_by(&{&1.line, &1.column})
+
+    assert Enum.all?(diagnostics, &(&1.severity == :error))
+
+    assert Enum.map(diagnostics, fn diagnostic ->
+             line = Enum.at(String.split(source, "\n"), diagnostic.line - 1)
+             binary_part(line, diagnostic.column, diagnostic.end_column - diagnostic.column)
+           end) == ["sufix", "label", ":typo", ~s("extra"), "suffx"]
+
+    refute_received :load_default_called
+    refute_received :calculation_load_called
+  end
+
   test "read filters and fragment calculations report unknown functions in their own source" do
     resource = """
     spark 1

@@ -407,8 +407,10 @@ about using `load` on an expression calculation points to the option.
 Sorts such as `prepare build(sort: [rank: {%{weight: 2}, :desc}])`
 complete the arguments of the selected calculation. Native sort validation
 checks preparations, relationship and aggregate sorts, and pagination's
-`stable_sort`. Preparations also complete calculation arguments in `load`
-and `strict_load`.
+`stable_sort`. Loads complete calculation arguments and aliases in the
+selected resource, including under relationships. Native argument validation
+checks preparation loads, calculation dependencies, and PubSub loads without
+running calculation load callbacks.
 
 Use **Trigger Suggest** in a Spark file to see the declarations or options
 available in the current block, including types in casts such as

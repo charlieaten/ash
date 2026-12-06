@@ -205,6 +205,19 @@ defmodule Ash.SparkFile.Completion do
             |> Enum.uniq_by(& &1.label)
             |> Enum.sort_by(& &1.label)
 
+          load
+          when elem(load, 0) == :query_load_entry or
+                 (is_tuple(load) and elem(load, 0) == :query_fields and elem(load, 1) == :load) ->
+            Fields.items(
+              root,
+              path,
+              segments,
+              fn -> sources.() ++ [document || prefix] end,
+              extensions,
+              bindings,
+              compiled_names
+            )
+
           _ ->
             Fields.items(root, path, segments, sources, extensions, bindings, compiled_names)
         end

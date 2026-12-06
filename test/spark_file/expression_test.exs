@@ -569,6 +569,59 @@ defmodule Ash.SparkFile.ExpressionTest do
     assert [%{score: 3}, %{score: 1}] = Ash.read!(resource, action: :ordered)
   end
 
+  test "native reads load relationship calculations with declared inputs and aliases" do
+    source = """
+    spark 1
+    resource SparkExamples.ParameterizedLoad.Child do
+      domain SparkExamples.ParameterizedLoad
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string
+      end
+      relationships do belongs_to :parent, SparkExamples.ParameterizedLoad.Parent end
+      actions do defaults [read, create: [:title, :parent_id]] end
+      calculations do
+        calculate :label, :string, expr(title <> arg(:suffix)) do
+          argument :suffix, :string, allow_nil?: false
+        end
+      end
+    end
+    resource SparkExamples.ParameterizedLoad.Parent do
+      domain SparkExamples.ParameterizedLoad
+      storage ets
+      attributes do uuid_primary_key :id end
+      relationships do has_many :children, SparkExamples.ParameterizedLoad.Child end
+      actions do
+        defaults [read, create: []]
+        read :with_labels do
+          prepare build(strict_load: [children: [label: %{as: :banner, suffix: "!"}]])
+        end
+      end
+    end
+    """
+
+    parent = SparkExamples.ParameterizedLoad.Parent
+    child = SparkExamples.ParameterizedLoad.Child
+
+    on_exit(fn ->
+      Ash.DataLayer.Ets.stop(parent)
+      Ash.DataLayer.Ets.stop(child)
+
+      for module <- [parent, child, SparkExamples.ParameterizedLoad] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    assert [] = Ash.SparkFile.Diagnostics.check([{"parameterized_load.spark", source}])
+    record = Ash.create!(parent, %{})
+    Ash.create!(child, %{title: "Hello", parent_id: record.id})
+
+    assert [%{children: [%{calculations: %{banner: "Hello!"}}]}] =
+             Ash.read!(parent, action: :with_labels)
+  end
+
   test "native cast expressions and inferred calculation types run through Ash" do
     load_score!()
     score = save!(%{id: 30, points: 12})

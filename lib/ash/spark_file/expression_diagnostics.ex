@@ -9,6 +9,7 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
 
   alias Ash.Error.Query.{
     InvalidCalculationArgument,
+    InvalidLoad,
     InvalidSortOrder,
     NoSuchField,
     NoSuchFunction,
@@ -16,7 +17,7 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
     UnsortableField
   }
 
-  alias Ash.Resource.{Aggregate, Change, Info, Preparation, Validation}
+  alias Ash.Resource.{Aggregate, Calculation, Change, Info, Preparation, Validation}
   alias Ash.Resource.Actions.{Action, Emit, PipeThrough, Read}
   alias Ash.Resource.Preparation.Build
   alias Ash.SparkFile.Parser
@@ -93,11 +94,119 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
         sort_error?(error),
         uniq: true do
       range =
-        sort_error_range(source, key, error) || Map.take(source, [:line, :column, :end_column])
+        query_option_error_range(source, key, error) ||
+          Map.take(source, [:line, :column, :end_column])
 
       Map.merge(range, %{file: source.file, severity: :error, message: Exception.message(error)})
     end
   end
+
+  def load_errors(locations, generated_file) do
+    entries = Map.new(Enum.flat_map(locations, & &1.entries), &{&1.first, &1})
+
+    for %{expression_scope: {:resource, resource, _, _}} <- locations,
+        {annotation, key, load} <- resource_loads(resource),
+        load not in [nil, []],
+        source = expression_source(annotation, entries, generated_file),
+        error <- load_statement_errors(resource, load),
+        uniq: true do
+      range =
+        query_option_error_range(source, key, error) ||
+          Map.take(source, [:line, :column, :end_column])
+
+      Map.merge(range, %{file: source.file, severity: :error, message: Exception.message(error)})
+    end
+  end
+
+  defp resource_loads(resource) do
+    preparations =
+      for {annotation, key, load} <- build_options(resource),
+          key in [:load, :strict_load],
+          do: {annotation, key, load}
+
+    calculations =
+      for %Calculation{calculation: {implementation, _}} = calculation <-
+            Info.calculations(resource),
+          implementation != Calculation.Expression do
+        {option_annotation(calculation, :load), :load, calculation.load}
+      end
+
+    publications =
+      for publication <- Ash.Notifier.PubSub.Info.publications(resource) do
+        {option_annotation(publication, :load), :load, publication.load}
+      end
+
+    preparations ++ calculations ++ publications
+  end
+
+  defp load_statement_errors(resource, statement) do
+    if Info.resource?(resource) && !runtime_template?(statement) do
+      Enum.flat_map(List.wrap(statement), &load_entry_errors(resource, &1))
+    else
+      []
+    end
+  end
+
+  defp load_entry_errors(resource, {field, %Ash.Query{}}) when is_atom(field) do
+    if Info.relationship(resource, field), do: [], else: [InvalidLoad.exception(load: field)]
+  end
+
+  defp load_entry_errors(resource, {field, {arguments, _through}}) when is_atom(field) do
+    case Info.calculation(resource, field) do
+      %Calculation{} = calculation -> validate_load_inputs(calculation, arguments)
+      nil -> [InvalidLoad.exception(load: field)]
+    end
+  end
+
+  defp load_entry_errors(resource, {field, nested}) when is_atom(field) do
+    cond do
+      relationship = Info.relationship(resource, field) ->
+        load_statement_errors(relationship.destination, nested)
+
+      calculation = Info.calculation(resource, field) ->
+        validate_load_inputs(calculation, nested)
+
+      Info.attribute(resource, field) ->
+        []
+
+      true ->
+        [InvalidLoad.exception(load: field)]
+    end
+  end
+
+  defp load_entry_errors(resource, field) when is_atom(field) and not is_nil(field) do
+    case Info.field(resource, field) do
+      %Calculation{} = calculation -> validate_load_inputs(calculation, %{})
+      nil -> [InvalidLoad.exception(load: field)]
+      _ -> []
+    end
+  end
+
+  defp load_entry_errors(_resource, _value), do: []
+
+  defp validate_load_inputs(calculation, arguments) do
+    if Keyword.keyword?(arguments) || (is_map(arguments) && !is_struct(arguments)) do
+      calculation = %{calculation | arguments: Enum.map(calculation.arguments, &static_default/1)}
+
+      case Ash.Query.validate_calculation_arguments(calculation, arguments) do
+        {:error, error} -> if editor_error?(error), do: [error], else: []
+        {:ok, _} -> []
+      end
+    else
+      [InvalidLoad.exception(load: calculation.name)]
+    end
+  rescue
+    # User-defined Ash types can require runtime context to validate an input.
+    _error -> []
+  end
+
+  # The native validator only checks whether a default was provided. Keep that
+  # fact without calling an omitted argument's runtime default.
+  defp static_default(%{default: default} = argument)
+       when is_function(default, 0) or (is_tuple(default) and tuple_size(default) == 3),
+       do: %{argument | default: :spark_runtime_default}
+
+  defp static_default(argument), do: argument
 
   defp resource_sorts(resource) do
     relationships =
@@ -119,13 +228,17 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
       end
 
     preparations =
-      for %Preparation{preparation: {Build, options}} = preparation <- behavior_entities(resource),
-          {key, sort} <- List.wrap(options[:options]),
-          key in [:sort, :sort_input, :default_sort, :distinct_sort] do
-        {option_annotation(preparation, :preparation), resource, key, sort}
-      end
+      for {annotation, key, sort} <- build_options(resource),
+          key in [:sort, :sort_input, :default_sort, :distinct_sort],
+          do: {annotation, resource, key, sort}
 
     relationships ++ aggregates ++ pagination ++ preparations
+  end
+
+  defp build_options(resource) do
+    for %Preparation{preparation: {Build, options}} = preparation <- behavior_entities(resource),
+        {key, value} <- List.wrap(options[:options]),
+        do: {option_annotation(preparation, :preparation), key, value}
   end
 
   defp option_annotation(entity, key),
@@ -143,11 +256,11 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
   defp sort_error?(%type{}) when type in [InvalidSortOrder, UnsortableField], do: true
   defp sort_error?(error), do: editor_error?(error)
 
-  defp sort_error_range(source, key, error) do
+  defp query_option_error_range(source, key, error) do
     tokens = tokens(source, :expression_reference_tokens)
     spelling = Atom.to_string(key)
 
-    sort_tokens =
+    option_tokens =
       case Enum.split_while(tokens, &(elem(&1, 0) != spelling)) do
         {_, [_option | rest]} -> rest
         {_, []} -> tokens
@@ -155,25 +268,28 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
 
     case error do
       %NoSuchInput{input: input, calculation: name} ->
-        unique_sort_token(source, sort_tokens, input) ||
-          unique_sort_token(source, sort_tokens, name)
+        unique_option_token(source, option_tokens, input) ||
+          unique_option_token(source, option_tokens, name)
 
       %InvalidCalculationArgument{field: field, calculation: name} ->
-        unique_sort_token(source, sort_tokens, field) ||
-          unique_sort_token(source, sort_tokens, name)
+        unique_option_token(source, option_tokens, field) ||
+          unique_option_token(source, option_tokens, name)
 
       %type{field: field} when type in [NoSuchField, UnsortableField] ->
-        unique_sort_token(source, sort_tokens, field)
+        unique_option_token(source, option_tokens, field)
+
+      %InvalidLoad{load: field} when is_atom(field) ->
+        unique_option_token(source, option_tokens, field)
 
       %InvalidSortOrder{order: order} when is_atom(order) or is_binary(order) ->
-        unique_sort_token(source, sort_tokens, order)
+        unique_option_token(source, option_tokens, order)
 
       _ ->
         nil
     end
   end
 
-  defp unique_sort_token(source, tokens, name) do
+  defp unique_option_token(source, tokens, name) do
     name = to_string(name)
 
     matches =

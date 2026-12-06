@@ -1370,6 +1370,45 @@ defmodule Ash.SparkFile.CompletionTest do
              ["increment", "weight"]
   end
 
+  test "calculation loads complete arguments and fields in the destination resource" do
+    source = """
+    spark 1
+    resource Example.LoadChild do
+      attributes do attribute :title, :string end
+      calculations do
+        calculate :label, :string, expr(title) do
+          argument :suffix, :string
+          argument :locale, :string
+        end
+      end
+    end
+
+    resource Example.LoadParent do
+      attributes do attribute :title, :string end
+      relationships do has_many :children, Example.LoadChild end
+    """
+
+    labels = fn rest -> Enum.map(Completion.items(source <> rest), & &1.label) end
+    read = "    actions do\n      read :list do\n        "
+
+    assert labels.(read <> "prepare build(load: [children: [label: %{") == [
+             "as",
+             "locale",
+             "suffix"
+           ]
+
+    assert labels.(read <> ~s|prepare build(load: [children: [label: {%{suffix: "!", |) ==
+             ["as", "locale"]
+
+    assert labels.(read <> "prepare build(strict_load: [children: [:label, :") == [":title"]
+
+    calculation = "    calculations do\n      calculate :summary, :string, Example.BuildSummary"
+    assert labels.(calculation <> ", load: [children: [label: [") == ["as", "locale", "suffix"]
+
+    assert labels.(calculation <> " do\n        load [children: [label: %{") ==
+             ["as", "locale", "suffix"]
+  end
+
   test "completes action argument names from both sides of the cursor" do
     prefix = """
     spark 1

@@ -437,6 +437,7 @@ defmodule Ash.SparkFile.Parser do
       identity_completion(@completion_marker, {:argument, 0}, path) ||
       interface_completion(@completion_marker, {:argument, 0}, path) ||
       publication_completion(@completion_marker, {:argument, 0}, path) ||
+      declaration_load_completion(@completion_marker, {:argument, 0}, path) ||
       relationship_attribute_completion(@completion_marker, {:argument, 0}, path) ||
       declared_aggregate_completion(@completion_marker, {:argument, 0}, path) ||
       {{:block_value, node.name}, Enum.reverse([%{node | arguments: []} | parents])}
@@ -582,6 +583,7 @@ defmodule Ash.SparkFile.Parser do
         identity_completion(@completion_marker, {:option, key}, path) ||
         interface_completion(@completion_marker, {:option, key}, path) ||
         publication_completion(@completion_marker, {:option, key}, path) ||
+        declaration_load_completion(@completion_marker, {:option, key}, path) ||
         relationship_attribute_completion(@completion_marker, {:option, key}, path) ||
         declared_aggregate_completion(@completion_marker, {:option, key}, path) ||
         {{:value, key}, path}
@@ -626,6 +628,9 @@ defmodule Ash.SparkFile.Parser do
       publication = publication_completion(value, position, path) ->
         publication
 
+      load = declaration_load_completion(value, position, path) ->
+        load
+
       relationship = relationship_attribute_completion(value, position, path) ->
         relationship
 
@@ -653,6 +658,22 @@ defmodule Ash.SparkFile.Parser do
 
       true ->
         expression_or_binding(value, path)
+    end
+  end
+
+  defp declaration_load_completion(value, position, path) do
+    declarations = Enum.reject(path, &(&1.name == "dsl"))
+
+    case {position, declarations} do
+      {{:option, "load"}, [_root, %Node{name: "calculations"}, %Node{name: "calculate"}]} ->
+        if segments = query_load_cursor(value, :load), do: {{:expression, segments}, path}
+
+      {{:argument, 0},
+       [_root, %Node{name: "calculations"}, %Node{name: "calculate"}, %Node{name: "load"}]} ->
+        if segments = query_load_cursor(value, :load), do: {{:expression, segments}, path}
+
+      _ ->
+        nil
     end
   end
 
@@ -1706,6 +1727,9 @@ defmodule Ash.SparkFile.Parser do
     query_fields_cursor(loads, purpose) || Enum.find_value(loads, &query_load_cursor(&1, purpose))
   end
 
+  defp query_load_cursor({:option, key, entries}, :load) when is_list(entries),
+    do: query_load_cursor({:option, key, {:list, entries}}, :load)
+
   defp query_load_cursor({:option, key, {kind, entries} = value}, :load)
        when kind in [:list, :map] do
     name = option_key(key)
@@ -1716,6 +1740,9 @@ defmodule Ash.SparkFile.Parser do
       nested_query_load_cursor(name, value, :load)
     end
   end
+
+  defp query_load_cursor({:option, key, {:tuple, [entries | rest]}}, :load) when is_list(entries),
+    do: query_load_cursor({:option, key, {:tuple, [{:list, entries} | rest]}}, :load)
 
   defp query_load_cursor({:option, key, {:tuple, [{kind, entries} | _]}}, :load)
        when kind in [:list, :map] do
