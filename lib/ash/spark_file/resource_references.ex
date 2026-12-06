@@ -5,7 +5,9 @@
 defmodule Ash.SparkFile.ResourceReferences do
   @moduledoc false
 
-  alias Ash.SparkFile.{Declarations, Parser, Types}
+  alias Ash.Resource.{Change, Info}
+  alias Ash.SparkFile.{Declarations, ExpressionDiagnostics, Parser, Types}
+  alias Spark.Dsl.Entity
 
   @non_arithmetic_types [
     Ash.Type.Atom,
@@ -75,6 +77,47 @@ defmodule Ash.SparkFile.ResourceReferences do
       Enum.uniq(action_diagnostics ++ increment_diagnostics)
     else
       _ -> []
+    end
+  end
+
+  def compiled_diagnostics(locations, generated_file) do
+    entries = Map.new(Enum.flat_map(locations, & &1.entries), &{&1.first, &1})
+
+    for %{expression_scope: {:resource, resource, _, _}} <- locations,
+        %Change{change: {Change.Increment, options}} = change <- resource_changes(resource),
+        name when is_atom(name) and not is_nil(name) <- [options[:attribute]],
+        annotation = Entity.property_anno(change, :change) || Entity.anno(change),
+        source = ExpressionDiagnostics.expression_source(annotation, entries, generated_file),
+        not is_nil(source),
+        [{{:symbol, spelling}, token} | _] <- [symbol_tokens(source)],
+        spelling == Atom.to_string(name),
+        message = compiled_increment_error(resource, name),
+        uniq: true,
+        do: diagnostic(source, token, message)
+  end
+
+  defp resource_changes(resource) do
+    Info.changes(resource) ++
+      Enum.flat_map(
+        Info.pipelines(resource) ++ Info.actions(resource),
+        &Map.get(&1, :changes, [])
+      )
+  end
+
+  defp compiled_increment_error(resource, name) do
+    case Info.attribute(resource, name) do
+      nil ->
+        "Unknown attribute #{inspect(name)} in increment."
+
+      %{type: type} ->
+        if unsupported_increment_type?(Ash.Type.NewType.subtype_of(type)) do
+          declared_type =
+            Enum.find_value(Ash.Type.Registry.builtin_short_names(), type, fn {name, module} ->
+              if type == module, do: name
+            end)
+
+          increment_type_error(Atom.to_string(name), declared_type)
+        end
     end
   end
 
@@ -238,10 +281,13 @@ defmodule Ash.SparkFile.ResourceReferences do
 
       {:ok, reference} ->
         if unsupported_increment_type?(Types.resolve(reference, types)) do
-          "increment cannot add to attribute :#{name} of type #{type_name(reference)}."
+          increment_type_error(name, reference)
         end
     end
   end
+
+  defp increment_type_error(name, type),
+    do: "increment cannot add to attribute :#{name} of type #{type_name(type)}."
 
   defp unsupported_increment_type?({:new_type, subtype}), do: unsupported_increment_type?(subtype)
   defp unsupported_increment_type?({:array, _type}), do: true

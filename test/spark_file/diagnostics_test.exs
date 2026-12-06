@@ -5257,6 +5257,56 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            ]
   end
 
+  test "increment checks compiled attribute types when a resource activates an extension" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.ExtensionIncrement.Post do
+      domain SparkDiagnostics.ExtensionIncrement
+      storage ets
+      catalog_keys do
+        enabled? true
+      end
+      pipelines do
+        pipeline :count do
+          change increment(:version)
+        end
+        pipeline :unused do
+          change increment(:catalog_label)
+          change increment(:inserted_at)
+        end
+      end
+      actions do
+        defaults [read]
+        update :count do
+          pipe_through :count
+        end
+      end
+      attributes do
+        uuid_primary_key :id
+        catalog_key :catalog_label, :string
+        catalog_key :version, :integer, default: 0
+        timestamps()
+      end
+    end
+    """
+
+    diagnostics =
+      Diagnostics.check([{"extension_increment.spark", source}],
+        extensions: [resource: [CatalogPatch]]
+      )
+
+    assert Enum.map(diagnostics, fn diagnostic ->
+             %{line: line, column: first, end_column: last, severity: :error} = diagnostic
+             text = Enum.at(String.split(source, "\n"), line - 1)
+             {binary_part(text, first, last - first), diagnostic.message}
+           end) == [
+             {":catalog_label",
+              "increment cannot add to attribute :catalog_label of type :string."},
+             {":inserted_at",
+              "increment cannot add to attribute :inserted_at of type :utc_datetime_usec."}
+           ]
+  end
+
   test "native managed relationship warnings point to the originating pipeline arguments and options" do
     resource = """
     spark 1
