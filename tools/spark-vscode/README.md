@@ -48,6 +48,8 @@ project, using that project's Spark source globs, extension registrations, and
 bindings. The active DSL schema determines which declarations and options
 belong in each block. An installed AshGraphql dependency can supply `graphql`
 sections through the same extension selection as registered extensions.
+With AshPostgres installed, a `postgres do` section selects its data layer
+and enables completion for its native options and declarations.
 When no extension supplies the section, the editor flags `graphql` at its name
 and the generator reports the same error. If the source selects a provider,
 completion uses that provider's schema, including providers selected through

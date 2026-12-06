@@ -167,7 +167,7 @@ defmodule Ash.SparkFile.PolicyDiagnostics do
         ],
         {selected, {location, name, path, action}} <- checks,
         resource <- candidates(kind, owner, selected),
-        Ash.Policy.Authorizer in Ash.Resource.Info.authorizers(resource),
+        policy_resource?(resource),
         error = reference_error(resource, name, path, action) do
       context = if supplied_by != resource, do: " (applied to #{inspect(resource)})", else: ""
       Map.merge(location, %{severity: :error, message: "#{name}: #{error}#{context}"})
@@ -179,7 +179,7 @@ defmodule Ash.SparkFile.PolicyDiagnostics do
 
     for %{policy_scope: {kind, owner, _attachments, _checks}} <- locations,
         resource <- expression_resources(kind, owner),
-        Ash.Policy.Authorizer in Ash.Resource.Info.authorizers(resource),
+        policy_resource?(resource),
         section <- policy_sections_for(kind),
         policy <- Spark.Dsl.Extension.get_entities(owner, section),
         {annotation, expression} <- policy_expressions(policy, resource),
@@ -187,6 +187,11 @@ defmodule Ash.SparkFile.PolicyDiagnostics do
         diagnostic = ExpressionDiagnostics.check_expression(source, expression, resource),
         uniq: true,
         do: diagnostic
+  end
+
+  defp policy_resource?(resource) do
+    Ash.Resource.Info.resource?(resource) &&
+      Ash.Policy.Authorizer in Ash.Resource.Info.authorizers(resource)
   end
 
   defp expression_resources(:resource, resource), do: [resource]

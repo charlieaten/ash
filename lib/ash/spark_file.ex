@@ -61,6 +61,10 @@ defmodule Ash.SparkFile do
   name their target as `Resource.action`, for example
   `get post, MyApp.Blog.Post.read`.
 
+  When the application depends on `ash_postgres`, a `postgres do` section
+  selects `AshPostgres.DataLayer` for that resource. It accepts the native
+  AshPostgres declarations for the table, repo, references, and indexes.
+
   Write core Ash sections directly in a resource or domain. Follow the usual
   Ash DSL layout: call declarations without parentheses, keep parentheses on
   helpers used as values, and use `do` and `end` for blocks. Zero-argument

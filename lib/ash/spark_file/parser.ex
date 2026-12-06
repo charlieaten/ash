@@ -518,6 +518,11 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
+  defp option_completion(key, {:symbol, @completion_marker} = value, path) do
+    argument_completion(value, {:option, key}, path) ||
+      option_completion(key, @completion_marker, path)
+  end
+
   defp option_completion(key, value, path), do: argument_completion(value, {:option, key}, path)
 
   defp argument_completion(value, position, path) do

@@ -3112,6 +3112,27 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "an unloaded domain resource does not crash policy diagnostics" do
+    source = """
+    spark 1
+    domain SparkDiagnostics.ExternalResourceDomain do
+      resources do
+        resource SparkDiagnostics.UncompiledResource
+      end
+    end
+    """
+
+    on_exit(fn ->
+      :code.purge(SparkDiagnostics.ExternalResourceDomain)
+      :code.delete(SparkDiagnostics.ExternalResourceDomain)
+    end)
+
+    assert [%{file: "external_resource.spark", severity: :warning, message: message}] =
+             Diagnostics.check([{"external_resource.spark", source}])
+
+    assert message =~ "SparkDiagnostics.UncompiledResource"
+  end
+
   test "policy expressions report source calls across local, fragment, and domain policies" do
     post = """
     spark 1

@@ -133,7 +133,10 @@ defmodule Ash.SparkFile.CompletionTest do
                [":comment", ":user"]
     end
 
-    assert labels(prefix <> "      reference :user, on_delete: ") == [":delete", ":restrict"]
+    for spelling <- ["", ":"] do
+      assert labels(prefix <> "      reference :user, on_delete: " <> spelling) ==
+               [":delete", ":restrict"]
+    end
 
     unavailable =
       "spark 1\nresource Example.CommentLike do\n  postgres do references do reference :"
