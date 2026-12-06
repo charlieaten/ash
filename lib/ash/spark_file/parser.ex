@@ -405,6 +405,7 @@ defmodule Ash.SparkFile.Parser do
     signal_completion(@completion_marker, {:argument, 0}, path) ||
       pipeline_completion(@completion_marker, {:argument, 0}, path) ||
       identity_completion(@completion_marker, {:argument, 0}, path) ||
+      relationship_attribute_completion(@completion_marker, {:argument, 0}, path) ||
       declared_aggregate_completion(@completion_marker, {:argument, 0}, path) ||
       {{:block_value, node.name}, Enum.reverse([%{node | arguments: []} | parents])}
   end
@@ -497,6 +498,7 @@ defmodule Ash.SparkFile.Parser do
   defp option_completion(key, @completion_marker, path),
     do:
       identity_completion(@completion_marker, {:option, key}, path) ||
+        relationship_attribute_completion(@completion_marker, {:option, key}, path) ||
         declared_aggregate_completion(@completion_marker, {:option, key}, path) ||
         {{:value, key}, path}
 
@@ -515,6 +517,9 @@ defmodule Ash.SparkFile.Parser do
 
       identity = identity_completion(value, position, path) ->
         identity
+
+      relationship = relationship_attribute_completion(value, position, path) ->
+        relationship
 
       aggregate = declared_aggregate_completion(value, position, path) ->
         aggregate
@@ -742,6 +747,44 @@ defmodule Ash.SparkFile.Parser do
         nil
     end
   end
+
+  @relationship_attribute_options %{
+    "source_attribute" => :source,
+    "destination_attribute" => :destination,
+    "source_attribute_on_join_resource" => :join,
+    "destination_attribute_on_join_resource" => :join
+  }
+
+  defp relationship_attribute_completion(value, position, path) do
+    if cursor_placeholder?(value) do
+      case {position, Enum.reject(path, &(&1.name == "dsl"))} do
+        {{:option, key}, [_root, %Node{name: "relationships"}, relationship]} ->
+          relationship_attribute_slot(option_key(key), relationship, path)
+
+        {{:argument, 0}, [_root, %Node{name: "relationships"}, relationship, %Node{name: key}]} ->
+          relationship_attribute_slot(key, relationship, path)
+
+        _ ->
+          nil
+      end
+    end
+  end
+
+  defp relationship_attribute_slot(key, %Node{name: kind} = relationship, path)
+       when kind in ~w(belongs_to has_one has_many many_to_many) do
+    case Map.get(@relationship_attribute_options, key) do
+      :join when kind == "many_to_many" ->
+        {{:relationship_attributes, :join, relationship}, path}
+
+      scope when scope in [:source, :destination] ->
+        {{:relationship_attributes, scope, relationship}, path}
+
+      _ ->
+        nil
+    end
+  end
+
+  defp relationship_attribute_slot(_key, _relationship, _path), do: nil
 
   @declared_aggregates Enum.map(Ash.Expr.aggregate_kinds(), &Atom.to_string/1)
   @positional_aggregate_fields ~w(first sum list max min avg)
@@ -1451,7 +1494,8 @@ defmodule Ash.SparkFile.Parser do
     if cursor_placeholder?(value), do: [:cast_type]
   end
 
-  defp cursor_placeholder?(value),
+  @doc false
+  def cursor_placeholder?(value),
     do:
       value in [
         @completion_marker,

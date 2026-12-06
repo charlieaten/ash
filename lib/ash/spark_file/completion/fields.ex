@@ -517,6 +517,60 @@ defmodule Ash.SparkFile.Completion.Fields do
     end
   end
 
+  def relationship_attribute_items(root, relationship, target, sources, extensions, bindings) do
+    with {:ok, module} <- resource_name(root),
+         {modules, schemas} <- field_inventory(root, sources, extensions, bindings),
+         target when is_binary(target) <-
+           relationship_attribute_target(target, relationship, module, modules, schemas) do
+      target
+      |> canonical_module_name()
+      |> fields_for(modules, schemas, MapSet.new(), :attributes)
+      |> Map.keys()
+      |> Enum.sort()
+      |> Enum.map(&symbol_item/1)
+    else
+      _ -> []
+    end
+  end
+
+  defp relationship_attribute_target(:source, _relationship, module, _modules, _schemas),
+    do: module
+
+  defp relationship_attribute_target(:destination, relationship, module, _modules, _schemas),
+    do: destination("relationships", Enum.drop(relationship.arguments, 1), module)
+
+  defp relationship_attribute_target(:join, relationship, module, modules, schemas) do
+    declaration = relationship_declaration(Map.fetch!(modules, module), relationship)
+
+    join =
+      option(relationship, "join_relationship", option(declaration, "join_relationship", nil))
+      |> field_name()
+
+    through = option(relationship, "through", option(declaration, "through", nil))
+
+    (join && related_module(module, [join], modules, schemas, :expression)) ||
+      destination("relationships", [through], module)
+  end
+
+  defp relationship_declaration(%Node{children: children}, relationship) do
+    children
+    |> List.wrap()
+    |> Enum.flat_map(fn
+      %Node{name: "dsl", children: children} -> List.wrap(children)
+      node -> [node]
+    end)
+    |> Enum.find_value(relationship, fn
+      %Node{name: "relationships", children: children} ->
+        Enum.find(List.wrap(children), fn node ->
+          node.name == relationship.name &&
+            List.first(node.arguments) == List.first(relationship.arguments)
+        end)
+
+      _ ->
+        nil
+    end)
+  end
+
   def pipeline_items(root, project, selected) do
     selected = MapSet.new(selected, &field_name/1)
 
@@ -1004,8 +1058,11 @@ defmodule Ash.SparkFile.Completion.Fields do
         do: Map.put(fields, name, field_info(node, "relationships", args, module, options)),
         else: fields
 
-    if option(node, "define_attribute?", options[:define_attribute?][:default]) in ["true", true] do
-      source = field_name(option(node, "source_attribute", nil)) || name <> "_id"
+    source = option(node, "source_attribute", nil)
+
+    if option(node, "define_attribute?", options[:define_attribute?][:default]) in ["true", true] and
+         !Parser.cursor_placeholder?(source) do
+      source = field_name(source) || name <> "_id"
       writable = option(node, "writable?", options[:writable?][:default])
       writable = option(node, "attribute_writable?", writable)
       public = option(node, "attribute_public?", nil)

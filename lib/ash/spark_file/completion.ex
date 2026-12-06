@@ -280,6 +280,16 @@ defmodule Ash.SparkFile.Completion do
       {{:filter_keys, selectors}, [root | path]} ->
         Fields.filter_items(root, path, selectors, sources, extensions, bindings)
 
+      {{:relationship_attributes, target, relationship}, [root | _path]} ->
+        Fields.relationship_attribute_items(
+          root,
+          relationship,
+          target,
+          fn -> sources.() ++ [document || prefix] end,
+          extensions,
+          bindings
+        )
+
       {:identity_names, [root | _path]} ->
         if scope(root) == :resource do
           project =

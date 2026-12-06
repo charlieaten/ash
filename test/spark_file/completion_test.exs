@@ -765,6 +765,63 @@ defmodule Ash.SparkFile.CompletionTest do
              []
   end
 
+  test "relationship keys complete from the source, destination, or join resource" do
+    prefix = """
+    spark 1
+    alias Example.Links.PostTag, as: Link
+    resource Example.Post do
+      attributes do uuid_primary_key :post_key end
+      relationships do
+        has_many :tag_links, Link, destination_attribute: :post_id
+    """
+
+    project = """
+    spark 1
+    resource Example.Tag do
+      attributes do uuid_primary_key :tag_key end
+      calculations do calculate :label, :string, expr("tag") end
+    end
+    resource Example.Links.PostTag do
+      relationships do belongs_to :post, Example.Post end
+      attributes do attribute :tag_reference, :uuid end
+    end
+    """
+
+    labels = fn suffix, rest ->
+      source = prefix <> suffix
+      document = source <> rest
+
+      source
+      |> Completion.items([], %{}, fn -> [project] end, document)
+      |> Enum.map(& &1.label)
+    end
+
+    assert labels.("    has_one :tag, Example.Tag, source_attribute: :", "post_key\n  end\nend") ==
+             [":post_key"]
+
+    assert labels.("    belongs_to :tag, Example.Tag, source_attribute: :", "") ==
+             [":post_key"]
+
+    assert labels.(
+             "    has_many :tags, Example.Tag do\n      destination_attribute ",
+             "\n    end\n  end\nend"
+           ) ==
+             [":tag_key"]
+
+    assert labels.(
+             "    many_to_many :tags, Example.Tag do\n      source_attribute_on_join_resource :",
+             "post_id\n      through Link\n    end\n  end\nend"
+           ) == [":post_id", ":tag_reference"]
+
+    assert labels.(
+             "    many_to_many :tags, Example.Tag, join_relationship: :tag_links, destination_attribute_on_join_resource: ",
+             ":tag_reference\n  end\nend"
+           ) == [":post_id", ":tag_reference"]
+
+    assert labels.("    has_many :tags, Unknown.Tag, destination_attribute: :", "\n  end\nend") ==
+             []
+  end
+
   test "suggests structured filter fields, relationship scopes, and predicates" do
     prefix = """
     spark 1
