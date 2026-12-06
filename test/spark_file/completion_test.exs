@@ -3756,7 +3756,24 @@ defmodule Ash.SparkFile.CompletionTest do
   end
 
   test "built-in helper options come from the native Ash schemas" do
-    prefix = "spark 1\nresource Example.Post do\n  actions do\n    create :publish do\n      "
+    prefix =
+      """
+      spark 1
+      new_type Example.Version do
+        subtype_of :integer
+      end
+
+      resource Example.Post do
+        attributes do
+          uuid_primary_key :id
+          attribute :title, :string
+          attribute :version, Example.Version
+          timestamps()
+        end
+        actions do
+          update :publish do
+      """ <> "      "
+
     items = fn body -> Completion.items(prefix <> body) end
     names = fn body -> Enum.map(items.(body), & &1.label) end
 
@@ -3767,6 +3784,8 @@ defmodule Ash.SparkFile.CompletionTest do
     assert names.("change relate_actor(:owner, ") == ~w(allow_nil? field)
     assert names.("change relate_actor(:owner, allow_nil?: ") == ~w(true false)
     assert names.("change set_attribute(:title, \"Draft\", ") == ~w(new? set_when_nil?)
+    assert names.("change increment(:") == [":version"]
+    assert names.("change optimistic_lock(:") == [":version"]
     assert names.("change increment(:version, ") == ~w(amount overflow_limit)
     assert names.("change increment(:version, amount: 1, ") == ["overflow_limit"]
     assert names.("change increment(:version, overflow_limit: ") == ["nil"]

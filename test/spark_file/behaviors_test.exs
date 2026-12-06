@@ -770,7 +770,7 @@ defmodule Ash.SparkFile.BehaviorsTest do
     end
   end
 
-  test "increment options preserve Ash rollover behavior" do
+  test "counter changes preserve Ash rollover and optimistic locking" do
     source = """
     spark 1
     resource SparkExamples.CounterOptions.Counter do
@@ -788,6 +788,11 @@ defmodule Ash.SparkFile.BehaviorsTest do
         update :bump do
           require_atomic? false
           change increment(:version, amount: 2, overflow_limit: 3)
+        end
+
+        update :lock do
+          require_atomic? false
+          change optimistic_lock(:version)
         end
       end
     end
@@ -807,7 +812,11 @@ defmodule Ash.SparkFile.BehaviorsTest do
 
     assert %{version: 0} = counter = Ash.create!(resource, %{})
     assert %{version: 2} = counter = Ash.update!(counter, %{}, action: :bump)
-    assert %{version: 2} = Ash.update!(counter, %{}, action: :bump)
+    assert %{version: 2} = counter = Ash.update!(counter, %{}, action: :bump)
+    assert %{version: 3} = Ash.update!(counter, %{}, action: :lock)
+
+    assert {:error, %Ash.Error.Invalid{errors: [%Ash.Error.Changes.StaleRecord{}]}} =
+             Ash.update(counter, %{}, action: :lock)
   end
 
   test "a registered change accepts an Ash expression and validates it as an option" do

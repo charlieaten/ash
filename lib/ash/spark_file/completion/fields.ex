@@ -5,7 +5,16 @@
 defmodule Ash.SparkFile.Completion.Fields do
   @moduledoc false
 
-  alias Ash.SparkFile.{Declarations, Identifier, Parser, Parser.Node, ResourceSyntax, Types}
+  alias Ash.SparkFile.{
+    Declarations,
+    Identifier,
+    Parser,
+    Parser.Node,
+    ResourceReferences,
+    ResourceSyntax,
+    Types
+  }
+
   alias Ash.SparkFile.Completion.Compiled
 
   @field_sections ["attributes", "relationships", "calculations", "aggregates"]
@@ -734,6 +743,29 @@ defmodule Ash.SparkFile.Completion.Fields do
   end
 
   defp argument_item(name, insert), do: %{label: name, kind: 6, insertText: insert}
+
+  defp behavior_field_items(
+         root,
+         _path,
+         [:arithmetic_attributes],
+         _selected,
+         sources,
+         extensions,
+         bindings
+       ) do
+    with {:ok, module} <- resource_name(root) do
+      project = Parser.project_declarations(sources.())
+      {modules, schemas} = field_inventory(root, project, extensions, bindings)
+      catalog = Types.catalog(project)
+
+      for {name, %{section: "attributes"} = field} <-
+            Enum.sort(fields_for(module, modules, schemas, MapSet.new(), :filter)),
+          ResourceReferences.arithmetic_attribute?(Map.get(field, :type), catalog),
+          do: symbol_item(name)
+    else
+      _ -> []
+    end
+  end
 
   defp behavior_field_items(root, path, groups, selected, sources, extensions, bindings) do
     arguments =
@@ -2291,6 +2323,7 @@ defmodule Ash.SparkFile.Completion.Fields do
                 public?(node, timestamp),
                 filterable?(node, timestamp)
               )
+              |> Map.put(:type, option(node, "type", timestamp[:type][:default]))
 
             Map.merge(fields, %{"inserted_at" => info, "updated_at" => info})
 
@@ -2321,7 +2354,7 @@ defmodule Ash.SparkFile.Completion.Fields do
         public?(node, options),
         filterable?(node, options)
       )
-      |> Map.put(:type, List.first(args))
+      |> Map.put(:type, List.first(args) || option(node, "type", options[:type][:default]))
       |> Map.put(:constraints, option(node, "constraints", nil))
 
     Map.put(fields, name, info)
@@ -2359,6 +2392,7 @@ defmodule Ash.SparkFile.Completion.Fields do
         fields,
         source,
         attribute(writable not in ["false", false], true, public?, true)
+        |> Map.put(:type, option(node, "attribute_type", options[:attribute_type][:default]))
       )
     else
       fields

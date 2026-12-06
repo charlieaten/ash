@@ -5307,6 +5307,76 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            ]
   end
 
+  test "attribute change helpers check the active extension's compiled attributes" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.ChangeTargets.Post do
+      domain SparkDiagnostics.ChangeTargets
+      storage ets
+      catalog_keys do
+        enabled? true
+      end
+
+      attributes do
+        uuid_primary_key :id
+        catalog_key :label, :string
+        catalog_key :version, :integer, default: 0
+      end
+
+      pipelines do
+        pipeline :unused do
+          change set_attribute(:label, "valid")
+          change optimistic_lock(:version)
+          change set_attribute(:set_missing, "oops")
+          change set_new_attribute(:new_missing, "oops")
+          change Ash.Resource.Change.Builtins.atomic_set(:insert_missing, expr(1))
+          change atomic_update(:update_missing, expr(arg(:delta)))
+          change atomic_update(implementation(target), expr(arg(:delta)))
+          change optimistic_lock(:label)
+          change prevent_change(:prevent_missing)
+          change update_change(:callback_missing, implementation(trim))
+        end
+      end
+
+      actions do
+        defaults [:read, create: []]
+      end
+    end
+    """
+
+    diagnostics =
+      Diagnostics.check([{"change_targets.spark", source}],
+        extensions: [resource: [CatalogPatch]],
+        bindings: %{"trim" => &String.trim/1, "target" => :bound_missing}
+      )
+
+    assert Enum.map(diagnostics, fn diagnostic ->
+             assert diagnostic.severity == :error
+             text = Enum.at(String.split(source, "\n"), diagnostic.line - 1)
+             binary_part(text, diagnostic.column, diagnostic.end_column - diagnostic.column)
+           end) == [
+             ":set_missing",
+             ":new_missing",
+             ":insert_missing",
+             ":update_missing",
+             "implementation(target)",
+             ":label",
+             ":prevent_missing",
+             ":callback_missing"
+           ]
+
+    assert Enum.map(diagnostics, & &1.message) == [
+             "Unknown attribute :set_missing in set_attribute.",
+             "Unknown attribute :new_missing in set_new_attribute.",
+             "Unknown attribute :insert_missing in atomic_set.",
+             "Unknown attribute :update_missing in atomic_update.",
+             "Unknown attribute :bound_missing in atomic_update.",
+             "optimistic_lock cannot add to attribute :label of type :string.",
+             "Unknown attribute :prevent_missing in prevent_change.",
+             "Unknown attribute :callback_missing in update_change."
+           ]
+  end
+
   test "increment reports invalid option names and literals at their tokens" do
     source = """
     spark 1

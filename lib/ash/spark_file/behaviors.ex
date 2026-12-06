@@ -356,7 +356,11 @@ defmodule Ash.SparkFile.Behaviors do
   end
 
   def builtin_field_argument(kind, name, index) do
-    name = String.replace_prefix(name, inspect(builtins_module(kind)) <> ".", "")
+    name =
+      name
+      |> String.replace_prefix("Elixir.", "")
+      |> String.replace_prefix(inspect(builtins_module(kind)) <> ".", "")
+
     kind |> builtin_field_arguments(name) |> Enum.at(index)
   end
 
@@ -392,8 +396,11 @@ defmodule Ash.SparkFile.Behaviors do
        when name in ~w(relate_actor cascade_update cascade_destroy),
        do: [{[:relationships], :single}]
 
+  defp builtin_field_arguments(:change, name) when name in ~w(increment optimistic_lock),
+    do: [{[:arithmetic_attributes], :single}]
+
   defp builtin_field_arguments(:change, name)
-       when name in ~w(set_attribute set_new_attribute update_change atomic_set atomic_update increment optimistic_lock prevent_change),
+       when name in ~w(set_attribute set_new_attribute update_change atomic_set atomic_update prevent_change),
        do: [{[:attributes], :single}]
 
   defp builtin_field_arguments(:policy_check, "relating_to_actor"),
