@@ -73,8 +73,9 @@ The language server also reports unresolved function names detected by Ash in
 expression calculations, resource base filters, read filters, relationship
 filters, aggregate filters, upsert conditions, policy expressions, and
 expressions supplied to action behavior helpers. This includes changes,
-validations, and preparations declared in reusable pipelines, and policies
-supplied through resource and domain fragments. Functions
+validations, and preparations declared in reusable pipelines, guards on
+`pipe_through` calls, and policies supplied through resource and domain
+fragments. Functions
 registered in the project's `:ash, :custom_expressions` configuration appear
 in expression completion. The editor also completes functions from the selected
 data layer once Ash has compiled the resource for diagnostics. For example,

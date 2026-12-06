@@ -2573,6 +2573,100 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            ]
   end
 
+  test "pipe_through guards and pipeline guards keep distinct source ranges" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.PipelineOrigin.Post do
+      domain SparkDiagnostics.PipelineOrigin
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :points, :integer
+      end
+      pipelines do
+        pipeline :review do
+          change increment(:points), where: check_expression(expr(unknown_guard(points)))
+        end
+      end
+      actions do
+        defaults [:read]
+        update :score do
+          require_atomic? false
+          pipe_through [:review], where: check_expression(expr(unknown_guard(points)))
+          pipe_through [:review] do
+            where check_expression(expr(unknown_block_guard(points)))
+          end
+        end
+      end
+    end
+    """
+
+    on_exit(fn ->
+      for module <- [SparkDiagnostics.PipelineOrigin, SparkDiagnostics.PipelineOrigin.Post] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    options = [
+      behaviors: [
+        validation: [
+          check_expression: [
+            implementation: CheckExpression,
+            arguments: [expression: [type: :any, required: true]]
+          ]
+        ]
+      ]
+    ]
+
+    lines = String.split(source, "\n")
+    diagnostics = Diagnostics.check([{"pipe_through.spark", source}], options)
+
+    assert Enum.sort(
+             for diagnostic <- diagnostics do
+               assert diagnostic.file == "pipe_through.spark"
+               assert diagnostic.severity == :error
+               line = Enum.at(lines, diagnostic.line - 1)
+
+               call =
+                 binary_part(line, diagnostic.column, diagnostic.end_column - diagnostic.column)
+
+               assert diagnostic.message =~ "No such function #{call}"
+               {diagnostic.line, call}
+             end
+           ) == [{11, "unknown_guard"}, {18, "unknown_guard"}, {20, "unknown_block_guard"}]
+  end
+
+  test "a missing pipeline points to the pipe_through declaration" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.MissingPipeline.Post do
+      domain SparkDiagnostics.MissingPipeline
+      storage ets
+      attributes do uuid_primary_key :id end
+      actions do
+        defaults [:read]
+        update :score do
+          pipe_through [:missing]
+        end
+      end
+    end
+    """
+
+    assert [
+             %{
+               file: "missing_pipeline.spark",
+               line: 9,
+               column: 6,
+               end_column: 18,
+               severity: :error,
+               message: message
+             }
+           ] = Diagnostics.check([{"missing_pipeline.spark", source}])
+
+    assert message =~ "no pipeline named `missing` exists"
+  end
+
   test "policy expressions report source calls across local, fragment, and domain policies" do
     post = """
     spark 1

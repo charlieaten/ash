@@ -7,7 +7,7 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
 
   alias Ash.Error.Query.NoSuchFunction
   alias Ash.Resource.{Aggregate, Change, Info, Preparation, Validation}
-  alias Ash.Resource.Actions.{Action, Emit}
+  alias Ash.Resource.Actions.{Action, Emit, PipeThrough}
   alias Ash.SparkFile.Parser
   alias Ash.SparkFile.Parser.Node
 
@@ -90,7 +90,8 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
         ]
       end)
 
-    global ++ scoped
+    guarded_pipelines = Spark.Dsl.Extension.get_persisted(resource, :pipe_through_guards, [])
+    global ++ scoped ++ guarded_pipelines
   end
 
   defp behavior_options(%Change{change: {_, options}, where: where}),
@@ -103,7 +104,7 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
     do: [preparation: options, where: where]
 
   defp behavior_options(%Action{run: {_, options}}), do: [run: options]
-  defp behavior_options(%Emit{where: where}), do: [where: where]
+  defp behavior_options(%kind{where: where}) when kind in [Emit, PipeThrough], do: [where: where]
   defp behavior_options(_entity), do: []
 
   defp expression_values(values) when is_list(values),
