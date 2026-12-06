@@ -1686,6 +1686,18 @@ defmodule Ash.SparkFile.Parser do
       name when name in ["action", "action_type", "resource"] ->
         if options == [], do: policy_selector_cursor(name, target)
 
+      "selecting" ->
+        if options == [] and cursor_placeholder?(target),
+          do: {:behavior_scope, [{:query_fields, :load, []}]}
+
+      "loading" ->
+        with [] <- options,
+             [{:aggregate_target, path, _spelling}] <- declared_path_cursor(target) do
+          {:behavior_scope, path ++ [{:query_fields, :load, []}]}
+        else
+          _ -> nil
+        end
+
       name when name in ["relates_to_actor_via", "can_read"] ->
         case aggregate_target_cursor(target) do
           [{:aggregate_target, [], _}] ->

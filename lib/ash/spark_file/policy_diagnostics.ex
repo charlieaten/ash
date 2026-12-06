@@ -6,6 +6,7 @@ defmodule Ash.SparkFile.PolicyDiagnostics do
   @moduledoc false
 
   alias Ash.Policy.{Check, FieldPolicy, Policy, PolicyGroup}
+  alias Ash.Resource.Info
   alias Ash.SparkFile.{Aliases, ExpressionDiagnostics, Parser}
   alias Ash.SparkFile.Parser.Node
 
@@ -120,6 +121,9 @@ defmodule Ash.SparkFile.PolicyDiagnostics do
       when name in ["relating_to_actor", "changing_relationship", "changing_relationships"] ->
         relationship_reference_calls(name, target, options, path, node)
 
+      name when name in ["selecting", "loading"] ->
+        field_reference_call(name, target, options, path, node)
+
       name when name in ["can_read", "relates_to_actor_via"] ->
         with {:ok, relationships} <- static_path(target),
              token when not is_nil(token) <- Map.get(node.behavior_call_tokens, path) do
@@ -169,6 +173,29 @@ defmodule Ash.SparkFile.PolicyDiagnostics do
   defp relationship_reference_tokens(helper, names, path, node) do
     for {name, token} <- Enum.zip(names, reference_tokens(node, path)),
         do: {token_location(node, token), helper, [name], nil}
+  end
+
+  defp field_reference_call("selecting", {:symbol, field}, [], path, node),
+    do: field_reference_tokens("selecting", [field], path, node)
+
+  defp field_reference_call("loading", target, [], path, node) do
+    with {:ok, [_ | _] = fields} <- static_path(target) do
+      field_reference_tokens("loading", fields, path, node)
+    else
+      _ -> []
+    end
+  end
+
+  defp field_reference_call(_helper, _target, _options, _path, _node), do: []
+
+  defp field_reference_tokens(helper, fields, path, node) do
+    locations =
+      node
+      |> reference_tokens(path)
+      |> Enum.take(length(fields))
+      |> Enum.map(&token_location(node, &1))
+
+    [{:field_reference, helper, Enum.zip(fields, locations)}]
   end
 
   defp module_reference_call(kind, target, [{:symbol, reference}], path, node) do
@@ -250,8 +277,45 @@ defmodule Ash.SparkFile.PolicyDiagnostics do
       end
 
     module_reference_diagnostics(scopes) ++
-      action_reference_diagnostics(scopes, fragments) ++ references
+      action_reference_diagnostics(scopes, fragments) ++
+      field_reference_diagnostics(scopes, fragments) ++ references
   end
+
+  defp field_reference_diagnostics(scopes, fragments) do
+    for {kind, owner, attachments, checks} <- scopes,
+        {supplied_by, checks} <- [
+          {owner, checks} | Enum.map(attachments, &{&1, Map.get(fragments, &1, [])})
+        ],
+        {selected, {:field_reference, helper, path}} <- checks,
+        resource <- candidates(kind, owner, selected),
+        policy_resource?(resource),
+        {field, field_owner, location} <- [unknown_policy_field(resource, path)] do
+      context = if supplied_by != resource, do: " (applied to #{inspect(resource)})", else: ""
+
+      Map.merge(location, %{
+        severity: :error,
+        message: "#{helper}: unknown field :#{field} on #{inspect(field_owner)}#{context}"
+      })
+    end
+  end
+
+  defp unknown_policy_field(resource, [{field, location} | rest]) do
+    if Info.resource?(resource) do
+      case Info.field(resource, field) do
+        nil ->
+          {field, resource, location}
+
+        %{destination: destination} ->
+          unknown_policy_field(destination, rest)
+
+        _field ->
+          # Ash types may interpret the remainder of a load path themselves.
+          nil
+      end
+    end
+  end
+
+  defp unknown_policy_field(_resource, []), do: nil
 
   defp action_reference_diagnostics(scopes, fragments) do
     for {kind, owner, attachments, checks} <- scopes,

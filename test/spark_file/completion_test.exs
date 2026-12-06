@@ -3042,6 +3042,38 @@ defmodule Ash.SparkFile.CompletionTest do
     assert labels.("changing_relationships([:") == [":account"]
   end
 
+  test "policy checks complete selectable fields and loading paths in the current resource" do
+    source =
+      """
+      spark 1
+      alias Ash.Policy.Check.Builtins, as: Checks
+
+      resource Example.Comment do
+        attributes do attribute :body, :string end
+        relationships do belongs_to :author, Example.User end
+      end
+
+      resource Example.User do
+        attributes do attribute :name, :string end
+      end
+
+      resource Example.Post do
+        attributes do attribute :title, :string end
+        calculations do calculate :size, :integer, expr(string_length(title)) end
+        relationships do has_many :comments, Example.Comment end
+        policies do
+          policy always() do
+      """ <> "      forbid_if "
+
+    labels = fn helper -> Completion.items(source <> helper) |> Enum.map(& &1.label) end
+
+    assert labels.("selecting(") == [":comments", ":size", ":title"]
+    assert labels.("Checks.loading(:") == [":comments", ":size", ":title"]
+    assert labels.("loading([:comments, :") == [":author", ":author_id", ":body"]
+    assert labels.("loading([:comments, :author, :") == [":name"]
+    assert labels.("loading([:unknown, :") == []
+  end
+
   test "relating_to_actor only completes belongs_to relationships from the current resource" do
     project = """
     spark 1

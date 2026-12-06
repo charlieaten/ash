@@ -1875,6 +1875,61 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert required =~ "read action :private_read requires arguments"
   end
 
+  test "policy selection and loading checks report the unknown field at its path segment" do
+    source = """
+    spark 1
+    alias Ash.Policy.Check.Builtins, as: Checks
+
+    resource SparkDiagnostics.PolicyFields.Post do
+      domain SparkDiagnostics.PolicyFields
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string
+      end
+      actions do defaults [:read] end
+      relationships do has_many :comments, SparkDiagnostics.PolicyFields.Comment end
+      policies do
+        policy always() do
+          forbid_if selecting(:title)
+          forbid_if selecting(:titl)
+          forbid_if Checks.loading([:comments, :body])
+          forbid_if Checks.loading([:comments, :bdy])
+          forbid_if loading([:commnts, :body])
+          authorize_if always()
+        end
+      end
+    end
+
+    resource SparkDiagnostics.PolicyFields.Comment do
+      domain SparkDiagnostics.PolicyFields
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :post_id, :uuid
+        attribute :body, :string
+      end
+      actions do defaults [:read] end
+    end
+    """
+
+    diagnostics = Diagnostics.check([{"policy_fields.spark", source}])
+    lines = String.split(source, "\n")
+
+    assert Enum.map(diagnostics, fn diagnostic ->
+             assert diagnostic.file == "policy_fields.spark"
+             assert diagnostic.severity == :error
+             line = Enum.at(lines, diagnostic.line - 1)
+             binary_part(line, diagnostic.column, diagnostic.end_column - diagnostic.column)
+           end) == [":titl", ":bdy", ":commnts"]
+
+    assert Enum.map(diagnostics, & &1.message) == [
+             "selecting: unknown field :titl on SparkDiagnostics.PolicyFields.Post",
+             "loading: unknown field :bdy on SparkDiagnostics.PolicyFields.Comment",
+             "loading: unknown field :commnts on SparkDiagnostics.PolicyFields.Post"
+           ]
+  end
+
   test "policy relationship checks underline unknown names and reject non-belongs_to targets" do
     source = """
     spark 1
