@@ -721,6 +721,7 @@ defmodule Ash.SparkFile.CompletionTest do
 
         fragment Example.Fields for resource do
             attributes do attribute :status, :string end
+            identities do identity :by_status, :status end
         end
         """
 
@@ -740,10 +741,25 @@ defmodule Ash.SparkFile.CompletionTest do
     assert candidates.("actions do\n    create :publish, accept: [:title, ") ==
              [":author_id", ":last_editor", ":status"]
 
+    assert ":display" in candidates.("identities do\n    identity :unique, ")
     assert ":title" in candidates.("identities do\n    identity :unique, [")
 
     assert candidates.("identities do\n    identity :unique, [:title, ") ==
-             [":author_id", ":inserted_at", ":last_editor", ":slug", ":status", ":updated_at"]
+             [
+               ":author_id",
+               ":display",
+               ":inserted_at",
+               ":last_editor",
+               ":slug",
+               ":status",
+               ":updated_at"
+             ]
+
+    assert candidates.("actions do\n    create :save do\n      upsert_identity ") == [
+             ":by_status"
+           ]
+
+    assert candidates.("actions do\n    create :save, upsert_identity: :") == [":by_status"]
 
     assert candidates.("actions do\n    create :publish do\n      change custom(:tag, names: [") ==
              []

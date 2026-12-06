@@ -266,7 +266,7 @@ defmodule Ash.SparkFile.Completion do
 
       {{:pipelines, selected}, [root | _path]} ->
         if scope(root) == :resource do
-          document_nodes = pipeline_document_nodes(document, prefix, root)
+          document_nodes = completion_document_nodes(document, prefix, root)
 
           Fields.pipeline_items(
             root,
@@ -279,6 +279,17 @@ defmodule Ash.SparkFile.Completion do
 
       {{:filter_keys, selectors}, [root | path]} ->
         Fields.filter_items(root, path, selectors, sources, extensions, bindings)
+
+      {:identity_names, [root | _path]} ->
+        if scope(root) == :resource do
+          project =
+            Parser.project_declarations(sources.()) ++
+              completion_document_nodes(document, prefix, root)
+
+          Fields.identity_items(root, project)
+        else
+          []
+        end
 
       {{:list_element, position, selected}, [root | path]} ->
         Fields.attribute_items(root, path, position, selected, sources, extensions, bindings)
@@ -512,13 +523,13 @@ defmodule Ash.SparkFile.Completion do
     end
   end
 
-  defp pipeline_document_nodes(nil, _prefix, _root), do: []
+  defp completion_document_nodes(nil, _prefix, _root), do: []
 
-  defp pipeline_document_nodes(document, prefix, root) do
+  defp completion_document_nodes(document, prefix, root) do
     nodes = Parser.project_declarations([document])
 
     if matching_declarations(root, nodes) == [] && String.starts_with?(document, prefix) do
-      # An incomplete pipeline reference can keep declarations below it out of
+      # An incomplete reference can keep declarations below it out of
       # the inventory. Ignore that line for this lookup and keep the cursor context.
       leading = prefix |> String.split("\n") |> Enum.drop(-1)
       suffix = String.replace_prefix(document, prefix, "")

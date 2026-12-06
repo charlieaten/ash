@@ -307,6 +307,75 @@ defmodule Ash.SparkFile.ExpressionTest do
     assert updated.points == 4
   end
 
+  test "Ash upserts through a filtered identity declared in Spark" do
+    source = """
+    spark 1
+    resource SparkExamples.FilteredIdentity.Note do
+      domain SparkExamples.FilteredIdentity
+      storage ets
+
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string, public?: true
+        attribute :note, :string, public?: true
+        attribute :active?, :boolean, public?: true
+      end
+
+      identities do
+        identity :active_title, :title do
+          where expr(active? == true)
+          pre_check? true
+        end
+      end
+
+      actions do
+        defaults [:read]
+        create :save do
+          accept [:title, :note, :active?]
+          upsert? true
+          upsert_identity :active_title
+          upsert_fields [:note]
+        end
+      end
+    end
+    """
+
+    modules =
+      [{"filtered_identity.spark", source}]
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string()
+
+    resource = SparkExamples.FilteredIdentity.Note
+
+    on_exit(fn ->
+      Ash.DataLayer.Ets.stop(resource)
+
+      for {module, _binary} <- modules do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    assert %{id: archived} =
+             Ash.create!(resource, %{title: "Shared", note: "Archived", active?: false},
+               action: :save
+             )
+
+    assert %{id: active} =
+             Ash.create!(resource, %{title: "Shared", note: "Active", active?: true},
+               action: :save
+             )
+
+    assert active != archived
+
+    assert %{id: ^active, note: "Updated"} =
+             Ash.create!(resource, %{title: "Shared", note: "Updated", active?: true},
+               action: :save
+             )
+
+    assert Enum.sort(Enum.map(Ash.read!(resource), & &1.note)) == ["Archived", "Updated"]
+  end
+
   test "a declarative atomic update uses the action argument and the preceding atomic value" do
     load_score!()
     score = save!(%{id: 9, points: 3})

@@ -404,6 +404,7 @@ defmodule Ash.SparkFile.Parser do
 
     signal_completion(@completion_marker, {:argument, 0}, path) ||
       pipeline_completion(@completion_marker, {:argument, 0}, path) ||
+      identity_completion(@completion_marker, {:argument, 0}, path) ||
       declared_aggregate_completion(@completion_marker, {:argument, 0}, path) ||
       {{:block_value, node.name}, Enum.reverse([%{node | arguments: []} | parents])}
   end
@@ -495,7 +496,8 @@ defmodule Ash.SparkFile.Parser do
 
   defp option_completion(key, @completion_marker, path),
     do:
-      declared_aggregate_completion(@completion_marker, {:option, key}, path) ||
+      identity_completion(@completion_marker, {:option, key}, path) ||
+        declared_aggregate_completion(@completion_marker, {:option, key}, path) ||
         {{:value, key}, path}
 
   defp option_completion(key, value, path), do: argument_completion(value, {:option, key}, path)
@@ -510,6 +512,9 @@ defmodule Ash.SparkFile.Parser do
 
       pipelines = pipeline_completion(value, position, path) ->
         pipelines
+
+      identity = identity_completion(value, position, path) ->
+        identity
 
       aggregate = declared_aggregate_completion(value, position, path) ->
         aggregate
@@ -718,6 +723,25 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp pipeline_completion(_value, _position, _path), do: nil
+
+  defp identity_completion(value, position, path) do
+    case {position, Enum.reject(path, &(&1.name == "dsl"))} do
+      {{:argument, 1}, [_root, %Node{name: "identities"}, %Node{name: "identity"}]} ->
+        {cursor, selected} = Enum.split_with(List.wrap(value), &cursor_placeholder?/1)
+        if cursor != [], do: {{:list_element, position, selected}, path}
+
+      {{:option, key}, [_root, %Node{name: "actions"}, %Node{name: "create"}]} ->
+        if option_key(key) == "upsert_identity" && cursor_placeholder?(value),
+          do: {:identity_names, path}
+
+      {{:argument, 0},
+       [_root, %Node{name: "actions"}, %Node{name: "create"}, %Node{name: "upsert_identity"}]} ->
+        if cursor_placeholder?(value), do: {:identity_names, path}
+
+      _ ->
+        nil
+    end
+  end
 
   @declared_aggregates Enum.map(Ash.Expr.aggregate_kinds(), &Atom.to_string/1)
   @positional_aggregate_fields ~w(first sum list max min avg)

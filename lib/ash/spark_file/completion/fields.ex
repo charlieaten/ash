@@ -502,9 +502,12 @@ defmodule Ash.SparkFile.Completion.Fields do
          mode when not is_nil(mode) <- attribute_list_mode(path, position) do
       {modules, schemas} = field_inventory(root, sources, registered_extensions, bindings)
       selected = MapSet.new(selected, &field_name/1)
+      inventory_mode = if mode == :identity, do: :filter, else: mode
+      sections = if mode == :identity, do: ["attributes", "calculations"], else: ["attributes"]
 
-      for {name, field} <- Enum.sort(fields_for(module, modules, schemas, MapSet.new(), mode)),
-          field.section == "attributes",
+      for {name, field} <-
+            Enum.sort(fields_for(module, modules, schemas, MapSet.new(), inventory_mode)),
+          field.section in sections,
           mode != :writable or field.writable?,
           not MapSet.member?(selected, name) do
         symbol_item(name)
@@ -515,6 +518,21 @@ defmodule Ash.SparkFile.Completion.Fields do
   end
 
   def pipeline_items(root, project, selected) do
+    selected = MapSet.new(selected, &field_name/1)
+
+    root
+    |> declaration_names(project, "pipelines", "pipeline", &Ash.Resource.Info.pipelines/1)
+    |> Enum.reject(&MapSet.member?(selected, &1))
+    |> Enum.map(&symbol_item/1)
+  end
+
+  def identity_items(root, project) do
+    root
+    |> declaration_names(project, "identities", "identity", &Ash.Resource.Info.identities/1)
+    |> Enum.map(&symbol_item/1)
+  end
+
+  defp declaration_names(root, project, section, entity, compiled) do
     fragments =
       for %Node{name: "fragment", arguments: [name, "for", "resource"]} = fragment <- project,
           into: %{},
@@ -526,19 +544,19 @@ defmodule Ash.SparkFile.Completion.Fields do
     inherited =
       roots
       |> Enum.flat_map(&Parser.resource_fragments/1)
-      |> Enum.flat_map(&fragment_pipeline_names(&1, fragments, MapSet.new()))
+      |> Enum.flat_map(
+        &fragment_declaration_names(&1, fragments, MapSet.new(), section, entity, compiled)
+      )
 
-    names = Enum.flat_map(roots, &pipeline_names(&1.children)) ++ inherited
-    selected = MapSet.new(selected, &field_name/1)
+    names =
+      Enum.flat_map(roots, &section_declaration_names(&1.children, section, entity)) ++ inherited
 
     names
     |> Enum.uniq()
     |> Enum.sort()
-    |> Enum.reject(&MapSet.member?(selected, &1))
-    |> Enum.map(&symbol_item/1)
   end
 
-  defp fragment_pipeline_names(name, fragments, seen) do
+  defp fragment_declaration_names(name, fragments, seen, section, entity, compiled) do
     name = canonical_module_name(name)
 
     if MapSet.member?(seen, name) do
@@ -549,30 +567,34 @@ defmodule Ash.SparkFile.Completion.Fields do
       {names, attachments} =
         case Map.fetch(fragments, name) do
           {:ok, fragment} ->
-            {pipeline_names(fragment.children), Parser.resource_fragments(fragment)}
+            {section_declaration_names(fragment.children, section, entity),
+             Parser.resource_fragments(fragment)}
 
           :error ->
             case Compiled.fragment(name) do
               {:ok, config, attachments} ->
-                {Enum.map(Ash.Resource.Info.pipelines(config), &Atom.to_string(&1.name)),
-                 attachments}
+                {Enum.map(compiled.(config), &Atom.to_string(&1.name)), attachments}
 
               :error ->
                 {[], []}
             end
         end
 
-      names ++ Enum.flat_map(attachments, &fragment_pipeline_names(&1, fragments, seen))
+      names ++
+        Enum.flat_map(
+          attachments,
+          &fragment_declaration_names(&1, fragments, seen, section, entity, compiled)
+        )
     end
   end
 
-  defp pipeline_names(nodes) do
+  defp section_declaration_names(nodes, section, entity) do
     Enum.flat_map(nodes || [], fn
       %Node{name: "dsl", children: children} ->
-        pipeline_names(children)
+        section_declaration_names(children, section, entity)
 
-      %Node{name: "pipelines", children: pipelines} ->
-        for %Node{name: "pipeline", arguments: [name | _]} <- pipelines || [],
+      %Node{name: ^section, children: declarations} ->
+        for %Node{name: ^entity, arguments: [name | _]} <- declarations || [],
             name = field_name(name),
             do: name
 
@@ -587,7 +609,7 @@ defmodule Ash.SparkFile.Completion.Fields do
   end
 
   def attribute_list_mode([%Node{name: "identities"}, %Node{name: "identity"}], {:argument, 1}),
-    do: :attributes
+    do: :identity
 
   def attribute_list_mode(
         [%Node{name: "actions"}, %Node{name: action}],
