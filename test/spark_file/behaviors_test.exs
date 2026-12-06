@@ -661,6 +661,7 @@ defmodule Ash.SparkFile.BehaviorsTest do
       state_machine do
         initial_states [:pending]
         default_initial_state :pending
+        extra_states [:archived]
         transitions do
           transition :accept, from: :pending, to: :accepted
         end
@@ -726,6 +727,37 @@ defmodule Ash.SparkFile.BehaviorsTest do
       assert [] = diagnostics.(inherited)
       assert "transition_state" in labels.(inherited)
 
+      for input <- [source, inherited],
+          suffix <- ["transition_state(", "transition_state(target: :"] do
+        [prefix, _rest] = String.split(input, "transition_state", parts: 2)
+        items = Completion.items(prefix <> suffix, [], %{}, fn -> [input] end, input)
+
+        assert Enum.map(items, & &1.label) |> Enum.filter(&String.starts_with?(&1, ":")) == [
+                 ":accepted"
+               ]
+      end
+
+      unknown =
+        String.replace(source, "transition_state(:accepted)", "transition_state(:accpted)")
+
+      assert [%{line: line, column: column, end_column: last, message: message}] =
+               Enum.filter(
+                 Diagnostics.check([{"state_machine.spark", unknown}]),
+                 &(&1.severity == :error)
+               )
+
+      assert message =~ "transition_state: unknown state :accpted"
+
+      assert binary_part(Enum.at(String.split(unknown, "\n"), line - 1), column, last - column) ==
+               ":accpted"
+
+      unreachable =
+        String.replace(source, "transition_state(:accepted)", "transition_state(:archived)")
+
+      assert [message] = diagnostics.(unreachable)
+      assert message =~ "state :archived is not a target of action :accept"
+
+      assert [] = diagnostics.(inherited)
       assert %{state: :pending} = ticket = Ash.create!(resource, %{})
       assert %{state: :accepted} = Ash.update!(ticket, %{}, action: :accept)
     else

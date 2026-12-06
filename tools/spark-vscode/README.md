@@ -268,6 +268,8 @@ registration's `qualifier` to the module that provides its qualified spelling.
 With AshStateMachine installed, a `state_machine do` block activates the
 extension and enables its `transition_state(...)` and `next_state(...)`
 helpers. The block can live in the resource or an attached resource fragment.
+Completion offers the declared targets for the current action. The editor
+underlines an unknown state or a state that the action cannot target.
 
 A registered helper can also take an explicit host callback. For example, a
 change registered as `format_title` with a `formatter` argument of type

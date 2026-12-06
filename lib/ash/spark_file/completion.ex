@@ -112,6 +112,10 @@ defmodule Ash.SparkFile.Completion do
       {:behavior_argument, kind, name, position} ->
         registered_behavior_argument_items(registry, kind, name, position)
 
+      {:state_machine_targets, name, position, targets} ->
+        registered_behavior_argument_items(registry, :change, name, position) ++
+          Enum.map(targets, &state_target_item/1)
+
       {:builtin_options, schema, {:keys, used}} ->
         builtin_option_items(schema, used)
 
@@ -690,6 +694,24 @@ defmodule Ash.SparkFile.Completion do
             {:behavior_scope, segments} ->
               {{:expression, segments}, [root | path]}
 
+            {:behavior_argument, :change, name, position} = context
+            when position in [{:remaining, 0, []}, {:option, "target"}, {:argument, 0}] ->
+              case Behaviors.resolve(registry, :change, name) do
+                %{implementation: AshStateMachine.BuiltinChanges.TransitionState} ->
+                  project = Parser.project_declarations(sources.())
+
+                  nodes =
+                    if document,
+                      do: Parser.project_declarations([document]) ++ project,
+                      else: project
+
+                  targets = Ash.SparkFile.StateMachine.targets(root, path, nodes)
+                  {:scoped_behavior, {:state_machine_targets, name, position, targets}, registry}
+
+                _ ->
+                  {:scoped_behavior, context, registry}
+              end
+
             nil when kind == :policy_check ->
               case fallback do
                 {{:expression, segments}, _} -> {{:policy_completion, segments}, [root | path]}
@@ -1124,6 +1146,13 @@ defmodule Ash.SparkFile.Completion do
           call_snippet(name, placeholders)
       end
     end
+  end
+
+  defp state_target_item(name) do
+    symbol =
+      if Ash.SparkFile.Identifier.field?(name), do: ":" <> name, else: ":" <> Jason.encode!(name)
+
+    item(symbol, 12, symbol)
   end
 
   defp call_snippet(name, body, documentation \\ nil) do
