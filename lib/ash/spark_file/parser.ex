@@ -1446,8 +1446,14 @@ defmodule Ash.SparkFile.Parser do
         true ->
           Enum.find_value(entries, fn
             {:option, key, value} ->
-              if cursor_placeholder?(value),
-                do: {:builtin_options, schema, {:value, option_key(key)}}
+              key = option_key(key)
+
+              if Behaviors.comparison_operand?(kind, name, key) &&
+                   reference_operand_cursor?(value) do
+                :comparison_reference
+              else
+                if cursor_placeholder?(value), do: {:builtin_options, schema, {:value, key}}
+              end
 
             _ ->
               nil
@@ -1457,6 +1463,11 @@ defmodule Ash.SparkFile.Parser do
       _ -> nil
     end
   end
+
+  defp reference_operand_cursor?({:tuple, [{:symbol, "ref"}, field]}),
+    do: cursor_placeholder?(field)
+
+  defp reference_operand_cursor?(value), do: cursor_placeholder?(value)
 
   defp builtin_option_entries([{:list, entries}]), do: entries
   defp builtin_option_entries(entries), do: entries

@@ -903,6 +903,82 @@ defmodule Ash.SparkFile.BehaviorsTest do
     assert message =~ "matches expects a remote function of arity 2"
   end
 
+  test "compare uses native field and argument operands with scoped authoring feedback" do
+    source = """
+    spark 1
+    resource SparkExamples.ComparisonOperand do
+      storage embedded
+      attributes do
+        attribute :amount, :integer, public?: true
+        attribute :credit_limit, :integer, public?: true
+      end
+      actions do
+        create :publish do
+          accept [:amount, :credit_limit]
+          argument :minimum, :integer
+          validate compare(:amount, less_than_or_equal_to: {:ref, :credit_limit},
+            greater_than_or_equal_to: :minimum)
+        end
+        action :check do
+          argument :minimum, :integer
+          argument :maximum, :integer
+          validate numericality(:minimum, less_than: :maximum)
+          run implementation(acknowledge)
+        end
+      end
+    end
+    """
+
+    module = SparkExamples.ComparisonOperand
+    bindings = %{"acknowledge" => &__MODULE__.acknowledge/2}
+    sources = [{"compare.spark", source}]
+
+    sources
+    |> SparkFile.compile!(bindings: bindings)
+    |> Code.compile_string()
+
+    on_exit(fn ->
+      :code.purge(module)
+      :code.delete(module)
+    end)
+
+    assert {:ok, %{amount: 5}} =
+             Ash.create(module, %{amount: 5, credit_limit: 10, minimum: 3}, action: :publish)
+
+    assert {:error, %Ash.Error.Invalid{}} =
+             Ash.create(module, %{amount: 11, credit_limit: 10, minimum: 3}, action: :publish)
+
+    assert {:error, %Ash.Error.Invalid{}} =
+             Ash.create(module, %{amount: 2, credit_limit: 10, minimum: 3}, action: :publish)
+
+    for {marker, expected} <- [
+          {"less_than_or_equal_to: {:ref, :", [":amount", ":credit_limit", ":minimum"]},
+          {"greater_than_or_equal_to: :", [":amount", ":credit_limit", ":minimum"]},
+          {"less_than: :", [":maximum", ":minimum"]}
+        ] do
+      [prefix, _] = String.split(source, marker, parts: 2)
+
+      labels =
+        Completion.items(prefix <> marker, [], bindings, fn -> [source] end)
+        |> Enum.map(& &1.label)
+
+      assert labels == expected
+    end
+
+    invalid = String.replace(source, "{:ref, :credit_limit}", "{:ref, :credit_limt}")
+
+    assert [%{file: "compare.spark", line: 12, severity: :warning} = warning] =
+             Diagnostics.check([{"compare.spark", invalid}], bindings: bindings)
+
+    assert warning.message =~ "neither an attribute nor an argument"
+    text = invalid |> String.split("\n") |> Enum.at(warning.line - 1)
+
+    assert binary_part(text, warning.column, warning.end_column - warning.column) ==
+             ":credit_limt"
+  end
+
+  def acknowledge(_input, _context), do: :ok
+
   test "tuple and map slots resolve each helper against its nested behavior schema" do
     source = """
     spark 1

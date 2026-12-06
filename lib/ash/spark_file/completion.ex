@@ -560,6 +560,19 @@ defmodule Ash.SparkFile.Completion do
 
         _ ->
           case behavior_completion(kind, value, position, fallback) do
+            :comparison_reference ->
+              groups =
+                case path do
+                  [%Parser.Node{name: "actions"}, %Parser.Node{name: action} | _]
+                  when action in ["read", "action"] ->
+                    [:arguments]
+
+                  _ ->
+                    [:attributes, :arguments]
+                end
+
+              {{:expression, [{:behavior_fields, groups, []}]}, [root | path]}
+
             {:behavior_fields, _, _} = context when kind == :policy_check ->
               {{:policy_completion, [context]}, [root | path]}
 

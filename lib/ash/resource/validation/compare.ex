@@ -59,6 +59,11 @@ defmodule Ash.Resource.Validation.Compare do
 
   def opt_schema, do: @opt_schema
 
+  @comparison_options Keyword.keys(@opt_schema) -- [:attribute, :is_nil]
+
+  @doc false
+  def comparison_options, do: @comparison_options
+
   opt_schema = @opt_schema
 
   defmodule Opts do

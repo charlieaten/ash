@@ -404,6 +404,18 @@ defmodule Ash.SparkFile.Behaviors do
 
   defp builtin_field_arguments(_kind, _name), do: []
 
+  def comparison_operand?(:validation, name, option) do
+    name = String.replace_prefix(name, "Ash.Resource.Validation.Builtins.", "")
+
+    name in ["compare", "numericality"] &&
+      Enum.any?(
+        Ash.Resource.Validation.Compare.comparison_options(),
+        &(Atom.to_string(&1) == option)
+      )
+  end
+
+  def comparison_operand?(_kind, _name, _option), do: false
+
   def builtin_options(kind, name) do
     name = String.replace_prefix(name, inspect(builtins_module(kind)) <> ".", "")
 

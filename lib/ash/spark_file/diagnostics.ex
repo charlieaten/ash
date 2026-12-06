@@ -150,10 +150,13 @@ defmodule Ash.SparkFile.Diagnostics do
          generated,
          locations
        ) do
+    path = verifier_path(message)
+
     locations
     |> location_at(line(position))
     |> managed_relationship_range(message)
-    |> signal_mapping_range(signal_path(message))
+    |> signal_mapping_range(signal_path(path))
+    |> comparison_range(path)
   end
 
   defp reported_location(
@@ -189,7 +192,7 @@ defmodule Ash.SparkFile.Diagnostics do
   defp reported_location(_, _, _), do: nil
 
   defp signal_location(message, owner, locations) do
-    with {path, _mapping} = warning_path <- signal_path(message) do
+    with {path, _mapping} = warning_path <- message |> verifier_path() |> signal_path() do
       scopes = [owner | Enum.filter(locations, &(&1.module in owner.fragments))]
 
       case for(
@@ -206,29 +209,60 @@ defmodule Ash.SparkFile.Diagnostics do
     end
   end
 
-  defp signal_path(message) do
+  defp signal_path(path) do
+    case path do
+      ["actions", type, action, "emit", signal | mapping] ->
+        {["actions", type, action, "emit", signal], mapping}
+
+      ["signals_in", "from", module, "on", name | mapping] ->
+        {["signals_in", "from", String.replace_prefix(module, "Elixir.", ""), "on", name],
+         mapping}
+
+      _ ->
+        nil
+    end
+  end
+
+  defp verifier_path(message) do
     with ["** (Spark.Error.DslError) [" <> _, header | _] <-
            String.split(message, "\n", parts: 3),
          [path | _] <- String.split(header, " defined in ", parts: 2) do
-      case path
-           |> String.trim_trailing()
-           |> String.trim_trailing(":")
-           |> String.trim_trailing()
-           |> String.split(" -> ") do
-        ["actions", type, action, "emit", signal | mapping] ->
-          {["actions", type, action, "emit", signal], mapping}
-
-        ["signals_in", "from", module, "on", name | mapping] ->
-          {["signals_in", "from", String.replace_prefix(module, "Elixir.", ""), "on", name],
-           mapping}
-
-        _ ->
-          nil
-      end
+      path
+      |> String.trim_trailing()
+      |> String.trim_trailing(":")
+      |> String.trim_trailing()
+      |> String.split(" -> ")
     else
-      _ -> nil
+      _ -> []
     end
   end
+
+  defp comparison_range(%{expression_reference_tokens: tokens} = location, path) do
+    case Enum.take(path, -3) do
+      ["compare", option, field] ->
+        tokens =
+          if option == "attribute",
+            do: tokens,
+            else: tokens |> Enum.drop_while(&(elem(&1, 0) != option)) |> Enum.drop(1)
+
+        Enum.find_value(tokens, location, fn
+          {":" <> _ = spelling, position} = token ->
+            if Parser.symbol!(spelling, location.file, position) == {:symbol, field},
+              do: token_range(location, token)
+
+          {^field, _position} = token ->
+            token_range(location, token)
+
+          _ ->
+            nil
+        end)
+
+      _ ->
+        location
+    end
+  end
+
+  defp comparison_range(location, _path), do: location
 
   defp signal_mapping_range(
          %{signal_mapping_tokens: tokens} = location,

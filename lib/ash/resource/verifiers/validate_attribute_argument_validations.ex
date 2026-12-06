@@ -12,6 +12,7 @@ defmodule Ash.Resource.Verifiers.ValidateAttributeArgumentValidations do
   """
   use Spark.Dsl.Verifier
 
+  alias Ash.Resource.Validation.Compare
   alias Spark.Dsl.{Entity, Verifier}
   alias Spark.Error.DslError
 
@@ -135,10 +136,7 @@ defmodule Ash.Resource.Verifiers.ValidateAttributeArgumentValidations do
       entity
       |> validation_refs()
       |> Enum.reduce(errors, fn ref, errors ->
-        case check_ref(ref, argument_names, path, location, context) do
-          nil -> errors
-          error -> [error | errors]
-        end
+        Enum.reverse(check_refs(ref, argument_names, path, location, context), errors)
       end)
     end)
   end
@@ -174,6 +172,36 @@ defmodule Ash.Resource.Verifiers.ValidateAttributeArgumentValidations do
   end
 
   defp nested_refs(_), do: []
+
+  defp check_refs({Compare, opts}, argument_names, path, location, context) do
+    operands =
+      for {option, value} <- Keyword.take(opts, Compare.comparison_options()),
+          field = comparison_reference(value),
+          do: {option, field}
+
+    for {option, field} <- [{:attribute, opts[:attribute]} | operands],
+        is_atom(field) and not is_nil(field),
+        !MapSet.member?(context.attributes, field),
+        !MapSet.member?(argument_names, field) do
+      DslError.exception(
+        module: context.module,
+        path: path ++ [:compare, option, field],
+        location: location,
+        message:
+          "`compare` refers to `#{inspect(field)}`, but it is neither an attribute nor an argument in this scope."
+      )
+    end
+  end
+
+  defp check_refs(ref, argument_names, path, location, context),
+    do: List.wrap(check_ref(ref, argument_names, path, location, context))
+
+  defp comparison_reference({:ref, field}) when is_atom(field), do: field
+
+  defp comparison_reference(field) when is_atom(field) and field not in [true, false, nil],
+    do: field
+
+  defp comparison_reference(_value), do: nil
 
   defp check_ref({module, opts}, argument_names, path, location, context) do
     cond do

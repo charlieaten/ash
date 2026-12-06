@@ -451,6 +451,9 @@ suggest attributes accepted by the action, including via an inherited default.
 `:replace_all_except` tuples.
 Options with a fixed set of values also offer those values, such as `true`,
 `false`, and `:by_default` for `countable`.
+For `compare(...)` and `numericality(...)`, completion suggests attributes
+and arguments as comparison operands, including inside `{:ref, :field}`.
+Native validation warnings underline unknown field references.
 In `manage_relationship(...)`, completion offers relationship names and Ash's
 native options. The values of `value_is_key:` and `order_is_key:` come from
 the destination resource. Native managed relationship warnings point to the
