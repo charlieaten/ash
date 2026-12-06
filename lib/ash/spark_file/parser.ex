@@ -504,6 +504,13 @@ defmodule Ash.SparkFile.Parser do
         declared_aggregate_completion(@completion_marker, {:option, key}, path) ||
         {{:value, key}, path}
 
+  defp option_completion("upsert_condition", value, path) do
+    case expression_or_binding(value, path) do
+      {{:expression, segments}, path} -> {{:expression, [:upsert_condition | segments]}, path}
+      other -> other
+    end
+  end
+
   defp option_completion(key, value, path), do: argument_completion(value, {:option, key}, path)
 
   defp argument_completion(value, position, path) do
@@ -1375,6 +1382,10 @@ defmodule Ash.SparkFile.Parser do
     if cursor_placeholder?(field) do
       [if(name == "ref", do: :reference_field, else: :atomic_reference_field)]
     end
+  end
+
+  defp field_cursor({:call, "upsert_conflict", [field]}) do
+    if cursor_placeholder?(field), do: [:upsert_conflict_field]
   end
 
   defp field_cursor({:call, name, [expr]}) when name in ["parent", "source", "parent_expr"],

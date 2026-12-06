@@ -2380,6 +2380,51 @@ defmodule Ash.SparkFile.DiagnosticsTest do
              "No such function unknown_relation for resource SparkDiagnostics.FilterScope.Comment"
   end
 
+  test "upsert conditions locate unknown calls in block and inline expressions" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.UpsertCondition do
+      domain SparkDiagnostics.Upsert
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string
+      end
+      actions do
+        defaults [:read]
+        create :save do
+          upsert? true
+          upsert_condition expr(title != upsert_conflict(:title) and unknown_block(title))
+        end
+        create :replace, upsert?: true,
+          upsert_condition: expr(title != upsert_conflict(:title) and unknown_inline(title))
+      end
+    end
+    """
+
+    on_exit(fn ->
+      for module <- [SparkDiagnostics.Upsert, SparkDiagnostics.UpsertCondition] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    lines = String.split(source, "\n")
+    diagnostics = Diagnostics.check([{"upsert.spark", source}])
+
+    assert length(diagnostics) == 2
+
+    for {diagnostic, name} <- Enum.zip(diagnostics, ["unknown_block", "unknown_inline"]) do
+      assert %{file: "upsert.spark", severity: :error} = diagnostic
+      line = Enum.at(lines, diagnostic.line - 1)
+
+      assert binary_part(line, diagnostic.column, diagnostic.end_column - diagnostic.column) ==
+               name
+
+      assert diagnostic.message =~ "No such function #{name}"
+    end
+  end
+
   test "aggregate filter diagnostics resolve target and join expressions in their own scopes" do
     source = """
     spark 1

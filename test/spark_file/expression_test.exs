@@ -296,6 +296,39 @@ defmodule Ash.SparkFile.ExpressionTest do
              Ash.Expr.eval!(native, record: loaded, resource: SparkExamples.Expression.Score)
   end
 
+  test "a portable Ash date expression replaces a host clock call in a calculation" do
+    source = """
+    spark 1
+    resource SparkExamples.Expression.Deadline do
+      storage embedded
+      attributes do attribute :deadline, :date end
+      calculations do
+        calculate :overdue?, :boolean, expr(if(is_nil(deadline), false, deadline < today()))
+      end
+    end
+    """
+
+    modules = Code.compile_string(Ash.SparkFile.compile!([{"deadline.spark", source}]))
+    resource = SparkExamples.Expression.Deadline
+
+    on_exit(fn ->
+      for {module, _} <- modules do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    today = Date.utc_today()
+    native = expr(if(is_nil(deadline), false, deadline < ^today))
+
+    for deadline <- [nil, Date.add(today, -1), Date.add(today, 1)] do
+      record = struct(resource, deadline: deadline)
+
+      assert Ash.calculate!(record, :overdue?) ==
+               Ash.Expr.eval!(native, record: record, resource: resource)
+    end
+  end
+
   test "ash executes a generated upsert condition against the conflict row" do
     load_score!()
 

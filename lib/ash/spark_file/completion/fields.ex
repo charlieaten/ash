@@ -16,6 +16,12 @@ defmodule Ash.SparkFile.Completion.Fields do
   @sort_directions ~w(asc desc asc_nils_first asc_nils_last desc_nils_first desc_nils_last)
 
   def items(root, path, segments, sources, registered_extensions, bindings, compiled_names) do
+    {segments, upsert?} =
+      case segments do
+        [:upsert_condition | rest] -> {rest, List.last(path).name == "create"}
+        _ -> {segments, upsert_condition?(path)}
+      end
+
     case List.pop_at(segments, -1) do
       {{:argument, spelling}, _scope} ->
         argument_items(root, path, sources, spelling)
@@ -119,6 +125,11 @@ defmodule Ash.SparkFile.Completion.Fields do
           selected
         )
 
+      {:upsert_conflict_field, []} ->
+        if upsert?,
+          do: scoped_fields(root, path, [], sources, registered_extensions, bindings, :selection),
+          else: []
+
       {:query_calculations, scope} ->
         scoped_fields(root, path, scope, sources, registered_extensions, bindings, :calculation)
 
@@ -135,7 +146,7 @@ defmodule Ash.SparkFile.Completion.Fields do
         Enum.map(@sort_directions, &%{label: ":" <> &1, kind: 12, insertText: ":" <> &1})
 
       _ ->
-        field_items(root, path, segments, sources, registered_extensions, bindings)
+        field_items(root, path, segments, sources, registered_extensions, bindings, upsert?)
     end
   end
 
@@ -847,7 +858,7 @@ defmodule Ash.SparkFile.Completion.Fields do
   defp action_attribute_mode(_action, "upsert_fields"), do: nil
   defp action_attribute_mode(_action, _option), do: :attributes
 
-  defp field_items(root, path, segments, sources, registered_extensions, bindings) do
+  defp field_items(root, path, segments, sources, registered_extensions, bindings, upsert?) do
     with {:ok, module} <- resource_name(root),
          {:ok, segments} <- expression_scope(path, segments) do
       {modules, schemas} = field_inventory(root, sources, registered_extensions, bindings)
@@ -858,7 +869,7 @@ defmodule Ash.SparkFile.Completion.Fields do
           expression_field_items(fields_for(target, modules, schemas, MapSet.new(), :expression))
 
         if Enum.all?(segments, &match?({:enter, _}, &1)) do
-          Enum.uniq_by(fields ++ custom_expression_items(), & &1.label)
+          fields ++ expression_functions(upsert?)
         else
           fields
         end
@@ -870,19 +881,37 @@ defmodule Ash.SparkFile.Completion.Fields do
     end
   end
 
-  defp custom_expression_items do
-    names =
+  defp expression_functions(upsert?) do
+    builtin =
+      for module <- Ash.Filter.builtin_functions() do
+        function_item(Atom.to_string(module.name()), module.args() == [[]])
+      end
+
+    custom =
       for module <- Application.get_env(:ash, :custom_expressions, []),
           is_atom(module),
           Code.ensure_loaded?(module),
           function_exported?(module, :name, 0),
           name = Atom.to_string(module.name()),
           Identifier.field?(name),
-          uniq: true,
-          do: name
+          do: function_item(name, function_exported?(module, :args, 0) && module.args() == [[]])
 
-    for name <- Enum.sort(names) do
-      %{label: name, kind: 3, insertText: name <> "($0)", insertTextFormat: 2}
+    special = if upsert?, do: [function_item("upsert_conflict", false)], else: []
+    (builtin ++ custom ++ special) |> Enum.uniq_by(& &1.label) |> Enum.sort_by(& &1.label)
+  end
+
+  defp function_item(name, no_arguments?) do
+    body = if no_arguments?, do: "()", else: "($0)"
+    %{label: name, kind: 3, insertText: name <> body, insertTextFormat: 2}
+  end
+
+  defp upsert_condition?(path) do
+    case Enum.reverse(path) do
+      [%Node{name: "upsert_condition"}, %Node{name: "create"}, %Node{name: "actions"} | _] ->
+        true
+
+      _ ->
+        false
     end
   end
 

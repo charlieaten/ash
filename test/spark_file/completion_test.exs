@@ -1328,6 +1328,42 @@ defmodule Ash.SparkFile.CompletionTest do
     assert item_labels(Completion.items(prefix <> "                "), 5) == ["title"]
   end
 
+  test "core expression functions and incoming upsert fields have contextual completion" do
+    prefix = """
+    spark 1
+    resource Example.Entry do
+      attributes do
+        attribute :title, :string
+        attribute :today, :date
+      end
+      calculations do calculate :summary, :string, expr(title) end
+      actions do
+    """
+
+    read = prefix <> "    read :list do\n      filter expr("
+    block = prefix <> "    create :save do\n      upsert_condition expr("
+    inline = prefix <> "    create :save, upsert_condition: expr("
+
+    suggestions = fn source, name ->
+      Enum.filter(Completion.items(source), &(&1.kind == 3 and &1.label == name))
+    end
+
+    assert [%{insertText: "today()"}] = suggestions.(read, "today")
+    assert "today" in item_labels(Completion.items(read), 5)
+    assert [%{insertText: "contains($0)"}] = suggestions.(read, "contains")
+    assert [] == suggestions.(read, "upsert_conflict")
+    assert [] == Completion.items(read <> "upsert_conflict(")
+
+    for source <- [block, inline] do
+      assert [%{insertText: "upsert_conflict($0)"}] = suggestions.(source, "upsert_conflict")
+
+      assert item_labels(Completion.items(source <> "upsert_conflict("), 5) == [
+               ":title",
+               ":today"
+             ]
+    end
+  end
+
   test "relationship filter suggestions distinguish the destination and its parent" do
     prefix = """
     spark 1

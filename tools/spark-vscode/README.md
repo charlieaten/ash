@@ -383,7 +383,9 @@ relative to the enclosing declaration. Relationships to compiled resources use A
 for field and action suggestions. Attached compiled resource fragments also
 contribute inherited fields and read actions. Live Spark declarations take
 precedence when available. Expressions suggest declared attributes,
-calculations, aggregates, and relationships. After a relationship name
+calculations, aggregates, relationships, and Ash expression functions such as
+`today()` and `contains(...)`. An `upsert_condition` also suggests
+`upsert_conflict(...)` and completes its incoming record attribute. After a relationship name
 and a dot, suggestions follow the relationship to its destination resource.
 In a path-based check such as `comment.exists(...)`, target suggestions start
 with the relationships on the receiver. Inline aggregates such as

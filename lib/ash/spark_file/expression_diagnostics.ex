@@ -69,7 +69,7 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
         [node]
 
       %Node{name: "actions", children: children} ->
-        Enum.filter(children || [], &(&1.name == "read"))
+        Enum.filter(children || [], &(&1.name in ["read", "create"]))
 
       %Node{name: "relationships", children: children} ->
         Enum.filter(children || [], &(&1.name in ~w(belongs_to has_one has_many many_to_many)))
@@ -102,6 +102,17 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
     case Info.action(resource, String.to_existing_atom(name), :read) do
       %{filters: filters} ->
         filter_expressions(node, filters, resource, [])
+
+      _ ->
+        []
+    end
+  end
+
+  defp expressions(%Node{name: "create", arguments: [{:symbol, name} | _]} = node, resource) do
+    case Info.action(resource, String.to_existing_atom(name), :create) do
+      %{upsert_condition: condition} when not is_nil(condition) ->
+        source = Enum.find(node.children || [], node, &(&1.name == "upsert_condition"))
+        [{source, condition, resource, []}]
 
       _ ->
         []
