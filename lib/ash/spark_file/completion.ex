@@ -539,6 +539,20 @@ defmodule Ash.SparkFile.Completion do
           bindings
         )
 
+      {{:interface_lookup, target, definition, selected}, [root | _path]} ->
+        declarations =
+          matching_declarations(root, completion_document_nodes(document, prefix, root))
+
+        Fields.interface_lookup_items(
+          target,
+          definition,
+          selected,
+          declarations,
+          fn -> sources.() ++ [document || prefix] end,
+          extensions,
+          bindings
+        )
+
       {{:interface_args, kind, target, definition, role, selected}, [root | _path]} ->
         declarations =
           matching_declarations(root, completion_document_nodes(document, prefix, root))

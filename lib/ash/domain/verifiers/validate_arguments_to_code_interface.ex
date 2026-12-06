@@ -29,7 +29,9 @@ defmodule Ash.Domain.Verifiers.ValidateArgumentsToCodeInterface do
     Enum.flat_map(reference.definitions, fn
       %Ash.Resource.Interface{} = interface ->
         action = Ash.Resource.Info.action(resource, interface.action || interface.name)
-        ValidateArgumentsToCodeInterface.action_errors(interface, action, attributes, module)
+
+        ValidateArgumentsToCodeInterface.action_errors(interface, action, attributes, module) ++
+          ValidateArgumentsToCodeInterface.lookup_errors(interface, action, resource, module)
 
       %Ash.Resource.CalculationInterface{} = interface ->
         ValidateArgumentsToCodeInterface.calculation_errors(interface, resource, module)

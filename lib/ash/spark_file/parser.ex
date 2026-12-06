@@ -828,6 +828,11 @@ defmodule Ash.SparkFile.Parser do
         ^reference ->
           if cursor_placeholder?(value), do: {{:interface_targets, kind, target}, cursor}
 
+        "get_by" when kind == :actions ->
+          {cursors, selected} = Enum.split_with(List.wrap(value), &cursor_placeholder?/1)
+
+          if cursors != [], do: {{:interface_lookup, target, definition, selected}, cursor}
+
         "get_by_identity" when kind == :actions ->
           if cursor_placeholder?(value), do: {{:interface_targets, :identities, target}, cursor}
 

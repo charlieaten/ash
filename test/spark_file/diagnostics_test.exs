@@ -5130,6 +5130,42 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            |> Enum.sort() == [":arg", ":local_unknown", ":unaccepted", ":unknown"]
   end
 
+  test "interface lookup warnings underline invalid fields on the resource and domain" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.InterfaceLookup.Post do
+      domain SparkDiagnostics.InterfaceLookup
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :internal, :string, filterable?: false
+      end
+      actions do defaults [read] end
+      code_interface do
+        define :find, action: :read, get_by: [:id, :missing]
+      end
+    end
+    domain SparkDiagnostics.InterfaceLookup do
+      resources do
+        resource SparkDiagnostics.InterfaceLookup.Post do
+          define :find do
+            action :read
+            get_by :internal
+          end
+        end
+      end
+    end
+    """
+
+    diagnostics = Diagnostics.check([{"interface_lookup.spark", source}])
+
+    assert Enum.map(diagnostics, fn %{severity: :warning} = warning ->
+             line = source |> String.split("\n") |> Enum.at(warning.line - 1)
+             binary_part(line, warning.column, warning.end_column - warning.column)
+           end)
+           |> Enum.sort() == [":internal", ":missing"]
+  end
+
   test "an unresolved lookup identity is reported on the code interface option" do
     source = """
     spark 1

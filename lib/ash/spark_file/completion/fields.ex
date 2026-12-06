@@ -1314,6 +1314,45 @@ defmodule Ash.SparkFile.Completion.Fields do
     end
   end
 
+  def interface_lookup_items(
+        target,
+        definition,
+        selected,
+        declarations,
+        sources,
+        extensions,
+        bindings
+      ) do
+    with {:ok, module} <- resource_name(target) do
+      {modules, schemas} = field_inventory(target, sources, extensions, bindings)
+
+      definition =
+        Enum.find_value(declarations, &argument_owner_at(&1.children, definition)) || definition
+
+      {actions, _default_accept} =
+        interface_action_candidates(module, modules, extensions, bindings)
+
+      name = field_name(option(definition, "action", List.first(definition.arguments)))
+
+      case Enum.find(Enum.reverse(actions), &(&1.name == name)) do
+        %{type: type} when type in ["read", "update", "destroy"] ->
+          selected = Enum.map(selected, &field_name/1)
+          fields = fields_for(module, modules, schemas, MapSet.new(), :filter)
+
+          for {name, %{section: section, filterable?: filterable?}} <- Enum.sort(fields),
+              section in ["attributes", "aggregates", "calculations"],
+              filterable? not in [false, "false"],
+              name not in selected,
+              do: symbol_item(name)
+
+        _ ->
+          []
+      end
+    else
+      _ -> []
+    end
+  end
+
   def interface_argument_items(
         target,
         kind,

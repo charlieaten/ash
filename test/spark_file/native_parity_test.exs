@@ -128,8 +128,13 @@ defmodule Ash.SparkFile.NativeParityTest do
       attribute :visible, :boolean
     end
 
+    code_interface do
+      define :find, action: :read, get_by: [:slug, :locale]
+      define :set_visible, action: :update, get_by: [:slug, :locale], args: [:visible]
+    end
+
     actions do
-      defaults [:read, create: [:slug, :locale, :visible]]
+      defaults [:read, :destroy, create: [:slug, :locale, :visible], update: [:visible]]
 
       read :lookup do
         get_by [:slug, :locale]
@@ -138,7 +143,7 @@ defmodule Ash.SparkFile.NativeParityTest do
     end
   end
 
-  test "read lookup keys become typed required arguments and compose with native filters" do
+  test "read actions and code interfaces execute native lookups with compound keys" do
     source = """
     spark 1
     resource SparkExamples.ReadLookup do
@@ -153,8 +158,16 @@ defmodule Ash.SparkFile.NativeParityTest do
         attribute :locale, :string
         attribute :visible, :boolean
       end
+      code_interface do
+        define :find, action: :read, get_by: [:slug, :locale]
+        define :set_visible do
+          action :update
+          get_by [:slug, :locale]
+          args [:visible]
+        end
+      end
       actions do
-        defaults [read, create: [:slug, :locale, :visible]]
+        defaults [read, destroy, create: [:slug, :locale, :visible], update: [:visible]]
         read :lookup do
           get_by [:slug, :locale]
           filter expr(visible)
@@ -163,8 +176,12 @@ defmodule Ash.SparkFile.NativeParityTest do
     end
     domain SparkExamples.NativeReadLookups do
       resources do
-        resource #{inspect(NativeReadLookup)}
-        resource SparkExamples.ReadLookup
+        resource #{inspect(NativeReadLookup)} do
+          define :remove_native, action: :destroy, get_by: [:slug, :locale]
+        end
+        resource SparkExamples.ReadLookup do
+          define :remove_spark, action: :destroy, get_by: [:slug, :locale]
+        end
       end
     end
     """
@@ -188,7 +205,7 @@ defmodule Ash.SparkFile.NativeParityTest do
                [{:locale, Ash.Type.String, false}, {:slug, Ash.Type.String, false}]
 
       visible = Ash.create!(resource, %{slug: "home", locale: "en", visible: true})
-      Ash.create!(resource, %{slug: "home", locale: "fr", visible: false})
+      other_locale = Ash.create!(resource, %{slug: "home", locale: "fr", visible: false})
 
       assert %{id: id} =
                resource
@@ -202,6 +219,17 @@ defmodule Ash.SparkFile.NativeParityTest do
                |> Ash.Query.for_read(:lookup, %{slug: "home", locale: "fr"})
                |> Ash.read_one!()
              )
+
+      assert {:ok, %{id: ^id}} = apply(resource, :find, ["home", "en"])
+
+      assert {:ok, %{id: ^id, visible: false}} =
+               apply(resource, :set_visible, ["home", "en", false])
+
+      remove = if resource == NativeReadLookup, do: :remove_native, else: :remove_spark
+      assert :ok = apply(SparkExamples.NativeReadLookups, remove, ["home", "en"])
+
+      assert [%{id: remaining_id}] = Ash.read!(resource)
+      assert remaining_id == other_locale.id
     end
   end
 

@@ -4039,6 +4039,59 @@ defmodule Ash.SparkFile.CompletionTest do
     assert ":suffix" in labels.(calculation, nil)
   end
 
+  test "interface lookup completion follows the selected action and resource" do
+    resource = """
+    spark 1
+    resource Example.LookupArticle do
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :slug, :string, filterable?: :simple_equality
+        attribute :locale, :string
+        attribute :hidden, :string, filterable?: false
+      end
+      calculations do
+        calculate :lower_slug, :string, expr(string_downcase(slug))
+      end
+      relationships do
+        belongs_to :author, Example.Author, define_attribute?: false
+      end
+      actions do
+        defaults [read, create: [:slug]]
+      end
+    end
+    """
+
+    domain = """
+    spark 1
+    domain Example.Articles do
+      resources do
+        resource Example.LookupArticle do
+    """
+
+    project = fn -> [resource] end
+
+    labels = fn prefix, document ->
+      Enum.map(Completion.items(prefix, [], %{}, project, document), & &1.label)
+    end
+
+    assert labels.(domain <> "define :read, get_by: :", nil) == ~w(:id :locale :lower_slug :slug)
+
+    assert labels.(domain <> "define :find, action: :read, get_by: [:slug, :", nil) ==
+             ~w(:id :locale :lower_slug)
+
+    assert labels.(domain <> "define :create, get_by: :", nil) == []
+
+    local = String.replace_suffix(resource, "end\n", "  code_interface do\n")
+
+    assert labels.(local <> "define :read do\nget_by :", nil) ==
+             ~w(:id :locale :lower_slug :slug)
+
+    prefix = domain <> "define :find do\nget_by [:"
+    document = prefix <> "slug]\naction :read\nend\nend\nend\nend"
+    assert labels.(prefix, document) == ~w(:id :locale :lower_slug :slug)
+  end
+
   test "code interfaces complete implicit actions of embedded resources" do
     prefix = """
     spark 1

@@ -502,6 +502,9 @@ A read action's `get_by` option suggests filterable attributes, calculations,
 and aggregates. Ash adds these fields as lookup arguments, so they also appear
 in `arg(...)` and code interface argument completion. An invalid lookup field
 is underlined at its atom.
+For a code interface on a read, update, or destroy action, `get_by`
+suggests filterable fields on the target resource. Invalid keys get a
+warning on the field name.
 In a resource or domain code interface, `define` completes action names and
 `define_calculation` completes calculation names from the target resource and
 its attached fragments. In `args` lists, action interfaces suggest inputs

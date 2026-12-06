@@ -22,7 +22,9 @@ defmodule Ash.Resource.Verifiers.ValidateArgumentsToCodeInterface do
     action_errors =
       Enum.flat_map(Info.interfaces(dsl), fn interface ->
         action = Info.action(dsl, interface.action || interface.name)
-        action_errors(interface, action, attributes, module)
+
+        action_errors(interface, action, attributes, module) ++
+          lookup_errors(interface, action, dsl, module)
       end)
 
     calculation_errors =
@@ -48,6 +50,37 @@ defmodule Ash.Resource.Verifiers.ValidateArgumentsToCodeInterface do
       invalid_argument(interface, module, index, error)
     end
   end
+
+  @doc false
+  def lookup_errors(
+        %{get_by_identity: nil, get_by: fields} = interface,
+        %{type: type},
+        resource,
+        module
+      )
+      when type in [:read, :update, :destroy] do
+    for name <- List.wrap(fields),
+        message = lookup_field_error(Info.field(resource, name), name) do
+      DslError.exception(
+        module: module,
+        location: Entity.property_anno(interface, :get_by) || Entity.anno(interface),
+        message: message,
+        path: [:code_interface, interface.name, :get_by, name]
+      )
+    end
+  end
+
+  def lookup_errors(_interface, _action, _resource, _module), do: []
+
+  defp lookup_field_error(%struct{filterable?: filterable?}, name)
+       when struct in [Ash.Resource.Attribute, Ash.Resource.Calculation, Ash.Resource.Aggregate] do
+    if filterable? == false,
+      do: "Cannot use #{inspect(name)} in get_by because it is not filterable."
+  end
+
+  defp lookup_field_error(_field, name),
+    do:
+      "Cannot use #{inspect(name)} in get_by because it is not an attribute, calculation or aggregate."
 
   defp action_arg_error(arg, action, attributes, action_accepts, accepted) do
     cond do
