@@ -1067,6 +1067,61 @@ defmodule Ash.SparkFile.CompletionTest do
     assert labels.(fragment <> "fragments [") == ~w(Example.Compiled Example.Second)
   end
 
+  test "custom expression arguments suggest fields compatible with their native signatures" do
+    project = """
+    spark 1
+    new_type Example.PublicTitle do
+      subtype_of :string
+    end
+    resource Example.Author do
+      storage embedded
+      attributes do
+        attribute :name, :string
+        attribute :followers, :integer
+      end
+    end
+    """
+
+    resource = """
+    spark 1
+    resource Example.Article do
+      storage embedded
+      attributes do
+        attribute :title, Example.PublicTitle
+        attribute :views, :integer
+      end
+      relationships do
+        belongs_to :author, Example.Author
+      end
+      calculations do
+        calculate :rank, :float, expr(
+    """
+
+    items = fn expression ->
+      prefix = String.trim_trailing(resource) <> expression
+      Completion.items(prefix, [], %{}, fn -> [project] end)
+    end
+
+    fields = fn expression ->
+      for %{kind: 5, label: label} <- items.(expression), do: label
+    end
+
+    assert "title" in fields.("jaro_distance(")
+    refute "views" in fields.("jaro_distance(")
+    refute "rank" in fields.("jaro_distance(")
+
+    assert "title" in fields.(~s|jaro_distance("Edition", |)
+    refute "views" in fields.(~s|jaro_distance("Edition", |)
+    refute "title" in fields.("jaro_distance(views, ")
+
+    assert fields.("jaro_distance(author.") == ["name"]
+    assert "name" in fields.("author.jaro_distance(")
+    refute "followers" in fields.("author.jaro_distance(")
+
+    assert "views" in fields.("jaro_distance(if(")
+    assert Enum.any?(items.("jaro_distance("), &(&1.label == "string_length" and &1.kind == 3))
+  end
+
   test "Reactor completion follows nested fragment attachments across files" do
     project = """
     spark 1

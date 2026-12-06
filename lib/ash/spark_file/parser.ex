@@ -2587,8 +2587,31 @@ defmodule Ash.SparkFile.Parser do
          "parent_expr"
        ] do
       {relationships, name} = call_path(name)
-      calculation_call_cursor(name, relationships, arguments) || field_cursor(arguments)
+
+      custom_expression_cursor(name, relationships, arguments) ||
+        calculation_call_cursor(name, relationships, arguments) ||
+        field_cursor(arguments)
     end
+  end
+
+  defp custom_expression_cursor(name, relationships, arguments) do
+    arguments
+    |> Enum.with_index()
+    |> Enum.find_value(fn
+      {{:reference, _} = argument, index} ->
+        with path when is_list(path) <- field_cursor(argument),
+             true <- Enum.all?(path, &is_binary/1),
+             false <- Enum.any?(arguments, &match?({:option, _, _}, &1)),
+             module when is_atom(module) and not is_nil(module) <-
+               Ash.Filter.custom_expression_module(name) do
+          [{:custom_expression_argument, module, relationships, index, arguments, path}]
+        else
+          _ -> nil
+        end
+
+      _ ->
+        nil
+    end)
   end
 
   defp call_path(name) do

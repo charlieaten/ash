@@ -4833,7 +4833,16 @@ defmodule Ash.Filter do
      )}
   end
 
-  defp custom_expression_module(name), do: Enum.find(@custom_expressions, &(&1.name() == name))
+  @doc false
+  def custom_expression_module(name) when is_binary(name) do
+    Enum.find(@custom_expressions, fn module ->
+      is_atom(module) and Code.ensure_loaded?(module) and
+        function_exported?(module, :name, 0) and function_exported?(module, :arguments, 0) and
+        Atom.to_string(module.name()) == name
+    end)
+  end
+
+  def custom_expression_module(name), do: Enum.find(@custom_expressions, &(&1.name() == name))
 
   defp validate_custom_parent_arguments(
          %Ash.CustomExpression{module: module, arguments: arguments},
