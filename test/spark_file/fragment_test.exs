@@ -407,6 +407,95 @@ defmodule Ash.SparkFile.FragmentTest do
              inspect(NativeSignals)
   end
 
+  test "unknown and non-fragment references report each invalid attachment" do
+    source = """
+    spark 1
+    alias SparkExamples.Fragment.Missing, as: Missing
+    reactor SparkExamples.Fragment.FlowMissing do
+        use_options fragments: [Missing, SparkExamples.Fragment.Ordinary, Enum]
+        collect :payload do argument :title, value("Blog") end
+        return :payload
+    end
+    typed_struct SparkExamples.Fragment.Ordinary do
+        typed_struct do field :title, :string end
+    end
+    """
+
+    diagnostics = Ash.SparkFile.Diagnostics.check([{"missing.spark", source}])
+
+    assert Enum.map(diagnostics, & &1.message) == [
+             "Unknown reactor fragment SparkExamples.Fragment.Missing.",
+             "SparkExamples.Fragment.Ordinary is a module, but it is not a Spark fragment.",
+             "Enum is a module, but it is not a Spark fragment."
+           ]
+
+    assert Enum.map(diagnostics, fn %{line: line, column: first, end_column: last} ->
+             source |> String.split("\n") |> Enum.at(line - 1) |> binary_part(first, last - first)
+           end) == ["Missing", "SparkExamples.Fragment.Ordinary", "Enum"]
+
+    assert_raise CompileError, ~r/Ordinary is a module, but it is not a Spark fragment/, fn ->
+      Ash.SparkFile.compile!([{"missing.spark", source}])
+    end
+  end
+
+  test "an invalid fragment header does not also mark its attachment as unknown" do
+    sources = [
+      {"consumer.spark",
+       """
+       spark 1
+       reactor SparkExamples.Fragment.EditingConsumer do
+           use_options fragments: [SparkExamples.Fragment.Editing]
+           return :payload
+       end
+       """},
+      {"editing.spark",
+       """
+       spark 1
+       fragment SparkExamples.Fragment.Editing for wrong_host do
+           collect :payload do argument :message, value("Editing") end
+       end
+       """}
+    ]
+
+    assert [%{file: "editing.spark", message: message}] = Ash.SparkFile.Diagnostics.check(sources)
+    assert message =~ "expected 'fragment ModuleName for"
+  end
+
+  test "generation defers an unloaded native fragment until Elixir compiles the consumer" do
+    source = """
+    spark 1
+    reactor SparkExamples.Fragment.LateWorkflow do
+        use_options fragments: [SparkExamples.Fragment.NativeLateSteps]
+        return :result
+    end
+    """
+
+    refute Code.ensure_loaded?(SparkExamples.Fragment.NativeLateSteps)
+    generated = Ash.SparkFile.compile!([{"late_fragment.spark", source}])
+
+    modules =
+      Code.compile_string("""
+      defmodule SparkExamples.Fragment.NativeLateSteps do
+        use Spark.Dsl.Fragment, of: Reactor
+        collect :result do
+          argument :message, value("Compiled later")
+        end
+      end
+
+      #{generated}
+      """)
+
+    on_exit(fn ->
+      Enum.each(modules, fn {module, _binary} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    assert {:ok, %{message: "Compiled later"}} =
+             Reactor.run(SparkExamples.Fragment.LateWorkflow, %{})
+  end
+
   test "circular fragment attachments report the Spark source" do
     source = """
     spark 1

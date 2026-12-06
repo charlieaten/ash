@@ -517,8 +517,15 @@ defmodule Ash.SparkFile do
     header_diagnostics = parser_diagnostics ++ duplicate_errors
 
     try do
-      {modules, module_diagnostics} =
-        compile_modules!(declarations, Keyword.put(opts, :check_declarations?, true))
+      opts =
+        opts
+        |> Keyword.put(:check_declarations?, true)
+        |> Keyword.put(
+          :partially_parsed_modules,
+          modules_in_invalid_files(sources, header_diagnostics)
+        )
+
+      {modules, module_diagnostics} = compile_modules!(declarations, opts)
 
       render_diagnostics(
         modules,
@@ -530,6 +537,18 @@ defmodule Ash.SparkFile do
       error in [Parser.Error, CompileError] ->
         {:invalid, sort_diagnostics([compile_error_diagnostic(error) | header_diagnostics])}
     end
+  end
+
+  defp modules_in_invalid_files(_sources, []), do: MapSet.new()
+
+  defp modules_in_invalid_files(sources, diagnostics) do
+    invalid_files = MapSet.new(diagnostics, & &1.file)
+
+    for {file, text} <- sources,
+        MapSet.member?(invalid_files, file),
+        module <- Parser.diagnostic_module_names(text),
+        into: MapSet.new(),
+        do: module
   end
 
   defp parse_sources(sources, recover_declarations? \\ false) do
@@ -652,13 +671,7 @@ defmodule Ash.SparkFile do
     # Include names from its original header to avoid secondary errors from
     # references to an edited module that didn't make it through parsing.
     unavailable =
-      Enum.reduce(sources, module_names(blocked), fn {file, text}, names ->
-        if MapSet.member?(blocked_files, file) do
-          Enum.reduce(Parser.diagnostic_module_names(text), names, &MapSet.put(&2, &1))
-        else
-          names
-        end
-      end)
+      MapSet.union(module_names(blocked), modules_in_invalid_files(sources, diagnostics))
 
     owner_by_type = generated_signal_type_owners(Enum.map(modules, &elem(&1, 0)))
     project = MapSet.union(module_names(modules), unavailable)
@@ -968,6 +981,10 @@ defmodule Ash.SparkFile do
       bindings: Keyword.get(opts, :bindings, %{}),
       check_declarations?: check_declarations?,
       check_resource_references?: Keyword.get(opts, :check_resource_references?, false),
+      check_unresolved_fragments?: Keyword.get(opts, :recover_native_checks?, false),
+      partially_parsed_modules: Keyword.get(opts, :partially_parsed_modules, MapSet.new()),
+      fragment_hosts:
+        Map.new(declarations, &{declaration_module!(&1), declared_fragment_host(&1)}),
       catalogs: %{
         types: if(check_declarations?, do: Types.catalog(declarations), else: %{}),
         signals: if(check_declarations?, do: Signals.catalog(declarations), else: %{})
@@ -1374,6 +1391,13 @@ defmodule Ash.SparkFile do
         "expected 'domain ModuleName', 'domain ModuleName external', 'domain nil', or 'domain none'"
       )
 
+  defp declared_fragment_host(%Node{name: "fragment", arguments: [_, "for", kind]}) do
+    {scope, _host} = Map.fetch!(@fragment_hosts, kind)
+    {:fragment, scope}
+  end
+
+  defp declared_fragment_host(_node), do: :not_fragment
+
   defp emit_fragments(nodes, config) do
     prepared =
       Enum.map(nodes, fn %Node{arguments: [_, _, kind]} = node ->
@@ -1383,8 +1407,6 @@ defmodule Ash.SparkFile do
       end)
 
     by_module = Map.new(prepared, &{&1.module, &1})
-    scopes = Map.new(prepared, &{&1.module, elem(&1.sections, 0)})
-    config = Map.put(config, :fragment_scopes, scopes)
 
     config =
       Enum.reduce(prepared, config, fn fragment, config ->

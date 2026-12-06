@@ -1103,15 +1103,13 @@ defmodule Ash.SparkFile.Declarations do
 
   defp validate_fragment_hosts(attachments, scope, sources, config) do
     Enum.flat_map_reduce(attachments, [], fn module, diagnostics ->
-      case fragment_host(module, config.fragment_scopes) do
-        host when host in [nil, scope] ->
+      case fragment_attachment_error(module, scope, config) do
+        nil ->
           {[module], diagnostics}
 
-        other ->
+        message ->
           {option, token} = Map.fetch!(sources, module)
           node = fragment_reference_source(option, token)
-          message = "#{inspect(module)} is a #{other} fragment and cannot attach to #{scope}."
-          position = {node.line, node.column, node.end_column}
 
           if config.check_declarations? do
             diagnostic = %{
@@ -1125,31 +1123,56 @@ defmodule Ash.SparkFile.Declarations do
 
             {[], [diagnostic | diagnostics]}
           else
-            Parser.error!(node.file, position, message)
+            Parser.error!(node.file, {node.line, node.column, node.end_column}, message)
           end
       end
     end)
   end
 
-  defp fragment_host(module, scopes) when is_atom(module) do
-    case Map.fetch(scopes, module) do
-      {:ok, scope} ->
-        scope
+  defp fragment_attachment_error(module, scope, config) when is_atom(module) do
+    case Map.get_lazy(config.fragment_hosts, module, fn -> native_fragment_host(module) end) do
+      {:fragment, ^scope} ->
+        nil
 
-      :error ->
-        if Code.ensure_loaded?(module) and function_exported?(module, :__info__, 1) do
-          case module.__info__(:attributes)[:spark_fragment_of] do
-            [host] ->
-              Enum.find_value(@hosts, host, fn {scope, native} -> if native == host, do: scope end)
+      {:fragment, other} ->
+        "#{inspect(module)} is a #{other} fragment and cannot attach to #{scope}."
 
-            _ ->
-              nil
-          end
+      :not_fragment ->
+        "#{inspect(module)} is a module, but it is not a Spark fragment."
+
+      :unloaded ->
+        # Generation runs before Mix compiles native modules in the same project.
+        if config.check_unresolved_fragments? and
+             not MapSet.member?(config.partially_parsed_modules, module) do
+          "Unknown #{scope} fragment #{inspect(module)}."
         end
     end
   end
 
-  defp fragment_host(_module, _scopes), do: nil
+  defp fragment_attachment_error(value, scope, _config),
+    do: "Expected a #{scope} fragment module, got #{inspect(value)}."
+
+  defp native_fragment_host(module) do
+    cond do
+      not Code.ensure_loaded?(module) ->
+        :unloaded
+
+      not function_exported?(module, :__info__, 1) ->
+        :not_fragment
+
+      true ->
+        case module.__info__(:attributes)[:spark_fragment_of] do
+          [host] ->
+            scope =
+              Enum.find_value(@hosts, host, fn {scope, native} -> if native == host, do: scope end)
+
+            {:fragment, scope}
+
+          _ ->
+            :not_fragment
+        end
+    end
+  end
 
   defp expand_fragments(fragments, scope, known) do
     host = Map.fetch!(@hosts, scope)
