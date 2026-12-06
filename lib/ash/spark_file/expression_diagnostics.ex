@@ -290,17 +290,46 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
   defp load_through_errors(_field, nil), do: []
 
   defp load_through_errors(field, nested) do
-    cond do
-      embedded = Types.embedded_resource(field.type) ->
-        load_statement_errors(embedded, nested)
-
-      is_struct(field, Calculation) or Ash.Type.can_load?(field.type, field.constraints) ->
-        []
-
-      true ->
-        [InvalidLoad.exception(load: field.name)]
+    if is_struct(field, Calculation) or Ash.Type.can_load?(field.type, field.constraints) do
+      type_load_errors(field.type, field.constraints, nested)
+    else
+      [InvalidLoad.exception(load: field.name)]
     end
   end
+
+  defp type_load_errors(type, constraints, nested) do
+    cond do
+      embedded = Types.embedded_resource(type) ->
+        load_statement_errors(embedded, nested)
+
+      members = Types.union_members(type, constraints) ->
+        union_load_errors(members, nested)
+
+      true ->
+        []
+    end
+  end
+
+  defp union_load_errors(members, loads) when is_list(loads) or is_map(loads) do
+    Enum.flat_map(loads, fn
+      {:*, _nested} ->
+        []
+
+      {member, nested} when is_atom(member) ->
+        case Map.fetch(members, Atom.to_string(member)) do
+          {:ok, %{type: type, constraints: constraints}} ->
+            type_load_errors(type, constraints, nested)
+
+          :error ->
+            [InvalidLoad.exception(load: member)]
+        end
+
+      invalid ->
+        [InvalidLoad.exception(load: invalid)]
+    end)
+  end
+
+  defp union_load_errors(_members, load), do: [InvalidLoad.exception(load: load)]
 
   defp validate_load_inputs(calculation, arguments) do
     if Keyword.keyword?(arguments) || (is_map(arguments) && !is_struct(arguments)) do

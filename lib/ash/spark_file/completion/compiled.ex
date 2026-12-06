@@ -156,7 +156,8 @@ defmodule Ash.SparkFile.Completion.Compiled do
            attribute.public?,
            attribute.filterable?
          )
-         |> Map.put(:type, attribute.type)}
+         |> Map.put(:type, attribute.type)
+         |> Map.put(:constraints, attribute.constraints)}
       end
 
     if mode in [:expression, :filter, :sort] do
@@ -172,6 +173,7 @@ defmodule Ash.SparkFile.Completion.Compiled do
          %{
            section: section,
            type: Map.get(field, :type),
+           constraints: Map.get(field, :constraints),
            sortable?: field.sortable?,
            destination: destination(field),
            cardinality: Map.get(field, :cardinality),

@@ -1015,6 +1015,118 @@ defmodule Ash.SparkFile.ExpressionTest do
     end
   end
 
+  test "union loads resolve each declared member before validating nested fields" do
+    source = """
+    spark 1
+    resource SparkExamples.UnionLoads.Note do
+      storage embedded
+
+      attributes do
+        attribute :kind, :string, public?: true
+        attribute :text, :string, public?: true
+      end
+
+      calculations do
+        calculate :summary, :string, expr(text <> "!")
+      end
+    end
+
+    new_type SparkExamples.UnionLoads.Payload do
+      subtype_of :union
+      constraints [
+        types: [
+          note: [type: SparkExamples.UnionLoads.Note, tag: :kind, tag_value: "note"],
+          notes: [type: {:array, SparkExamples.UnionLoads.Note}],
+          plain: [type: :string]
+        ]
+      ]
+    end
+
+    resource SparkExamples.UnionLoads.Post do
+      domain SparkExamples.UnionLoads
+      storage ets
+      ets do private? true end
+
+      attributes do
+        uuid_primary_key :id
+        attribute :content, SparkExamples.UnionLoads.Payload
+      end
+
+      actions do
+        defaults [:read, create: [:content]]
+
+        read :with_notes do
+          prepare build(load: [content: [note: [:summary], notes: [:summary]]])
+        end
+      end
+    end
+    """
+
+    post = SparkExamples.UnionLoads.Post
+
+    on_exit(fn ->
+      for module <- [
+            post,
+            SparkExamples.UnionLoads.Note,
+            SparkExamples.UnionLoads.Payload,
+            SparkExamples.UnionLoads
+          ] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    assert [] = Ash.SparkFile.Diagnostics.check([{"union_load.spark", source}])
+    Ash.create!(post, %{content: %{kind: "note", text: "First"}})
+
+    Ash.create!(post, %{
+      content: %Ash.Union{type: :notes, value: [%{kind: "note", text: "Second"}]}
+    })
+
+    Ash.create!(post, %{content: "Plain"})
+
+    native = Ash.read!(post, load: [content: [note: [:summary], notes: [:summary]]])
+    spark = Ash.read!(post, action: :with_notes)
+    contents = fn records -> Map.new(records, &{&1.content.type, &1.content.value}) end
+    assert contents.(spark) == contents.(native)
+
+    assert %{note: %{summary: "First!"}, notes: [%{summary: "Second!"}], plain: "Plain"} =
+             contents.(spark)
+
+    invalid =
+      String.replace(
+        source,
+        "content: [note: [:summary], notes: [:summary]]",
+        "content: [noet: [:summary], notes: [:sumary]]"
+      )
+
+    diagnostics = Ash.SparkFile.Diagnostics.check([{"union_load.spark", invalid}])
+
+    assert Enum.sort(
+             Enum.map(diagnostics, fn item ->
+               assert item.severity == :error
+               line = Enum.at(String.split(invalid, "\n"), item.line - 1)
+               binary_part(line, item.column, item.end_column - item.column)
+             end)
+           ) == [":sumary", "noet"]
+
+    complete = fn marker, suffix ->
+      [prefix, _rest] = String.split(source, marker, parts: 2)
+
+      Ash.SparkFile.Completion.items(
+        prefix <> marker <> suffix,
+        [],
+        %{},
+        fn -> [source] end,
+        source
+      )
+      |> Enum.map(& &1.label)
+    end
+
+    assert complete.("content: [", "") == ["note", "notes", "plain"]
+    assert complete.("note: [:summary], notes: [", ":") == [":kind", ":summary", ":text"]
+  end
+
   test "native cast expressions and inferred calculation types run through Ash" do
     load_score!()
     score = save!(%{id: 30, points: 12})

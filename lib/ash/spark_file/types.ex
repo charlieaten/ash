@@ -36,9 +36,15 @@ defmodule Ash.SparkFile.Types do
         into: %{} do
       type =
         case kind do
-          "new_type" -> {:new_type, declaration_type(node, :new_type)}
-          "typed_struct" -> {:new_type, :struct}
-          "enum" -> {:source_enum}
+          "new_type" ->
+            {:new_type, declaration_type(node, :new_type),
+             declaration_option(node, "constraints")}
+
+          "typed_struct" ->
+            {:new_type, :struct}
+
+          "enum" ->
+            {:source_enum}
         end
 
       {canonical_name(name), type}
@@ -81,6 +87,9 @@ defmodule Ash.SparkFile.Types do
       nil
     else
       case Map.fetch(catalog, name) do
+        {:ok, {:new_type, subtype, _constraints}} ->
+          {:new_type, resolve(subtype, catalog, MapSet.put(seen, name))}
+
         {:ok, {:new_type, subtype}} ->
           {:new_type, resolve(subtype, catalog, MapSet.put(seen, name))}
 
@@ -95,6 +104,79 @@ defmodule Ash.SparkFile.Types do
       end
     end
   end
+
+  def union_members(type, constraints, catalog \\ %{}),
+    do: union_members(type, load_options(constraints), catalog, MapSet.new())
+
+  defp union_members({:tuple, [array, item]}, constraints, catalog, seen)
+       when array in ["array", {:symbol, "array"}],
+       do: union_members({:array, item}, constraints, catalog, seen)
+
+  defp union_members({:array, item}, constraints, catalog, seen),
+    do: union_members(item, load_options(constraints["items"]), catalog, seen)
+
+  defp union_members({:symbol, type}, constraints, catalog, seen),
+    do: union_members(type, constraints, catalog, seen)
+
+  defp union_members(type, constraints, _catalog, _seen)
+       when type in [:union, "union", Ash.Type.Union, "Ash.Type.Union", "Elixir.Ash.Type.Union"] do
+    Map.new(load_options(constraints["types"]), fn {name, config} ->
+      config = load_options(config)
+      {name, %{type: config["type"], constraints: config["constraints"]}}
+    end)
+  end
+
+  defp union_members(type, constraints, catalog, seen) do
+    name = canonical_name(type)
+
+    if !MapSet.member?(seen, name) do
+      seen = MapSet.put(seen, name)
+
+      case Map.fetch(catalog, name) do
+        {:ok, {:new_type, subtype, defaults}} ->
+          union_members(subtype, Map.merge(load_options(defaults), constraints), catalog, seen)
+
+        {:ok, _} ->
+          nil
+
+        :error ->
+          case module(type) do
+            Ash.Type.Union ->
+              union_members(Ash.Type.Union, constraints, catalog, seen)
+
+            module when not is_nil(module) ->
+              if Ash.Type.NewType.new_type?(module) do
+                defaults = load_options(module.subtype_constraints())
+
+                union_members(
+                  module.subtype_of(),
+                  Map.merge(defaults, constraints),
+                  catalog,
+                  seen
+                )
+              end
+
+            nil ->
+              nil
+          end
+      end
+    end
+  end
+
+  defp load_options({:list, entries}), do: load_options(entries)
+
+  defp load_options(entries) when is_list(entries) do
+    entries
+    |> Enum.flat_map(fn
+      {:option, {kind, name}, value} when kind in [:symbol, :string] -> [{name, value}]
+      {:option, name, value} when is_binary(name) -> [{name, value}]
+      {name, value} when is_atom(name) -> [{Atom.to_string(name), value}]
+      _ -> []
+    end)
+    |> Map.new()
+  end
+
+  defp load_options(_value), do: %{}
 
   defp canonical_name(name) when is_atom(name), do: name |> Atom.to_string() |> canonical_name()
   defp canonical_name("Elixir." <> name), do: name

@@ -2091,7 +2091,18 @@ defmodule Ash.SparkFile.Parser do
 
       match?([_through], rest) ->
         [through] = rest
-        nested_query_load_cursor(name, through, :load, :calculation)
+
+        case through do
+          {:list, loads} ->
+            if Enum.any?(loads, &filter_key_placeholder?/1) do
+              [{:query_load_entry, name, selected_query_keys(loads), :load_through}]
+            else
+              nested_query_load_cursor(name, through, :load, :calculation)
+            end
+
+          _ ->
+            nested_query_load_cursor(name, through, :load, :calculation)
+        end
 
       true ->
         nil

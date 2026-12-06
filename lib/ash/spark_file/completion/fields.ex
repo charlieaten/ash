@@ -344,10 +344,12 @@ defmodule Ash.SparkFile.Completion.Fields do
         fields
 
       [field | rest] ->
-        if destination = load_destination(Map.get(fields, field), :value, catalog) do
-          policy_load_path(destination, rest, modules, schemas, catalog)
-        else
-          %{}
+        case load_destination(Map.get(fields, field), :value, catalog) do
+          destination when is_binary(destination) ->
+            policy_load_path(destination, rest, modules, schemas, catalog)
+
+          _ ->
+            %{}
         end
     end
   end
@@ -362,15 +364,22 @@ defmodule Ash.SparkFile.Completion.Fields do
       fields = fields_at([module], scope, modules, schemas, {:load, catalog})
 
       case Map.get(fields, name) do
-        %{section: "calculations", arguments: arguments} ->
+        %{section: "calculations", arguments: arguments} when form != :load_through ->
           calculation_input_items(["as" | arguments], selected)
 
-        field when form == :list ->
-          if destination = load_destination(field, :value, catalog) do
-            fields = fields_at([destination], [], modules, schemas, :filter)
-            for field <- Enum.sort(Map.keys(fields) -- selected), do: symbol_item(field)
-          else
-            []
+        field when form in [:list, :load_through] ->
+          kind = if form == :load_through, do: :calculation, else: :value
+
+          case load_destination(field, kind, catalog) do
+            {:union_load, members} ->
+              for member <- Enum.sort(Map.keys(members) -- selected), do: filter_item(member, 10)
+
+            destination when is_binary(destination) ->
+              fields = fields_at([destination], [], modules, schemas, :filter)
+              for field <- Enum.sort(Map.keys(fields) -- selected), do: symbol_item(field)
+
+            _ ->
+              []
           end
 
         _ ->
@@ -2143,23 +2152,37 @@ defmodule Ash.SparkFile.Completion.Fields do
        when is_binary(destination),
        do: destination
 
-  defp load_destination(%{section: "attributes", type: type}, :value, catalog),
-    do: embedded_load_destination(type, catalog)
+  defp load_destination(%{section: section} = field, kind, catalog)
+       when {section, kind} in [
+              {"attributes", :value},
+              {"calculations", :calculation},
+              {"union_members", :value}
+            ] do
+    cond do
+      embedded = Types.embedded_resource(field.type, catalog) ->
+        inspect_module(embedded)
 
-  defp load_destination(%{section: "calculations", type: type}, :calculation, catalog),
-    do: embedded_load_destination(type, catalog)
+      members = Types.union_members(field.type, Map.get(field, :constraints), catalog) ->
+        {:union_load, members}
+
+      true ->
+        nil
+    end
+  end
 
   defp load_destination(_field, _kind, _catalog), do: nil
-
-  defp embedded_load_destination(type, catalog) do
-    if embedded = Types.embedded_resource(type, catalog), do: inspect_module(embedded)
-  end
 
   defp sort_lookup_mode({:load, _catalog}), do: :filter
   defp sort_lookup_mode(:public_sort), do: :sort
   defp sort_lookup_mode(mode), do: mode
 
-  defp fields_for(module, modules, schemas, visited, mode, kind \\ :resource) do
+  defp fields_for(module, modules, schemas, visited, mode, kind \\ :resource)
+
+  defp fields_for({:union_load, members}, _modules, _schemas, _visited, _mode, _kind) do
+    Map.new(members, fn {name, member} -> {name, Map.put(member, :section, "union_members")} end)
+  end
+
+  defp fields_for(module, modules, schemas, visited, mode, kind) do
     module = canonical_module_name(module)
 
     if MapSet.member?(visited, module) do
@@ -2251,6 +2274,7 @@ defmodule Ash.SparkFile.Completion.Fields do
         filterable?(node, options)
       )
       |> Map.put(:type, List.first(args))
+      |> Map.put(:constraints, option(node, "constraints", nil))
 
     Map.put(fields, name, info)
   end
@@ -2312,6 +2336,7 @@ defmodule Ash.SparkFile.Completion.Fields do
     %{
       section: section,
       type: if(section == "calculations", do: List.first(args)),
+      constraints: if(section == "calculations", do: option(node, "constraints", nil)),
       destination: destination(section, args, module),
       cardinality: if(node.name in ["has_many", "many_to_many"], do: :many),
       belongs_to?: node.name == "belongs_to" and section == "relationships",
