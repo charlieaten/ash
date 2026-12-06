@@ -1875,6 +1875,62 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert required =~ "read action :private_read requires arguments"
   end
 
+  test "policy relationship checks underline unknown names and reject non-belongs_to targets" do
+    source = """
+    spark 1
+    alias Ash.Policy.Check.Builtins, as: Checks
+    domain SparkDiagnostics.PolicyRelationships do
+      policies do
+        policy resource(SparkDiagnostics.PolicyRelationships.Post) do
+          authorize_if relating_to_actor(:author)
+          authorize_if Checks.relating_to_actor(:review)
+          authorize_if relating_to_actor(:auther)
+          authorize_if changing_relationship(:review)
+          authorize_if changing_relationship(:missing)
+          authorize_if changing_relationships([:review, :unknown])
+        end
+      end
+    end
+
+    resource SparkDiagnostics.PolicyRelationships.Post do
+      domain SparkDiagnostics.PolicyRelationships
+      storage ets
+      attributes do uuid_primary_key :id end
+      actions do defaults [:read] end
+      policies do policy always() do authorize_if always() end end
+      relationships do
+        belongs_to :author, SparkDiagnostics.PolicyRelationships.User
+        has_one :review, SparkDiagnostics.PolicyRelationships.User, destination_attribute: :id
+      end
+    end
+
+    resource SparkDiagnostics.PolicyRelationships.User do
+      domain SparkDiagnostics.PolicyRelationships
+      storage ets
+      attributes do uuid_primary_key :id end
+      actions do defaults [:read] end
+      policies do policy always() do authorize_if always() end end
+    end
+    """
+
+    diagnostics = Diagnostics.check([{"policy_relationships.spark", source}])
+    lines = String.split(source, "\n")
+
+    assert Enum.map(diagnostics, fn diagnostic ->
+             assert diagnostic.file == "policy_relationships.spark"
+             assert diagnostic.severity == :error
+             line = Enum.at(lines, diagnostic.line - 1)
+             binary_part(line, diagnostic.column, diagnostic.end_column - diagnostic.column)
+           end) == [":review", ":auther", ":missing", ":unknown"]
+
+    assert [type, typo, single, list] = Enum.map(diagnostics, & &1.message)
+    assert type =~ "relating_to_actor: relationship :review"
+    assert type =~ "must be a belongs_to relationship"
+    assert typo =~ "relating_to_actor: unknown relationship :auther"
+    assert single =~ "changing_relationship: unknown relationship :missing"
+    assert list =~ "changing_relationships: unknown relationship :unknown"
+  end
+
   test "invalid action types point to each argument and preserve independent native warnings" do
     source = """
     spark 1

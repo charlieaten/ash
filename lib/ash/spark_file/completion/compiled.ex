@@ -173,6 +173,7 @@ defmodule Ash.SparkFile.Completion.Compiled do
            sortable?: field.sortable?,
            destination: destination(field),
            cardinality: Map.get(field, :cardinality),
+           belongs_to?: match?(%Ash.Resource.Relationships.BelongsTo{}, field),
            arguments:
              if(section == "calculations",
                do: Enum.map(field.arguments, &Atom.to_string(&1.name)),

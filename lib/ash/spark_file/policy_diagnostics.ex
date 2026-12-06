@@ -116,6 +116,10 @@ defmodule Ash.SparkFile.PolicyDiagnostics do
       name when name in ["action", "just_created_with_action"] ->
         action_reference_calls(name, target, options, path, node)
 
+      name
+      when name in ["relating_to_actor", "changing_relationship", "changing_relationships"] ->
+        relationship_reference_calls(name, target, options, path, node)
+
       name when name in ["can_read", "relates_to_actor_via"] ->
         with {:ok, relationships} <- static_path(target),
              token when not is_nil(token) <- Map.get(node.behavior_call_tokens, path) do
@@ -147,6 +151,24 @@ defmodule Ash.SparkFile.PolicyDiagnostics do
   defp action_reference_tokens(kind, actions, path, node) do
     for {action, token} <- Enum.zip(actions, reference_tokens(node, path)),
         do: {:action_reference, {kind, action}, token_location(node, token)}
+  end
+
+  defp relationship_reference_calls(helper, {:symbol, relationship}, [], path, node),
+    do: relationship_reference_tokens(helper, [relationship], path, node)
+
+  defp relationship_reference_calls("changing_relationships", values, [], path, node) do
+    with {:ok, relationships} <- static_path(values) do
+      relationship_reference_tokens("changing_relationships", relationships, path, node)
+    else
+      _ -> []
+    end
+  end
+
+  defp relationship_reference_calls(_helper, _target, _options, _path, _node), do: []
+
+  defp relationship_reference_tokens(helper, names, path, node) do
+    for {name, token} <- Enum.zip(names, reference_tokens(node, path)),
+        do: {token_location(node, token), helper, [name], nil}
   end
 
   defp module_reference_call(kind, target, [{:symbol, reference}], path, node) do
@@ -397,6 +419,20 @@ defmodule Ash.SparkFile.PolicyDiagnostics do
 
   defp reference_error(_resource, _name, [], _action),
     do: "expected a non-empty relationship path"
+
+  defp reference_error(resource, helper, [name], nil)
+       when helper in ["relating_to_actor", "changing_relationship", "changing_relationships"] do
+    case Enum.find(Ash.Resource.Info.relationships(resource), &(Atom.to_string(&1.name) == name)) do
+      nil ->
+        "unknown relationship :#{name} on #{inspect(resource)}"
+
+      %{type: type} when helper == "relating_to_actor" and type != :belongs_to ->
+        "relationship :#{name} on #{inspect(resource)} must be a belongs_to relationship"
+
+      _relationship ->
+        nil
+    end
+  end
 
   defp reference_error(resource, name, path, action) do
     case related_resource(resource, path) do

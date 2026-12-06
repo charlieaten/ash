@@ -48,7 +48,9 @@ signal names are underlined in policies.
 `accessing_from(resource, relationship)` completes relationships from the
 named resource. `just_created_with_action(action)` completes create actions
 in the policy's resource scope. Invalid references are underlined at the
-offending argument.
+offending argument. `relating_to_actor` suggests only `belongs_to` relationships
+and flags references to other relationship types. Unknown relationships in
+`changing_relationship` and `changing_relationships` are also underlined.
 Policy selectors `action`, `action_type`, and `resource` also offer candidates
 in their single-value and list forms. An invalid `action_type` entry is
 underlined at its value.

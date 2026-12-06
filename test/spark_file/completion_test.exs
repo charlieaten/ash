@@ -3042,6 +3042,46 @@ defmodule Ash.SparkFile.CompletionTest do
     assert labels.("changing_relationships([:") == [":account"]
   end
 
+  test "relating_to_actor only completes belongs_to relationships from the current resource" do
+    project = """
+    spark 1
+    resource Example.Post do
+      relationships do
+        belongs_to :author, Example.User
+        has_one :review, Example.Review
+        has_many :comments, Example.Comment
+      end
+    end
+    """
+
+    prefix =
+      """
+      spark 1
+      alias Ash.Policy.Check.Builtins, as: Checks
+      domain Example do
+        policies do
+          policy resource(Example.Post) do
+      """ <> "      authorize_if "
+
+    labels = fn helper ->
+      Completion.items(prefix <> helper, [], %{}, fn -> [project] end)
+      |> Enum.map(& &1.label)
+    end
+
+    assert labels.("Checks.relating_to_actor(") == [":author"]
+    assert labels.("changing_relationship(") == [":author", ":comments", ":review"]
+
+    compiled =
+      """
+      spark 1
+      fragment Example.Policies for domain do
+        policies do
+          policy resource(Ash.Test.Support.PolicyField.Post) do
+      """ <> "      authorize_if relating_to_actor("
+
+    assert Enum.map(Completion.items(compiled), & &1.label) == [":reporter", ":representative"]
+  end
+
   test "policy checks complete the named relationship source and the owning create actions" do
     project = """
     spark 1

@@ -550,16 +550,16 @@ defmodule Ash.SparkFile.Completion.Fields do
     arguments =
       if :arguments in groups, do: argument_items(root, path, sources, :symbol), else: []
 
-    sections = Enum.map(groups -- [:arguments], &Atom.to_string/1)
+    sections = Enum.map(groups -- [:arguments, :belongs_to], &Atom.to_string/1)
 
     fields =
-      with [_ | _] <- sections,
+      with true <- sections != [] || :belongs_to in groups,
            {:ok, module} <- resource_name(root) do
         {modules, schemas} = field_inventory(root, sources, extensions, bindings)
 
-        for {name, %{section: section}} <-
+        for {name, %{section: section} = field} <-
               fields_for(module, modules, schemas, MapSet.new(), :filter),
-            section in sections,
+            section in sections || (:belongs_to in groups && field[:belongs_to?]),
             do: symbol_item(name)
       else
         _ -> []
@@ -2053,6 +2053,7 @@ defmodule Ash.SparkFile.Completion.Fields do
       section: section,
       destination: destination(section, args, module),
       cardinality: if(node.name in ["has_many", "many_to_many"], do: :many),
+      belongs_to?: node.name == "belongs_to" and section == "relationships",
       arguments: if(section == "calculations", do: argument_names(node), else: []),
       sortable?: sortable?(node, options),
       public?: public?(node, options),
