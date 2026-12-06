@@ -70,6 +70,20 @@ defmodule Ash.SparkFile.Diagnostics do
   defp reported_location(%{file: generated, position: position}, generated, locations),
     do: location_at(locations, line(position))
 
+  defp reported_location(
+         %{file: nil, message: "resource.base_filter is being overwritten from " <> details},
+         _generated,
+         locations
+       ) do
+    with [fragment] <- Regex.run(~r/ by fragment: (?:Elixir\.)?(\S+)\z/, details, capture: [1]),
+         %{location: location, expression_scope: {:fragment, _, nodes}} <-
+           Enum.find(locations, &(&1.module == fragment)) do
+      Enum.find(Enum.reverse(nodes), location, &(&1.name == "base_filter"))
+    else
+      _ -> nil
+    end
+  end
+
   # Some Ash and Spark warnings identify the module without a source position.
   defp reported_location(%{file: nil, message: message}, _generated, locations) do
     module =

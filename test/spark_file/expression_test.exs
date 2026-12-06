@@ -307,6 +307,54 @@ defmodule Ash.SparkFile.ExpressionTest do
     assert updated.points == 4
   end
 
+  test "a resource base-filter expression from a Spark fragment applies to every read" do
+    source = """
+    spark 1
+    fragment SparkExamples.BaseFilter.ActiveOnly for resource do
+      resource do
+        base_filter expr(is_nil(archived_at))
+      end
+    end
+    resource SparkExamples.BaseFilter.Note do
+      domain SparkExamples.BaseFilter
+      storage ets
+      use_options fragments: [SparkExamples.BaseFilter.ActiveOnly]
+      attributes do
+        uuid_primary_key :id
+        attribute :archived_at, :utc_datetime, public?: true
+      end
+      actions do
+        defaults [:read, create: [:archived_at]]
+        read :explicit
+      end
+    end
+    """
+
+    modules =
+      [{"base_filter.spark", source}]
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string()
+
+    resource = SparkExamples.BaseFilter.Note
+
+    on_exit(fn ->
+      Ash.DataLayer.Ets.stop(resource)
+
+      for {module, _binary} <- modules do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    assert %{id: visible} = Ash.create!(resource, %{})
+
+    assert %{archived_at: ~U[2026-01-01 00:00:00Z]} =
+             Ash.create!(resource, %{archived_at: ~U[2026-01-01 00:00:00Z]})
+
+    assert [%{id: ^visible}] = Ash.read!(resource)
+    assert [%{id: ^visible}] = Ash.read!(resource, action: :explicit)
+  end
+
   test "Ash upserts through a filtered identity declared in Spark" do
     source = """
     spark 1

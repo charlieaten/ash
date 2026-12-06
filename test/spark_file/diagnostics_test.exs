@@ -2275,6 +2275,59 @@ defmodule Ash.SparkFile.DiagnosticsTest do
              "No such function unknown_relation for resource SparkDiagnostics.FilterScope.Comment"
   end
 
+  test "the effective base filter reports its unknown function in the overriding fragment" do
+    note = """
+    spark 1
+    resource SparkDiagnostics.BaseFilter.Note do
+      storage embedded
+      use_options fragments: [SparkDiagnostics.BaseFilter.Scope]
+      resource do
+        base_filter expr(ignored_filter(title))
+      end
+      attributes do attribute :title, :string end
+    end
+    """
+
+    fragment = """
+    spark 1
+    fragment SparkDiagnostics.BaseFilter.Scope for resource do
+      resource do
+        base_filter expr(unknown_scope(title))
+      end
+    end
+    """
+
+    on_exit(fn ->
+      for module <- [SparkDiagnostics.BaseFilter.Note, SparkDiagnostics.BaseFilter.Scope] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    line = fragment |> String.split("\n") |> Enum.at(3)
+    {column, length} = :binary.match(line, "unknown_scope")
+    end_column = column + length
+    diagnostics = Diagnostics.check([{"note.spark", note}, {"scope.spark", fragment}])
+
+    assert [
+             %{
+               file: "scope.spark",
+               line: 4,
+               column: ^column,
+               end_column: ^end_column,
+               severity: :error,
+               message: message
+             }
+           ] = Enum.filter(diagnostics, &(&1.severity == :error))
+
+    assert message =~ "No such function unknown_scope"
+
+    assert [%{file: "scope.spark", line: 4, column: 4, message: warning}] =
+             Enum.filter(diagnostics, &(&1.severity == :warning))
+
+    assert warning =~ "resource.base_filter is being overwritten"
+  end
+
   test "compiler warnings retain their severity and identify the originating Spark file" do
     source = """
     spark 1

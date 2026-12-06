@@ -70,9 +70,11 @@ Once these checks pass, Ash compiler errors and
 warnings point to the affected Spark entry when the compiler provides a
 location, or to the originating declaration otherwise.
 The language server also reports unresolved function names detected by Ash in
-expression calculations, read filters, and relationship filters, including
-declarations supplied by resource fragments. Functions registered in the project's
-`:ash, :custom_expressions` configuration appear in expression completion.
+expression calculations, resource base filters, read filters, and relationship
+filters, including declarations supplied by resource fragments. Functions
+registered in the project's `:ash, :custom_expressions` configuration appear
+in expression completion. If a fragment replaces a resource's base filter,
+the native override warning points to the fragment's `base_filter` declaration.
 Diagnostics compile the modules in a separate Mix process without writing
 generated source files into the project.
 

@@ -25,7 +25,8 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
     fragments = for {:fragment, module, nodes} <- scopes, into: %{}, do: {module, nodes}
 
     for {:resource, resource, attachments, nodes} <- scopes,
-        node <- nodes ++ Enum.flat_map(attachments, &Map.get(fragments, &1, [])),
+        {node, owner} <- sourced_nodes(resource, nodes, attachments, fragments),
+        node.name != "base_filter" or owner == base_filter_owner(resource, attachments),
         {node, expression, target, parents} <- expressions(node, resource),
         {:error, %NoSuchFunction{function: function} = error} <-
           [hydrate(expression, target, parents)],
@@ -34,6 +35,24 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
       |> call_location(function)
       |> Map.merge(%{file: node.file, severity: :error, message: Exception.message(error)})
     end
+  end
+
+  defp sourced_nodes(resource, nodes, attachments, fragments) do
+    Enum.map(nodes, &{&1, resource}) ++
+      Enum.flat_map(attachments, fn fragment ->
+        Enum.map(Map.get(fragments, fragment, []), &{&1, fragment})
+      end)
+  end
+
+  defp base_filter_owner(resource, attachments) do
+    # Spark merges fragment options in attachment order. The last declaration wins,
+    # including when an attached native fragment explicitly sets the filter to nil.
+    Enum.find(Enum.reverse(attachments), resource, fn fragment ->
+      match?(
+        {:ok, _},
+        Spark.Dsl.Extension.fetch_opt(fragment.spark_dsl_config(), [:resource], :base_filter)
+      )
+    end)
   end
 
   defp expression_nodes(nodes) do
@@ -50,10 +69,16 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
       %Node{name: "relationships", children: children} ->
         Enum.filter(children || [], &(&1.name in ~w(belongs_to has_one has_many many_to_many)))
 
+      %Node{name: "resource", children: children} ->
+        Enum.filter(children || [], &(&1.name == "base_filter"))
+
       _ ->
         []
     end)
   end
+
+  defp expressions(%Node{name: "base_filter"} = node, resource),
+    do: [{node, Ash.Resource.Info.base_filter(resource), resource, []}]
 
   defp expressions(%Node{name: "calculate", arguments: [{:symbol, name} | _]} = node, resource) do
     case Ash.Resource.Info.calculation(resource, name) do
