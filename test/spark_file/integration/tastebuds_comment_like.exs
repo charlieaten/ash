@@ -24,6 +24,89 @@ defmodule SparkExamples.ParityRepo do
   def min_pg_version, do: %Version{major: 16, minor: 0, patch: 0}
 end
 
+defmodule SparkExamples.JoinMembershipLabels do
+  use Ash.Resource.Aggregate.CustomAggregate
+  use AshPostgres.CustomAggregate
+
+  require Ecto.Query
+
+  @impl AshPostgres.CustomAggregate
+  def dynamic(opts, binding) do
+    delimiter = Keyword.fetch!(opts, :delimiter)
+
+    Ecto.Query.dynamic(
+      [],
+      fragment(
+        "string_agg(?, ? order by ?)",
+        field(as(^binding), :label),
+        ^delimiter,
+        field(as(^binding), :label)
+      )
+    )
+  end
+end
+
+defmodule SparkExamples.NativeAggregateParity do
+  use Ash.Domain, validate_config_inclusion?: false
+
+  resources do
+    resource SparkExamples.NativeAggregateParity.Group
+  end
+end
+
+defmodule SparkExamples.NativeAggregateParity.Group do
+  use Ash.Resource,
+    domain: SparkExamples.NativeAggregateParity,
+    data_layer: AshPostgres.DataLayer
+
+  postgres do
+    table "parity_group"
+    repo(SparkExamples.ParityRepo)
+  end
+
+  attributes do
+    uuid_primary_key :id
+  end
+
+  relationships do
+    has_many :memberships, SparkExamples.Groups.Membership do
+      destination_attribute :group_id
+    end
+  end
+
+  actions do
+    defaults [:read]
+
+    read :with_labels do
+      prepare build(
+                aggregate:
+                  {:prepared_labels, :custom, :memberships,
+                   [
+                     type: :string,
+                     implementation: {SparkExamples.JoinMembershipLabels, delimiter: " / "}
+                   ]}
+              )
+    end
+  end
+
+  aggregates do
+    custom :joined_labels, :memberships, :string do
+      implementation {SparkExamples.JoinMembershipLabels, delimiter: ", "}
+    end
+  end
+
+  calculations do
+    calculate :calculated_labels,
+              :string,
+              expr(
+                custom_aggregate(memberships,
+                  type: :string,
+                  implementation: {SparkExamples.JoinMembershipLabels, delimiter: " | "}
+                )
+              )
+  end
+end
+
 alias SparkExamples.ParityRepo
 alias SparkExamples.Accounts.User
 alias SparkExamples.Groups.{Bite, Group, Membership}
@@ -92,11 +175,67 @@ native =
 spark_path = Path.join(__DIR__, "tastebuds_comment_like.spark")
 spark = File.read!(spark_path)
 
+spark_aggregate = """
+spark 1
+resource SparkExamples.SparkAggregateParity.Group do
+  domain SparkExamples.SparkAggregateParity
+
+  postgres do
+    table "parity_group"
+    repo SparkExamples.ParityRepo
+  end
+
+  attributes do
+    uuid_primary_key :id
+  end
+
+  relationships do
+    has_many :memberships, SparkExamples.Groups.Membership, destination_attribute: :group_id
+  end
+
+  actions do
+    defaults [:read]
+
+    read :with_labels do
+      prepare build(aggregate: {:prepared_labels, :custom, :memberships, [
+        type: :string,
+        implementation: join_membership_labels(" / ")
+      ]})
+    end
+  end
+
+  aggregates do
+    custom :joined_labels, :memberships, :string do
+      implementation join_membership_labels(", ")
+    end
+  end
+
+  calculations do
+    calculate :calculated_labels, :string, expr(
+      custom_aggregate(memberships, type: :string, implementation: join_membership_labels(" | "))
+    )
+  end
+end
+"""
+
+behaviors = [
+  custom_aggregate: [
+    join_membership_labels: [
+      implementation: SparkExamples.JoinMembershipLabels,
+      arguments: [delimiter: [type: :string, required: true]]
+    ]
+  ]
+]
+
 generated =
-  Ash.SparkFile.compile!([
-    {spark_path, spark},
-    {"comment_like_support.spark", support}
-  ])
+  Ash.SparkFile.compile!(
+    [
+      {spark_path, spark},
+      {"comment_like_support.spark", support},
+      {"custom_aggregate_parity.spark", spark_aggregate}
+    ],
+    behaviors: behaviors
+  )
 
 Code.compile_string(generated <> "\n" <> native, "tastebuds_comment_like_parity.ex")
 
@@ -203,4 +342,30 @@ end
 
 IO.puts(
   "Spark and native Tastebuds Comment Like agree on PostgreSQL metadata, authorization, relationship loads, destroys, cascades, and emitted signal values."
+)
+
+empty_group = create.(Group, %{})
+create.(Membership, %{user_id: member.id, group_id: group.id, status: :active, label: "Zebra"})
+create.(Membership, %{user_id: member.id, group_id: group.id, status: :active, label: "Ant"})
+
+for resource <- [
+      SparkExamples.NativeAggregateParity.Group,
+      SparkExamples.SparkAggregateParity.Group
+    ] do
+  rows =
+    resource
+    |> Ash.Query.load([:joined_labels, :calculated_labels])
+    |> Ash.read!(action: :with_labels, authorize?: false)
+    |> Map.new(fn row ->
+      {row.id, {row.joined_labels, row.calculated_labels, row.aggregates[:prepared_labels]}}
+    end)
+
+  assert rows == %{
+           group.id => {"Ant, Zebra", "Ant | Zebra", "Ant / Zebra"},
+           empty_group.id => {nil, nil, nil}
+         }
+end
+
+IO.puts(
+  "Spark and native Ash agree on declared, expression, and prepared custom aggregate results on PostgreSQL."
 )

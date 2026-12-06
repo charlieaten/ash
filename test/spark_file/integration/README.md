@@ -21,3 +21,9 @@ policies after membership changes, foreign-key cascades, and the values sent in
 the `comment_liked` signal. The regular Ash test suite also exercises the Spark
 fixture over Mnesia. The PostgreSQL check also verifies relationship names and
 delete options in Spark completion using the installed AshPostgres schema.
+
+The same check also runs custom aggregates on PostgreSQL. An application-defined
+helper supplies the implementation in a resource aggregate, an inline Ash
+expression, and a query-local aggregate added by `prepare build(...)`. Each
+form is compared with its native Ash equivalent over the same rows, including
+an empty relationship.
