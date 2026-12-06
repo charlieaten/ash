@@ -398,6 +398,12 @@ defmodule Ash.SparkFile.Completion do
           bindings
         )
 
+      {:reactor_module, [root | _path]} ->
+        [{:modules, :reactor}]
+        |> expand_project_names(document || prefix, root, sources, compiled_names)
+        |> Enum.uniq_by(& &1.label)
+        |> Enum.sort_by(& &1.label)
+
       {{:temporal_keys, slot, relationship}, [root | _path]} ->
         project =
           Parser.project_declarations(sources.()) ++
@@ -611,6 +617,9 @@ defmodule Ash.SparkFile.Completion do
 
         _ ->
           case behavior_completion(kind, value, position, fallback) do
+            :reactor_module ->
+              {:reactor_module, [root | path]}
+
             :comparison_reference ->
               groups =
                 case path do
@@ -792,11 +801,12 @@ defmodule Ash.SparkFile.Completion do
         groups ->
           spark = Parser.project_names([prefix | sources.()], Enum.uniq(groups))
 
-          if Enum.any?(groups, &(&1 in [:resource, :domain])) do
+          if Enum.any?(groups, &(&1 in [:resource, :domain, :reactor])) do
             compiled = Map.take(compiled_names.(), groups)
 
             Map.merge(spark, compiled, fn _group, source, external ->
-              Enum.uniq(source ++ external)
+              modules = if is_function(external, 0), do: external.(), else: external
+              Enum.uniq(source ++ modules)
             end)
           else
             spark
@@ -1174,6 +1184,7 @@ defmodule Ash.SparkFile.Completion do
 
   defp module_group({schema, Ash.Resource}) when schema in [:spark, :behaviour], do: :resource
   defp module_group({schema, Ash.Domain}) when schema in [:spark, :behaviour], do: :domain
+  defp module_group({:or, [{:struct, Reactor}, {:spark, Reactor.Dsl}]}), do: :reactor
   defp module_group(_), do: nil
 
   defp literal_values(:timeout), do: [:infinity]

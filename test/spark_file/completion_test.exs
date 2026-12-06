@@ -699,6 +699,50 @@ defmodule Ash.SparkFile.CompletionTest do
     assert [] == candidates.("filter expr(missing.")
   end
 
+  test "Reactor slots complete source and compiled Reactor modules" do
+    project = """
+    spark 1
+    reactor Example.Workflow do
+      input :title
+      collect :result do argument :title, input(title) end
+      return result
+    end
+    resource Example.Post do
+      attributes do uuid_primary_key :id end
+    end
+    """
+
+    compiled = fn ->
+      %{reactor: fn -> ["Example.CompiledWorkflow"] end, resource: ["Example.CompiledPost"]}
+    end
+
+    labels = fn prefix ->
+      Completion.items(prefix, [], %{}, fn -> [project] end, nil, compiled)
+      |> Enum.map(& &1.label)
+    end
+
+    action = """
+    spark 1
+    resource Example.Publisher do
+      actions do
+        action :publish, :map do
+    """
+
+    for call <- [
+          "reactor(",
+          "Ash.Resource.Actions.Implementation.Builtins.reactor(",
+          "Elixir.Ash.Resource.Actions.Implementation.Builtins.reactor("
+        ] do
+      assert labels.(action <> "      run " <> call) ==
+               ["Example.CompiledWorkflow", "Example.Workflow"]
+    end
+
+    for step <- ["compose", "recurse"] do
+      assert labels.("spark 1\nreactor Example.Parent do\n  #{step} :child, ") ==
+               ["Example.CompiledWorkflow", "Example.Workflow"]
+    end
+  end
+
   test "temporal relationship keys complete each configured period from source and fragments" do
     project = """
     spark 1

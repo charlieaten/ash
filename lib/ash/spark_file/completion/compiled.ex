@@ -20,7 +20,22 @@ defmodule Ash.SparkFile.Completion.Compiled do
       |> Enum.uniq()
       |> Enum.filter(&Ash.Resource.Info.resource?/1)
 
-    %{domain: Enum.map(domains, &inspect/1), resource: Enum.map(resources, &inspect/1)}
+    %{
+      domain: Enum.map(domains, &inspect/1),
+      resource: Enum.map(resources, &inspect/1),
+      reactor: fn -> reactor_names(apps) end
+    }
+  end
+
+  defp reactor_names(apps) do
+    for app <- apps,
+        _ <- [Application.load(app)],
+        module <- Application.spec(app, :modules) || [],
+        path when is_list(path) <- [:code.which(module)],
+        {:ok, {^module, [exports: exports]}} <- [:beam_lib.chunks(path, [:exports])],
+        {:reactor, 0} in exports and {:spark_is, 0} in exports,
+        Ash.Resource.Actions.RunReactor.reactor?(module),
+        do: inspect(module)
   end
 
   def expression_catalog(compiled_modules) do

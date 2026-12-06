@@ -9,6 +9,9 @@ defmodule Ash.Resource.Verifiers.VerifyGenericActionReactorInputs do
   """
   use Spark.Dsl.Verifier
 
+  alias Spark.Dsl.{Entity, Verifier}
+  alias Spark.Error.DslError
+
   @infer_generic_action_reactors? Application.compile_env(
                                     :ash,
                                     :infer_generic_action_reactors?,
@@ -17,15 +20,13 @@ defmodule Ash.Resource.Verifiers.VerifyGenericActionReactorInputs do
 
   if @infer_generic_action_reactors? do
     def verify(dsl) do
-      dsl
-      |> Ash.Resource.Info.actions()
-      |> Enum.filter(&(&1.type == :action))
-      |> Enum.reduce_while(:ok, fn action, :ok ->
-        case verify_action(action, dsl) do
-          :ok -> {:cont, :ok}
-          {:error, reason} -> {:halt, {:error, reason}}
+      errors =
+        for %{type: :action} = action <- Ash.Resource.Info.actions(dsl),
+            {:error, error} <- [verify_action(action, dsl)] do
+          error
         end
-      end)
+
+      if errors == [], do: :ok, else: {:error, errors}
     end
   else
     # Resources don't depend at compile time on their `run` modules in this mode,
@@ -43,12 +44,7 @@ defmodule Ash.Resource.Verifiers.VerifyGenericActionReactorInputs do
     if is_atom(reactor) and Ash.Resource.Actions.RunReactor.reactor?(reactor) do
       verify_reactor_action(action, reactor, dsl)
     else
-      {:error,
-       Spark.Error.DslError.exception(
-         module: Spark.Dsl.Verifier.get_persisted(dsl, :module),
-         path: [:actions, :action, action.name, :run],
-         message: "`reactor/2` expects a Reactor module, got: #{inspect(reactor)}"
-       )}
+      run_error(action, dsl, "`reactor/2` expects a Reactor module, got: #{inspect(reactor)}")
     end
   end
 
@@ -78,13 +74,21 @@ defmodule Ash.Resource.Verifiers.VerifyGenericActionReactorInputs do
           missing
           |> Enum.map_join(", ", &"`#{inspect(&1)}`")
 
-        {:error,
-         Spark.Error.DslError.exception(
-           module: Spark.Dsl.Verifier.get_persisted(dsl, :module),
-           path: [:actions, :action, action.name],
-           message:
-             "You need to provide arguments for all the Reactor's inputs.  Missing #{missing}"
-         )}
+        run_error(
+          action,
+          dsl,
+          "You need to provide arguments for all the Reactor's inputs.  Missing #{missing}"
+        )
     end
+  end
+
+  defp run_error(action, dsl, message) do
+    {:error,
+     DslError.exception(
+       module: Verifier.get_persisted(dsl, :module),
+       location: Entity.property_anno(action, :run) || Entity.anno(action),
+       path: [:actions, :action, action.name, :run],
+       message: message
+     )}
   end
 end

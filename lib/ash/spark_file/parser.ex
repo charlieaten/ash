@@ -872,6 +872,7 @@ defmodule Ash.SparkFile.Parser do
         builtin_callback_binding(name, arguments, kind) ||
           builtin_policy_cursor(name, arguments, kind) ||
           managed_relationship_attribute_cursor(name, arguments, kind) ||
+          reactor_module_cursor(name, arguments, kind) ||
           builtin_argument_cursor(name, arguments, kind)
 
       true ->
@@ -1659,6 +1660,16 @@ defmodule Ash.SparkFile.Parser do
 
   defp managed_attribute_cursor?(_option), do: false
 
+  defp reactor_module_cursor(name, [module | _], :action_implementation) do
+    name = String.replace_prefix(name, "Elixir.", "")
+    builtins = inspect(Ash.Resource.Actions.Implementation.Builtins)
+
+    if name in ["reactor", builtins <> ".reactor"] and cursor_placeholder?(module),
+      do: :reactor_module
+  end
+
+  defp reactor_module_cursor(_name, _arguments, _kind), do: nil
+
   defp builtin_argument_cursor(name, arguments, kind) do
     fields = builtin_field_cursor(name, arguments, kind)
     options = builtin_option_cursor(name, arguments, kind)
@@ -2329,6 +2340,9 @@ defmodule Ash.SparkFile.Parser do
 
   defp project_names(:resource, declarations, _token_lists),
     do: declared_modules(declarations, "resource")
+
+  defp project_names(:reactor, declarations, _token_lists),
+    do: declared_modules(declarations, "reactor")
 
   defp project_names(:type, declarations, source_inventories) do
     names =

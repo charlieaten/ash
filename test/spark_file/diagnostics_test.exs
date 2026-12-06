@@ -3281,6 +3281,43 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "native Reactor diagnostics point to every invalid action target" do
+    source = """
+    spark 1
+    reactor SparkDiagnostics.ReactorTargets.Workflow do
+      input :headline
+      collect :result do argument :headline, input(headline) end
+      return result
+    end
+
+    resource SparkDiagnostics.ReactorTargets.Publisher do
+      domain SparkDiagnostics.ReactorTargets
+      actions do
+        action :wrong_target, :map do
+          run reactor(String)
+        end
+        action :missing_input, :map do
+          run SparkDiagnostics.ReactorTargets.Workflow
+        end
+      end
+    end
+    """
+
+    warnings =
+      Diagnostics.check([{"reactor_targets.spark", source}])
+      |> Enum.filter(&String.contains?(&1.message, "actions -> action ->"))
+      |> Enum.sort_by(& &1.line)
+
+    assert Enum.map(warnings, fn diagnostic ->
+             %{line: line, column: first, end_column: last, severity: :warning} = diagnostic
+             text = Enum.at(String.split(source, "\n"), line - 1)
+             binary_part(text, first, last - first)
+           end) == ["String", "SparkDiagnostics.ReactorTargets.Workflow"]
+
+    assert Enum.at(warnings, 0).message =~ "expects a Reactor module"
+    assert Enum.at(warnings, 1).message =~ "Missing `:headline`"
+  end
+
   test "temporal period errors point to native types, nested constraints, and action inputs" do
     template = """
     spark 1
@@ -3849,7 +3886,7 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert pipeline.message =~ "no pipeline named `foobar` exists"
   end
 
-  test "increment rejects a string attribute inside an unused pipeline" do
+  test "increment rejects strings and timestamps inside an unused pipeline" do
     source = """
     spark 1
     resource SparkDiagnostics.IncrementTypes.Post do
@@ -3861,6 +3898,7 @@ defmodule Ash.SparkFile.DiagnosticsTest do
         end
         pipeline :unused do
           change increment(:name)
+          change increment(:inserted_at)
         end
       end
       actions do
@@ -3872,21 +3910,24 @@ defmodule Ash.SparkFile.DiagnosticsTest do
       attributes do
         uuid_primary_key :id
         attribute :name, :string
+        timestamps()
         attribute :version, :integer, default: 0
       end
     end
     """
 
-    assert [
-             %{
-               file: "increment_types.spark",
-               line: 10,
-               column: 23,
-               end_column: 28,
-               severity: :error,
-               message: "increment cannot add to attribute :name of type :string."
-             }
-           ] = Diagnostics.check([{"increment_types.spark", source}])
+    diagnostics = Diagnostics.check([{"increment_types.spark", source}])
+
+    assert Enum.map(diagnostics, fn diagnostic ->
+             %{line: line, column: first, end_column: last, severity: :error} = diagnostic
+             text = Enum.at(String.split(source, "\n"), line - 1)
+             binary_part(text, first, last - first)
+           end) == [":name", ":inserted_at"]
+
+    assert Enum.map(diagnostics, & &1.message) == [
+             "increment cannot add to attribute :name of type :string.",
+             "increment cannot add to attribute :inserted_at of type :utc_datetime_usec."
+           ]
   end
 
   test "native managed relationship warnings point to the originating pipeline arguments and options" do

@@ -239,6 +239,7 @@ defmodule Ash.SparkFile.Diagnostics do
     |> identity_key_range(path)
     |> interface_argument_range(path)
     |> action_input_range(path)
+    |> reactor_run_range(path)
     |> section_option_range(path)
   end
 
@@ -511,6 +512,11 @@ defmodule Ash.SparkFile.Diagnostics do
 
   defp action_input_range(location, _path), do: location
 
+  defp reactor_run_range(location, ["actions", "action", _name, "run"]),
+    do: option_reference_range(location, "run", :first_reference) || location
+
+  defp reactor_run_range(location, _path), do: location
+
   defp section_option_range(
          %{name: declaration, argument_tokens: [{_, _} = token]} = location,
          ["multitenancy", option]
@@ -608,6 +614,9 @@ defmodule Ash.SparkFile.Diagnostics do
       _ -> location
     end
   end
+
+  defp reference_token_range([{_, _} = token | _], :first_reference, location),
+    do: token_range(location, token)
 
   defp reference_token_range(_tokens, _reference, location), do: location
 

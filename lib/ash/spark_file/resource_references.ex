@@ -12,18 +12,25 @@ defmodule Ash.SparkFile.ResourceReferences do
     Ash.Type.Binary,
     Ash.Type.Boolean,
     Ash.Type.CiString,
+    Ash.Type.Date,
+    Ash.Type.DateTime,
     Ash.Type.File,
     Ash.Type.Function,
     Ash.Type.Keyword,
     Ash.Type.Map,
     Ash.Type.Module,
+    Ash.Type.NaiveDatetime,
     Ash.Type.String,
     Ash.Type.Struct,
+    Ash.Type.Time,
+    Ash.Type.TimeUsec,
     Ash.Type.Tuple,
     Ash.Type.UUID,
     Ash.Type.UUIDv7,
     Ash.Type.Union,
-    Ash.Type.UrlEncodedBinary
+    Ash.Type.UrlEncodedBinary,
+    Ash.Type.UtcDatetime,
+    Ash.Type.UtcDatetimeUsec
   ]
 
   def diagnostics(sections, fragments, known, extensions, types) do
