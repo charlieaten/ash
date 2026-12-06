@@ -524,18 +524,43 @@ defmodule Ash.SparkFile.Completion.Fields do
          mode when not is_nil(mode) <- attribute_list_mode(path, position) do
       {modules, schemas} = field_inventory(root, sources, registered_extensions, bindings)
       selected = MapSet.new(selected, &field_name/1)
-      inventory_mode = if mode == :identity, do: :filter, else: mode
+      inventory_mode = if mode == :identity, do: :filter, else: :attributes
       sections = if mode == :identity, do: ["attributes", "calculations"], else: ["attributes"]
+      fields = fields_for(module, modules, schemas, MapSet.new(), inventory_mode)
 
-      for {name, field} <-
-            Enum.sort(fields_for(module, modules, schemas, MapSet.new(), inventory_mode)),
+      accepted =
+        if mode == :accepted,
+          do: accepted_attributes(module, modules, path, fields, registered_extensions, bindings)
+
+      for {name, field} <- Enum.sort(fields),
           field.section in sections,
           mode != :writable or field.writable?,
+          mode != :accepted or name in accepted,
           not MapSet.member?(selected, name) do
         symbol_item(name)
       end
     else
       _ -> []
+    end
+  end
+
+  defp accepted_attributes(
+         module,
+         modules,
+         [%Node{name: "actions"}, action | _],
+         fields,
+         extensions,
+         bindings
+       ) do
+    {actions, default_accept} = interface_action_candidates(module, modules, extensions, bindings)
+    name = field_name(List.first(action.arguments))
+
+    case Enum.find(actions, &(&1.name == name && &1.type == action.name)) do
+      nil ->
+        []
+
+      action ->
+        expand_listener_accept(action, default_accept, fields) -- action.arguments
     end
   end
 
@@ -1037,6 +1062,18 @@ defmodule Ash.SparkFile.Completion.Fields do
     %{label: symbol, kind: 5, insertText: symbol}
   end
 
+  def attribute_list_mode(
+        [%Node{name: "actions"}, %Node{name: "default_accept"}],
+        {:argument, 0}
+      ),
+      do: :writable
+
+  def attribute_list_mode(
+        [%Node{name: "actions"}, %Node{name: "defaults"}],
+        :default_action_inputs
+      ),
+      do: :writable
+
   def attribute_list_mode([%Node{name: "identities"}, %Node{name: "identity"}], {:argument, 1}),
     do: :identity
 
@@ -1055,6 +1092,10 @@ defmodule Ash.SparkFile.Completion.Fields do
       do: action_attribute_mode(action, key)
 
   def attribute_list_mode(_path, _position), do: nil
+
+  defp action_attribute_mode(_action, name)
+       when name in ["require_attributes", "allow_nil_input"],
+       do: :accepted
 
   defp action_attribute_mode(_action, "accept"), do: :writable
   defp action_attribute_mode("create", "upsert_fields"), do: :attributes

@@ -417,6 +417,12 @@ defmodule Ash.SparkFile.ExpressionTest do
           upsert_identity :active_title
           upsert_fields [:note]
         end
+        create :save_except_note do
+          accept [:title, :note, :active?]
+          upsert? true
+          upsert_identity :active_title
+          upsert_fields {:replace_all_except, [:id, :note]}
+        end
       end
     end
     """
@@ -452,6 +458,11 @@ defmodule Ash.SparkFile.ExpressionTest do
     assert %{id: ^active, note: "Updated"} =
              Ash.create!(resource, %{title: "Shared", note: "Updated", active?: true},
                action: :save
+             )
+
+    assert %{id: ^active, note: "Updated"} =
+             Ash.create!(resource, %{title: "Shared", note: "Ignored", active?: true},
+               action: :save_except_note
              )
 
     assert Enum.sort(Enum.map(Ash.read!(resource), & &1.note)) == ["Archived", "Updated"]

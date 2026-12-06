@@ -696,6 +696,53 @@ defmodule Ash.SparkFile.CompletionTest do
     assert [] == candidates.("filter expr(missing.")
   end
 
+  test "action input completions use defaults, accepted attributes, and upsert field tuples" do
+    prefix = """
+    spark 1
+    resource Example.Post do
+      use_options fragments: [Example.Inputs]
+      attributes do
+        attribute :title, :string
+        attribute :body, :string, public?: true
+        attribute :slug, :string, public?: true, writable?: false
+      end
+      actions do
+    """
+
+    project =
+      prefix <>
+        """
+            create :publish do
+              accept [:title]
+            end
+            update :revise
+          end
+        end
+        fragment Example.Inputs for resource do
+          actions do
+            default_accept :*
+          end
+        end
+        """
+
+    items = fn editing ->
+      Completion.items(prefix <> editing, [], %{}, fn -> [project] end)
+      |> Enum.map(& &1.label)
+    end
+
+    assert items.("    default_accept [:") == [":body", ":title"]
+    assert items.("    defaults [:read, create: [:body, :") == [":title"]
+    refute ":body" in items.("    defaults [:read, :")
+    assert items.("    create :publish do\n      require_attributes [:") == [":title"]
+    assert items.("    update :revise, allow_nil_input: [:") == [":body"]
+
+    assert items.("    create :publish do\n      upsert_fields {:replace, [:title, :") ==
+             [":body", ":slug"]
+
+    assert items.("    create :publish, upsert_fields: {:replace_all_except, [:body, ") ==
+             [":slug", ":title"]
+  end
+
   test "completes attribute lists in action options and identity keys" do
     prefix = """
     spark 1

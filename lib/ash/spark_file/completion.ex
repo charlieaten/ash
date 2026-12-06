@@ -393,7 +393,15 @@ defmodule Ash.SparkFile.Completion do
         )
 
       {{:list_element, position, selected}, [root | path]} ->
-        Fields.attribute_items(root, path, position, selected, sources, extensions, bindings)
+        Fields.attribute_items(
+          root,
+          path,
+          position,
+          selected,
+          fn -> sources.() ++ List.wrap(document) end,
+          extensions,
+          bindings
+        )
 
       {mode, [root | path]} ->
         {scope, path} = {scope(root), dsl_path(path)}

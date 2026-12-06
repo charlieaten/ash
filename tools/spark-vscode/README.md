@@ -435,7 +435,11 @@ from the current resource, or from the destination when you supply a
 relationship list. In that list, each segment suggests the next relationship.
 `atomic_ref(...)` suggests attributes. Action options such as
 `accept` and identity keys suggest attributes from the resource and its
-fragments. `accept` suggests writable attributes.
+fragments. `accept`, `default_accept`, and the input lists in `defaults`
+suggest writable attributes. `require_attributes` and `allow_nil_input`
+suggest attributes accepted by the action, including via an inherited default.
+`upsert_fields` also completes the attribute lists inside `:replace` and
+`:replace_all_except` tuples.
 Options with a fixed set of values also offer those values, such as `true`,
 `false`, and `:by_default` for `countable`.
 In `manage_relationship(...)`, completion offers relationship names and Ash's

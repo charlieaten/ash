@@ -534,6 +534,9 @@ defmodule Ash.SparkFile.Parser do
       identity = identity_completion(value, position, path) ->
         identity
 
+      fields = action_field_completion(value, position, path) ->
+        fields
+
       interface = interface_completion(value, position, path) ->
         interface
 
@@ -552,9 +555,9 @@ defmodule Ash.SparkFile.Parser do
       cursor = constraint_cursor(value, position, path) ->
         {{:type_constraints, cursor}, path}
 
-      is_list(value) and @completion_marker in value ->
+      is_list(value) and Enum.any?(value, &cursor_placeholder?/1) ->
         if List.last(path).name not in ["use_options", "new_type", "enum"],
-          do: {{:list_element, position, List.delete(value, @completion_marker)}, path}
+          do: {{:list_element, position, Enum.reject(value, &cursor_placeholder?/1)}, path}
 
       array_cursor?(value) ->
         case position do
@@ -960,6 +963,46 @@ defmodule Ash.SparkFile.Parser do
       _ ->
         nil
     end
+  end
+
+  defp action_field_completion(value, position, path) do
+    case {position, Enum.reject(path, &(&1.name == "dsl"))} do
+      {{:argument, 0}, [_root, %Node{name: "actions"}, %Node{name: "defaults"}]}
+      when is_list(value) ->
+        Enum.find_value(value, fn
+          {:option, key, fields} ->
+            if option_key(key) in ["create", "update"],
+              do: field_list_cursor(fields, :default_action_inputs, path)
+
+          _ ->
+            nil
+        end)
+
+      {{:argument, 0},
+       [_root, %Node{name: "actions"}, %Node{name: "create"}, %Node{name: "upsert_fields"}]} ->
+        upsert_field_cursor(value, position, path)
+
+      {{:option, "upsert_fields"}, [_root, %Node{name: "actions"}, %Node{name: "create"}]} ->
+        upsert_field_cursor(value, position, path)
+
+      _ ->
+        nil
+    end
+  end
+
+  defp upsert_field_cursor({:tuple, [tag, fields]}, position, path) do
+    if option_key(tag) in ["replace", "replace_all_except"],
+      do: field_list_cursor(fields, position, path)
+  end
+
+  defp upsert_field_cursor(_value, _position, _path), do: nil
+
+  defp field_list_cursor({:list, values}, position, path),
+    do: field_list_cursor(values, position, path)
+
+  defp field_list_cursor(values, position, path) do
+    {cursor, selected} = Enum.split_with(List.wrap(values), &cursor_placeholder?/1)
+    if cursor != [], do: {{:list_element, position, selected}, path}
   end
 
   @relationship_attribute_options %{
