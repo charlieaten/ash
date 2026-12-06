@@ -1928,11 +1928,23 @@ defmodule Ash.SparkFile.Declarations do
   defp static_behavior_argument!(values, node, path, bindings) when is_list(values),
     do: Enum.map(values, &static_behavior_argument!(&1, node, path, bindings))
 
+  defp static_behavior_argument!({:tuple, values}, node, path, bindings),
+    do: values |> static_behavior_argument!(node, path, bindings) |> List.to_tuple()
+
+  defp static_behavior_argument!({:map, entries}, node, path, bindings),
+    do: Map.new(entries, &static_behavior_argument!(&1, node, path, bindings))
+
+  defp static_behavior_argument!({kind, key, value}, node, path, bindings)
+       when kind in [:entry, :map_entry],
+       do:
+         {static_behavior_argument!(key, node, path, bindings),
+          static_behavior_argument!(value, node, path, bindings)}
+
   defp static_behavior_argument!({:option, key, value}, node, path, bindings),
     do: {option_name!(key, node), static_behavior_argument!(value, node, path, bindings)}
 
   defp static_behavior_argument!(value, node, path, bindings) do
-    quoted = value!(value, node, bindings)
+    quoted = call_arg!(value, node, bindings)
 
     if Macro.quoted_literal?(quoted) do
       {literal, _} = Code.eval_quoted(quoted)

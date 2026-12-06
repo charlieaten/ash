@@ -71,6 +71,28 @@ defmodule Ash.SparkFile.Behaviors do
   defp list_binding_type(:any), do: [:any]
   defp list_binding_type(_type), do: []
 
+  def structured_binding_types(type, path) do
+    Enum.reduce(path, [type], fn step, types ->
+      Enum.flat_map(types, &structured_binding_type(&1, step))
+    end)
+  end
+
+  defp structured_binding_type({:or, types}, step),
+    do: Enum.flat_map(types, &structured_binding_type(&1, step))
+
+  defp structured_binding_type(type, :list), do: list_binding_type(type)
+
+  defp structured_binding_type({:tuple, types}, {:tuple, index}),
+    do: Enum.slice(types, index, 1)
+
+  defp structured_binding_type({:map, key, _value}, :map_key), do: [key]
+  defp structured_binding_type({:map, _key, value}, :map_value), do: [value]
+  defp structured_binding_type(:map, :map_key), do: [:atom]
+  defp structured_binding_type(:map, :map_value), do: [:any]
+  defp structured_binding_type(:tuple, {:tuple, _index}), do: [:any]
+  defp structured_binding_type(:any, _step), do: [:any]
+  defp structured_binding_type(_type, _step), do: []
+
   def host_binding_type?({tag, _, _}) when tag in [:spark_behaviour, :spark_function_behaviour],
     do: true
 

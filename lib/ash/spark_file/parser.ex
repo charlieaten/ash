@@ -524,14 +524,50 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp behavior_argument_cursor(value, kind, name, position) do
-    case schema_binding_cursor(value) do
-      {spelling, :value, depth} ->
-        {:behavior_binding, kind, name, position, spelling, depth}
+    case behavior_binding_cursor(value, []) do
+      {spelling, path} ->
+        {:behavior_binding, kind, name, position, spelling, path}
 
       _ ->
         if cursor_placeholder?(value), do: {:behavior_argument, kind, name, position}
     end
   end
+
+  defp behavior_binding_cursor({:call, "implementation", _} = value, path) do
+    case binding_completion(value) do
+      {:binding, spelling} -> {spelling, Enum.reverse(path)}
+      _ -> nil
+    end
+  end
+
+  defp behavior_binding_cursor({:list, values}, path), do: behavior_binding_cursor(values, path)
+
+  defp behavior_binding_cursor(values, path) when is_list(values),
+    do: Enum.find_value(values, &behavior_binding_cursor(&1, [:list | path]))
+
+  defp behavior_binding_cursor({:tuple, values}, path) do
+    values
+    |> Enum.with_index()
+    |> Enum.find_value(fn {value, index} ->
+      behavior_binding_cursor(value, [{:tuple, index} | path])
+    end)
+  end
+
+  defp behavior_binding_cursor({:map, entries}, path) do
+    Enum.find_value(entries, fn
+      {:option, _, value} ->
+        behavior_binding_cursor(value, [:map_value | path])
+
+      {kind, key, value} when kind in [:entry, :map_entry] ->
+        behavior_binding_cursor(key, [:map_key | path]) ||
+          behavior_binding_cursor(value, [:map_value | path])
+
+      _ ->
+        nil
+    end)
+  end
+
+  defp behavior_binding_cursor(_, _), do: nil
 
   defp schema_binding_completion(value, position, path) do
     with {binding, form} <- binding_slot(value),

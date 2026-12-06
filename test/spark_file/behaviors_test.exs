@@ -65,6 +65,16 @@ defmodule Ash.SparkFile.BehaviorsTest do
     end
   end
 
+  defmodule RunPipeline do
+    use Ash.Resource.Change
+
+    @impl true
+    def change(changeset, options, _context) do
+      %{first: {:trim, trim}, last: {:uppercase, uppercase}} = options[:pipeline]
+      Ash.Changeset.update_change(changeset, :title, fn title -> uppercase.(trim.(title)) end)
+    end
+  end
+
   defmodule WithTitle do
     use Ash.Resource.Preparation
 
@@ -391,6 +401,80 @@ defmodule Ash.SparkFile.BehaviorsTest do
 
       assert Enum.map(items, & &1.label) == expected
     end
+  end
+
+  test "registered behavior schemas validate and complete callbacks in maps and tuples" do
+    source = """
+    spark 1
+    resource SparkExamples.StructuredCallbacks do
+      storage embedded
+      attributes do
+        attribute :title, :string, public?: true
+      end
+      actions do
+        create :publish do
+          accept [:title]
+          change run_pipeline(%{:first => {:trim, implementation(trim)}, last: {:uppercase, implementation(uppercase)}})
+        end
+      end
+    end
+    """
+
+    behaviors = [
+      change: [
+        run_pipeline: [
+          implementation: RunPipeline,
+          arguments: [
+            pipeline: [type: {:map, :atom, {:tuple, [:atom, {:fun, 1}]}}, required: true]
+          ]
+        ]
+      ]
+    ]
+
+    bindings = %{
+      "trim" => &String.trim/1,
+      "uppercase" => &String.upcase/1,
+      "split" => &String.split/2
+    }
+
+    module = SparkExamples.StructuredCallbacks
+
+    [{"pipeline.spark", source}]
+    |> SparkFile.compile!(behaviors: behaviors, bindings: bindings)
+    |> Code.compile_string()
+
+    on_exit(fn ->
+      :code.purge(module)
+      :code.delete(module)
+    end)
+
+    assert %{title: "SPARK"} = Ash.create!(module, %{title: " Spark "}, action: :publish)
+
+    invalid = String.replace(source, "implementation(uppercase)", "implementation(split)")
+
+    assert [%{line: 10, column: 13, message: message}] =
+             Diagnostics.check([{"pipeline.spark", invalid}],
+               behaviors: behaviors,
+               bindings: bindings
+             )
+
+    assert message =~ "invalid change 'run_pipeline'"
+    assert message =~ "arity 1"
+
+    [prefix, _tail] = String.split(source, "implementation(uppercase)", parts: 2)
+
+    items =
+      Completion.items(
+        prefix <> "implementation(",
+        [],
+        bindings,
+        fn -> [] end,
+        nil,
+        fn -> %{} end,
+        behaviors
+      )
+
+    assert Enum.map(items, & &1.label) == ~w(trim uppercase)
   end
 
   test "registered calls run in the native Ash pipeline" do

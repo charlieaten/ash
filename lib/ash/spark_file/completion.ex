@@ -111,7 +111,7 @@ defmodule Ash.SparkFile.Completion do
             item <- value_items([definition[:type]]),
             do: item
 
-      {:behavior_binding, kind, name, position, spelling, depth} ->
+      {:behavior_binding, kind, name, position, spelling, path} ->
         registered_behavior_binding_items(
           registry,
           kind,
@@ -119,7 +119,7 @@ defmodule Ash.SparkFile.Completion do
           position,
           bindings,
           spelling,
-          depth
+          path
         )
 
       {{:constant, names}, []} ->
@@ -174,7 +174,7 @@ defmodule Ash.SparkFile.Completion do
           {:behavior_argument, kind, name, position} ->
             registered_behavior_argument_items(registry, kind, name, position)
 
-          {:behavior_binding, kind, name, position, spelling, depth} ->
+          {:behavior_binding, kind, name, position, spelling, path} ->
             registered_behavior_binding_items(
               registry,
               kind,
@@ -182,7 +182,7 @@ defmodule Ash.SparkFile.Completion do
               position,
               bindings,
               spelling,
-              depth
+              path
             )
 
           :cast_type ->
@@ -772,11 +772,11 @@ defmodule Ash.SparkFile.Completion do
          position,
          bindings,
          spelling,
-         depth
+         path
        ) do
     case behavior_argument_definition(registry, kind, name, position) do
       {_key, definition} ->
-        case binding_types_at_depth([definition[:type]], depth) do
+        case Behaviors.structured_binding_types(definition[:type], path) do
           [] -> []
           types -> schema_binding_items(bindings, types, spelling, :value)
         end
