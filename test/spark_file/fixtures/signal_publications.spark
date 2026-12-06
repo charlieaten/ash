@@ -8,7 +8,7 @@ signals SparkExamples.Workflow.Events do
         end
         signal :renamed do
             phase :after_action
-            argument :title, :string, allow_nil?: false
+            argument :new_title, :string, allow_nil?: false
             argument :previous_title, :string, allow_nil?: false
         end
     end
@@ -49,7 +49,7 @@ resource SparkExamples.Workflow.Article do
             accept [:title]
             require_atomic? false
             emit SparkExamples.Workflow.Events, :renamed,
-                values: [previous_title: previous(:title)]
+                fields: [new_title: :title], values: [previous_title: previous(:title)]
         end
     end
     pub_sub do

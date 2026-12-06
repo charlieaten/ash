@@ -67,7 +67,7 @@ defmodule Ash.SparkFile.WorkflowTest do
     assert_emits_signal(
       SparkExamples.Workflow.Events,
       :renamed,
-      %{title: "Revised", previous_title: "Spark"},
+      %{new_title: "Revised", previous_title: "Spark"},
       fn -> Ash.update!(result, %{title: "Revised"}, action: :rename) end
     )
   end

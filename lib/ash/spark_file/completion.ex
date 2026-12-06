@@ -246,6 +246,48 @@ defmodule Ash.SparkFile.Completion do
       {:signal_previous_helper, [_root | _path]} ->
         [call_snippet("previous", "${1::field}")]
 
+      {{:signal_payload_keys, module, signal, key, action, spelling, selected}, [root | path]} ->
+        if scope(root) == :resource do
+          sources = fn -> sources.() ++ [document || prefix] end
+          catalog = sources.() |> Parser.project_declarations() |> Signals.catalog()
+          names = Signals.argument_names(module, signal, catalog) -- selected
+
+          keys =
+            if spelling == :entry do
+              for name <- names do
+                text = if Identifier.field?(name), do: name, else: Jason.encode!(name)
+                item(text, 10, text <> ": ")
+              end
+            else
+              []
+            end
+
+          fields =
+            if key == "fields" && action in ["create", "update", "destroy"] do
+              symbols =
+                MapSet.new(names, fn name ->
+                  ":" <> if(Identifier.field?(name), do: name, else: Jason.encode!(name))
+                end)
+
+              Fields.items(
+                root,
+                path,
+                [:signal_attribute],
+                sources,
+                extensions,
+                bindings,
+                compiled_names
+              )
+              |> Enum.filter(&MapSet.member?(symbols, &1.label))
+            else
+              []
+            end
+
+          keys ++ fields
+        else
+          []
+        end
+
       {:signal_modules, [root | _path]} ->
         if scope(root) == :resource do
           sources.()

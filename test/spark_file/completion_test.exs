@@ -822,6 +822,52 @@ defmodule Ash.SparkFile.CompletionTest do
              []
   end
 
+  test "signal mappings complete payload keys and record attributes in separate slots" do
+    prefix = """
+    spark 1
+    resource Example.Article do
+      attributes do attribute :title, :string end
+      relationships do belongs_to :author, Example.Author end
+      calculations do calculate :summary, :string, expr(title) end
+      actions do
+        update :edit do
+    """
+
+    project = """
+    spark 1
+    signals Example.Events do
+      use_options fragments: [Example.RenameEvents]
+      signals do signal :deleted do argument :reason, :string end end
+    end
+    fragment Example.RenameEvents for signals do
+      signals do
+        signal :renamed do
+          argument :new_title, :string
+          argument :author_id, :uuid
+        end
+      end
+    end
+    """
+
+    emit = "      emit Example.Events, :renamed"
+
+    complete = fn suffix ->
+      Completion.items(prefix <> emit <> suffix, [], %{}, fn -> [project] end)
+    end
+
+    names = fn suffix -> Enum.map(complete.(suffix), & &1.label) end
+
+    assert %{insertText: "new_title: "} =
+             Enum.find(complete.(", fields: ["), &(&1.label == "new_title"))
+
+    assert names.(", fields: [:") == [":author_id"]
+    assert names.(", fields: [new_title: :") == [":author_id", ":title"]
+    assert names.(", fields: [new_title: :title, ") == ["author_id", ":author_id"]
+    assert names.(", values: [") == ["author_id", "new_title"]
+    assert names.(" do\n        fields [new_title: ") == [":author_id", ":title"]
+    assert names.(" do\n        values [") == ["author_id", "new_title"]
+  end
+
   test "signal values complete previous only on update and destroy actions" do
     prefix = """
     spark 1

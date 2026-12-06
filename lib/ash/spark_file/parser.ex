@@ -512,8 +512,8 @@ defmodule Ash.SparkFile.Parser do
       signal = signal_completion(value, position, path) ->
         signal
 
-      previous = signal_previous_completion(value, position, path) ->
-        previous
+      payload = signal_payload_completion(value, position, path) ->
+        payload
 
       pipelines = pipeline_completion(value, position, path) ->
         pipelines
@@ -718,43 +718,75 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
-  defp signal_previous_completion(value, position, path) do
+  defp signal_payload_completion(value, position, path) do
     case {position, Enum.reverse(path)} do
-      {{:option, key}, [%Node{name: "emit"}, %Node{name: action}, %Node{name: "actions"} | _]}
-      when action in ["update", "destroy"] ->
-        if option_key(key) == "values", do: signal_previous_cursor(value, path)
+      {{:option, key},
+       [%Node{name: "emit"} = emit, %Node{name: action}, %Node{name: "actions"} | _]} ->
+        signal_payload_cursor(option_key(key), value, emit, action, path)
 
       {{:argument, 0},
        [
-         %Node{name: "values"},
-         %Node{name: "emit"},
+         %Node{name: key},
+         %Node{name: "emit"} = emit,
          %Node{name: action},
          %Node{name: "actions"} | _
        ]}
-      when action in ["update", "destroy"] ->
-        signal_previous_cursor(value, path)
+      when key in ["fields", "values"] ->
+        signal_payload_cursor(key, value, emit, action, path)
 
       _ ->
         nil
     end
   end
 
-  defp signal_previous_cursor({:list, values}, path), do: signal_previous_cursor(values, path)
+  defp signal_payload_cursor(key, {:list, values}, emit, action, path),
+    do: signal_payload_cursor(key, values, emit, action, path)
 
-  defp signal_previous_cursor(entries, path) when is_list(entries) do
-    Enum.find_value(entries, fn
-      {:option, _key, {:call, "previous", [field]}} ->
-        if cursor_placeholder?(field), do: {{:expression, [:signal_previous_field]}, path}
+  defp signal_payload_cursor(
+         key,
+         entries,
+         %Node{arguments: [module, signal | _]},
+         action,
+         path
+       )
+       when key in ["fields", "values"] and is_list(entries) do
+    {cursors, selected} = Enum.split_with(entries, &cursor_placeholder?/1)
 
-      {:option, _key, value} ->
-        if cursor_placeholder?(value), do: {:signal_previous_helper, path}
+    case cursors do
+      [cursor | _] ->
+        selected =
+          for entry <- selected, name = signal_payload_key(entry), do: name
 
-      _ ->
-        nil
-    end)
+        spelling = if match?({:symbol, _}, cursor), do: :symbol, else: :entry
+        {{:signal_payload_keys, module, signal, key, action, spelling, selected}, path}
+
+      [] ->
+        Enum.find_value(entries, &signal_payload_value(key, &1, action, path))
+    end
   end
 
-  defp signal_previous_cursor(_value, _path), do: nil
+  defp signal_payload_cursor(_key, _value, _emit, _action, _path), do: nil
+
+  defp signal_payload_key({:option, key, _}), do: option_key(key)
+  defp signal_payload_key({:symbol, name}), do: name
+  defp signal_payload_key(_value), do: nil
+
+  defp signal_payload_value("fields", {:option, _key, value}, action, path)
+       when action in ["create", "update", "destroy"] do
+    if cursor_placeholder?(value), do: {{:expression, [:signal_attribute]}, path}
+  end
+
+  defp signal_payload_value("values", {:option, _key, {:call, "previous", [field]}}, action, path)
+       when action in ["update", "destroy"] do
+    if cursor_placeholder?(field), do: {{:expression, [:signal_attribute]}, path}
+  end
+
+  defp signal_payload_value("values", {:option, _key, value}, action, path)
+       when action in ["update", "destroy"] do
+    if cursor_placeholder?(value), do: {:signal_previous_helper, path}
+  end
+
+  defp signal_payload_value(_key, _entry, _action, _path), do: nil
 
   defp pipeline_completion(value, {:argument, 0}, path) do
     case Enum.reject(path, &(&1.name == "dsl")) do

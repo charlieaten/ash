@@ -344,7 +344,9 @@ The editor suggests pipeline names from the resource and its attached fragments
 and omits names already in the current list.
 For signal emitters and listeners, the editor suggests signal modules and then the
 events from the selected module and its fragments. It underlines unknown event
-names when the module's declarations are available. On update and destroy
+names when the module's declarations are available. In `emit` payload mappings,
+completion uses the selected signal's arguments for keys and resource
+attributes for the source side of `fields` mappings. On update and destroy
 actions, `emit` values support `previous(:field)` to use the attribute's
 pre-action value. Completion offers the helper and resource attributes there.
 
