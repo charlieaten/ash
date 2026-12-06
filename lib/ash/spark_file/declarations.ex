@@ -1820,6 +1820,10 @@ defmodule Ash.SparkFile.Declarations do
 
   defp schema_value!(value, node, position, path, bindings) do
     types = Map.get(node.schema_types, position, [])
+    emit_typed_value!(value, node, path, bindings, types)
+  end
+
+  defp emit_typed_value!(value, node, path, bindings, types) do
     kind = types |> Behaviors.kind_for_types() |> Behaviors.active_kind(node.behavior_registry)
 
     if name = Behaviors.extension_builtin_collision(kind, node.behavior_registry) do
@@ -1848,6 +1852,43 @@ defmodule Ash.SparkFile.Declarations do
     end)
   end
 
+  defp emit_schema_value!({:tuple, values}, node, path, bindings, types, nil)
+       when types != [] do
+    values =
+      values
+      |> Enum.with_index()
+      |> Enum.map(fn {value, index} ->
+        types = child_types(types, {:tuple, index})
+        emit_typed_value!(value, node, [index | path], bindings, types)
+      end)
+
+    {:{}, [], values}
+  end
+
+  defp emit_schema_value!({:map, entries}, node, path, bindings, types, nil)
+       when types != [] do
+    key_types = child_types(types, :map_key)
+    value_types = child_types(types, :map_value)
+
+    entries =
+      entries
+      |> Enum.with_index()
+      |> Enum.map(fn {entry, index} ->
+        {key, value} =
+          case entry do
+            {:option, key, value} ->
+              {option_name!(key, node), value}
+
+            {kind, key, value} when kind in [:entry, :map_entry] ->
+              {emit_typed_value!(key, node, [0, index | path], bindings, key_types), value}
+          end
+
+        {key, emit_typed_value!(value, node, [1, index | path], bindings, value_types)}
+      end)
+
+    {:%{}, [], entries}
+  end
+
   defp emit_schema_value!(value, node, path, bindings, types, kind) do
     call_node = behavior_call_node(node, path)
 
@@ -1859,6 +1900,9 @@ defmodule Ash.SparkFile.Declarations do
         else: value!(value, call_node, bindings)
     end)
   end
+
+  defp child_types(types, role),
+    do: Enum.flat_map(types, &Behaviors.structured_binding_types(&1, [role]))
 
   defp diagnostic_value(%Node{collect_diagnostics?: false}, emit), do: emit.()
 

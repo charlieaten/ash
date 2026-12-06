@@ -551,6 +551,7 @@ defmodule Ash.SparkFile.Completion do
         end
 
       types = slot_types(container, path, position)
+      {value, types} = structured_behavior_slot(value, types)
       kind = types |> Behaviors.kind_for_types() |> Behaviors.active_kind(registry)
 
       case {Parser.schema_binding_cursor(value), types} do
@@ -591,6 +592,19 @@ defmodule Ash.SparkFile.Completion do
   end
 
   defp schema_behavior_context([], _, _, _, _, _, _, _, _), do: nil
+
+  defp structured_behavior_slot(value, types) do
+    case Parser.structured_behavior_cursor(value) do
+      {child, path} ->
+        case Enum.flat_map(types, &Behaviors.structured_binding_types(&1, path)) do
+          [] -> {value, types}
+          nested_types -> {child, nested_types}
+        end
+
+      nil ->
+        {value, types}
+    end
+  end
 
   defp policy_items(root, path, segments, sources, extensions, bindings, compiled_names) do
     if scope(root) == :domain do

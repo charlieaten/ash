@@ -264,6 +264,11 @@ An option whose schema expects that behavior can then use
 `title with_prefix("Draft: ")`. If the option declares a built-in module,
 Spark checks for name collisions when compiling the option.
 
+When an extension schema declares behaviors inside a map or tuple, each
+nested slot resolves and completes its own helper. For example, a tuple of
+a validation and a change can use
+`{valid_tax_id(:tax_id), normalize_title(:title)}`.
+
 Register module implementations for `manual` under `manual_read`, `manual_create`,
 `manual_update`, `manual_destroy`, or `manual_relationship`. The surrounding
 action or relationship determines which kind Spark looks up. For example, register

@@ -448,12 +448,60 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp schema_behavior_at(value, position, node, parents) do
-    if behavior_cursor(value, nil) || behavior_cursor(value, :validation) ||
-         behavior_cursor(value, :change) || behavior_cursor(value, :policy_check) ||
-         binding_completion(value) do
+    if behavior_candidate?(value) || structured_behavior_cursor(value) do
       {{position, value}, Enum.reverse([node | parents])}
     end
   end
+
+  defp behavior_candidate?(value) do
+    behavior_cursor(value, nil) || behavior_cursor(value, :validation) ||
+      behavior_cursor(value, :change) || behavior_cursor(value, :policy_check) ||
+      binding_completion(value)
+  end
+
+  def structured_behavior_cursor(value) do
+    case structured_behavior_cursor(value, []) do
+      {value, path} ->
+        if Enum.any?(path, &(&1 != :list)), do: {value, Enum.reverse(path)}
+
+      nil ->
+        nil
+    end
+  end
+
+  defp structured_behavior_cursor({:tuple, values}, path) do
+    values
+    |> Enum.with_index()
+    |> Enum.find_value(fn {value, index} ->
+      structured_behavior_cursor(value, [{:tuple, index} | path])
+    end)
+  end
+
+  defp structured_behavior_cursor({:map, entries}, path) do
+    Enum.find_value(entries, fn
+      {:option, _, value} ->
+        structured_behavior_cursor(value, [:map_value | path])
+
+      {kind, key, value} when kind in [:entry, :map_entry] ->
+        structured_behavior_cursor(key, [:map_key | path]) ||
+          structured_behavior_cursor(value, [:map_value | path])
+
+      _ ->
+        nil
+    end)
+  end
+
+  defp structured_behavior_cursor({:list, items}, path),
+    do: structured_behavior_cursor(items, path)
+
+  defp structured_behavior_cursor(items, path) when is_list(items),
+    do: Enum.find_value(items, &structured_behavior_cursor(&1, [:list | path]))
+
+  defp structured_behavior_cursor(value, [_ | _] = path) do
+    if behavior_candidate?(value), do: {value, path}
+  end
+
+  defp structured_behavior_cursor(_value, []), do: nil
 
   defp find_value_completion(node, parents) do
     path = Enum.reverse([node | parents])
@@ -2812,9 +2860,14 @@ defmodule Ash.SparkFile.Parser do
     end)
   end
 
-  defp contains_call?({:tuple, [{:call, "implementation", _}, _]}), do: true
   defp contains_call?({:call, _, _}), do: true
-  defp contains_call?({:list, entries}), do: contains_call?(entries)
+
+  defp contains_call?({kind, entries}) when kind in [:list, :tuple, :map],
+    do: contains_call?(entries)
+
+  defp contains_call?({kind, key, value}) when kind in [:option, :entry, :map_entry],
+    do: contains_call?(key) or contains_call?(value)
+
   defp contains_call?(entries) when is_list(entries), do: Enum.any?(entries, &contains_call?/1)
   defp contains_call?(_value), do: false
 
@@ -2823,8 +2876,28 @@ defmodule Ash.SparkFile.Parser do
       {value, [{"(", _} | rest]} ->
         behavior_call_tokens(value, rest, path, locations)
 
-      {{:tuple, [{:call, "implementation", _} = binding, _]}, [{"{", _} | rest]} ->
-        behavior_call_tokens(binding, rest, path, locations)
+      {{:tuple, [{:call, "implementation", _} = binding, _] = values}, [{"{", _} | rest]} ->
+        locations = behavior_call_tokens(binding, rest, path, locations)
+        behavior_list_call_tokens(values, rest, path, locations)
+
+      {{:tuple, values}, [{"{", _} | rest]} ->
+        behavior_list_call_tokens(values, rest, path, locations)
+
+      {{:map, entries}, [{"%", _}, {"{", _} | rest]} ->
+        behavior_list_call_tokens(entries, rest, path, locations)
+
+      {{:option, _, value}, [_, {":", _} | rest]} ->
+        behavior_call_tokens(value, rest, [1 | path], locations)
+
+      {{kind, key, value}, tokens} when kind in [:entry, :map_entry] ->
+        locations = behavior_call_tokens(key, tokens, [0 | path], locations)
+
+        behavior_call_tokens(
+          value,
+          tokens_after_separator(tokens, [], "=>"),
+          [1 | path],
+          locations
+        )
 
       {{:tuple, [{:call, "implementation", _} = binding, _]}, tokens} ->
         behavior_call_tokens(binding, tokens, path, locations)
@@ -2975,15 +3048,25 @@ defmodule Ash.SparkFile.Parser do
 
   @value_closers %{"(" => ")", "[" => "]", "{" => "}", "<<" => ">>"}
 
-  defp next_list_entry([{",", _} | rest], []), do: rest
-  defp next_list_entry([{close, _} | _], []) when close in ["]", ")"], do: []
-  defp next_list_entry([{close, _} | rest], [close | stack]), do: next_list_entry(rest, stack)
+  defp next_list_entry(tokens, stack), do: tokens_after_separator(tokens, stack, ",")
 
-  defp next_list_entry([{open, _} | rest], stack) when is_map_key(@value_closers, open),
-    do: next_list_entry(rest, [@value_closers[open] | stack])
+  defp tokens_after_separator([{separator, _} | rest], [], separator), do: rest
 
-  defp next_list_entry([_ | rest], stack), do: next_list_entry(rest, stack)
-  defp next_list_entry([], _stack), do: []
+  defp tokens_after_separator([{close, _} | _], [], _separator)
+       when close in ["]", ")", "}"],
+       do: []
+
+  defp tokens_after_separator([{close, _} | rest], [close | stack], separator),
+    do: tokens_after_separator(rest, stack, separator)
+
+  defp tokens_after_separator([{open, _} | rest], stack, separator)
+       when is_map_key(@value_closers, open),
+       do: tokens_after_separator(rest, [@value_closers[open] | stack], separator)
+
+  defp tokens_after_separator([_ | rest], stack, separator),
+    do: tokens_after_separator(rest, stack, separator)
+
+  defp tokens_after_separator([], _stack, _separator), do: []
 
   defp expand_keyword_options(arguments, children) do
     case List.pop_at(arguments, -1) do

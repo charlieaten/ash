@@ -212,7 +212,10 @@ defmodule Ash.SparkFile.BehaviorsTest do
     @rules %Spark.Dsl.Section{
       name: :review_rules,
       imports: [Ash.Resource.Validation.Builtins, Ash.Resource.Change.Builtins],
-      schema: [gate: [type: {:wrap_list, @validation}]],
+      schema: [
+        gate: [type: {:wrap_list, @validation}],
+        hooks: [type: {:map, :atom, {:tuple, [@validation, @change]}}]
+      ],
       entities: [@rule]
     }
 
@@ -898,6 +901,72 @@ defmodule Ash.SparkFile.BehaviorsTest do
 
     assert end_column == column + length
     assert message =~ "matches expects a remote function of arity 2"
+  end
+
+  test "tuple and map slots resolve each helper against its nested behavior schema" do
+    source = """
+    spark 1
+    resource SparkExamples.NestedExtensionHooks do
+      storage embedded
+      use_options do extensions [#{inspect(ReviewRules)}] end
+      review_rules do
+        hooks %{
+          confirm: {valid_tax_id(:tax_id), normalize_title(:title)},
+          :preview => {valid_tax_id(:tax_id), normalize_title(:title)}
+        }
+      end
+    end
+    """
+
+    module = SparkExamples.NestedExtensionHooks
+    sources = [{"nested_hooks.spark", source}]
+
+    sources
+    |> SparkFile.compile!(behaviors: @behaviors)
+    |> Code.compile_string()
+
+    on_exit(fn ->
+      :code.purge(module)
+      :code.delete(module)
+    end)
+
+    expected = {{ValidTaxId, [field: :tax_id]}, {NormalizeTitle, [field: :title]}}
+
+    assert %{confirm: ^expected, preview: ^expected} =
+             Spark.Dsl.Extension.get_opt(module, [:review_rules], :hooks)
+
+    for {marker, visible, hidden} <- [
+          {"confirm: {", "valid_tax_id", "normalize_title"},
+          {"confirm: {valid_tax_id(:tax_id), ", "normalize_title", "valid_tax_id"},
+          {":preview => {", "valid_tax_id", "normalize_title"}
+        ] do
+      [prefix, _] = String.split(source, marker, parts: 2)
+
+      labels =
+        Completion.items(
+          prefix <> marker,
+          [],
+          %{},
+          fn -> [source] end,
+          source,
+          fn -> %{} end,
+          @behaviors
+        )
+        |> Enum.map(& &1.label)
+
+      assert visible in labels
+      refute hidden in labels
+    end
+
+    invalid =
+      String.replace(source, ":preview => {valid_tax_id", ":preview => {normalize_title")
+
+    assert [%{file: "nested_hooks.spark", line: 8, severity: :error, message: message} = error] =
+             Diagnostics.check([{"nested_hooks.spark", invalid}], behaviors: @behaviors)
+
+    assert message == "unknown validation 'normalize_title'"
+    line = invalid |> String.split("\n") |> Enum.at(7)
+    assert binary_part(line, error.column, error.end_column - error.column) == "normalize_title"
   end
 
   test "extension schemas select registered behavior kinds for options and entity arguments" do
