@@ -2288,8 +2288,8 @@ defmodule Ash.SparkFile.Parser do
       if expression_target(target) && Enum.any?(options, &cursor_placeholder?/1) do
         [{:aggregate_options, name, named_option_keys(options)}]
       else
-        inline_aggregate_implementation_cursor(name, options) ||
-          aggregate_value_cursor(target, options)
+        aggregate_value_cursor(target, options) ||
+          inline_aggregate_implementation_cursor(name, options)
       end
   end
 
@@ -2401,6 +2401,11 @@ defmodule Ash.SparkFile.Parser do
       _ -> nil
     end
   end
+
+  defp aggregate_option_cursor(
+         {:option, "implementation", {:inline_aggregate_implementation, call, _tokens}}
+       ),
+       do: expression_completion(call)
 
   defp aggregate_option_cursor({:option, "implementation", value}),
     do: expression_completion(value)

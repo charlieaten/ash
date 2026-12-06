@@ -33,14 +33,15 @@ defmodule SparkExamples.JoinMembershipLabels do
   @impl AshPostgres.CustomAggregate
   def dynamic(opts, binding) do
     delimiter = Keyword.fetch!(opts, :delimiter)
+    column = Ash.Query.Ref.name(Keyword.get(opts, :select, %Ash.Query.Ref{attribute: :label}))
 
     Ecto.Query.dynamic(
       [],
       fragment(
         "string_agg(?, ? order by ?)",
-        field(as(^binding), :label),
+        field(as(^binding), ^column),
         ^delimiter,
-        field(as(^binding), :label)
+        field(as(^binding), ^column)
       )
     )
   end
@@ -101,7 +102,8 @@ defmodule SparkExamples.NativeAggregateParity.Group do
               expr(
                 custom_aggregate(memberships,
                   type: :string,
-                  implementation: {SparkExamples.JoinMembershipLabels, delimiter: " | "}
+                  implementation:
+                    ^{SparkExamples.JoinMembershipLabels, delimiter: " | ", select: expr(status)}
                 )
               )
   end
@@ -212,7 +214,7 @@ resource SparkExamples.SparkAggregateParity.Group do
 
   calculations do
     calculate :calculated_labels, :string, expr(
-      custom_aggregate(memberships, type: :string, implementation: join_membership_labels(" | "))
+      custom_aggregate(memberships, type: :string, implementation: join_membership_labels(" | ", select: expr(status)))
     )
   end
 end
@@ -222,7 +224,7 @@ behaviors = [
   custom_aggregate: [
     join_membership_labels: [
       implementation: SparkExamples.JoinMembershipLabels,
-      arguments: [delimiter: [type: :string, required: true]]
+      arguments: [delimiter: [type: :string, required: true], select: [type: :any]]
     ]
   ]
 ]
@@ -361,7 +363,7 @@ for resource <- [
     end)
 
   assert rows == %{
-           group.id => {"Ant, Zebra", "Ant | Zebra", "Ant / Zebra"},
+           group.id => {"Ant, Zebra", "active | active | active | active", "Ant / Zebra"},
            empty_group.id => {nil, nil, nil}
          }
 end

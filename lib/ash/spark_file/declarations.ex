@@ -2241,6 +2241,25 @@ defmodule Ash.SparkFile.Declarations do
 
       case behavior_argument_ast(options, marker) do
         {ast, true} ->
+          # Preserve argument diagnostics for static siblings of expressions. If the
+          # generated code fails inside a surrounding DSL macro, it can mask the error.
+          deferred =
+            for {key, value} <- options,
+                Keyword.has_key?(schema.schema, key),
+                {_ast, true} <- [behavior_argument_ast(value, marker)],
+                do: key
+
+          static_schema = %{schema | schema: Keyword.drop(schema.schema, deferred)}
+
+          Behaviors.bind!(
+            implementation,
+            static_schema,
+            Keyword.drop(options, deferred),
+            file,
+            position,
+            label
+          )
+
           quote do
             require Ash.Expr, warn: false
 

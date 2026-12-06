@@ -50,21 +50,7 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
   end
 
   def check_expression(source, expression, resource, parents \\ []) do
-    case hydrate(expression, resource, parents) do
-      {:error, error} ->
-        if editor_error?(error) do
-          range = error_range(source, error) || Map.take(source, [:line, :column, :end_column])
-
-          Map.merge(range, %{
-            file: source.file,
-            severity: :error,
-            message: Exception.message(error)
-          })
-        end
-
-      _ ->
-        nil
-    end
+    expression_diagnostic(source, expression, resource, parents, true)
   end
 
   def behavior_errors(locations, generated_file) do
@@ -85,13 +71,78 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
   def check_authored_expression(nil, _expression, _resource, _parents), do: nil
 
   def check_authored_expression(source, expression, resource, parents) do
-    with {:error, error} <- hydrate(expression, resource, parents),
-         true <- editor_error?(error),
-         range when not is_nil(range) <- error_range(source, error) do
-      Map.merge(range, %{file: source.file, severity: :error, message: Exception.message(error)})
-    else
-      _ -> nil
+    expression_diagnostic(source, expression, resource, parents, false)
+  end
+
+  defp expression_diagnostic(source, expression, resource, parents, fallback?) do
+    case hydrate(expression, resource, parents) do
+      {:error, error} ->
+        if editor_error?(error) do
+          range =
+            error_range(source, error) ||
+              if(fallback?, do: Map.take(source, [:line, :column, :end_column]))
+
+          if range do
+            Map.merge(range, %{
+              file: source.file,
+              severity: :error,
+              message: Exception.message(error)
+            })
+          end
+        end
+
+      {:ok, hydrated} ->
+        if Enum.any?(
+             tokens(source, :expression_call_tokens),
+             &(elem(&1, 0) == "custom_aggregate")
+           ) do
+          hydrated
+          |> inline_aggregate_expressions(resource, parents)
+          |> Enum.find_value(fn {value, target, stack} ->
+            expression_diagnostic(source, value, target, stack, false)
+          end)
+        end
+
+      _ ->
+        nil
     end
+  end
+
+  defp inline_aggregate_expressions(expression, resource, parents) do
+    Ash.Filter.flat_map(expression, fn
+      %Ash.Query.Ref{
+        attribute: %Ash.Query.Aggregate{
+          kind: :custom,
+          agg_name: nil,
+          name: name,
+          query: %Ash.Query{resource: target},
+          implementation: {_, options}
+        },
+        relationship_path: path
+      }
+      when is_binary(name) ->
+        parent = if path == [], do: resource, else: Info.related(resource, path)
+        stack = if parent, do: [parent | parents], else: parents
+        for value <- expression_values(options), do: {value, target, stack}
+
+      %Ash.Query.Exists{related?: false, resource: target, expr: body}
+      when is_atom(target) and not is_nil(target) ->
+        inline_aggregate_expressions(body, target, [resource | parents])
+
+      %Ash.Query.Exists{related?: true, at_path: at_path, path: path, expr: body} ->
+        if target = Info.related(resource, at_path ++ path) do
+          inline_aggregate_expressions(body, target, [resource | parents])
+        else
+          []
+        end
+
+      %Ash.Query.Parent{expr: body} when parents != [] ->
+        [parent | rest] = parents
+        inline_aggregate_expressions(body, parent, rest)
+
+      _ ->
+        []
+    end)
   end
 
   def validation_action_warnings(locations, generated_file) do

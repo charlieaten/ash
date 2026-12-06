@@ -1952,12 +1952,11 @@ defmodule Ash.SparkFile.DeclarationsTest do
 
       attributes do
         uuid_primary_key :id
-        attribute :parent_id, :uuid
-        attribute :title, :string
+        attribute :source_only, :string
       end
 
       relationships do
-        has_many :children, __MODULE__, destination_attribute: :parent_id
+        has_many :children, SparkExamples.RegisteredAggregate.Child, destination_attribute: :parent_id
       end
 
       actions do
@@ -1982,12 +1981,25 @@ defmodule Ash.SparkFile.DeclarationsTest do
       end
       calculations do
         calculate :inline_call, :string, expr(
-          custom_aggregate(children, type: :string, implementation: join_titles("~"))
+          custom_aggregate(children, type: :string, implementation: join_titles("~", select: expr(title <> parent(source_only))))
         )
         calculate :list_call, :string, expr(
           custom_aggregate(children, [type: :string, implementation: join_titles("/")])
         )
       end
+    end
+
+    resource SparkExamples.RegisteredAggregate.Child do
+      domain SparkExamples.RegisteredAggregate
+      storage ets
+
+      attributes do
+        uuid_primary_key :id
+        attribute :parent_id, :uuid
+        attribute :title, :string
+      end
+
+      actions do defaults [:read] end
     end
     """
 
@@ -2023,15 +2035,15 @@ defmodule Ash.SparkFile.DeclarationsTest do
     end
 
     invalid_expression =
-      String.replace(source, "select: expr(title)", "select: expr(missing_title)")
+      String.replace(source, "select: expr(title", "select: expr(missing_title")
 
-    assert [query_expression, declared_expression] =
+    assert [query_expression, declared_expression, inline_expression] =
              Ash.SparkFile.Diagnostics.check(
                [{"registered_aggregate.spark", invalid_expression}],
                opts
              )
 
-    for diagnostic <- [query_expression, declared_expression] do
+    for diagnostic <- [query_expression, declared_expression, inline_expression] do
       assert diagnostic.severity == :error
       assert diagnostic.message =~ "missing_title"
       line = invalid_expression |> String.split("\n") |> Enum.at(diagnostic.line - 1)
@@ -2045,7 +2057,8 @@ defmodule Ash.SparkFile.DeclarationsTest do
                Ash.Resource.Info.calculation(resource, name)
 
       assert %Ash.Query.Call{name: :custom_aggregate, args: [_, arguments]} = options[:expr]
-      assert {JoinTitles, [delimiter: ^delimiter]} = arguments[:implementation]
+      assert {JoinTitles, implementation_options} = arguments[:implementation]
+      assert implementation_options[:delimiter] == delimiter
     end
 
     assert %{
@@ -2071,6 +2084,28 @@ defmodule Ash.SparkFile.DeclarationsTest do
 
     assert Enum.any?(candidates, &(&1.label == "join_titles"))
 
+    for {marker, expected, excluded} <- [
+          {~s|join_titles("~", select: expr(|, "title", "source_only"},
+          {~s|join_titles("~", select: expr(title <> parent(|, "source_only", "title"}
+        ] do
+      [before_expression, _] = String.split(source, marker, parts: 2)
+
+      labels =
+        Ash.SparkFile.Completion.items(
+          before_expression <> marker,
+          [],
+          %{},
+          fn -> [source] end,
+          source,
+          fn -> %{} end,
+          opts[:behaviors]
+        )
+        |> Enum.map(& &1.label)
+
+      assert expected in labels
+      refute excluded in labels
+    end
+
     invalid = String.replace(source, ~s|join_titles(", ",|, "join_titles(:wrong,")
 
     assert [%{line: line, column: first, end_column: last, message: message}] =
@@ -2081,7 +2116,7 @@ defmodule Ash.SparkFile.DeclarationsTest do
     assert binary_part(Enum.at(String.split(invalid, "\n"), line - 1), first, last - first) ==
              ":wrong"
 
-    invalid_inline = String.replace(source, ~s|join_titles("~")|, "join_titles(:wrong)")
+    invalid_inline = String.replace(source, ~s|join_titles("~",|, "join_titles(:wrong,")
 
     assert [%{line: line, column: first, end_column: last, message: message}] =
              Ash.SparkFile.Diagnostics.check(
