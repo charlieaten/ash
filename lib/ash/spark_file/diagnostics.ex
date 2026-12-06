@@ -6,7 +6,7 @@ defmodule Ash.SparkFile.Diagnostics do
   @moduledoc false
 
   alias Ash.SparkFile.Parser
-  alias Reactor.Error.Internal.ComposeError
+  alias Reactor.Error.Internal.{ComposeError, PlanError}
   alias Spark.Dsl.Entity
 
   @module_diagnostics [
@@ -129,7 +129,8 @@ defmodule Ash.SparkFile.Diagnostics do
             Ash.SparkFile.ExpressionDiagnostics.check(Enum.map(locations, & &1.expression_scope)) ++
             Ash.SparkFile.ExpressionDiagnostics.behavior_errors(locations, generated) ++
             Ash.SparkFile.ExpressionDiagnostics.sort_errors(locations, generated) ++
-            Ash.SparkFile.ExpressionDiagnostics.load_errors(locations, generated)
+            Ash.SparkFile.ExpressionDiagnostics.load_errors(locations, generated) ++
+            reactor_input_diagnostics(modules, locations)
 
         {diagnostics, catalog, nil}
 
@@ -138,7 +139,8 @@ defmodule Ash.SparkFile.Diagnostics do
 
       {:error, error, stacktrace} ->
         error_line = exception_line(error, generated) || stack_line(stacktrace, generated)
-        failed_module = failed_module(error, error_line, locations)
+        {plan_owner, plan_range} = reactor_plan_range(error, error_line, locations)
+        failed_module = plan_owner || failed_module(error, error_line, locations)
 
         if Enum.any?(diagnostics, &(&1.severity == :error)) do
           {diagnostics, nil, failed_module}
@@ -146,7 +148,9 @@ defmodule Ash.SparkFile.Diagnostics do
           owner = Enum.find(locations, &(&1.module == failed_module))
 
           location =
-            relationship_compile_range(error, owner) ||
+            plan_range ||
+              reactor_return_range(error, owner) ||
+              relationship_compile_range(error, owner) ||
               reactor_compile_range(error, owner, generated) ||
               location_at(locations, error_line) ||
               (owner && owner.location) ||
@@ -163,6 +167,9 @@ defmodule Ash.SparkFile.Diagnostics do
   defp compiler_error_message(%ComposeError{message: message, outer_reactor: %{id: module}})
        when is_binary(message) and is_atom(module),
        do: String.trim(message)
+
+  defp compiler_error_message(%PlanError{message: message}) when is_binary(message),
+    do: String.trim(message)
 
   defp compiler_error_message(error), do: Exception.message(error)
 
@@ -706,6 +713,85 @@ defmodule Ash.SparkFile.Diagnostics do
 
   defp line({line, _column}), do: line
   defp line(line), do: line || 1
+
+  defp reactor_return_range(
+         %Spark.Error.DslError{path: [:reactor], message: "Return value " <> _},
+         %{definition: "reactor", entries: entries}
+       ) do
+    entries
+    |> Enum.find(&match?(%{name: "return", parent: {:defmodule, _}}, &1))
+    |> first_argument_range()
+  end
+
+  defp reactor_return_range(_error, _owner), do: nil
+
+  defp reactor_plan_range(
+         %PlanError{step: %Reactor.Step{name: step, arguments: arguments}, message: message},
+         line,
+         locations
+       ) do
+    missing =
+      Enum.find_value(arguments, fn
+        %{source: %Reactor.Template.Result{name: name}} when is_atom(name) ->
+          if String.contains?(message, "step named `#{inspect(name)}` which cannot be found"),
+            do: Atom.to_string(name)
+
+        _ ->
+          nil
+      end)
+
+    candidates =
+      for name <- List.wrap(missing),
+          %{definition: "reactor", entries: entries} = owner <- locations,
+          range <- reactor_reference_ranges(entries, step, "result", name),
+          do: {owner, range}
+
+    case Enum.filter(candidates, fn {owner, _} -> contains_line?(owner.location, line) end) do
+      [{owner, range}] ->
+        {owner.module, range}
+
+      _ ->
+        case candidates do
+          [{owner, range}] -> {owner.module, range}
+          _ -> {nil, nil}
+        end
+    end
+  end
+
+  defp reactor_plan_range(_error, _line, _locations), do: {nil, nil}
+
+  defp reactor_input_diagnostics(modules, locations) do
+    reactors = Map.new(modules, fn {module, _binary} -> {inspect(module), module} end)
+
+    for %{definition: "reactor", entries: entries, module: name} <- locations,
+        module = Map.get(reactors, name),
+        function_exported?(module, :reactor, 0),
+        reactor = module.reactor(),
+        inputs = MapSet.new(reactor.inputs, & &1.name),
+        %Reactor.Step{name: step, arguments: arguments} <- Multigraph.vertices(reactor.plan),
+        %{source: %Reactor.Template.Input{name: input}} <- arguments,
+        is_atom(input) and input not in inputs,
+        [range] <- [reactor_reference_ranges(entries, step, "input", Atom.to_string(input))],
+        uniq: true do
+      diagnostic(
+        range,
+        :error,
+        "Step #{inspect(step)} references unknown Reactor input #{inspect(input)}."
+      )
+    end
+  end
+
+  defp reactor_reference_ranges(entries, step, kind, name) do
+    for %{declaration_name: ^step, parent: {:defmodule, _}} = declaration <- entries,
+        entry <- entries,
+        entry.reactor_reference_tokens != [],
+        contains_line?(declaration, entry.first),
+        tokens = for({^kind, token} <- entry.reactor_reference_tokens, do: token),
+        range = reference_token_range(tokens, [name], entry),
+        range != entry,
+        uniq: true,
+        do: range
+  end
 
   defp reactor_warning_range(entries, ["reactor", kind, name]) when kind in ["step", "recurse"] do
     kind = if kind == "step", do: :compose, else: :recurse

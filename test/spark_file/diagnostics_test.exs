@@ -3281,6 +3281,35 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "Reactor errors underline unknown input, result, and return references" do
+    source = """
+    spark 1
+    reactor SparkDiagnostics.FlowReferences.Workflow do
+      input :title
+      collect :payload do argument :title, input(title) end
+      collect :formatted do argument :title, result(payload) end
+      return formatted
+    end
+    """
+
+    for {original, replacement, token, expected} <- [
+          {"result(payload)", "result(:paylod)", ":paylod", "which cannot be found"},
+          {"return formatted", "return :formated", ":formated", "does not correspond"},
+          {"input(title)", "input(:titel)", ":titel", "references unknown Reactor input"}
+        ] do
+      broken = String.replace(source, original, replacement)
+
+      assert [%{line: line, column: first, end_column: last, severity: :error, message: message}] =
+               Diagnostics.check([{"flow_references.spark", broken}])
+               |> Enum.filter(&(&1.severity == :error))
+
+      text = Enum.at(String.split(broken, "\n"), line - 1)
+      assert binary_part(text, first, last - first) == token
+      assert message =~ expected
+      refute message =~ "## Graph"
+    end
+  end
+
   test "native Reactor composition errors underline extra arguments and the step missing inputs" do
     template = """
     spark 1

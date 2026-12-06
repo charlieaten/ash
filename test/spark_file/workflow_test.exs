@@ -407,6 +407,33 @@ defmodule Ash.SparkFile.WorkflowTest do
              apply(publisher, :repeat_preview, ["Preview"])
   end
 
+  test "a declared Reactor can reference a later step and return its consumer" do
+    source = """
+    spark 1
+    reactor SparkExamples.Workflow.ForwardReference do
+      input :title
+      collect :consumer do argument :value, result(payload) end
+      collect :payload do argument :title, input(title) end
+      return consumer
+    end
+    """
+
+    modules =
+      [{"forward_reactor.spark", source}]
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string("generated_forward_reactor.ex")
+
+    on_exit(fn ->
+      Enum.each(modules, fn {module, _binary} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    assert {:ok, %{value: %{title: "First"}}} =
+             Reactor.run(SparkExamples.Workflow.ForwardReference, %{title: "First"})
+  end
+
   test "switch branches accept recursive sibling steps and run through Reactor" do
     source = """
     spark 1

@@ -1817,6 +1817,7 @@ defmodule Ash.SparkFile.Declarations do
       spark_expression_calls: node.expression_call_tokens,
       spark_expression_inputs: node.expression_input_tokens,
       spark_expression_references: node.expression_reference_tokens,
+      spark_reactor_reference_tokens: node.reactor_reference_tokens,
       spark_managed_relationship: node.managed_relationship_tokens,
       spark_signal_mappings: node.signal_mapping_tokens,
       spark_publication_action: publication_action_token(node)

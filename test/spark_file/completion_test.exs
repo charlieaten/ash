@@ -743,6 +743,43 @@ defmodule Ash.SparkFile.CompletionTest do
     end
   end
 
+  test "Reactor templates and returns complete names in the active scope" do
+    prefix = """
+    spark 1
+    reactor Example.Workflow do
+      input :title
+      collect :payload do argument :title, input(title) end
+    """
+
+    labels = fn line, suffix ->
+      prefix = prefix <> line
+
+      Completion.items(prefix, [], %{}, fn -> [] end, prefix <> suffix)
+      |> Enum.map(& &1.label)
+    end
+
+    assert labels.("  collect :other do argument :title, input(:", ") end\nend\n") == [":title"]
+
+    assert labels.(
+             "  collect :consumer do argument :title, result(:",
+             ") end\n  collect :later do argument :title, input(title) end\nend\n"
+           ) == [":later", ":payload"]
+
+    assert labels.("  return ", "\nend\n") == [":payload"]
+
+    map =
+      "  map :each do\n    source input(title)\n" <>
+        "    collect :mapped do argument :value, element(:"
+
+    assert labels.(map, ") end\n    return mapped\n  end\nend\n") == [":each"]
+
+    assert labels.(
+             "  map :each do\n    source input(title)\n" <>
+               "    collect :mapped do argument :value, element(each) end\n    return ",
+             "\n  end\nend\n"
+           ) == [":mapped"]
+  end
+
   test "compose and recurse arguments complete unused inputs from the child Reactor" do
     project = """
     spark 1

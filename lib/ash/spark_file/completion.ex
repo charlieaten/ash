@@ -398,6 +398,10 @@ defmodule Ash.SparkFile.Completion do
           bindings
         )
 
+      {{:reactor_reference, kind}, [root | _] = path} ->
+        project = completion_document_nodes(document || prefix, prefix, root)
+        Fields.reactor_reference_items(kind, path, project)
+
       {{:reactor_inputs, target, step}, [root | _path]} ->
         document_nodes = completion_document_nodes(document || prefix, prefix, root)
         project = Parser.project_declarations(sources.()) ++ document_nodes

@@ -770,6 +770,7 @@ defmodule Ash.SparkFile do
             %{
               location: location,
               module: inspect(module),
+              definition: node.name,
               fragments: Enum.map(fragments, &inspect/1),
               entries: entries,
               signal_locations: Ash.SparkFile.Signals.source_locations(node),
@@ -834,6 +835,9 @@ defmodule Ash.SparkFile do
           first: first,
           last: last,
           name: Atom.to_string(name),
+          parent: parent,
+          declaration_name: List.first(original_args),
+          reactor_reference_tokens: original_meta[:spark_reactor_reference_tokens] || [],
           reactor_step: reactor_step_location(name, original_args, parent),
           file: file,
           line: line,

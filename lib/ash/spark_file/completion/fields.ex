@@ -642,6 +642,74 @@ defmodule Ash.SparkFile.Completion.Fields do
     end
   end
 
+  @reactor_steps for entity <-
+                       Enum.flat_map(Reactor.Dsl.sections(), & &1.entities) ++
+                         Enum.map(Ash.Reactor.dsl_patches(), & &1.entity),
+                     entity.name != :input,
+                     do: Atom.to_string(entity.name)
+
+  def reactor_reference_items(kind, [root | _] = path, project) do
+    document_root =
+      Enum.find(project, root, &(&1.name == "reactor" and &1.arguments == root.arguments))
+
+    ancestors =
+      if kind == "return" do
+        path
+      else
+        path
+        |> Enum.reverse()
+        |> Enum.drop_while(&(&1.name not in @reactor_steps))
+        |> Enum.drop(1)
+        |> Enum.reverse()
+      end
+
+    scopes =
+      for node <- ancestors,
+          node.name in ["reactor", "map", "match", "default", "group", "around", "transaction"] do
+        locate_reactor_step([document_root], node) || node
+      end
+
+    names =
+      case kind do
+        "return" ->
+          owner = List.last(scopes) || document_root
+          reactor_step_names(owner.children)
+
+        "element" ->
+          reactor_names(scopes, "map")
+
+        "input" ->
+          case Enum.find(Enum.reverse(scopes), &(&1.name in ["group", "around", "transaction"])) do
+            nil -> reactor_names(document_root.children, "input")
+            container -> reactor_names(container.children, "argument")
+          end
+
+        "result" ->
+          local =
+            scopes
+            |> Enum.reverse()
+            |> Enum.reduce_while([], fn scope, names ->
+              names = reactor_step_names(scope.children) ++ names
+
+              if scope.name in ["group", "around", "transaction"],
+                do: {:halt, names},
+                else: {:cont, names}
+            end)
+
+          current = reactor_step_names(path)
+          Enum.reject(local, &(&1 in current))
+      end
+
+    names |> Enum.uniq() |> Enum.sort() |> Enum.map(&symbol_item/1)
+  end
+
+  defp reactor_step_names(nodes) do
+    for %Node{name: kind, arguments: [name | _]} <- List.wrap(nodes),
+        kind in @reactor_steps,
+        name = field_name(name),
+        do: name
+  end
+
   def reactor_input_items(target, step, root, project) do
     target = canonical_module_name(target)
 

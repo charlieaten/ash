@@ -39,6 +39,7 @@ defmodule Ash.SparkFile.Parser do
       expression_call_tokens: [],
       expression_input_tokens: [],
       expression_reference_tokens: [],
+      reactor_reference_tokens: [],
       schema_types: %{},
       behavior_registry: %{},
       collect_diagnostics?: false,
@@ -435,6 +436,7 @@ defmodule Ash.SparkFile.Parser do
 
     signal_completion(@completion_marker, {:argument, 0}, path) ||
       signal_payload_completion(@completion_marker, {:argument, 0}, path) ||
+      reactor_reference_completion(@completion_marker, {:argument, 0}, path) ||
       reactor_input_completion(@completion_marker, {:argument, 0}, path) ||
       pipeline_completion(@completion_marker, {:argument, 0}, path) ||
       identity_completion(@completion_marker, {:argument, 0}, path) ||
@@ -583,7 +585,8 @@ defmodule Ash.SparkFile.Parser do
 
   defp option_completion(key, @completion_marker, path),
     do:
-      signal_payload_completion(@completion_marker, {:option, key}, path) ||
+      reactor_reference_completion(@completion_marker, {:option, key}, path) ||
+        signal_payload_completion(@completion_marker, {:option, key}, path) ||
         identity_completion(@completion_marker, {:option, key}, path) ||
         interface_completion(@completion_marker, {:option, key}, path) ||
         publication_completion(@completion_marker, {:option, key}, path) ||
@@ -620,6 +623,9 @@ defmodule Ash.SparkFile.Parser do
 
       pipelines = pipeline_completion(value, position, path) ->
         pipelines
+
+      reactor = reactor_reference_completion(value, position, path) ->
+        reactor
 
       inputs = reactor_input_completion(value, position, path) ->
         inputs
@@ -1168,6 +1174,39 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp pipeline_completion(_value, _position, _path), do: nil
+
+  defp reactor_reference_completion(value, position, [%Node{name: "reactor"} | _] = path) do
+    case {position, List.last(path).name} do
+      {{:argument, 0}, "return"} ->
+        if cursor_placeholder?(value), do: {{:reactor_reference, "return"}, Enum.drop(path, -1)}
+
+      {{:option, "return"}, owner} when owner in ["map", "match", "default"] ->
+        if cursor_placeholder?(value), do: {{:reactor_reference, "return"}, path}
+
+      _ ->
+        if kind = reactor_template_cursor(value),
+          do: {{:reactor_reference, kind}, path}
+    end
+  end
+
+  defp reactor_reference_completion(_value, _position, _path), do: nil
+
+  defp reactor_template_cursor({:call, kind, [reference | _]})
+       when kind in ["input", "result", "element"] do
+    if cursor_placeholder?(reference), do: kind
+  end
+
+  defp reactor_template_cursor({:call, "implementation", _}), do: nil
+
+  defp reactor_template_cursor({:option, _, value}), do: reactor_template_cursor(value)
+
+  defp reactor_template_cursor(value) when is_tuple(value),
+    do: value |> Tuple.to_list() |> reactor_template_cursor()
+
+  defp reactor_template_cursor(values) when is_list(values),
+    do: Enum.find_value(values, &reactor_template_cursor/1)
+
+  defp reactor_template_cursor(_), do: nil
 
   defp reactor_input_completion(value, {:argument, 0}, [%Node{name: "reactor"} | _] = path) do
     case Enum.take(path, -2) do
@@ -3002,6 +3041,7 @@ defmodule Ash.SparkFile.Parser do
       expression_call_tokens: expression_calls,
       expression_input_tokens: expression_inputs,
       expression_reference_tokens: expression_references,
+      reactor_reference_tokens: reactor_reference_tokens(expression_calls, tokens),
       option_locations: option_locations(located_arguments),
       constraint_locations: constraint_locations(name, located_arguments, tokens, file),
       trailing_keyword_locations: trailing_keyword_locations
@@ -3102,6 +3142,15 @@ defmodule Ash.SparkFile.Parser do
       [_, {":", _} | rest] -> constraint_list_locations(skip_lines(rest), file, path)
       _ -> []
     end
+  end
+
+  defp reactor_reference_tokens(calls, tokens) do
+    for {kind, position} <- calls,
+        kind in ["input", "result"],
+        [_, {"(", _} | arguments] <- [at_position(tokens, position)],
+        [{name, _} = token | _] <- [skip_lines(arguments)],
+        is_binary(name) and (Identifier.path?(name) or String.starts_with?(name, ":")),
+        do: {kind, token}
   end
 
   defp at_position(tokens, position), do: Enum.drop_while(tokens, &(elem(&1, 1) != position))

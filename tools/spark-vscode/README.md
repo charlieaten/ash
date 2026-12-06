@@ -518,6 +518,9 @@ argument or to the step missing inputs.
 When sibling steps reuse a child Reactor, Spark points to the first failing
 step. A recursion step without a termination condition is underlined at its
 name.
+Reactor templates complete input names, step results, and enclosing map names.
+`return` offers steps from its own scope. Errors point to an unknown result or
+return reference, or an undeclared input used by a top-level step.
 Inside `implementation(...)`, the
 editor suggests names from the project's `:spark_file_bindings` configuration.
 When a declaration's schema specifies a type for the value, suggestions are
