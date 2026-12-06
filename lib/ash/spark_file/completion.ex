@@ -398,6 +398,13 @@ defmodule Ash.SparkFile.Completion do
           bindings
         )
 
+      {{:temporal_keys, slot, relationship}, [root | _path]} ->
+        project =
+          Parser.project_declarations(sources.()) ++
+            completion_document_nodes(document || prefix, prefix, root)
+
+        Fields.temporal_key_items(root, relationship, slot, project)
+
       {{:relationship_attributes, target, relationship}, [root | _path]} ->
         Fields.relationship_attribute_items(
           root,

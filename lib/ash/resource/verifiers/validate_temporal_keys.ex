@@ -15,7 +15,7 @@ defmodule Ash.Resource.Verifiers.ValidateTemporalKeys do
   """
   use Spark.Dsl.Verifier
 
-  alias Spark.Dsl.Verifier
+  alias Spark.Dsl.{Entity, Verifier}
   alias Spark.Error.DslError
 
   @types [:has_one, :has_many, :belongs_to]
@@ -26,15 +26,14 @@ defmodule Ash.Resource.Verifiers.ValidateTemporalKeys do
     source_temporal? = Ash.Resource.Info.temporal?(dsl_state)
     source_attribute = Ash.Resource.Info.temporal_attribute(dsl_state)
 
-    dsl_state
-    |> Verifier.get_entities([:relationships])
-    |> Enum.filter(&(&1.type in @types))
-    |> Enum.reduce_while(:ok, fn relationship, :ok ->
-      case validate(relationship, module, source_temporal?, source_attribute) do
-        :ok -> {:cont, :ok}
-        {:error, error} -> {:halt, {:error, error}}
+    errors =
+      for relationship <- Verifier.get_entities(dsl_state, [:relationships]),
+          relationship.type in @types,
+          error <- validate(relationship, module, source_temporal?, source_attribute) do
+        error
       end
-    end)
+
+    if errors == [], do: :ok, else: {:error, errors}
   end
 
   defp validate(relationship, module, source_temporal?, source_attribute) do
@@ -43,7 +42,7 @@ defmodule Ash.Resource.Verifiers.ValidateTemporalKeys do
       dest_attribute = Ash.Resource.Info.temporal_attribute(relationship.destination)
 
       if not source_temporal? and not dest_temporal? do
-        :ok
+        []
       else
         expected =
           {if(source_temporal?, do: source_attribute), if(dest_temporal?, do: dest_attribute)}
@@ -51,29 +50,30 @@ defmodule Ash.Resource.Verifiers.ValidateTemporalKeys do
         check(relationship, module, expected)
       end
     else
-      :ok
+      []
     end
+  end
+
+  defp check(%{temporal_keys: nil} = relationship, module, expected) do
+    [error(module, relationship, expected, [])]
   end
 
   defp check(relationship, module, expected) do
-    if relationship.temporal_keys == expected do
-      :ok
-    else
-      error(
-        module,
-        relationship,
-        "involves a temporal resource and must set `temporal_keys #{inspect(expected)}` " <>
-          "(got #{inspect(relationship.temporal_keys)})"
-      )
-    end
+    Enum.flat_map([0, 1], fn index ->
+      if elem(relationship.temporal_keys, index) == elem(expected, index),
+        do: [],
+        else: [error(module, relationship, expected, [:temporal_keys, index])]
+    end)
   end
 
-  defp error(module, relationship, message) do
-    {:error,
-     DslError.exception(
-       module: module,
-       path: [:relationships, relationship.name],
-       message: "Relationship `#{relationship.name}` #{message}"
-     )}
+  defp error(module, relationship, expected, path_suffix) do
+    DslError.exception(
+      module: module,
+      path: [:relationships, relationship.name | path_suffix],
+      location: Entity.property_anno(relationship, :temporal_keys) || Entity.anno(relationship),
+      message:
+        "Relationship `#{relationship.name}` involves a temporal resource and must set " <>
+          "`temporal_keys #{inspect(expected)}` (got #{inspect(relationship.temporal_keys)})"
+    )
   end
 end

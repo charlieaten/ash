@@ -234,6 +234,7 @@ defmodule Ash.SparkFile.Diagnostics do
     |> publication_range(path)
     |> calculation_option_range(path)
     |> relationship_option_range(path)
+    |> omitted_temporal_keys_range(path, message)
     |> aggregate_reference_range(path)
     |> identity_key_range(path)
     |> interface_argument_range(path)
@@ -420,7 +421,23 @@ defmodule Ash.SparkFile.Diagnostics do
        when option in @relationship_options,
        do: option_reference_range(location, option, reference) || location
 
+  defp relationship_option_range(location, ["relationships", _name, "temporal_keys", index]) do
+    option_reference_range(location, "temporal_keys", ["tuple_index", index]) || location
+  end
+
   defp relationship_option_range(location, _path), do: location
+
+  defp omitted_temporal_keys_range(
+         %{argument_tokens: [{_, _} = name | _]} = location,
+         ["relationships", _name],
+         message
+       ) do
+    if String.contains?(message, "involves a temporal resource and must set `temporal_keys"),
+      do: token_range(location, name),
+      else: location
+  end
+
+  defp omitted_temporal_keys_range(location, _path, _message), do: location
 
   defp aggregate_reference_range(location, ["aggregates", _name, option, reference]) do
     option_reference_range(location, option, [reference]) ||
@@ -576,6 +593,15 @@ defmodule Ash.SparkFile.Diagnostics do
   defp reference_token_range([_mode | tokens], [mode, field], location)
        when mode in ["replace", "replace_all_except"],
        do: reference_token_range(tokens, [field], location)
+
+  defp reference_token_range(tokens, ["tuple_index", index], location) do
+    with {index, ""} <- Integer.parse(index),
+         {_, _} = token <- Enum.at(tokens, index) do
+      token_range(location, token)
+    else
+      _ -> location
+    end
+  end
 
   defp reference_token_range(_tokens, _reference, location), do: location
 

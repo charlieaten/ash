@@ -3281,6 +3281,52 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "temporal relationship warnings pinpoint omitted keys and mismatched tuple entries" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.TemporalKeys.Post do
+      domain SparkDiagnostics.TemporalKeys
+      storage ets
+      attributes do uuid_primary_key :id end
+      relationships do
+        has_many :missing_keys, SparkDiagnostics.TemporalKeys.Comment
+        has_many :wrong_target, SparkDiagnostics.TemporalKeys.Comment,
+          temporal_keys: {nil, :wrong}
+        has_one :second_nil, SparkDiagnostics.TemporalKeys.Comment, temporal_keys: {nil, nil}
+      end
+    end
+
+    resource SparkDiagnostics.TemporalKeys.Comment do
+      domain SparkDiagnostics.TemporalKeys
+      storage ets
+      temporal do attribute :comment_period end
+      attributes do uuid_primary_key :id end
+      relationships do
+        belongs_to :wrong_source, SparkDiagnostics.TemporalKeys.Post do
+          temporal_keys {:incorrect, :also_wrong}
+        end
+      end
+    end
+    """
+
+    warnings =
+      Diagnostics.check([{"temporal_keys.spark", source}])
+      |> Enum.filter(&String.contains?(&1.message, "involves a temporal resource"))
+      |> Enum.sort_by(&{&1.line, &1.column})
+
+    assert Enum.map(warnings, fn warning ->
+             %{line: line, column: first, end_column: last, severity: :warning} = warning
+             text = Enum.at(String.split(source, "\n"), line - 1)
+             token = binary_part(text, first, last - first)
+
+             if token == "nil" do
+               assert {first, 3} == List.last(:binary.matches(text, "nil"))
+             end
+
+             token
+           end) == [":missing_keys", ":wrong", "nil", ":incorrect", ":also_wrong"]
+  end
+
   test "multitenancy warnings underline the strategy or missing attribute reference" do
     template = """
     spark 1

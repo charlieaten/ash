@@ -699,6 +699,68 @@ defmodule Ash.SparkFile.CompletionTest do
     assert [] == candidates.("filter expr(missing.")
   end
 
+  test "temporal relationship keys complete each configured period from source and fragments" do
+    project = """
+    spark 1
+    resource Example.Contract do
+      use_options fragments: [Example.ContractHistory]
+      attributes do uuid_primary_key :id end
+    end
+    fragment Example.ContractHistory for resource do
+      temporal do attribute :contract_period end
+    end
+    resource Example.Plain do
+      attributes do uuid_primary_key :id end
+    end
+    """
+
+    prefix = """
+    spark 1
+    resource Example.Snapshot do
+      temporal do attribute :record_period end
+      relationships do
+    """
+
+    labels = fn editing ->
+      Completion.items(prefix <> editing, [], %{}, fn -> [project] end)
+      |> Enum.map(& &1.label)
+    end
+
+    assert labels.("has_many :contracts, Example.Contract, temporal_keys: ") ==
+             ["{:record_period, :contract_period}"]
+
+    assert labels.("has_many :contracts, Example.Contract, temporal_keys: {:") == [
+             ":record_period"
+           ]
+
+    assert labels.("has_many :contracts, Example.Contract do\n temporal_keys {:record_period, :") ==
+             [":contract_period"]
+
+    assert labels.("has_one :parent, Example.Plain, temporal_keys: {:record_period, ") == ["nil"]
+
+    assert labels.("has_one :native, Ash.Test.Temporal.VersionedNote, temporal_keys: ") ==
+             ["{:record_period, :valid_at}"]
+
+    assert labels.("has_one :unknown, Example.Missing, temporal_keys: ") == []
+
+    prefix_without_period = """
+    spark 1
+    resource Example.AfterCursor do
+      relationships do
+        has_many :contracts, Example.Contract, temporal_keys:
+    """
+
+    # A resource declaration after the cursor is still part of the active buffer.
+    prefix_without_period = String.trim_trailing(prefix_without_period) <> " "
+
+    document =
+      prefix_without_period <>
+        "\n  end\n  temporal do strategy :context end\nend\n"
+
+    assert Completion.items(prefix_without_period, [], %{}, fn -> [project] end, document)
+           |> Enum.map(& &1.label) == ["{:valid_at, :contract_period}"]
+  end
+
   test "multitenancy attribute completion uses resource and fragment attributes" do
     prefix = """
     spark 1

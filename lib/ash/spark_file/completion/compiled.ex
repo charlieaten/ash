@@ -80,6 +80,13 @@ defmodule Ash.SparkFile.Completion.Compiled do
     end
   end
 
+  def temporal_period(name) do
+    case resource(name) do
+      {:ok, resource} -> {:ok, Ash.Resource.Info.temporal_attribute(resource)}
+      :error -> :error
+    end
+  end
+
   def fields(name, mode) do
     case resource(name) do
       {:ok, resource} -> configured_fields(resource, mode)

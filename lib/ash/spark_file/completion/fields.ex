@@ -642,6 +642,86 @@ defmodule Ash.SparkFile.Completion.Fields do
     end
   end
 
+  def temporal_key_items(root, relationship, slot, project) do
+    modules =
+      for node <- [root | project],
+          {:ok, name} <- [resource_name(node)],
+          into: %{},
+          do: {name, node}
+
+    with {:ok, module} <- resource_name(root),
+         target when is_binary(target) <-
+           destination("relationships", Enum.drop(relationship.arguments, 1), module),
+         {:ok, source} <- temporal_period(module, modules),
+         {:ok, destination} <- temporal_period(target, modules) do
+      temporal_key_item(slot, source, destination)
+    else
+      _ -> []
+    end
+  end
+
+  defp temporal_key_item(_slot, nil, nil), do: []
+
+  defp temporal_key_item(:tuple, source, destination) do
+    text = "{#{temporal_key_text(source)}, #{temporal_key_text(destination)}}"
+    [%{label: text, kind: 12, insertText: text}]
+  end
+
+  defp temporal_key_item(slot, source, destination) do
+    text = temporal_key_text(if slot == 0, do: source, else: destination)
+    [%{label: text, kind: 12, insertText: text}]
+  end
+
+  defp temporal_key_text(nil), do: "nil"
+  defp temporal_key_text(name), do: symbol_item(name).label
+
+  defp temporal_period(name, modules) do
+    case Map.fetch(modules, canonical_module_name(name)) do
+      {:ok, %Node{} = node} ->
+        {:ok, attached_temporal_period(node, modules, MapSet.new([name]))}
+
+      :error ->
+        case Compiled.temporal_period(name) do
+          {:ok, attribute} -> {:ok, attribute && Atom.to_string(attribute)}
+          :error -> :error
+        end
+    end
+  end
+
+  defp attached_temporal_period(node, modules, visited) do
+    Enum.reduce(Parser.resource_fragments(node), source_temporal_period(node.children), fn name,
+                                                                                           period ->
+      fragment_temporal_period(canonical_module_name(name), modules, visited) || period
+    end)
+  end
+
+  defp fragment_temporal_period(name, modules, visited) do
+    if !MapSet.member?(visited, name) do
+      case Map.fetch(modules, name) do
+        {:ok, fragment} ->
+          attached_temporal_period(fragment, modules, MapSet.put(visited, name))
+
+        :error ->
+          case Compiled.fragment(name) do
+            {:ok, config, _attachments} ->
+              if attribute = Ash.Resource.Info.temporal_attribute(config),
+                do: Atom.to_string(attribute)
+
+            :error ->
+              nil
+          end
+      end
+    end
+  end
+
+  defp source_temporal_period(nodes) do
+    Enum.find_value(List.wrap(nodes), fn
+      %Node{name: "dsl", children: children} -> source_temporal_period(children)
+      %Node{name: "temporal"} = section -> field_name(option(section, "attribute", "valid_at"))
+      _ -> nil
+    end)
+  end
+
   def relationship_attribute_items(root, relationship, target, sources, extensions, bindings) do
     with {:ok, module} <- resource_name(root),
          {modules, schemas} <- field_inventory(root, sources, extensions, bindings),

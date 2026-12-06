@@ -1256,6 +1256,20 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
+  defp relationship_attribute_slot("temporal_keys", value, %Node{name: kind} = relationship, path)
+       when kind in ["belongs_to", "has_one", "has_many"] do
+    case value do
+      {:tuple, values} ->
+        case Enum.find_index(values, &cursor_placeholder?/1) do
+          index when index in [0, 1] -> {{:temporal_keys, index, relationship}, path}
+          _ -> nil
+        end
+
+      value ->
+        if cursor_placeholder?(value), do: {{:temporal_keys, :tuple, relationship}, path}
+    end
+  end
+
   defp relationship_attribute_slot("through", value, %Node{name: kind} = relationship, path)
        when kind in ["has_one", "has_many"] do
     values =

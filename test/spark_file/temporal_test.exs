@@ -25,10 +25,31 @@ defmodule Ash.SparkFile.TemporalTest do
   end
 
   test "a declared temporal section supports historical writes and reads" do
+    assert_history(false)
+  end
+
+  test "Spark relationships with two temporal endpoints use the native period overlap filter" do
+    assert_history(true)
+  end
+
+  defp assert_history(temporal_post?) do
     fixture = Path.join([__DIR__, "fixtures", "temporal.spark"])
+    source = File.read!(fixture)
+
+    source =
+      if temporal_post? do
+        source
+        |> String.replace(
+          "ets do private? true end",
+          "ets do private? true end\n    temporal do attribute :post_period end", global: false)
+        |> String.replace("{nil, :effective_at}", "{:post_period, :effective_at}")
+        |> String.replace("{:effective_at, nil}", "{:effective_at, :post_period}")
+      else
+        source
+      end
 
     modules =
-      [{fixture, File.read!(fixture)}]
+      [{fixture, source}]
       |> Ash.SparkFile.compile!(bindings: %{"historical_bodies" => LoadedBodies})
       |> Code.compile_string("generated_temporal.ex")
 
@@ -51,7 +72,21 @@ defmodule Ash.SparkFile.TemporalTest do
     assert Ash.Resource.Info.temporal_attribute(resource) == :effective_at
     assert Ash.Resource.Info.temporal_recorded_at(resource) == :recorded_at
 
-    post = Ash.create!(posts, %{})
+    post =
+      if temporal_post? do
+        assert %Ash.Query.Call{
+                 name: :range_overlaps,
+                 args: [
+                   %Ash.Query.Parent{expr: {:_ref, [], :post_period}},
+                   {:_ref, [], :effective_at}
+                 ]
+               } = Ash.Resource.Info.relationship(posts, :comments).filter
+
+        Ash.create!(posts, %{}, as_of: first)
+      else
+        Ash.create!(posts, %{})
+      end
+
     original = Ash.create!(resource, %{body: "Original", post_id: post.id}, as_of: first)
     assert original.effective_at.lower == first
     assert original.inserted_at == first
@@ -66,7 +101,10 @@ defmodule Ash.SparkFile.TemporalTest do
     assert %{body: "Edited", read_at: ^second} =
              Ash.get!(resource, original.id, as_of: second, load: [:read_at])
 
-    assert %{original_bodies: ["Original"]} = Ash.get!(posts, post.id, load: [:original_bodies])
+    opts = if temporal_post?, do: [as_of: first], else: []
+
+    assert %{original_bodies: ["Original"]} =
+             Ash.get!(posts, post.id, Keyword.put(opts, :load, [:original_bodies]))
   end
 
   test "Ash validates a native duration in a temporal range constraint" do

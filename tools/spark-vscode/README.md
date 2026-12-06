@@ -496,6 +496,10 @@ relationships from the resource reached by the preceding hops. Native
 relationship feedback points to the missing hop, destination module, join
 field, or incompatible field when it appears in the source.
 
+For `temporal_keys`, completion offers the period name for each relationship
+endpoint or `nil` for a non-temporal resource. Native warnings underline the
+mismatched tuple entry or the relationship name when the option is omitted.
+
 In `manage_relationship(...)`, completion offers relationship names and Ash's
 native options. The values of `value_is_key:` and `order_is_key:` come from
 the destination resource. Native managed relationship warnings point to the
