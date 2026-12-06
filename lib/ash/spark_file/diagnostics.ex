@@ -122,15 +122,17 @@ defmodule Ash.SparkFile.Diagnostics do
         catalog =
           if catalog?, do: Ash.SparkFile.Completion.Compiled.expression_catalog(modules)
 
+        reactor_diagnostics = reactor_scope_diagnostics(modules, locations)
+
         diagnostics =
-          diagnostics ++
+          translate_map_warnings(diagnostics, reactor_diagnostics) ++
             Ash.SparkFile.PolicyDiagnostics.check(Enum.map(locations, & &1.policy_scope)) ++
             Ash.SparkFile.PolicyDiagnostics.expression_errors(locations, generated) ++
             Ash.SparkFile.ExpressionDiagnostics.check(Enum.map(locations, & &1.expression_scope)) ++
             Ash.SparkFile.ExpressionDiagnostics.behavior_errors(locations, generated) ++
             Ash.SparkFile.ExpressionDiagnostics.sort_errors(locations, generated) ++
             Ash.SparkFile.ExpressionDiagnostics.load_errors(locations, generated) ++
-            reactor_scope_diagnostics(modules, locations)
+            reactor_diagnostics
 
         {diagnostics, catalog, nil}
 
@@ -760,6 +762,19 @@ defmodule Ash.SparkFile.Diagnostics do
 
   defp reactor_plan_range(_error, _line, _locations), do: {nil, nil}
 
+  # Reactor 1.0 can wrap a map verifier's bare DslError in a CaseClauseError.
+  # Keep the mapped diagnostic when the wrapper contains the same warning.
+  defp translate_map_warnings(diagnostics, reactor_diagnostics) do
+    Enum.reject(diagnostics, fn diagnostic ->
+      String.starts_with?(diagnostic.message, "Exception while verifying `") and
+        String.contains?(diagnostic.message, "** (CaseClauseError)") and
+        Enum.any?(reactor_diagnostics, fn located ->
+          located.file == diagnostic.file and
+            String.contains?(diagnostic.message, located.message)
+        end)
+    end)
+  end
+
   defp reactor_scope_diagnostics(modules, locations) do
     reactors = Map.new(modules, fn {module, _binary} -> {inspect(module), module} end)
 
@@ -812,11 +827,20 @@ defmodule Ash.SparkFile.Diagnostics do
     Enum.filter(entries, &(&1.declaration_name == name and &1.name not in ["input", "return"]))
   end
 
-  defp nested_reactor_diagnostics(%{impl: {Reactor.Step.Map, options}}, declaration, context) do
-    reactor_step_diagnostics(options[:steps], declaration.scope, context, :nested)
+  defp nested_reactor_diagnostics(
+         %{name: name, impl: {Reactor.Step.Map, options}},
+         declaration,
+         context
+       ) do
+    map_return_diagnostics(name, options, declaration, context) ++
+      reactor_step_diagnostics(options[:steps], declaration.scope, context, :nested)
   end
 
-  defp nested_reactor_diagnostics(%{impl: {Reactor.Step.Switch, options}}, declaration, context) do
+  defp nested_reactor_diagnostics(
+         %{name: name, impl: {Reactor.Step.Switch, options}},
+         declaration,
+         context
+       ) do
     branches = Map.get(context.entries, declaration.scope, [])
     matches = branches |> Enum.filter(&(&1.name == "matches?")) |> Enum.sort_by(& &1.first)
     default = Enum.find(branches, &(&1.name == "default"))
@@ -824,7 +848,8 @@ defmodule Ash.SparkFile.Diagnostics do
     matched_diagnostics =
       if length(matches) == length(options[:matches]) do
         Enum.zip_with(matches, options[:matches], fn branch, {_predicate, steps} ->
-          reactor_step_diagnostics(steps, branch.scope, context, :nested)
+          branch_return_diagnostics(name, steps, branch, context) ++
+            reactor_step_diagnostics(steps, branch.scope, context, :nested)
         end)
         |> Enum.concat()
       else
@@ -834,11 +859,78 @@ defmodule Ash.SparkFile.Diagnostics do
     if default,
       do:
         matched_diagnostics ++
+          branch_return_diagnostics(name, options[:default], default, context) ++
           reactor_step_diagnostics(options[:default], default.scope, context, :nested),
       else: matched_diagnostics
   end
 
   defp nested_reactor_diagnostics(_step, _declaration, _context), do: []
+
+  defp map_return_diagnostics(name, options, declaration, context) do
+    steps = options[:steps]
+    target = options[:return]
+    range = nested_return_range(declaration, context, target)
+
+    cond do
+      not is_nil(range) and not Enum.any?(steps, &(&1.name == target)) ->
+        [
+          diagnostic(
+            range,
+            :warning,
+            "The name `#{inspect(target)}` does not refer to a direct descendant of the `#{inspect(name)}` step."
+          )
+        ]
+
+      is_nil(range) and length(steps) > 1 ->
+        [
+          diagnostic(
+            first_argument_range(declaration),
+            :warning,
+            "You must specify which step to use as the return value when more than one nested step is present in a map."
+          )
+        ]
+
+      true ->
+        []
+    end
+  end
+
+  defp branch_return_diagnostics(name, steps, declaration, context) do
+    with %{arguments: [%{source: %Reactor.Template.Result{name: target}}]} <-
+           Enum.find(steps, &match?(%{name: ^name, impl: {Reactor.Step.ReturnArgument, _}}, &1)),
+         false <-
+           target != name and
+             (target in context.results or Enum.any?(steps, &(&1.name == target))),
+         range when not is_nil(range) <- nested_return_range(declaration, context, target) do
+      [
+        diagnostic(
+          range,
+          :warning,
+          "Switch branch returns #{inspect(target)}, which is not declared in this Reactor scope."
+        )
+      ]
+    else
+      _ -> []
+    end
+  end
+
+  defp nested_return_range(declaration, context, target) when is_atom(target) do
+    children = Map.get(context.entries, declaration.scope, [])
+
+    case Enum.find(children, &(&1.name == "return")) do
+      nil ->
+        range = option_reference_range(declaration, "return", [Atom.to_string(target)])
+        if range != option_reference_range(declaration, "return", []), do: range
+
+      %{declaration_name: nil} ->
+        nil
+
+      child ->
+        first_argument_range(child)
+    end
+  end
+
+  defp nested_return_range(_declaration, _context, _target), do: nil
 
   defp step_reference_diagnostics(step, declaration, context, level) do
     sources = [declaration | Map.get(context.entries, declaration.scope, [])]

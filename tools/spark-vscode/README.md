@@ -519,7 +519,10 @@ When sibling steps reuse a child Reactor, Spark points to the first failing
 step. A recursion step without a termination condition is underlined at its
 name.
 Reactor templates complete input names, step results, and enclosing map names.
-`return` offers steps from its own scope, including individual switch branches.
+For a map `return`, completion offers its direct child steps. For a switch
+branch `return`, completion includes steps from that branch and its enclosing
+scope. Warnings underline an invalid return target or a map that requires a
+return declaration.
 Errors point to an unknown result or return reference, or an undeclared input in
 a top-level step, map, or switch branch. In maps and switch branches, unresolved
 result and element names produce warnings because steps can be added at runtime.

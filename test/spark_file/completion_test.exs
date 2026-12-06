@@ -804,7 +804,7 @@ defmodule Ash.SparkFile.CompletionTest do
     assert labels.("      collect :consumer do argument :title, result(:") ==
              [":branch_two", ":outer"]
 
-    assert labels.("      return :") == [":branch_two"]
+    assert labels.("      return :") == [":branch_two", ":outer"]
   end
 
   test "compose and recurse arguments complete unused inputs from the child Reactor" do

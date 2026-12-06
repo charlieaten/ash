@@ -434,6 +434,39 @@ defmodule Ash.SparkFile.WorkflowTest do
              Reactor.run(SparkExamples.Workflow.ForwardReference, %{title: "First"})
   end
 
+  test "a switch branch can return a result from its enclosing Reactor" do
+    source = """
+    spark 1
+    reactor SparkExamples.Workflow.SwitchOuter do
+      input :title
+      collect :outer do argument :title, input(title) end
+      switch :choose do
+        on input(title)
+        matches? {String, :valid?, []} do
+          collect :matched do argument :local, input(title) end
+          return outer
+        end
+      end
+      return choose
+    end
+    """
+
+    modules =
+      [{"switch_outer.spark", source}]
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string("generated_switch_outer.ex")
+
+    on_exit(fn ->
+      Enum.each(modules, fn {module, _binary} ->
+        :code.purge(module)
+        :code.delete(module)
+      end)
+    end)
+
+    assert {:ok, %{title: "Outside the branch"}} =
+             Reactor.run(SparkExamples.Workflow.SwitchOuter, %{title: "Outside the branch"})
+  end
+
   test "switch branches accept recursive sibling steps and run through Reactor" do
     source = """
     spark 1

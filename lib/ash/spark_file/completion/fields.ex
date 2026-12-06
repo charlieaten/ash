@@ -673,7 +673,10 @@ defmodule Ash.SparkFile.Completion.Fields do
       case kind do
         "return" ->
           owner = List.last(scopes) || document_root
-          reactor_step_names(owner.children)
+
+          if owner.name in ["matches?", "default"],
+            do: visible_reactor_results(scopes, path),
+            else: reactor_step_names(owner.children)
 
         "element" ->
           reactor_names(scopes, "map")
@@ -685,22 +688,26 @@ defmodule Ash.SparkFile.Completion.Fields do
           end
 
         "result" ->
-          local =
-            scopes
-            |> Enum.reverse()
-            |> Enum.reduce_while([], fn scope, names ->
-              names = reactor_step_names(scope.children) ++ names
-
-              if scope.name in ["group", "around", "transaction"],
-                do: {:halt, names},
-                else: {:cont, names}
-            end)
-
-          current = reactor_step_names(path)
-          Enum.reject(local, &(&1 in current))
+          visible_reactor_results(scopes, path)
       end
 
     names |> Enum.uniq() |> Enum.sort() |> Enum.map(&symbol_item/1)
+  end
+
+  defp visible_reactor_results(scopes, path) do
+    visible =
+      scopes
+      |> Enum.reverse()
+      |> Enum.reduce_while([], fn scope, names ->
+        names = reactor_step_names(scope.children) ++ names
+
+        if scope.name in ["group", "around", "transaction"],
+          do: {:halt, names},
+          else: {:cont, names}
+      end)
+
+    current = reactor_step_names(path)
+    Enum.reject(visible, &(&1 in current))
   end
 
   defp reactor_step_names(nodes) do

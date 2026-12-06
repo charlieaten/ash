@@ -3281,6 +3281,81 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "map return warnings point to the invalid target or the map missing a return" do
+    template = """
+    spark 1
+    reactor SparkDiagnostics.MapReturn.Workflow do
+      input :items
+      collect :outer do argument :items, input(items) end
+      map :eachINLINE do
+        source input(items)
+        collect :first do argument :value, element(each) end
+        collect :second do argument :value, result(first) end
+        RETURN
+      end
+      return each
+    end
+    """
+
+    for {inline, declared_return, expected, reason} <- [
+          {"", "return :outer", ":outer", "does not refer to a direct descendant"},
+          {", return: :outer", "", ":outer", "does not refer to a direct descendant"},
+          {", return: nil", "", ":each", "must specify which step to use as the return value"},
+          {"", "return nil", ":each", "must specify which step to use as the return value"},
+          {"", "", ":each", "must specify which step to use as the return value"}
+        ] do
+      source =
+        template |> String.replace("INLINE", inline) |> String.replace("RETURN", declared_return)
+
+      assert [
+               %{
+                 line: line,
+                 column: first,
+                 end_column: last,
+                 severity: :warning,
+                 message: message
+               }
+             ] =
+               Diagnostics.check([{"map_return.spark", source}])
+               |> Enum.reject(&String.contains?(&1.message, "@_spark_dsl_opts"))
+
+      text = Enum.at(String.split(source, "\n"), line - 1)
+      assert binary_part(text, first, last - first) == expected
+      assert message =~ reason
+      refute message =~ "CaseClauseError"
+    end
+  end
+
+  test "switch return warnings are local to each branch and permit enclosing results" do
+    source = """
+    spark 1
+    reactor SparkDiagnostics.SwitchReturn.Workflow do
+      input :title
+      collect :outer do argument :title, input(title) end
+      switch :choose do
+        on input(title)
+        matches? {String, :valid?, []} do
+          collect :matched do argument :title, input(title) end
+          return :outer
+        end
+        default do
+          collect :fallback do argument :title, input(title) end
+          return :matched
+        end
+      end
+      return choose
+    end
+    """
+
+    assert [%{line: line, column: first, end_column: last, severity: :warning, message: message}] =
+             Diagnostics.check([{"switch_return.spark", source}])
+             |> Enum.reject(&String.contains?(&1.message, "@_spark_dsl_opts"))
+
+    text = Enum.at(String.split(source, "\n"), line - 1)
+    assert binary_part(text, first, last - first) == ":matched"
+    assert message =~ "not declared in this Reactor scope"
+  end
+
   test "nested Reactor references use the map and switch branch scopes" do
     source = """
     spark 1
