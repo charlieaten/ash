@@ -9,6 +9,10 @@ defmodule Ash.Resource.Change.Builtins do
   The functions in this module are imported by default in the actions section.
   """
 
+  @lock_options Ash.Resource.Change.GetAndLock.opt_schema()
+  @atomic_options Ash.Resource.Change.Atomic.opt_schema()
+  @hook_options Ash.Resource.Change.BeforeAction.opt_schema()
+
   @doc """
   Applies a filter to the changeset. Has no effect for create actions.
 
@@ -67,7 +71,7 @@ defmodule Ash.Resource.Change.Builtins do
 
   ## Options
 
-  - `:skip_atomic?` - set to `true` to skip in the case that the update is done atomically. Defaults to `false`.
+  #{Spark.Options.docs(@lock_options)}
   """
   @spec get_and_lock_for_update() :: Ash.Resource.Change.ref()
   @spec get_and_lock_for_update(opts :: Keyword.t()) :: Ash.Resource.Change.ref()
@@ -86,7 +90,7 @@ defmodule Ash.Resource.Change.Builtins do
 
   ## Options
 
-  - `:skip_atomic?` - set to `true` to skip in the case that the update is done atomically. Defaults to `false`.
+  #{Spark.Options.docs(@lock_options)}
   """
   @spec get_and_lock(lock :: Ash.DataLayer.lock_type()) :: Ash.Resource.Change.ref()
   def get_and_lock(lock, opts \\ []) do
@@ -173,7 +177,7 @@ defmodule Ash.Resource.Change.Builtins do
 
   ## Options
 
-  * `:cast_atomic?` - set to `false` to ignore atomic type casting logic. Defaults to `true`.
+  #{Spark.Options.docs(@atomic_options)}
 
   ## Examples
 
@@ -205,7 +209,9 @@ defmodule Ash.Resource.Change.Builtins do
           Ash.Resource.Change.ref()
   def atomic_set(attribute, expr, opts \\ []) do
     {Ash.Resource.Change.AtomicSet,
-     attribute: attribute, expr: expr, cast_atomic?: Keyword.get(opts, :cast_atomic?, true)}
+     attribute: attribute,
+     expr: expr,
+     cast_atomic?: Keyword.get(opts, :cast_atomic?, @atomic_options[:cast_atomic?][:default])}
   end
 
   @doc """
@@ -223,7 +229,7 @@ defmodule Ash.Resource.Change.Builtins do
 
   ## Options
 
-  * `:cast_atomic?` - set to `false` to ignore atomic type casting logic. Defaults to `true`.
+  #{Spark.Options.docs(@atomic_options)}
 
   ## Examples
 
@@ -246,7 +252,9 @@ defmodule Ash.Resource.Change.Builtins do
           Ash.Resource.Change.ref()
   def atomic_update(attribute, expr, opts \\ []) do
     {Ash.Resource.Change.Atomic,
-     attribute: attribute, expr: expr, cast_atomic?: Keyword.get(opts, :cast_atomic?, true)}
+     attribute: attribute,
+     expr: expr,
+     cast_atomic?: Keyword.get(opts, :cast_atomic?, @atomic_options[:cast_atomic?][:default])}
   end
 
   @doc """
@@ -457,17 +465,19 @@ defmodule Ash.Resource.Change.Builtins do
     {Ash.Resource.Change.CascadeUpdate, Keyword.put(opts, :relationship, relationship)}
   end
 
-  @doc ~S"""
+  @doc """
   Directly attach an `after_action` function to the current change.
 
   See `Ash.Changeset.after_action/3` for more information.
 
-  Provide the option `prepend?: true` to place the hook before all other hooks instead of after.
+  ## Options
+
+  #{Spark.Options.docs(@hook_options)}
 
   ## Example
 
       change after_action(fn changeset, record, _context ->
-        Logger.debug("Successfully executed action #{changeset.action.name} on #{inspect(changeset.resource)}")
+        Logger.debug("Successfully executed action \#{changeset.action.name} on \#{inspect(changeset.resource)}")
         {:ok, record}
       end)
   """
@@ -480,25 +490,28 @@ defmodule Ash.Resource.Change.Builtins do
       unquote(function)
 
       {Ash.Resource.Change.AfterAction,
-       callback: unquote(value), prepend?: unquote(Keyword.get(opts, :prepend?, false))}
+       callback: unquote(value),
+       prepend?: unquote(Keyword.get(opts, :prepend?, @hook_options[:prepend?][:default]))}
     end
   end
 
-  @doc ~S"""
+  @doc """
   Directly attach an `after_transaction` function to the current change.
 
   See `Ash.Changeset.after_transaction/3` for more information.
 
-  Provide the option `prepend?: true` to place the hook before all other hooks instead of after.
+  ## Options
+
+  #{Spark.Options.docs(@hook_options)}
 
   ## Example
 
       change after_transaction(fn
         changeset, {:ok, record}, _context ->
-          Logger.debug("Successfully executed transaction for action #{changeset.action.name} on #{inspect(changeset.resource)}")
+          Logger.debug("Successfully executed transaction for action \#{changeset.action.name} on \#{inspect(changeset.resource)}")
           {:ok, record}
         changeset, {:error, reason}, _context ->
-          Logger.debug("Failed to execute transaction for action #{changeset.action.name} on #{inspect(changeset.resource)}, reason: #{inspect(reason)}")
+          Logger.debug("Failed to execute transaction for action \#{changeset.action.name} on \#{inspect(changeset.resource)}, reason: \#{inspect(reason)}")
           {:error, reason}
       end)
   """
@@ -510,21 +523,24 @@ defmodule Ash.Resource.Change.Builtins do
       unquote(function)
 
       {Ash.Resource.Change.AfterTransaction,
-       callback: unquote(value), prepend?: unquote(Keyword.get(opts, :prepend?, false))}
+       callback: unquote(value),
+       prepend?: unquote(Keyword.get(opts, :prepend?, @hook_options[:prepend?][:default]))}
     end
   end
 
-  @doc ~S"""
+  @doc """
   Directly attach a `before_action` function to the current change.
 
   See `Ash.Changeset.before_action/3` for more information.
 
-  Provide the option `prepend?: true` to place the hook before all other hooks instead of after.
+  ## Options
+
+  #{Spark.Options.docs(@hook_options)}
 
   ## Example
 
       change before_action(fn changeset, _context ->
-        Logger.debug("About to execute #{changeset.action.name} on #{inspect(changeset.resource)}")
+        Logger.debug("About to execute \#{changeset.action.name} on \#{inspect(changeset.resource)}")
 
         changeset
       end)
@@ -537,21 +553,24 @@ defmodule Ash.Resource.Change.Builtins do
       unquote(function)
 
       {Ash.Resource.Change.BeforeAction,
-       callback: unquote(value), prepend?: unquote(Keyword.get(opts, :prepend?, false))}
+       callback: unquote(value),
+       prepend?: unquote(Keyword.get(opts, :prepend?, @hook_options[:prepend?][:default]))}
     end
   end
 
-  @doc ~S"""
+  @doc """
   Directly attach a `before_transaction` function to the current change.
 
   See `Ash.Changeset.before_transaction/3` for more information.
 
-  Provide the option `prepend?: true` to place the hook before all other hooks instead of after.
+  ## Options
+
+  #{Spark.Options.docs(@hook_options)}
 
   ## Example
 
       change before_transaction(fn changeset, _context ->
-        Logger.debug("About to execute transaction for #{changeset.action.name} on #{inspect(changeset.resource)}")
+        Logger.debug("About to execute transaction for \#{changeset.action.name} on \#{inspect(changeset.resource)}")
 
         changeset
       end)
@@ -564,7 +583,8 @@ defmodule Ash.Resource.Change.Builtins do
       unquote(function)
 
       {Ash.Resource.Change.BeforeTransaction,
-       callback: unquote(value), prepend?: unquote(Keyword.get(opts, :prepend?, false))}
+       callback: unquote(value),
+       prepend?: unquote(Keyword.get(opts, :prepend?, @hook_options[:prepend?][:default]))}
     end
   end
 end

@@ -6,6 +6,11 @@ defmodule Ash.Resource.Change.BeforeAction do
   @moduledoc false
   use Ash.Resource.Change
 
+  @doc false
+  def opt_schema do
+    [prepend?: [type: :boolean, default: false, doc: "Run the hook before other hooks."]]
+  end
+
   # Wraps an arbitrary function, whose temporal safety cannot be known.
   @impl true
   def temporal_safe?(_opts), do: false

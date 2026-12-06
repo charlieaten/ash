@@ -3712,6 +3712,17 @@ defmodule Ash.SparkFile.CompletionTest do
     assert names.("change increment(:version, amount: 1, ") == ["overflow_limit"]
     assert names.("change increment(:version, overflow_limit: ") == ["nil"]
 
+    assert names.("change get_and_lock_for_update(") == ["skip_atomic?"]
+    assert names.("change get_and_lock(:for_update, skip_atomic?: ") == ~w(true false)
+    assert names.("change atomic_set(:version, expr(1), ") == ["cast_atomic?"]
+
+    assert names.("change atomic_update(:version, expr(version + 1), cast_atomic?: ") ==
+             ~w(true false)
+
+    for hook <- ~w(before_action before_transaction after_action after_transaction) do
+      assert names.("change #{hook}(implementation(hook), ") == ["prepend?"]
+    end
+
     manage_types = [:append_and_remove, :append, :remove, :create, :direct_control]
     expected = manage_types |> Enum.map(&inspect/1) |> Enum.sort()
 

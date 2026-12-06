@@ -6,6 +6,17 @@ defmodule Ash.Resource.Change.Atomic do
   @moduledoc false
   use Ash.Resource.Change
 
+  @doc false
+  def opt_schema do
+    [
+      cast_atomic?: [
+        type: :boolean,
+        default: true,
+        doc: "Apply the attribute's atomic type cast."
+      ]
+    ]
+  end
+
   @impl true
   def temporal_safe?(_opts), do: true
 

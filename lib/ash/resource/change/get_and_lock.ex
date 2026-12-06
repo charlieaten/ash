@@ -8,6 +8,11 @@ defmodule Ash.Resource.Change.GetAndLock do
   """
   use Ash.Resource.Change
 
+  @doc false
+  def opt_schema do
+    [skip_atomic?: [type: :boolean, default: false, doc: "Skip locking during an atomic update."]]
+  end
+
   @impl true
   def temporal_safe?(_opts), do: true
 

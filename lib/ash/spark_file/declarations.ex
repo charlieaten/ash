@@ -1953,64 +1953,62 @@ defmodule Ash.SparkFile.Declarations do
     end
   end
 
-  defp behavior_builtin!(:change, {:call, name, [_, _ | _] = args}, node, path, bindings)
-       when name in [
-              "increment",
-              "Ash.Resource.Change.Builtins.increment",
-              "Elixir.Ash.Resource.Change.Builtins.increment"
-            ] do
-    arguments = declaration_arguments!(name, args, node, bindings)
-    {_, schema} = Behaviors.builtin_options(:change, name)
+  defp behavior_builtin!(kind, {:call, name, args} = value, node, path, bindings) do
+    callback = builtin_callback(kind, name)
+    schema = Behaviors.builtin_options(kind, name, :diagnostics)
 
-    errors =
-      case arguments do
-        [_, options] when is_list(options) ->
-          for {key, value} <- options,
-              {location, message} <- List.wrap(builtin_option_error(schema, key, value)) do
-            key = Atom.to_string(key)
+    if callback || schema do
+      arguments = declaration_arguments!(name, args, node, bindings)
 
-            token = Map.get(node.behavior_call_tokens, [{:option, key, location} | path])
-
-            {line, column, end_column} =
-              case token do
-                {text, {line, column}} -> {line, column, column + Parser.utf16_length(text)}
-                nil -> {node.line, node.column, node.end_column}
-              end
-
-            Parser.Error.exception(
-              file: node.file,
-              line: line,
-              column: column,
-              end_column: end_column,
-              description: "increment: #{message}"
-            )
-          end
-
-        _ ->
-          []
+      if callback do
+        {index, arity} = callback
+        validate_hook_arity!("#{node.name} #{name}", Enum.at(arguments, index), arity, node)
       end
 
-    case errors do
-      [] ->
-        declaration_call!(name, arguments, node)
+      case builtin_option_errors(name, schema, arguments, node, path) do
+        [] ->
+          declaration_call!(name, arguments, node)
 
-      errors when node.collect_diagnostics? ->
-        diagnostic_form(Enum.map(errors, &Ash.SparkFile.compile_error_diagnostic/1))
+        errors when node.collect_diagnostics? ->
+          diagnostic_form(Enum.map(errors, &Ash.SparkFile.compile_error_diagnostic/1))
 
-      [error | _] ->
-        raise error
+        [error | _] ->
+          raise error
+      end
+    else
+      value!(value, node, bindings)
     end
   end
 
-  defp behavior_builtin!(kind, {:call, name, args} = value, node, _path, bindings) do
-    case builtin_callback(kind, name) do
-      {index, arity} ->
-        arguments = declaration_arguments!(name, args, node, bindings)
-        validate_hook_arity!("#{node.name} #{name}", Enum.at(arguments, index), arity, node)
-        declaration_call!(name, arguments, node)
+  defp builtin_option_errors(_name, nil, _arguments, _node, _path), do: []
 
-      nil ->
-        value!(value, node, bindings)
+  defp builtin_option_errors(name, {positional, schema}, arguments, node, path) do
+    {options, rest} = List.pop_at(arguments, -1)
+
+    if is_list(options) && Keyword.keyword?(options) && positional == length(rest) do
+      name = List.last(String.split(name, "."))
+
+      for {key, value} <- options,
+          {location, message} <- List.wrap(builtin_option_error(schema, key, value)) do
+        key = Atom.to_string(key)
+        token = Map.get(node.behavior_call_tokens, [{:option, key, location} | path])
+
+        {line, column, end_column} =
+          case token do
+            {text, {line, column}} -> {line, column, column + Parser.utf16_length(text)}
+            nil -> {node.line, node.column, node.end_column}
+          end
+
+        Parser.Error.exception(
+          file: node.file,
+          line: line,
+          column: column,
+          end_column: end_column,
+          description: "#{name}: #{message}"
+        )
+      end
+    else
+      []
     end
   end
 

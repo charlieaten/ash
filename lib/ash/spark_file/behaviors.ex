@@ -419,18 +419,22 @@ defmodule Ash.SparkFile.Behaviors do
 
   def comparison_operand?(_kind, _name, _option), do: false
 
-  def builtin_options(kind, name) do
+  def builtin_options(kind, name, purpose \\ :completion) do
     name =
       name
       |> String.replace_prefix("Elixir.", "")
       |> String.replace_prefix(inspect(builtins_module(kind)) <> ".", "")
 
     case builtin_option_source(kind, name) do
+      {_, Ash.Changeset, :manage_relationship_schema, _} when purpose == :diagnostics ->
+        # Ash verifies these options with the caller's action and destination resource.
+        nil
+
       {positional, module, function, internal_keys} ->
         schema =
           for {key, options} <- apply(module, function, []),
               key not in internal_keys,
-              !options[:hide] and !options[:private?] do
+              purpose == :diagnostics || (!options[:hide] and !options[:private?]) do
             options =
               if name in ~w(absent attributes_absent),
                 do: Keyword.update(options, :doc, nil, &String.replace(&1, "present", "absent")),
@@ -473,6 +477,19 @@ defmodule Ash.SparkFile.Behaviors do
 
   defp builtin_option_source(:change, "increment"),
     do: {1, Ash.Resource.Change.Increment, :opt_schema, []}
+
+  defp builtin_option_source(:change, "get_and_lock_for_update"),
+    do: {0, Ash.Resource.Change.GetAndLock, :opt_schema, []}
+
+  defp builtin_option_source(:change, "get_and_lock"),
+    do: {1, Ash.Resource.Change.GetAndLock, :opt_schema, []}
+
+  defp builtin_option_source(:change, name) when name in ~w(atomic_set atomic_update),
+    do: {2, Ash.Resource.Change.Atomic, :opt_schema, []}
+
+  defp builtin_option_source(:change, name)
+       when name in ~w(before_action after_action before_transaction after_transaction),
+       do: {1, Ash.Resource.Change.BeforeAction, :opt_schema, []}
 
   defp builtin_option_source(:change, "manage_relationship"),
     do: {1..2, Ash.Changeset, :manage_relationship_schema, []}

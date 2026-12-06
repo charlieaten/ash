@@ -5346,6 +5346,42 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  def pass_changeset(changeset, _context), do: changeset
+
+  test "schema-backed helpers locate invalid options in their behavior positions" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.HelperOptions.Counter do
+      domain SparkDiagnostics.HelperOptions
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :version, :integer, default: 0
+      end
+      actions do
+        update :bump do
+          require_atomic? false
+          change get_and_lock_for_update(skip_atomc?: true)
+          change atomic_update(:version, expr(version + 1), cast_atomic?: :sometimes)
+          change before_action(implementation(hook), prepend?: 1)
+          validate negate(present(:version, at_least: "one"))
+        end
+      end
+    end
+    """
+
+    diagnostics =
+      Diagnostics.check([{"helper_options.spark", source}],
+        bindings: %{"hook" => &__MODULE__.pass_changeset/2}
+      )
+
+    assert Enum.map(diagnostics, fn diagnostic ->
+             %{line: line, column: first, end_column: last, severity: :error} = diagnostic
+             text = Enum.at(String.split(source, "\n"), line - 1)
+             binary_part(text, first, last - first)
+           end) == ["skip_atomc?", ":sometimes", "1", ~s("one")]
+  end
+
   test "native managed relationship warnings point to the originating pipeline arguments and options" do
     resource = """
     spark 1
