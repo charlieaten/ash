@@ -41,6 +41,12 @@ defmodule Ash.SparkFile.Completion do
         compiled_names \\ fn -> %{} end,
         behavior_registrations \\ []
       ) do
+    {document, cursor_end} =
+      case document do
+        {contents, end_offset} -> {contents, end_offset}
+        contents -> {contents, nil}
+      end
+
     relative? = Regex.match?(@relative_module_suffix, prefix)
 
     prefix =
@@ -62,6 +68,8 @@ defmodule Ash.SparkFile.Completion do
           registry
         )
       end)
+
+    context = complete_constraint_context(context, prefix, document, cursor_end)
 
     {context, registry} =
       case context do
@@ -831,6 +839,25 @@ defmodule Ash.SparkFile.Completion do
     end
   end
 
+  defp complete_constraint_context(
+         {{:type_constraints, _}, _} = context,
+         prefix,
+         document,
+         cursor_end
+       )
+       when is_binary(document) do
+    cursor_end = cursor_end || if String.starts_with?(document, prefix), do: byte_size(prefix)
+
+    if is_integer(cursor_end) and cursor_end >= 0 and cursor_end < byte_size(document) do
+      suffix = binary_part(document, cursor_end, byte_size(document) - cursor_end)
+      Parser.whole_constraint_context(prefix, suffix) || context
+    else
+      context
+    end
+  end
+
+  defp complete_constraint_context(context, _prefix, _document, _cursor_end), do: context
+
   defp scoped_items(
          container,
          root,
@@ -852,12 +879,13 @@ defmodule Ash.SparkFile.Completion do
           container_items(%{schema: Keyword.delete(schema, :*)}, :options, nil)
           |> Enum.reject(&(&1.label in selector))
 
-        :value ->
+        kind when kind in [:value, :array_element] ->
           {key, spelling} = selector
 
           Enum.flat_map(option_types([%{schema: schema}], key), fn
             :ash_type -> type_items(spelling)
-            type -> value_items_for(type)
+            type when kind == :value -> value_items_for(type)
+            _ -> []
           end)
       end
     end)
@@ -895,15 +923,15 @@ defmodule Ash.SparkFile.Completion do
     |> value_items()
   end
 
-  defp path_items(root, path, {:array_option, key}) do
-    if :ash_type in option_types(containers(root, path), key), do: type_items(), else: []
+  defp path_items(root, path, {:array_option, key, spelling}) do
+    if :ash_type in option_types(containers(root, path), key), do: type_items(spelling), else: []
   end
 
-  defp path_items(root, path, {:array_argument, index}) do
+  defp path_items(root, path, {:array_argument, index, spelling}) do
     containers = containers(root, path)
 
     if Enum.any?(containers, &type_argument?(&1, index)) or array_type_setter?(root, path, index),
-      do: type_items(),
+      do: type_items(spelling),
       else: []
   end
 

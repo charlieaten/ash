@@ -3033,6 +3033,48 @@ defmodule Ash.SparkFile.CompletionTest do
     assert labels.(range <> "inner_constraints: [") == ["max", "min"]
   end
 
+  test "nested constraint completion reads the surrounding buffer and the array element position" do
+    prefix = """
+    spark 1
+    alias Example.Headline, as: Text
+    resource Example.Post do
+      attributes do
+    """
+
+    types = fn -> ["spark 1\nnew_type Example.Headline subtype_of: :string\n"] end
+    fields = prefix <> "  attribute :metadata, :map, constraints: [fields: [title: ["
+    array = fields <> "type: {:array, {:array, :"
+    items = Completion.items(array, [], %{}, types)
+    assert Enum.any?(items, &(&1.label == ":string" && &1.insertText == ":string"))
+    assert Enum.any?(items, &(&1.label == "Example.Headline"))
+
+    constraints = fields <> "constraints: ["
+    buffer = constraints <> "min_lenght: 2, max_length: 5], type: Text]] ]\n  end\nend"
+    cursor_end = byte_size(constraints <> "min_lenght")
+    items = Completion.items(constraints, [], %{}, types, {buffer, cursor_end})
+    labels = Enum.map(items, & &1.label)
+    assert "min_length" in labels
+    refute "max_length" in labels
+    refute "min" in labels
+
+    bound = prefix <> "  attribute :window, :range, constraints: [inner_constraints: ["
+    range = bound <> "], inner_type: :integer]\n  end\nend"
+    assert Enum.map(Completion.items(bound, [], %{}, types, range), & &1.label) == ["max", "min"]
+
+    later_error = range <> "\nresource Example.Broken do\n  invalid [}"
+
+    assert Enum.map(Completion.items(bound, [], %{}, types, later_error), & &1.label) ==
+             ["max", "min"]
+
+    known = fields <> "type: :string, constraints: ["
+    malformed_tail = known <> "]]]]\n  end\nend\nresource Example.Broken do\n  invalid [}"
+
+    assert Enum.any?(
+             Completion.items(known, [], %{}, types, malformed_tail),
+             &(&1.label == "min_length")
+           )
+  end
+
   defmodule CustomArrayType do
     use Ash.Type.NewType, subtype_of: :string
 

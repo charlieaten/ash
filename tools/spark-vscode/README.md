@@ -73,7 +73,9 @@ Unknown declarations and inline options are underlined at their source. When the
 are also underlined. Completion and diagnostics follow array `items`, typed
 fields in maps, keywords, tuples, and structs, union arms, and range bounds.
 For example, a map field declared with `type: :string` suggests `min_length`
-and `trim?` inside that field's `constraints`.
+and `trim?` inside that field's `constraints`, even when its
+`type:` is written later in the same list. Type names also complete inside
+nested `{:array, ...}` declarations.
 Constraint checks and suggestions also follow `new_type` declarations through
 other Spark files before the generated Elixir modules are compiled.
 Once these checks pass, Ash compiler errors and

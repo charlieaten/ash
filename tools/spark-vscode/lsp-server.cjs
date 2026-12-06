@@ -215,15 +215,18 @@ async function complete(id, params) {
       .filter(open => open.root === document.root)
       .map(open => [open.file, open.text]));
     await Promise.all([fs.writeFile(input, prefix), fs.writeFile(buffersFile, JSON.stringify(buffers))]);
+    const cursorEnd = Buffer.byteLength(precedingLines + before + suffix);
     const args = ["ash.spark.complete", "--input", input, "--output", output, "--buffers", buffersFile];
     const catalog = projects.get(document.root)?.expressionCatalog;
-    const catalogEnv = {};
+    const completionEnv = {
+      ASH_SPARK_COMPLETION_CURSOR: JSON.stringify({file: document.file, end: cursorEnd})
+    };
     if (catalog) {
       const catalogPath = path.join(directory, "expression-catalog.json");
       await fs.writeFile(catalogPath, JSON.stringify(catalog));
-      catalogEnv.ASH_SPARK_EXPRESSION_CATALOG = catalogPath;
+      completionEnv.ASH_SPARK_EXPRESSION_CATALOG = catalogPath;
     }
-    await runMix(document.root, args, controller.signal, catalogEnv);
+    await runMix(document.root, args, controller.signal, completionEnv);
     const suggestions = JSON.parse(await fs.readFile(output, "utf8"));
     send({id, result: suggestions.map(item => {
       const {insertText} = item;

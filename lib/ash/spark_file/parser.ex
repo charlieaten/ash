@@ -221,6 +221,29 @@ defmodule Ash.SparkFile.Parser do
          completion_path(prefix <> @completion_marker <> ~s|"|, :cursor, select_behavior))
   end
 
+  def whole_constraint_context(prefix, suffix) do
+    tokens = tokens(prefix <> @completion_marker <> suffix)
+
+    case completion_from(tokens, :cursor) do
+      {:ok, {{:schema_behavior, _, _, fallback}, _path}} ->
+        constraint_context(fallback)
+
+      {:ok, context} ->
+        constraint_context(context)
+
+      :invalid ->
+        {nodes, _errors} = recover_declarations(tokens, "completion.spark", [], [])
+
+        nodes
+        |> resolve_declarations(tokens, :editor)
+        |> find_completion(:cursor, [])
+        |> constraint_context()
+    end
+  end
+
+  defp constraint_context({{:type_constraints, _}, _} = context), do: context
+  defp constraint_context(_context), do: nil
+
   defp completion_path(source, mode, select_behavior) do
     tokens = tokens(source)
 
@@ -620,10 +643,10 @@ defmodule Ash.SparkFile.Parser do
         if List.last(path).name not in ["use_options", "new_type", "enum"],
           do: {{:list_element, position, Enum.reject(value, &cursor_placeholder?/1)}, path}
 
-      array_cursor?(value) ->
+      spelling = array_element_cursor(value) ->
         case position do
-          {:option, key} -> {{:array_option, key}, path}
-          {:argument, index} -> {{:array_argument, index}, path}
+          {:option, key} -> {{:array_option, key, spelling}, path}
+          {:argument, index} -> {{:array_argument, index, spelling}, path}
         end
 
       true ->
@@ -1362,15 +1385,16 @@ defmodule Ash.SparkFile.Parser do
   defp constraint_entries(values, path) when is_list(values) do
     entries = for {:option, key, value} <- values, do: {option_key(key), value}
 
-    if @completion_marker in values do
-      {:keys, Enum.reverse(path), Enum.map(entries, &elem(&1, 0))}
+    if @completion_marker in values || List.keymember?(entries, @completion_marker, 0) do
+      used = for {key, _} <- entries, key != @completion_marker, do: key
+      {:keys, Enum.reverse(path), used}
     else
       Enum.find_value(entries, fn {key, value} ->
-        if cursor_placeholder?(value) do
-          spelling = if value == {:symbol, @completion_marker}, do: :symbol, else: :bare
-          {:value, Enum.reverse(path), {key, spelling}}
-        else
-          constraint_entries(value, [constraint_step(key, entries) | path])
+        case {value, array_element_cursor(value)} do
+          {@completion_marker, _} -> {:value, Enum.reverse(path), {key, :bare}}
+          {{:symbol, @completion_marker}, _} -> {:value, Enum.reverse(path), {key, :symbol}}
+          {_, nil} -> constraint_entries(value, [constraint_step(key, entries) | path])
+          {_, spelling} -> {:array_element, Enum.reverse(path), {key, spelling}}
         end
       end)
     end
@@ -1419,10 +1443,16 @@ defmodule Ash.SparkFile.Parser do
   defp filter_key_placeholder?(entry),
     do: entry in [@completion_marker, {:reference, [@completion_marker]}]
 
-  defp array_cursor?({:tuple, [array, element]}) when array in ["array", {:symbol, "array"}],
-    do: element == @completion_marker or array_cursor?(element)
+  defp array_element_cursor({:tuple, [array, element]})
+       when array in ["array", {:symbol, "array"}] do
+    case element do
+      @completion_marker -> :bare
+      {:symbol, @completion_marker} -> :symbol
+      value -> array_element_cursor(value)
+    end
+  end
 
-  defp array_cursor?(_), do: false
+  defp array_element_cursor(_value), do: nil
 
   defp expression_or_binding(value, path) do
     binding_completion(value) ||

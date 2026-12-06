@@ -22,11 +22,7 @@ defmodule Mix.Tasks.Ash.Spark.Complete do
 
     buffers = Mix.Tasks.Compile.AshSpark.read_buffers(opts[:buffers])
 
-    document =
-      case Enum.filter(Map.values(buffers), &String.starts_with?(&1, prefix)) do
-        [contents] -> contents
-        _ -> nil
-      end
+    document = completion_document(buffers, prefix, System.get_env("ASH_SPARK_COMPLETION_CURSOR"))
 
     project_sources = fn ->
       [] |> Mix.Tasks.Compile.AshSpark.source_contents(opts[:buffers]) |> Enum.map(&elem(&1, 1))
@@ -44,6 +40,21 @@ defmodule Mix.Tasks.Ash.Spark.Complete do
       )
 
     File.write!(Keyword.fetch!(opts, :output), Jason.encode!(suggestions))
+  end
+
+  defp completion_document(buffers, prefix, cursor) do
+    with cursor when is_binary(cursor) <- cursor,
+         {:ok, %{"file" => file, "end" => cursor_end}} when is_binary(file) <-
+           Jason.decode(cursor),
+         contents when is_binary(contents) <- Map.get(buffers, Path.expand(file)) do
+      {contents, cursor_end}
+    else
+      _ ->
+        case Enum.filter(Map.values(buffers), &String.starts_with?(&1, prefix)) do
+          [contents] -> contents
+          _ -> nil
+        end
+    end
   end
 
   defp compiled_names do
