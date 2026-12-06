@@ -1282,6 +1282,65 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert message =~ "applied to SparkDiagnostics.SharedPolicy.Invalid"
   end
 
+  test "domain policy diagnostics follow positive resource conditions through groups and fragments" do
+    source = """
+    spark 1
+    domain SparkDiagnostics.DomainPolicy do
+      use_options fragments: [SparkDiagnostics.DomainPolicy.Shared]
+      policies do
+        policy resource(SparkDiagnostics.DomainPolicy.Post) do
+          authorize_if can_read(:account)
+        end
+        policy resource(SparkDiagnostics.DomainPolicy.Other) do
+          authorize_if can_read(:account)
+        end
+      end
+    end
+
+    resource SparkDiagnostics.DomainPolicy.Account do
+      domain SparkDiagnostics.DomainPolicy
+      use_options authorizers: [Ash.Policy.Authorizer]
+      attributes do uuid_primary_key :id end
+      actions do defaults [:read] end
+    end
+    resource SparkDiagnostics.DomainPolicy.Post do
+      domain SparkDiagnostics.DomainPolicy
+      use_options authorizers: [Ash.Policy.Authorizer]
+      attributes do uuid_primary_key :id end
+      relationships do belongs_to :account, SparkDiagnostics.DomainPolicy.Account end
+    end
+    resource SparkDiagnostics.DomainPolicy.Other do
+      domain SparkDiagnostics.DomainPolicy
+      use_options authorizers: [Ash.Policy.Authorizer]
+      attributes do uuid_primary_key :id end
+    end
+    """
+
+    fragment = """
+    spark 1
+    alias Ash.Policy.Check.Builtins, as: Checks
+    fragment SparkDiagnostics.DomainPolicy.Shared for domain do
+      policies do
+        policy_group Checks.resource([SparkDiagnostics.DomainPolicy.Post, SparkDiagnostics.DomainPolicy.Other]) do
+          policy resource(SparkDiagnostics.DomainPolicy.Post) do
+            authorize_if can_read(:account, action: :typo)
+          end
+        end
+      end
+    end
+    """
+
+    assert [
+             %{file: "domain.spark", line: 9, message: relationship},
+             %{file: "domain_fragment.spark", line: 7, message: action}
+           ] =
+             Diagnostics.check([{"domain.spark", source}, {"domain_fragment.spark", fragment}])
+
+    assert relationship =~ "unknown relationship :account on SparkDiagnostics.DomainPolicy.Other"
+    assert action =~ "no read action :typo on SparkDiagnostics.DomainPolicy.Account"
+    assert action =~ "applied to SparkDiagnostics.DomainPolicy.Post"
+  end
+
   test "host calls in declarations direct authors to named bindings" do
     source = """
     spark 1

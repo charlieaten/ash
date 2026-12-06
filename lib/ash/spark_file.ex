@@ -652,8 +652,15 @@ defmodule Ash.SparkFile do
      Ash.SparkFile.PolicyDiagnostics.references(node)}
   end
 
-  defp policy_scope(%Node{name: "fragment", arguments: [_, _, "resource"]} = node, module, _form),
-    do: {:fragment, module, Ash.SparkFile.PolicyDiagnostics.references(node)}
+  defp policy_scope(%Node{name: "domain"} = node, module, {:defmodule, _, arguments}) do
+    [{:use, _, [_host | opts]} | _] = block_entries(arguments)
+    options = List.first(opts) || []
+    {:domain, module, options[:fragments] || [], Ash.SparkFile.PolicyDiagnostics.references(node)}
+  end
+
+  defp policy_scope(%Node{name: "fragment", arguments: [_, _, host]} = node, module, _form)
+       when host in ["resource", "domain"],
+       do: {:fragment, module, Ash.SparkFile.PolicyDiagnostics.references(node)}
 
   defp policy_scope(_node, _module, _form), do: nil
 

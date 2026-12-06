@@ -16,23 +16,85 @@ defmodule Ash.SparkFile.PolicyDiagnostics do
         policy_sections(children || [])
 
       %Node{name: name, children: children} when name in ["policies", "field_policies"] ->
-        policy_checks(children || [])
+        policy_checks(children || [], nil)
 
       _ ->
         []
     end)
   end
 
-  defp policy_checks(nodes) do
+  defp policy_checks(nodes, inherited) do
     Enum.flat_map(nodes, fn node ->
+      selected = restrict_resources(node, inherited)
+
       checks =
         node.arguments
         |> Enum.with_index()
         |> Enum.flat_map(fn {argument, index} -> calls(argument, [index], node) end)
 
-      checks ++ policy_checks(node.children || [])
+      Enum.map(checks, &{selected, &1}) ++ policy_checks(node.children || [], selected)
     end)
   end
+
+  defp restrict_resources(%Node{name: name} = node, inherited)
+       when name in ["policy", "policy_group", "bypass"] do
+    conditions =
+      Enum.map(node.arguments, fn
+        {:option, "condition", value} -> value
+        argument -> argument
+      end) ++
+        for(
+          %Node{name: "condition", arguments: [condition]} <- node.children || [],
+          do: condition
+        )
+
+    conditions
+    |> Enum.flat_map(&resource_conditions/1)
+    |> Enum.reduce(inherited, fn resources, current ->
+      if current, do: MapSet.intersection(current, resources), else: resources
+    end)
+  end
+
+  defp restrict_resources(_node, inherited), do: inherited
+
+  defp resource_conditions({:list, entries}), do: resource_conditions(entries)
+
+  defp resource_conditions(entries) when is_list(entries),
+    do: Enum.flat_map(entries, &resource_conditions/1)
+
+  defp resource_conditions({:call, name, [target]}) do
+    if policy_helper(name) == "resource" do
+      case resource_names(target) do
+        {:ok, names} -> [MapSet.new(names)]
+        :error -> []
+      end
+    else
+      []
+    end
+  end
+
+  defp resource_conditions(_value), do: []
+
+  defp resource_names({:list, values}), do: resource_names(values)
+
+  defp resource_names(values) when is_list(values) do
+    names =
+      Enum.flat_map(values, fn value ->
+        case resource_names(value) do
+          {:ok, [name]} -> [name]
+          _ -> []
+        end
+      end)
+
+    if length(names) == length(values), do: {:ok, names}, else: :error
+  end
+
+  defp resource_names({:reference, parts}), do: resource_names(Enum.join(parts, "."))
+
+  defp resource_names(<<letter, _::binary>> = name) when letter in ?A..?Z,
+    do: {:ok, [String.replace_prefix(name, "Elixir.", "")]}
+
+  defp resource_names(_value), do: :error
 
   defp calls({:option, _, value}, path, node), do: calls(value, path, node)
   defp calls({:list, values}, path, node), do: calls(values, path, node)
@@ -44,10 +106,7 @@ defmodule Ash.SparkFile.PolicyDiagnostics do
   end
 
   defp calls({:call, name, [target | options]}, path, node) do
-    name =
-      name
-      |> String.replace_prefix("Elixir.", "")
-      |> String.replace_prefix("Ash.Policy.Check.Builtins.", "")
+    name = policy_helper(name)
 
     with true <- name in ["can_read", "relates_to_actor_via"],
          {:ok, relationships} <- static_path(target),
@@ -66,6 +125,12 @@ defmodule Ash.SparkFile.PolicyDiagnostics do
   end
 
   defp calls(_value, _path, _node), do: []
+
+  defp policy_helper(name) do
+    name
+    |> String.replace_prefix("Elixir.", "")
+    |> String.replace_prefix("Ash.Policy.Check.Builtins.", "")
+  end
 
   defp static_path({:symbol, name}), do: {:ok, [name]}
   defp static_path({:list, values}), do: static_path(values)
@@ -93,17 +158,27 @@ defmodule Ash.SparkFile.PolicyDiagnostics do
   def check(scopes) do
     fragments = for {:fragment, module, checks} <- scopes, into: %{}, do: {module, checks}
 
-    for {:resource, resource, attachments, checks} <- scopes,
+    for {kind, owner, attachments, checks} <- scopes,
         {supplied_by, checks} <- [
-          {resource, checks} | Enum.map(attachments, &{&1, Map.get(fragments, &1, [])})
+          {owner, checks} | Enum.map(attachments, &{&1, Map.get(fragments, &1, [])})
         ],
-        {location, name, path, action} <- checks,
+        {selected, {location, name, path, action}} <- checks,
+        resource <- candidates(kind, owner, selected),
         Ash.Policy.Authorizer in Ash.Resource.Info.authorizers(resource),
         error = reference_error(resource, name, path, action) do
       context = if supplied_by != resource, do: " (applied to #{inspect(resource)})", else: ""
       Map.merge(location, %{severity: :error, message: "#{name}: #{error}#{context}"})
     end
   end
+
+  defp candidates(:resource, resource, selected) do
+    if is_nil(selected) || MapSet.member?(selected, inspect(resource)), do: [resource], else: []
+  end
+
+  defp candidates(:domain, _domain, nil), do: []
+
+  defp candidates(:domain, domain, selected),
+    do: Enum.filter(Ash.Domain.Info.resources(domain), &MapSet.member?(selected, inspect(&1)))
 
   defp reference_error(_resource, _name, [], _action),
     do: "expected a non-empty relationship path"
