@@ -60,14 +60,18 @@ defmodule Ash.SparkFile.Signals do
   end
 
   def generated_type_owners(declarations) do
+    Map.new(generated_types(declarations), fn {type, module, _signal, _node} -> {type, module} end)
+  end
+
+  def generated_types(declarations) do
     catalog = catalog(declarations)
 
     for {{:module, module}, _} <- catalog,
-        signal <- names(module, catalog),
+        {signals, _complete?} = lookup(module, :module, catalog, MapSet.new()),
+        {signal, metadata} <- signals,
         type = module <> "." <> Macro.camelize(signal),
-        Parser.module_name?(type),
-        into: %{} do
-      {type, module}
+        Parser.module_name?(type) do
+      {type, module, signal, metadata[:node]}
     end
   end
 
@@ -265,7 +269,7 @@ defmodule Ash.SparkFile.Signals do
                     do: field
 
               {phase, _location} = phase_option(node)
-              Map.put(signals, name, %{arguments: fields, phase: phase})
+              Map.put(signals, name, %{arguments: fields, phase: phase, node: node})
             else
               signals
             end

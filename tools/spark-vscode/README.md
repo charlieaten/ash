@@ -42,6 +42,10 @@ resources, actions, relationship names, and multiline policy expressions.
 
 ## Compiler diagnostics
 
+An inferred domain, signal struct, or signal index must have its own module
+name. Spark reports a conflicting name on the corresponding `domain` reference
+or module declaration before generating Elixir.
+
 In a trusted workspace, the editor checks `.spark` files when opened and as you
 edit, including changes you have yet to save. The language server runs `mix ash.spark.diagnostics` in the nearest Mix
 project, using that project's Spark source globs, extension registrations, and

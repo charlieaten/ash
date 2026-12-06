@@ -491,8 +491,7 @@ defmodule Ash.SparkFile do
   def compile!(sources, opts \\ []) do
     sources
     |> Enum.flat_map(&parse_source!/1)
-    |> compile_modules!(opts)
-    |> render_source()
+    |> compile_source!(opts)
   rescue
     error in Parser.Error -> reraise Parser.Error.to_compile_error(error), __STACKTRACE__
   end
@@ -500,7 +499,7 @@ defmodule Ash.SparkFile do
   @doc false
   def compile_with_diagnostics(sources, opts) do
     case parse_sources(sources) do
-      {declarations, []} -> {:ok, declarations |> compile_modules!(opts) |> render_source()}
+      {declarations, []} -> {:ok, compile_source!(declarations, opts)}
       {_declarations, diagnostics} -> {:invalid, sort_diagnostics(diagnostics)}
     end
   rescue
@@ -517,10 +516,12 @@ defmodule Ash.SparkFile do
     header_diagnostics = parser_diagnostics ++ duplicate_errors
 
     try do
-      declarations
-      |> compile_modules!(Keyword.put(opts, :check_declarations?, true))
-      |> render_diagnostics(
-        header_diagnostics,
+      {modules, module_diagnostics} =
+        compile_modules!(declarations, Keyword.put(opts, :check_declarations?, true))
+
+      render_diagnostics(
+        modules,
+        header_diagnostics ++ module_diagnostics,
         opts[:recover_native_checks?] && sources,
         opts[:failed_native_modules] || MapSet.new()
       )
@@ -566,6 +567,11 @@ defmodule Ash.SparkFile do
   defp render_source(modules) do
     @header <>
       Enum.map_join(modules, "\n\n", fn {_node, form} -> render_form(form) end) <> "\n"
+  end
+
+  defp compile_source!(declarations, opts) do
+    {modules, []} = compile_modules!(declarations, Keyword.put(opts, :check_declarations?, false))
+    render_source(modules)
   end
 
   @doc false
@@ -972,7 +978,26 @@ defmodule Ash.SparkFile do
       |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
 
     declared_domains = Map.new(domains, &{declaration_module!(&1), &1})
+    signal_types = Signals.generated_types(declarations)
+
+    {domain_sources, module_diagnostics} =
+      generated_module_conflicts(
+        declarations,
+        domain_sources,
+        declared_domains,
+        signal_types
+      )
+
+    if !check_declarations? and module_diagnostics != [] do
+      raise hd(module_diagnostics)
+    end
+
     domain_names = Enum.uniq(Map.keys(domain_sources) ++ Map.keys(declared_domains))
+
+    signal_type_owners =
+      Map.new(signal_types, fn {type, signals, _signal, _node} ->
+        {Module.concat([type]), Module.concat([signals])}
+      end)
 
     {domain_fragments, early_fragments} = Enum.split_with(fragments, &(&1.scope == :domain))
 
@@ -993,9 +1018,6 @@ defmodule Ash.SparkFile do
         Enum.map(embedded, &{&1.node, &1.form})
 
     reactor_modules = Enum.map(reactors, &{&1, emit_other(&1, config)})
-
-    # Ash creates each signal type while compiling its enclosing signals module.
-    signal_type_owners = generated_signal_type_owners(declarations)
 
     # Types and fragments can need compile-time expansion. Persisted resource
     # names normally resolve at runtime, but a struct literal needs its module.
@@ -1036,8 +1058,80 @@ defmodule Ash.SparkFile do
       ordered_resources_and_types ++
         Enum.map(domain_fragments, &{&1.node, &1.form}) ++ domains
 
-    modules ++
-      order_modules(reactor_modules, &reactor_dependencies/3, :reactors)
+    {modules ++ order_modules(reactor_modules, &reactor_dependencies/3, :reactors),
+     Enum.map(module_diagnostics, &compile_error_diagnostic/1)}
+  end
+
+  defp generated_module_conflicts(declarations, domain_sources, domains, signal_types) do
+    declared = Map.new(declarations, &{declaration_module!(&1), &1})
+
+    structs =
+      for {type, owner, signal, source} <- signal_types do
+        node = source || Map.fetch!(declared, Module.concat([owner]))
+        {Module.concat([type]), "signal struct from #{owner} (signal #{inspect(signal)})", node}
+      end
+
+    indexes =
+      for {module, %{name: "signals"} = node} <- declared do
+        {Ash.Signals.Registry.index_module(module), "signal index for #{inspect(module)}", node}
+      end
+
+    generated = Enum.group_by(structs ++ indexes, &elem(&1, 0))
+
+    signal_errors =
+      for {name, node} <- declared, [{_, description, _} | _] <- [generated[name]] do
+        module_conflict(node, "#{inspect(name)} is already generated as a #{description}.")
+      end
+
+    duplicate_signal_errors =
+      for {name, [_, _ | _] = claims} <- generated, {_, description, node} <- claims do
+        module_conflict(
+          node,
+          "#{inspect(name)} is generated more than once, including as a #{description}."
+        )
+      end
+
+    collisions =
+      for {name, sources} <- domain_sources,
+          not Map.has_key?(domains, name),
+          description = conflicting_module_description(declared[name], generated[name]),
+          into: %{} do
+        {name,
+         for {_, node} <- sources do
+           module_conflict(
+             node,
+             "Cannot infer domain #{inspect(name)} because it is a #{description}."
+           )
+         end}
+      end
+
+    diagnostics =
+      Enum.sort_by(
+        signal_errors ++ duplicate_signal_errors ++ List.flatten(Map.values(collisions)),
+        &{&1.file, &1.line, &1.column}
+      )
+
+    {Map.drop(domain_sources, Map.keys(collisions)), diagnostics}
+  end
+
+  defp conflicting_module_description(%{name: kind}, _generated), do: "declared #{kind} module"
+  defp conflicting_module_description(nil, [{_, description, _} | _]), do: description
+  defp conflicting_module_description(nil, _generated), do: nil
+
+  defp module_conflict(node, message) do
+    {line, column, end_column} =
+      case node.argument_tokens do
+        [{token, {line, column}} | _] -> {line, column, column + Parser.utf16_length(token)}
+        [] -> {node.line, node.column, node.end_column}
+      end
+
+    Parser.Error.exception(
+      file: node.file,
+      line: line,
+      column: column,
+      end_column: end_column,
+      description: message
+    )
   end
 
   defp generated_signal_type_owners(declarations) do
