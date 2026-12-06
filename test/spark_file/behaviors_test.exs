@@ -654,6 +654,90 @@ defmodule Ash.SparkFile.BehaviorsTest do
     assert %{title: "Spark"} = Ash.create!(resource, %{title: " Spark "}, action: :publish)
   end
 
+  test "the state_machine section enables the installed extension and its helpers" do
+    resource = SparkExamples.ImplicitStateMachine.Ticket
+
+    section = """
+      state_machine do
+        initial_states [:pending]
+        default_initial_state :pending
+        transitions do
+          transition :accept, from: :pending, to: :accepted
+        end
+      end
+    """
+
+    source = """
+    spark 1
+    resource #{inspect(resource)} do
+      domain SparkExamples.ImplicitStateMachine
+      storage ets
+      attributes do uuid_primary_key :id end
+      actions do
+        defaults [:read, create: []]
+        update :accept do
+          require_atomic? false
+          change transition_state(:accepted)
+        end
+      end
+    #{section}end
+    """
+
+    diagnostics = fn source ->
+      Diagnostics.check([{"state_machine.spark", source}])
+      |> Enum.filter(&(&1.severity == :error))
+      |> Enum.map(& &1.message)
+    end
+
+    labels = fn source ->
+      [prefix, _] = String.split(source, "transition_state", parts: 2)
+
+      Completion.items(prefix, [], %{}, fn -> [source] end, source)
+      |> Enum.map(& &1.label)
+    end
+
+    inactive = String.replace(source, section, "")
+    assert diagnostics.(inactive) == ["unknown change 'transition_state'"]
+    refute "transition_state" in labels.(inactive)
+
+    if Code.ensure_loaded?(AshStateMachine) do
+      fragment = SparkExamples.ImplicitStateMachine.Machine
+
+      on_exit(fn ->
+        Ash.DataLayer.Ets.stop(resource)
+
+        for module <- [resource, fragment, SparkExamples.ImplicitStateMachine] do
+          :code.purge(module)
+          :code.delete(module)
+        end
+      end)
+
+      assert [] = diagnostics.(source)
+      assert "transition_state" in labels.(source)
+
+      inherited =
+        inactive
+        |> String.replace(
+          "  storage ets\n",
+          "  storage ets\n  use_options fragments: [#{inspect(fragment)}]\n"
+        )
+        |> Kernel.<>("\nfragment #{inspect(fragment)} for resource do\n#{section}end\n")
+
+      assert [] = diagnostics.(inherited)
+      assert "transition_state" in labels.(inherited)
+
+      assert %{state: :pending} = ticket = Ash.create!(resource, %{})
+      assert %{state: :accepted} = Ash.update!(ticket, %{}, action: :accept)
+    else
+      assert diagnostics.(source) == [
+               "unknown change 'transition_state'",
+               "unknown resource section 'state_machine'; add the ash_state_machine dependency to enable it"
+             ]
+
+      refute "transition_state" in labels.(source)
+    end
+  end
+
   test "a registered change accepts an Ash expression and validates it as an option" do
     source = """
     spark 1

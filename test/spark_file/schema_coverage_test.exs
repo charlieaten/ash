@@ -123,6 +123,10 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
              "Missing Grok section scope for #{inspect(extension)}.#{name} in #{inspect(header)}"
     end
 
+    for name <- ~w(state_machine transitions) do
+      assert Regex.run(section, "    #{name} do", capture: [1]) == [name]
+    end
+
     for name <- [:array | Keyword.keys(Ash.Type.Registry.builtin_short_names())] do
       assert Regex.run(type, "attribute sample_field, #{name}") == [to_string(name)],
              "Missing Grok type scope for #{name}"

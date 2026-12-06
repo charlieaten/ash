@@ -548,6 +548,21 @@ resource App.Next do end`;
   expect(postgres, "on_delete", "variable.parameter.option");
   expect(postgres, "index", "keyword.declaration");
 
+  const stateMachine = [
+    "state_machine do",
+    "  transitions do",
+    "    transition :accept, from: :pending, to: :accepted",
+    "  end",
+    "end",
+    "change transition_state(:accepted)",
+  ].join("\n");
+  expect(stateMachine, "state_machine", "keyword.control.section");
+  expect(stateMachine, "transitions", "keyword.control.section");
+  expect(stateMachine, "transition", "keyword.declaration");
+  expect(stateMachine, ":accept", "entity.name.function");
+  expect(stateMachine, "from", "variable.parameter.option");
+  expect(stateMachine, "transition_state", "support.function");
+
   expect(commentLike, "first", "keyword.declaration", "meta.block");
   expect(commentLike, ':"reviewed-comment-id"', "variable.other.property", "meta.block");
   expect('actions { create :"publish-item" {} }', ':"publish-item"', "entity.name.function");

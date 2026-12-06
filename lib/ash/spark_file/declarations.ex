@@ -77,7 +77,8 @@ defmodule Ash.SparkFile.Declarations do
       {Ash.Notifier.PubSub, :notifiers},
       {Ash.DataLayer.Ets, :data_layer},
       {Ash.DataLayer.Mnesia, :data_layer},
-      {AshPostgres.DataLayer, :data_layer}
+      {AshPostgres.DataLayer, :data_layer},
+      {AshStateMachine, :extensions}
     ],
     domain: [{Ash.Policy.Authorizer, :authorizers}]
   }
@@ -1407,6 +1408,10 @@ defmodule Ash.SparkFile.Declarations do
 
   defp unresolved_extension_message(%Node{name: "postgres"}, :resource, "section", []),
     do: "unknown resource section 'postgres'; add the ash_postgres dependency to enable it"
+
+  defp unresolved_extension_message(%Node{name: "state_machine"}, :resource, "section", []),
+    do:
+      "unknown resource section 'state_machine'; add the ash_state_machine dependency to enable it"
 
   defp unresolved_extension_message(_node, _scope, {:activation_error, message}, []),
     do: message
