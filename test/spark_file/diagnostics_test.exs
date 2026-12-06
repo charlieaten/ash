@@ -5017,6 +5017,40 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "native read lookup errors underline the offending field in either option form" do
+    for {lookup, token, message} <- [
+          {"read :lookup do\n  get_by [:slug, :missing]\nend", ":missing",
+           "is not a valid attribute, calculation or aggregate"},
+          {"read :lookup, get_by: [:slug, :internal]", ":internal", "is not filterable"}
+        ] do
+      source = """
+      spark 1
+      resource SparkDiagnostics.ReadLookup do
+        domain SparkDiagnostics.ReadLookups
+        storage ets
+        attributes do
+          uuid_primary_key :id
+          attribute :slug, :string
+          attribute :internal, :string, filterable?: false
+        end
+        actions do
+          defaults [read]
+          #{lookup}
+        end
+      end
+      """
+
+      assert [%{severity: :error} = diagnostic] =
+               Diagnostics.check([{"read_lookup.spark", source}])
+
+      assert diagnostic.message =~ message
+      line = source |> String.split("\n") |> Enum.at(diagnostic.line - 1)
+
+      assert binary_part(line, diagnostic.column, diagnostic.end_column - diagnostic.column) ==
+               token
+    end
+  end
+
   test "upsert and action selection warnings underline invalid references" do
     source = """
     spark 1

@@ -498,6 +498,10 @@ relationships and inline aggregate `query:` options. Inside a field's predicate 
 `[status: [...]]`, completion offers predicates such as `eq` and `in`. A
 `filter_input:` option suggests public fields and relationships. An
 attribute with `filterable? :simple_equality` suggests equality predicates.
+A read action's `get_by` option suggests filterable attributes, calculations,
+and aggregates. Ash adds these fields as lookup arguments, so they also appear
+in `arg(...)` and code interface argument completion. An invalid lookup field
+is underlined at its atom.
 In a resource or domain code interface, `define` completes action names and
 `define_calculation` completes calculation names from the target resource and
 its attached fragments. In `args` lists, action interfaces suggest inputs

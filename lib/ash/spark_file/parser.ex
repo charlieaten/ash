@@ -451,6 +451,7 @@ defmodule Ash.SparkFile.Parser do
       multitenancy_attribute_completion(@completion_marker, {:argument, 0}, path) ||
       relationship_attribute_completion(@completion_marker, {:argument, 0}, path) ||
       declared_aggregate_completion(@completion_marker, {:argument, 0}, path) ||
+      action_field_completion(@completion_marker, {:argument, 0}, path) ||
       {{:block_value, node.name}, Enum.reverse([%{node | arguments: []} | parents])}
   end
 
@@ -633,6 +634,7 @@ defmodule Ash.SparkFile.Parser do
         multitenancy_attribute_completion(@completion_marker, {:option, key}, path) ||
         relationship_attribute_completion(@completion_marker, {:option, key}, path) ||
         declared_aggregate_completion(@completion_marker, {:option, key}, path) ||
+        action_field_completion(@completion_marker, {:option, key}, path) ||
         {{:value, key}, path}
 
   defp argument_completion(value, position, path) do
@@ -1356,9 +1358,23 @@ defmodule Ash.SparkFile.Parser do
       {{:option, "upsert_fields"}, [_root, %Node{name: "actions"}, %Node{name: "create"}]} ->
         upsert_field_cursor(value, position, path)
 
+      {{:argument, 0},
+       [_root, %Node{name: "actions"}, %Node{name: "read"}, %Node{name: "get_by"}]} ->
+        read_lookup_cursor(value, path)
+
+      {{:option, "get_by"}, [_root, %Node{name: "actions"}, %Node{name: "read"}]} ->
+        read_lookup_cursor(value, path)
+
       _ ->
         nil
     end
+  end
+
+  defp read_lookup_cursor({:list, values}, path), do: read_lookup_cursor(values, path)
+
+  defp read_lookup_cursor(values, path) do
+    {cursor, selected} = Enum.split_with(List.wrap(values), &cursor_placeholder?/1)
+    if cursor != [], do: {{:expression, [{:read_lookup_fields, selected}]}, path}
   end
 
   defp upsert_field_cursor({:tuple, [tag, fields]}, position, path) do

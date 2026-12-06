@@ -10,7 +10,7 @@ defmodule Ash.Resource.Transformers.GetByReadActions do
   use Spark.Dsl.Transformer
 
   alias Ash.{Resource, Type}
-  alias Spark.{Dsl, Dsl.Transformer, Error.DslError}
+  alias Spark.{Dsl, Dsl.Entity, Dsl.Transformer, Error.DslError}
 
   @doc false
   @spec before?(module) :: boolean
@@ -124,9 +124,10 @@ defmodule Ash.Resource.Transformers.GetByReadActions do
         true ->
           {:halt,
            {:error,
-            dsl_error(
+            lookup_field_error(
               dsl_state,
-              [:actions, :read, action.name, :get_by],
+              action,
+              get_by,
               "`#{inspect(get_by)}` is not a valid attribute, calculation or aggregate"
             )}}
       end
@@ -229,11 +230,21 @@ defmodule Ash.Resource.Transformers.GetByReadActions do
 
   defp is_not_filterable_error(dsl_state, action, type, name) do
     {:error,
-     dsl_error(
+     lookup_field_error(
        dsl_state,
-       [:actions, :read, action.name, :get_by],
+       action,
+       name,
        "The #{type} `#{inspect(name)}` is not filterable, so cannot be used in a `get_by` action"
      )}
+  end
+
+  defp lookup_field_error(dsl_state, action, field, message) do
+    DslError.exception(
+      module: Transformer.get_persisted(dsl_state, :module),
+      location: Entity.property_anno(action, :get_by) || Entity.anno(action),
+      path: [:actions, :read, action.name, :get_by, field],
+      message: message
+    )
   end
 
   defp dsl_error(dsl_state, path, message) do

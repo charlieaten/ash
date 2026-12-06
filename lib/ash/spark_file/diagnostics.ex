@@ -622,6 +622,9 @@ defmodule Ash.SparkFile.Diagnostics do
     option_reference_range(location, option, [field]) || location
   end
 
+  defp action_input_range(location, ["actions", "read", _action, "get_by", field]),
+    do: option_reference_range(location, "get_by", [field]) || location
+
   defp action_input_range(location, ["actions", _action, "upsert_fields", mode, field])
        when mode in ["replace", "replace_all_except"] do
     option_reference_range(location, "upsert_fields", [mode, field]) || location

@@ -185,6 +185,18 @@ defmodule Ash.SparkFile.Completion.Fields do
         optional = if nested?, do: [%{label: "nil", kind: 12, insertText: "nil"}], else: []
         fields ++ special ++ optional
 
+      {{:read_lookup_fields, selected}, scope} ->
+        scoped_fields(
+          root,
+          path,
+          scope,
+          sources,
+          registered_extensions,
+          bindings,
+          :read_lookup,
+          selected
+        )
+
       {{:query_fields, purpose, selected}, scope} ->
         scoped_fields(
           root,
@@ -371,13 +383,26 @@ defmodule Ash.SparkFile.Completion.Fields do
          {:ok, scope} <- expression_scope(path, scope) do
       {mode, sections} =
         case purpose do
-          :aggregate -> {:filter, ["attributes", "calculations", "aggregates"]}
-          :calculation -> {:expression, ["calculations"]}
-          :reference_field -> {:expression, ["attributes", "calculations", "aggregates"]}
-          :attribute_field -> {:attributes, ["attributes"]}
-          :selection -> {:filter, ["attributes"]}
-          :load -> {:filter, @field_sections}
-          :atomic_reference_field -> {:expression, ["attributes"]}
+          purpose when purpose in [:aggregate, :read_lookup] ->
+            {:filter, ["attributes", "calculations", "aggregates"]}
+
+          :calculation ->
+            {:expression, ["calculations"]}
+
+          :reference_field ->
+            {:expression, ["attributes", "calculations", "aggregates"]}
+
+          :attribute_field ->
+            {:attributes, ["attributes"]}
+
+          :selection ->
+            {:filter, ["attributes"]}
+
+          :load ->
+            {:filter, @field_sections}
+
+          :atomic_reference_field ->
+            {:expression, ["attributes"]}
         end
 
       fields =
@@ -389,8 +414,11 @@ defmodule Ash.SparkFile.Completion.Fields do
           fields_at([module], scope, modules, schemas, mode)
         end
 
-      for {name, %{section: section}} <- Enum.sort(fields),
+      selected = if purpose == :read_lookup, do: Enum.map(selected, &field_name/1), else: selected
+
+      for {name, %{section: section} = field} <- Enum.sort(fields),
           section in sections and name not in selected,
+          purpose != :read_lookup or field.filterable? not in [false, "false"],
           do: symbol_item(name)
     else
       _ -> []
@@ -625,7 +653,9 @@ defmodule Ash.SparkFile.Completion.Fields do
 
   defp read_actions(_), do: []
 
-  defp read_action_details(%Node{name: "read", arguments: [name | _], children: children}) do
+  defp read_action_details(
+         %Node{name: "read", arguments: [name | _], children: children} = action
+       ) do
     arguments = for %Node{name: "argument"} = argument <- List.wrap(children), do: argument
 
     required? =
@@ -640,8 +670,11 @@ defmodule Ash.SparkFile.Completion.Fields do
           name = field_name(name),
           do: name
 
+    explicit = for %Node{arguments: [field | _]} <- arguments, do: field_name(field)
+    generated = read_lookup_fields(action) -- explicit
+
     if name = field_name(name) do
-      [%{name: name, inputs: inputs, requires_inputs?: required?}]
+      [%{name: name, inputs: inputs ++ generated, requires_inputs?: required? or generated != []}]
     else
       []
     end
@@ -821,13 +854,32 @@ defmodule Ash.SparkFile.Completion.Fields do
 
   defp argument_owner_at(_, _owner), do: nil
 
-  defp argument_names(%Node{children: children}) when is_list(children) do
-    for %Node{name: "argument", arguments: [name | _]} <- children,
-        name = field_name(name),
-        do: name
+  defp argument_names(%Node{children: children} = owner) do
+    explicit =
+      for %Node{name: "argument", arguments: [name | _]} <- children || [],
+          name = field_name(name),
+          do: name
+
+    Enum.uniq(explicit ++ read_lookup_fields(owner))
   end
 
   defp argument_names(_), do: []
+
+  defp read_lookup_fields(%Node{name: "read"} = action) do
+    values =
+      case option(action, "get_by", nil) do
+        {:list, fields} -> fields
+        fields -> List.wrap(fields)
+      end
+
+    for value <- values,
+        not Parser.cursor_placeholder?(value),
+        name = field_name(value),
+        uniq: true,
+        do: name
+  end
+
+  defp read_lookup_fields(_), do: []
 
   defp argument_item(name, :dot) do
     if Identifier.field?(name), do: [argument_item(name, name)], else: []

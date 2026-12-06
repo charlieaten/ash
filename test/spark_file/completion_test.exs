@@ -1373,6 +1373,76 @@ defmodule Ash.SparkFile.CompletionTest do
            |> Enum.map(& &1.label) == ["{:valid_at, :contract_period}"]
   end
 
+  test "read lookup fields and generated arguments complete in their native scopes" do
+    prefix = """
+    spark 1
+    resource Example.Lookup do
+      storage embedded
+      attributes do
+        uuid_primary_key :id
+        attribute :slug, :string, filterable?: :simple_equality
+        attribute :locale, :string
+        attribute :internal, :string, filterable?: false
+      end
+      calculations do
+        calculate :lower_slug, :string, expr(string_downcase(slug))
+      end
+      relationships do
+        belongs_to :author, Example.Author, define_attribute?: false
+      end
+      actions do
+        read :all
+    """
+
+    labels = fn suffix ->
+      Completion.items(prefix <> suffix) |> Enum.map(& &1.label) |> Enum.sort()
+    end
+
+    for suffix <- ["read :lookup do\nget_by :", "read :lookup, get_by: :"] do
+      assert labels.(suffix) == ~w(:id :locale :lower_slug :slug)
+    end
+
+    for suffix <- ["read :lookup do\nget_by [:slug, :", "read :lookup, get_by: [:slug, :"] do
+      assert labels.(suffix) == ~w(:id :locale :lower_slug)
+    end
+
+    assert labels.("read :lookup do\nget_by [:slug, :locale]\nfilter expr(arg(:") ==
+             ~w(locale slug)
+
+    assert labels.("read :lookup, get_by: :slug do\nfilter expr(arg(:") == ["slug"]
+
+    project = fn ->
+      [prefix <> "read :lookup, get_by: :slug\n  end\nend"]
+    end
+
+    interface = """
+    spark 1
+    domain Example.Lookups do
+      resources do
+        resource Example.Lookup do
+          define :lookup, args: [
+    """
+
+    assert Enum.map(Completion.items(interface, [], %{}, project), & &1.label) == [":slug"]
+
+    aggregate = """
+    spark 1
+    resource Example.Post do
+      storage embedded
+      aggregates do
+        count :lookup_count, Example.Lookup, read_action: :
+    """
+
+    labels =
+      Enum.map(
+        Completion.items(aggregate |> String.trim_trailing(), [], %{}, project),
+        & &1.label
+      )
+
+    assert ":all" in labels
+    refute ":lookup" in labels
+  end
+
   test "multitenancy attribute completion uses resource and fragment attributes" do
     prefix = """
     spark 1

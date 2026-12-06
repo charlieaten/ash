@@ -114,6 +114,97 @@ defmodule Ash.SparkFile.NativeParityTest do
     end
   end
 
+  defmodule NativeReadLookup do
+    use Ash.Resource, domain: SparkExamples.NativeReadLookups, data_layer: Ash.DataLayer.Ets
+
+    ets do
+      private? true
+    end
+
+    attributes do
+      uuid_primary_key :id
+      attribute :slug, :string
+      attribute :locale, :string
+      attribute :visible, :boolean
+    end
+
+    actions do
+      defaults [:read, create: [:slug, :locale, :visible]]
+
+      read :lookup do
+        get_by [:slug, :locale]
+        filter expr(visible)
+      end
+    end
+  end
+
+  test "read lookup keys become typed required arguments and compose with native filters" do
+    source = """
+    spark 1
+    resource SparkExamples.ReadLookup do
+      domain SparkExamples.NativeReadLookups
+      storage ets
+      ets do
+        private? true
+      end
+      attributes do
+        uuid_primary_key :id
+        attribute :slug, :string
+        attribute :locale, :string
+        attribute :visible, :boolean
+      end
+      actions do
+        defaults [read, create: [:slug, :locale, :visible]]
+        read :lookup do
+          get_by [:slug, :locale]
+          filter expr(visible)
+        end
+      end
+    end
+    domain SparkExamples.NativeReadLookups do
+      resources do
+        resource #{inspect(NativeReadLookup)}
+        resource SparkExamples.ReadLookup
+      end
+    end
+    """
+
+    modules =
+      [{"read_lookup.spark", source}]
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string()
+
+    on_exit(fn ->
+      for {module, _binary} <- modules do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    for resource <- [NativeReadLookup, SparkExamples.ReadLookup] do
+      assert %{get?: true, arguments: arguments} = Info.action(resource, :lookup)
+
+      assert Enum.sort(Enum.map(arguments, &{&1.name, &1.type, &1.allow_nil?})) ==
+               [{:locale, Ash.Type.String, false}, {:slug, Ash.Type.String, false}]
+
+      visible = Ash.create!(resource, %{slug: "home", locale: "en", visible: true})
+      Ash.create!(resource, %{slug: "home", locale: "fr", visible: false})
+
+      assert %{id: id} =
+               resource
+               |> Ash.Query.for_read(:lookup, %{slug: "home", locale: "en"})
+               |> Ash.read_one!()
+
+      assert id == visible.id
+
+      assert is_nil(
+               resource
+               |> Ash.Query.for_read(:lookup, %{slug: "home", locale: "fr"})
+               |> Ash.read_one!()
+             )
+    end
+  end
+
   test "native identities and self-referencing calculation types work through Ash", %{
     names: names
   } do

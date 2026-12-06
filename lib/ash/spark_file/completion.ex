@@ -213,7 +213,12 @@ defmodule Ash.SparkFile.Completion do
             |> Enum.sort_by(& &1.label)
 
           segment
-          when elem(segment, 0) in [:expression_argument, :comparison_values, :filter_values] ->
+          when elem(segment, 0) in [
+                 :expression_argument,
+                 :comparison_values,
+                 :filter_values,
+                 :read_lookup_fields
+               ] ->
             Fields.items(
               root,
               path,
