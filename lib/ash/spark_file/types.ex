@@ -189,13 +189,16 @@ defmodule Ash.SparkFile.Types do
   defp array_constraints({:source_enum}), do: Ash.Type.constraints({:array, :term})
   defp array_constraints(type), do: Ash.Type.array_constraints(type)
 
+  def constraint_locations(node) do
+    node.constraint_locations ++
+      Enum.flat_map(node.children || [], fn
+        %{name: "constraints", constraint_locations: locations} -> locations
+        _ -> []
+      end)
+  end
+
   def diagnostics(node, entities, catalog) do
-    locations =
-      node.constraint_locations ++
-        Enum.flat_map(node.children || [], fn
-          %{name: "constraints", constraint_locations: locations} -> locations
-          _ -> []
-        end)
+    locations = constraint_locations(node)
 
     if locations == [] do
       []

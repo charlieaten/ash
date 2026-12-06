@@ -496,6 +496,8 @@ relationships from the resource reached by the preceding hops. Native
 relationship feedback points to the missing hop, destination module, join
 field, or incompatible field when it appears in the source.
 
+For temporal periods, native errors point to the declared type, the invalid
+constraint key, or the period entry in an action's accepted inputs.
 For `temporal_keys`, completion offers the period name for each relationship
 endpoint or `nil` for a non-temporal resource. Native warnings underline the
 mismatched tuple entry or the relationship name when the option is omitted.

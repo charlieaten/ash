@@ -39,6 +39,14 @@ resource SparkExamples.Temporal.Comment do
 
     attributes do
         uuid_primary_key :id
+        attribute :effective_at, :range do
+            allow_nil? false
+            constraints [
+                inner_type: :utc_datetime_usec,
+                lower: [inclusive?: true],
+                upper: [inclusive?: false]
+            ]
+        end
         attribute :body, :string, allow_nil?: false
         create_timestamp :inserted_at
     end

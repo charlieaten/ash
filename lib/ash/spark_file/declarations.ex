@@ -1810,6 +1810,7 @@ defmodule Ash.SparkFile.Declarations do
     metadata = [
       spark_range: {node.line, node.column, node.end_column},
       spark_option_locations: node.option_locations,
+      spark_constraint_locations: Types.constraint_locations(node),
       spark_argument_tokens: node.argument_tokens,
       spark_interface_argument_tokens: node.interface_argument_tokens,
       spark_default_action_tokens: node.default_action_tokens,

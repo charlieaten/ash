@@ -239,7 +239,7 @@ defmodule Ash.SparkFile.Diagnostics do
     |> identity_key_range(path)
     |> interface_argument_range(path)
     |> action_input_range(path)
-    |> multitenancy_range(path)
+    |> section_option_range(path)
   end
 
   defp reported_location(%{file: file} = warning, generated, locations) when is_binary(file) do
@@ -511,14 +511,20 @@ defmodule Ash.SparkFile.Diagnostics do
 
   defp action_input_range(location, _path), do: location
 
-  defp multitenancy_range(
+  defp section_option_range(
          %{name: declaration, argument_tokens: [{_, _} = token]} = location,
          ["multitenancy", option]
        )
        when declaration in ["attribute", "strategy"] and option in ["attribute", "strategy"],
        do: token_range(location, token)
 
-  defp multitenancy_range(location, _path), do: location
+  defp section_option_range(
+         %{name: "strategy", argument_tokens: [{_, _} = token]} = location,
+         ["temporal", "strategy"]
+       ),
+       do: token_range(location, token)
+
+  defp section_option_range(location, _path), do: location
 
   defp positional_reference_tokens(%{argument_tokens: arguments} = location, index) do
     case Enum.at(arguments, index) do
@@ -730,10 +736,37 @@ defmodule Ash.SparkFile.Diagnostics do
   end
 
   defp exception_range(%Spark.Error.DslError{path: path}, location) do
-    action_input_range(location, Enum.map(path, &to_string/1))
+    location
+    |> action_input_range(Enum.map(path, &to_string/1))
+    |> period_attribute_range(path)
   end
 
   defp exception_range(_error, location), do: location
+
+  defp period_attribute_range(%{argument_tokens: [_, {_, _} = type | _]} = location, [
+         :attributes,
+         _name,
+         :type
+       ]),
+       do: token_range(location, type)
+
+  defp period_attribute_range(location, [:attributes, _name, :allow_nil?]),
+    do: option_reference_range(location, "allow_nil?", ["true"]) || location
+
+  defp period_attribute_range(%{constraint_locations: locations} = location, [
+         :attributes,
+         _name,
+         :constraints | path
+       ]) do
+    path = Enum.map(path, &Atom.to_string/1)
+
+    Enum.find_value(locations, fn {key, parents, line, column, end_column} ->
+      if Enum.map(parents, &elem(&1, 0)) ++ [key] == path,
+        do: %{location | line: line, column: column, end_column: end_column}
+    end) || option_reference_range(location, "constraints", []) || location
+  end
+
+  defp period_attribute_range(location, _path), do: location
 
   defp exception_line(%Spark.Error.DslError{location: annotation}, generated)
        when not is_nil(annotation) do

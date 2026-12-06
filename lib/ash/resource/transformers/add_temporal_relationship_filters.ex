@@ -21,7 +21,7 @@ defmodule Ash.Resource.Transformers.AddTemporalRelationshipFilters do
   use Spark.Dsl.Transformer
 
   alias Spark.Dsl.Transformer
-  alias Spark.Error.DslError
+  alias Ash.Resource.Transformers.DefaultAccept
   require Ash.Expr
   import Ash.Expr
 
@@ -65,24 +65,25 @@ defmodule Ash.Resource.Transformers.AddTemporalRelationshipFilters do
     if is_nil(Transformer.get_option(dsl_state, [:temporal], :strategy)) do
       :ok
     else
-      accepting =
-        dsl_state
-        |> Transformer.get_entities([:actions])
-        |> Enum.filter(
-          &(&1.type in [:create, :update] && attribute in (Map.get(&1, :accept) || []))
-        )
-        |> Enum.map(& &1.name)
+      actions =
+        Enum.filter(Transformer.get_entities(dsl_state, [:actions]), fn action ->
+          action.type in [:create, :update] && attribute in (Map.get(action, :accept) || [])
+        end)
 
-      if accepting == [] do
-        :ok
-      else
-        raise DslError.exception(
-                module: Transformer.get_persisted(dsl_state, :module),
-                path: [:temporal, :attribute],
-                message:
+      case actions do
+        [] ->
+          :ok
+
+        [action | _] ->
+          names = Enum.map(actions, & &1.name)
+
+          raise DefaultAccept.accept_error(
+                  dsl_state,
+                  action,
+                  attribute,
                   "the temporal attribute #{inspect(attribute)} must not be accepted as input " <>
-                    "(actions: #{inspect(accepting)}); set the period via `as_of` instead"
-              )
+                    "(actions: #{inspect(names)}); set the period via `as_of` instead"
+                )
       end
     end
   end

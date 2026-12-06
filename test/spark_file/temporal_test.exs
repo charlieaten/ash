@@ -41,7 +41,9 @@ defmodule Ash.SparkFile.TemporalTest do
         source
         |> String.replace(
           "ets do private? true end",
-          "ets do private? true end\n    temporal do attribute :post_period end", global: false)
+          "ets do private? true end\n    temporal do attribute :post_period end",
+          global: false
+        )
         |> String.replace("{nil, :effective_at}", "{:post_period, :effective_at}")
         |> String.replace("{:effective_at, nil}", "{:effective_at, :post_period}")
       else
@@ -70,6 +72,7 @@ defmodule Ash.SparkFile.TemporalTest do
     second = ~U[2021-01-01 00:00:00.000000Z]
 
     assert Ash.Resource.Info.temporal_attribute(resource) == :effective_at
+    assert %{generated?: true, always_select?: true} = Ash.Resource.Info.temporal_period(resource)
     assert Ash.Resource.Info.temporal_recorded_at(resource) == :recorded_at
 
     post =

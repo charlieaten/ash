@@ -3281,6 +3281,91 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "temporal period errors point to native types, nested constraints, and action inputs" do
+    template = """
+    spark 1
+    resource SparkDiagnostics.PeriodAttribute.Event do
+      domain SparkDiagnostics.PeriodAttribute
+      storage STORAGE
+      temporal do
+        strategy :context
+        attribute :valid_at
+      end
+      attributes do
+        uuid_primary_key :id
+        ATTRIBUTE
+      end
+      actions do
+        ACTIONS
+      end
+    end
+    """
+
+    period = """
+    attribute :valid_at, :range do
+      allow_nil? false
+      constraints [
+        inner_type: :utc_datetime_usec,
+        lower: [inclusive?: true],
+        upper: [inclusive?: false]
+      ]
+    end
+    """
+
+    for {storage, declaration, actions, expected, reason, severity} <- [
+          {"ets", "attribute :valid_at, :string", "defaults [:read]", ":string",
+           "to be an `Ash.Type.Range`", :error},
+          {"ets", String.replace(period, ":utc_datetime_usec", ":date"), "defaults [:read]",
+           "inner_type", "range over datetimes", :error},
+          {"ets",
+           String.replace(period, "upper: [inclusive?: false]", "upper: [inclusive?: true]"),
+           "defaults [:read]", "inclusive?", "Got lower inclusive? true, upper true", :error},
+          {"ets", String.replace(period, "allow_nil? false", "allow_nil? true"),
+           "defaults [:read]", "true", "not to be `allow_nil? true`", :error},
+          {"ets",
+           String.replace(
+             period,
+             "upper: [inclusive?: false]",
+             "upper: [inclusive?: false], resolution: duration(minute: 5)"
+           ), "defaults [:read]", "resolution", "not to declare a `resolution:`", :error},
+          {"ets",
+           String.replace(
+             period,
+             "upper: [inclusive?: false]",
+             "upper: [inclusive?: false, limit: ~U[2026-01-01 00:00:00Z]]"
+           ), "defaults [:read]", "limit", "not to declare a `limit:`", :error},
+          {"ets", period, "defaults [create: [:valid_at]]", ":valid_at",
+           "must not be accepted as input", :error},
+          {"mnesia", period, "defaults [:read]", ":context",
+           "does not support temporal resources", :warning}
+        ] do
+      source =
+        template
+        |> String.replace("STORAGE", storage)
+        |> String.replace("ATTRIBUTE", declaration)
+        |> String.replace("ACTIONS", actions)
+
+      assert [
+               %{
+                 line: line,
+                 column: first,
+                 end_column: last,
+                 severity: ^severity,
+                 message: message
+               }
+             ] =
+               Diagnostics.check([{"period_attribute.spark", source}])
+
+      text = Enum.at(String.split(source, "\n"), line - 1)
+      assert binary_part(text, first, last - first) == expected
+      assert message =~ reason
+
+      if expected == "inclusive?" do
+        assert text =~ "upper:"
+      end
+    end
+  end
+
   test "temporal relationship warnings pinpoint omitted keys and mismatched tuple entries" do
     source = """
     spark 1
