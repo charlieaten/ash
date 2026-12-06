@@ -376,6 +376,22 @@ defmodule Ash.SparkFile.Completion do
           bindings
         )
 
+      {{:interface_args, kind, target, definition, role, selected}, [root | _path]} ->
+        declarations =
+          matching_declarations(root, completion_document_nodes(document, prefix, root))
+
+        Fields.interface_argument_items(
+          target,
+          kind,
+          definition,
+          role,
+          selected,
+          declarations,
+          fn -> sources.() ++ [document || prefix] end,
+          extensions,
+          bindings
+        )
+
       {{:list_element, position, selected}, [root | path]} ->
         Fields.attribute_items(root, path, position, selected, sources, extensions, bindings)
 

@@ -408,7 +408,11 @@ relationships and inline aggregate `query:` options. Inside a field's predicate 
 attribute with `filterable? :simple_equality` suggests equality predicates.
 In a resource or domain code interface, `define` completes action names and
 `define_calculation` completes calculation names from the target resource and
-its attached fragments.
+its attached fragments. In `args` lists, action interfaces suggest inputs
+and custom inputs. The editor completes `get_by_identity` from the resource’s
+declared identities and skips identity keys already supplied by the lookup.
+Calculation interfaces also support completion within
+`{:arg, :name}`, `{:ref, :name}`, and optional argument tuples.
 Sorts suggest sortable fields from the current or related resource and
 directions such as `:asc` and `:desc_nils_last`. Inline aggregate query
 options suggest fields for selections and follow nested relationship loads.

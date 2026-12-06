@@ -163,6 +163,13 @@ defmodule Ash.SparkFile.Completion.Compiled do
       filterable?: filterable?
     }
 
+  def identities(name) do
+    case resource(name) do
+      {:ok, resource} -> Ash.Resource.Info.identities(resource)
+      :error -> []
+    end
+  end
+
   def read_actions(name) do
     case resource(name) do
       {:ok, resource} -> configured_read_actions(resource)

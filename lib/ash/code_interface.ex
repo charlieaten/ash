@@ -41,6 +41,19 @@ defmodule Ash.CodeInterface do
   end
 
   @doc false
+  def require_identity(resource, interface) do
+    Ash.Resource.Info.identity(resource, interface.get_by_identity) ||
+      raise Spark.Error.DslError,
+        module: resource,
+        location:
+          Spark.Dsl.Entity.property_anno(interface, :get_by_identity) ||
+            Spark.Dsl.Entity.anno(interface),
+        message:
+          "The interface of #{inspect(resource)} refers to a non-existent identity #{interface.get_by_identity}",
+        path: [:interfaces, :interface, interface.name]
+  end
+
+  @doc false
   # The head and body reach the `def` through the binding, so the evaluator only
   # substitutes two variables instead of walking the escaped body node by node.
   # sobelow_skip ["RCE.CodeModule"]
@@ -696,7 +709,7 @@ defmodule Ash.CodeInterface do
             []
 
           interface.get_by_identity ->
-            Ash.Resource.Info.identity(resource, interface.get_by_identity).keys
+            Ash.CodeInterface.require_identity(resource, interface).keys
 
           interface.get_by ->
             interface.get_by

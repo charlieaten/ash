@@ -2424,6 +2424,36 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "an unresolved lookup identity is reported on the code interface option" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.InterfaceIdentity.Post do
+      domain SparkDiagnostics.InterfaceIdentity
+      storage ets
+      attributes do uuid_primary_key :id end
+      actions do defaults [:read] end
+      code_interface do
+        define :find do
+          action :read
+          get_by_identity :missing
+        end
+      end
+    end
+    """
+
+    on_exit(fn ->
+      for module <- [SparkDiagnostics.InterfaceIdentity, SparkDiagnostics.InterfaceIdentity.Post] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    assert [%{file: "identity.spark", line: 10, column: 6, end_column: 21, message: message}] =
+             Diagnostics.check([{"identity.spark", source}])
+
+    assert message =~ "refers to a non-existent identity missing"
+  end
+
   test "policy expressions report source calls across local, fragment, and domain policies" do
     post = """
     spark 1

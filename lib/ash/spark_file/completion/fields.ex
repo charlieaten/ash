@@ -562,8 +562,13 @@ defmodule Ash.SparkFile.Completion.Fields do
       names =
         case kind do
           :actions ->
-            {actions, _default_accept} = action_candidates(module, modules)
+            {actions, _default_accept} =
+              interface_action_candidates(module, modules, extensions, bindings)
+
             for action <- actions, do: action.name
+
+          :identities ->
+            Enum.map(resource_identities(module, modules), &declaration_name/1)
 
           :calculations ->
             for {name, %{section: "calculations"}} <-
@@ -575,6 +580,152 @@ defmodule Ash.SparkFile.Completion.Fields do
     else
       _ -> []
     end
+  end
+
+  def interface_argument_items(
+        target,
+        kind,
+        definition,
+        role,
+        selected,
+        declarations,
+        sources,
+        extensions,
+        bindings
+      ) do
+    with {:ok, module} <- resource_name(target) do
+      {modules, schemas} = field_inventory(target, sources, extensions, bindings)
+
+      definition =
+        Enum.find_value(declarations, &argument_owner_at(&1.children, definition)) || definition
+
+      names =
+        case {kind, role} do
+          {:actions, :plain} ->
+            fields = fields_for(module, modules, schemas, MapSet.new(), :attributes)
+            candidates = interface_action_candidates(module, modules, extensions, bindings)
+            interface_action_inputs(candidates, definition, fields, module, modules)
+
+          {:calculations, _} ->
+            fields = fields_for(module, modules, schemas, MapSet.new(), :expression)
+            interface_calculation_inputs(definition, fields, role)
+
+          _ ->
+            []
+        end
+
+      selected =
+        for entry <- selected,
+            {selected_role, name} = interface_argument_key(entry),
+            role == :plain or selected_role in [:plain, role],
+            do: name
+
+      names
+      |> Enum.reject(&(&1 in selected))
+      |> Enum.uniq()
+      |> Enum.sort()
+      |> Enum.map(&symbol_item/1)
+    else
+      _ -> []
+    end
+  end
+
+  defp interface_action_inputs({actions, default_accept}, definition, fields, module, modules) do
+    name = field_name(option(definition, "action", List.first(definition.arguments)))
+
+    case Enum.find(Enum.reverse(actions), &(&1.name == name)) do
+      nil ->
+        []
+
+      action ->
+        attributes =
+          if action.type in @write_actions,
+            do: expand_listener_accept(action, default_accept, fields),
+            else: []
+
+        names = action.arguments ++ attributes ++ custom_input_names(definition)
+
+        if action.type in ["read", "update", "destroy"] do
+          names -- interface_filter_keys(definition, module, modules)
+        else
+          names
+        end
+    end
+  end
+
+  defp interface_filter_keys(definition, module, modules) do
+    if identity = field_name(option(definition, "get_by_identity", nil)) do
+      case Enum.find(resource_identities(module, modules), &(declaration_name(&1) == identity)) do
+        %Node{arguments: [_, keys | _]} -> listener_field_names(keys) || []
+        %{keys: keys} -> Enum.map(keys, &Atom.to_string/1)
+        _ -> []
+      end
+    else
+      listener_field_names(option(definition, "get_by", [])) || []
+    end
+  end
+
+  defp resource_identities(module, modules) do
+    case Map.fetch(modules, module) do
+      {:ok, root} ->
+        resource_declarations(
+          root,
+          Map.values(modules),
+          "identities",
+          "identity",
+          &Ash.Resource.Info.identities/1
+        )
+
+      :error ->
+        Compiled.identities(module)
+    end
+  end
+
+  defp interface_calculation_inputs(definition, fields, role) do
+    name = field_name(option(definition, "calculation", List.first(definition.arguments)))
+
+    case fields[name] do
+      %{section: "calculations", arguments: arguments} ->
+        case role do
+          :arg -> arguments
+          :ref -> Map.keys(fields)
+          :plain -> ["_record" | Map.keys(fields) ++ arguments ++ custom_input_names(definition)]
+        end
+
+      _ ->
+        []
+    end
+  end
+
+  defp custom_input_names(definition) do
+    for %Node{name: "custom_input", arguments: [value | _]} <- definition.children || [],
+        name = field_name(value),
+        do: name
+  end
+
+  defp interface_argument_key({:tuple, [tag, value | _]}) do
+    case field_name(tag) do
+      "optional" -> interface_argument_key(value)
+      "arg" -> {:arg, field_name(value)}
+      "ref" -> {:ref, field_name(value)}
+      _ -> {:plain, nil}
+    end
+  end
+
+  defp interface_argument_key(value), do: {:plain, field_name(value)}
+
+  defp interface_action_candidates(module, modules, extensions, bindings) do
+    embedded? =
+      case Map.fetch(modules, module) do
+        {:ok, node} ->
+          Declarations.completion_data_layer(node, Map.values(modules), extensions, bindings) ==
+            :embedded
+
+        :error ->
+          false
+      end
+
+    action_candidates(module, modules, embedded?)
   end
 
   def listener_mapping_names(root, listener, key, sources, extensions, bindings) do
@@ -626,19 +777,32 @@ defmodule Ash.SparkFile.Completion.Fields do
     end
   end
 
-  defp action_candidates(module, modules) do
+  defp action_candidates(module, modules, embedded? \\ false) do
     {sections, _visited} = listener_action_sections(module, modules, MapSet.new())
-    defaults = last_listener_option(sections, :defaults)
-    default_accept = last_listener_option(sections, :default_accept) || []
+    actions = Enum.flat_map(sections, & &1.actions)
+    defaults = last_listener_option(sections, :defaults) || default_actions(actions, embedded?)
+
+    default_accept =
+      last_listener_option(sections, :default_accept) || if(embedded?, do: ["*"], else: [])
 
     generated =
-      for {type, accept} <- defaults || [] do
+      for {type, accept} <- defaults do
         accept = if type == "destroy", do: [], else: accept
         %{name: type, type: type, primary?: false, arguments: [], accept: accept, reject: []}
       end
 
-    {generated ++ Enum.flat_map(sections, & &1.actions), default_accept}
+    {generated ++ actions, default_accept}
   end
+
+  defp default_actions(actions, true) do
+    names = MapSet.new(actions, & &1.name)
+
+    for {type, accept} <- [{"create", ["*"]}, {"read", []}, {"update", ["*"]}, {"destroy", []}],
+        not MapSet.member?(names, type),
+        do: {type, accept}
+  end
+
+  defp default_actions(_actions, false), do: []
 
   defp last_listener_option(sections, key),
     do: Enum.find_value(Enum.reverse(sections), &Map.fetch!(&1, key))
@@ -793,6 +957,18 @@ defmodule Ash.SparkFile.Completion.Fields do
   end
 
   defp declaration_names(root, project, section, entity, compiled) do
+    root
+    |> resource_declarations(project, section, entity, compiled)
+    |> Enum.map(&declaration_name/1)
+    |> Enum.reject(&is_nil/1)
+    |> Enum.uniq()
+    |> Enum.sort()
+  end
+
+  defp declaration_name(%Node{arguments: [name | _]}), do: field_name(name)
+  defp declaration_name(%{name: name}), do: Atom.to_string(name)
+
+  defp resource_declarations(root, project, section, entity, compiled) do
     fragments =
       for %Node{name: "fragment", arguments: [name, "for", "resource"]} = fragment <- project,
           into: %{},
@@ -805,18 +981,13 @@ defmodule Ash.SparkFile.Completion.Fields do
       roots
       |> Enum.flat_map(&Parser.resource_fragments/1)
       |> Enum.flat_map(
-        &fragment_declaration_names(&1, fragments, MapSet.new(), section, entity, compiled)
+        &fragment_declarations(&1, fragments, MapSet.new(), section, entity, compiled)
       )
 
-    names =
-      Enum.flat_map(roots, &section_declaration_names(&1.children, section, entity)) ++ inherited
-
-    names
-    |> Enum.uniq()
-    |> Enum.sort()
+    Enum.flat_map(roots, &section_declarations(&1.children, section, entity)) ++ inherited
   end
 
-  defp fragment_declaration_names(name, fragments, seen, section, entity, compiled) do
+  defp fragment_declarations(name, fragments, seen, section, entity, compiled) do
     name = canonical_module_name(name)
 
     if MapSet.member?(seen, name) do
@@ -824,39 +995,37 @@ defmodule Ash.SparkFile.Completion.Fields do
     else
       seen = MapSet.put(seen, name)
 
-      {names, attachments} =
+      {declarations, attachments} =
         case Map.fetch(fragments, name) do
           {:ok, fragment} ->
-            {section_declaration_names(fragment.children, section, entity),
+            {section_declarations(fragment.children, section, entity),
              Parser.resource_fragments(fragment)}
 
           :error ->
             case Compiled.fragment(name) do
               {:ok, config, attachments} ->
-                {Enum.map(compiled.(config), &Atom.to_string(&1.name)), attachments}
+                {compiled.(config), attachments}
 
               :error ->
                 {[], []}
             end
         end
 
-      names ++
+      declarations ++
         Enum.flat_map(
           attachments,
-          &fragment_declaration_names(&1, fragments, seen, section, entity, compiled)
+          &fragment_declarations(&1, fragments, seen, section, entity, compiled)
         )
     end
   end
 
-  defp section_declaration_names(nodes, section, entity) do
+  defp section_declarations(nodes, section, entity) do
     Enum.flat_map(nodes || [], fn
       %Node{name: "dsl", children: children} ->
-        section_declaration_names(children, section, entity)
+        section_declarations(children, section, entity)
 
       %Node{name: ^section, children: declarations} ->
-        for %Node{name: ^entity, arguments: [name | _]} <- declarations || [],
-            name = field_name(name),
-            do: name
+        for %Node{name: ^entity} = declaration <- declarations || [], do: declaration
 
       _ ->
         []

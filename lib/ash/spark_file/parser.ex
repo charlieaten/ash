@@ -566,40 +566,80 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp interface_completion(value, position, [root | path] = cursor) do
-    if cursor_placeholder?(value) do
-      owners =
-        case {position, path |> Enum.reject(&(&1.name == "dsl")) |> Enum.reverse()} do
-          {{:option, "action"}, [%Node{name: "define"} | parents]} ->
-            {:actions, parents}
+    path = path |> Enum.reject(&(&1.name == "dsl")) |> Enum.reverse()
 
-          {{:option, "calculation"}, [%Node{name: "define_calculation"} | parents]} ->
-            {:calculations, parents}
+    with {key, [%Node{name: name} = definition | parents]} <- interface_option(position, path),
+         {kind, reference} <- interface_kind(name),
+         target when not is_nil(target) <- interface_resource(root, parents) do
+      case key do
+        ^reference ->
+          if cursor_placeholder?(value), do: {{:interface_targets, kind, target}, cursor}
 
-          {{:argument, 0}, [%Node{name: "action"}, %Node{name: "define"} | parents]} ->
-            {:actions, parents}
+        "get_by_identity" when kind == :actions ->
+          if cursor_placeholder?(value), do: {{:interface_targets, :identities, target}, cursor}
 
-          {{:argument, 0},
-           [%Node{name: "calculation"}, %Node{name: "define_calculation"} | parents]} ->
-            {:calculations, parents}
+        "args" ->
+          case interface_args_cursor(value) do
+            {role, selected} ->
+              {{:interface_args, kind, target, definition, role, selected}, cursor}
 
-          _ ->
-            nil
-        end
-
-      case owners do
-        {kind, [%Node{name: "code_interface"}]} ->
-          {{:interface_targets, kind, root}, cursor}
-
-        {kind, [%Node{name: "resource", arguments: [target]}, %Node{name: "resources"}]} ->
-          case expression_target(target) do
-            {:module, name} when is_binary(name) -> {{:interface_targets, kind, name}, cursor}
-            _ -> nil
+            nil ->
+              nil
           end
 
         _ ->
           nil
       end
+    else
+      _ -> nil
     end
+  end
+
+  defp interface_option({:option, key}, path), do: {key, path}
+  defp interface_option({:argument, 0}, [%Node{name: key} | path]), do: {key, path}
+  defp interface_option(_, _), do: nil
+
+  defp interface_kind("define"), do: {:actions, "action"}
+  defp interface_kind("define_calculation"), do: {:calculations, "calculation"}
+  defp interface_kind(_), do: nil
+
+  defp interface_resource(root, [%Node{name: "code_interface"}]), do: root
+
+  defp interface_resource(_, [
+         %Node{name: "resource", arguments: [target]},
+         %Node{name: "resources"}
+       ]) do
+    case expression_target(target) do
+      {:module, name} when is_binary(name) -> name
+      _ -> nil
+    end
+  end
+
+  defp interface_resource(_, _), do: nil
+
+  defp interface_args_cursor({:list, args}), do: interface_args_cursor(args)
+
+  defp interface_args_cursor(args) when is_list(args) do
+    args
+    |> Enum.with_index()
+    |> Enum.find_value(fn {arg, index} ->
+      if role = interface_arg_cursor(arg), do: {role, List.delete_at(args, index)}
+    end)
+  end
+
+  defp interface_args_cursor(_), do: nil
+
+  defp interface_arg_cursor({:tuple, [tag, arg | _]}) do
+    case option_key(tag) do
+      "optional" -> interface_arg_cursor(arg)
+      "arg" -> if cursor_placeholder?(arg), do: :arg
+      "ref" -> if cursor_placeholder?(arg), do: :ref
+      _ -> nil
+    end
+  end
+
+  defp interface_arg_cursor(value) do
+    if cursor_placeholder?(value), do: :plain
   end
 
   def behavior_cursor({:list, list}, kind), do: behavior_cursor(list, kind)

@@ -2604,6 +2604,116 @@ defmodule Ash.SparkFile.CompletionTest do
     assert ":read" in matches.(compiled <> "define :lookup, action: ", [])
   end
 
+  test "interface arguments complete accepted inputs, custom inputs, and calculation bindings" do
+    resource = """
+    spark 1
+    resource Example.Post do
+      domain Example.Blog
+      storage ets
+      use_options fragments: [Example.SharedCalculations]
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string, public?: true
+        attribute :other, :string, public?: true
+      end
+      actions do
+        defaults [:read]
+        create :publish do
+          accept [:title]
+          argument :format, :string
+        end
+        read :search do
+          argument :title, :string
+          argument :format, :string
+        end
+      end
+    end
+    fragment Example.SharedCalculations for resource do
+      identities do identity :unique_title, [:title] end
+      calculations do
+        calculate :headline, :string, expr(title <> arg(:suffix)) do
+          argument :suffix, :string
+          argument :title, :string
+        end
+      end
+    end
+    """
+
+    domain = """
+    spark 1
+    fragment Example.BlogInterfaces for domain do
+      resources do
+        resource Example.Post do
+    """
+
+    args = domain <> "    define :publish_post do\n      args ["
+
+    document =
+      args <>
+        """
+        :format]
+                action :publish
+                custom_input :body, :map do
+                  transform to: :title, using: implementation(extract_title)
+                end
+              end
+            end
+          end
+        end
+        """
+
+    labels = fn prefix, full ->
+      Completion.items(prefix, [], %{}, fn -> [resource] end, full) |> Enum.map(& &1.label)
+    end
+
+    assert labels.(args, document) == [":body", ":format", ":title"]
+    assert labels.(args <> "{:optional, :", document) == [":body", ":format", ":title"]
+    assert labels.(domain <> "define :publish, args: [:title, :", nil) == [":format"]
+
+    assert labels.(domain <> "define :find, action: :search, get_by_identity: :", nil) ==
+             [":unique_title"]
+
+    assert labels.(
+             domain <> "define :find, action: :search, get_by_identity: :unique_title, args: [",
+             nil
+           ) == [":format"]
+
+    assert labels.(domain <> "define :find, action: :search, get_by: :title, args: [", nil) ==
+             [":format"]
+
+    calculation = domain <> "define_calculation :render, calculation: :headline, args: ["
+    assert labels.(calculation <> "{:arg, :", nil) == [":suffix", ":title"]
+
+    assert labels.(calculation <> "{:ref, :title}, {:optional, {:arg, :", nil) == [
+             ":suffix",
+             ":title"
+           ]
+
+    assert labels.(calculation <> "{:ref, :title}, {:ref, :", nil) == [
+             ":headline",
+             ":id",
+             ":other"
+           ]
+
+    assert ":_record" in labels.(calculation, nil)
+    assert ":suffix" in labels.(calculation, nil)
+  end
+
+  test "code interfaces complete implicit actions of embedded resources" do
+    prefix = """
+    spark 1
+    resource Example.Embedded do
+      storage embedded
+      attributes do attribute :title, :string, public?: true end
+      code_interface do
+    """
+
+    names = fn suffix -> Completion.items(prefix <> suffix) |> Enum.map(& &1.label) end
+
+    assert names.("define :save, action: ") == [":create", ":destroy", ":read", ":update"]
+    assert ":title" in names.("define :save, action: :create, args: [")
+  end
+
   test "domain policy completion uses the resources selected by enclosing conditions" do
     project = """
     spark 1
