@@ -1037,6 +1037,36 @@ defmodule Ash.SparkFile.CompletionTest do
            |> Enum.map(& &1.label) == [":title"]
   end
 
+  test "fragment attachments complete matching source and compiled hosts" do
+    project = """
+    spark 1
+    fragment Example.Fields for typed_struct do
+      typed_struct do field :title, :string end
+    end
+    fragment Example.First for reactor do
+      collect :result do argument :value, value(1) end
+    end
+    fragment Example.Second for reactor do
+      collect :other do argument :value, value(2) end
+    end
+    """
+
+    compiled = fn -> %{fragment: fn :reactor -> ["Example.Compiled", "Example.Fields"] end} end
+
+    labels = fn prefix ->
+      Completion.items(prefix, [], %{}, fn -> [project] end, nil, compiled)
+      |> Enum.map(& &1.label)
+    end
+
+    root = "spark 1\nalias Example.First, as: First\nreactor Example.Flow do\n  "
+
+    assert labels.(root <> "use_options fragments: [First, ") ==
+             ~w(Example.Compiled Example.Second)
+
+    fragment = "spark 1\nfragment Example.First for reactor do\n  use_options do\n    "
+    assert labels.(fragment <> "fragments [") == ~w(Example.Compiled Example.Second)
+  end
+
   test "Reactor completion follows nested fragment attachments across files" do
     project = """
     spark 1

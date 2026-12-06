@@ -97,6 +97,8 @@ defmodule Ash.SparkFile.Declarations do
     reactor: Reactor
   }
 
+  def host(scope), do: Map.get(@hosts, scope)
+
   def use_option_schema(scope) when is_map_key(@hosts, scope), do: @hosts[scope].opt_schema()
   def use_option_schema(_scope), do: []
 
@@ -130,7 +132,21 @@ defmodule Ash.SparkFile.Declarations do
     updated = put_option!(options, key, value, host, node)
 
     if key == :fragments do
-      sources = Enum.reduce(List.wrap(value), fragment_sources, &Map.put_new(&2, &1, node))
+      tokens = Map.get(node.fragment_reference_tokens, {node.line, node.column}, [])
+
+      tokens =
+        if length(tokens) == 1,
+          do: List.duplicate(hd(tokens), length(List.wrap(value))),
+          else: tokens
+
+      sources =
+        value
+        |> List.wrap()
+        |> Enum.with_index()
+        |> Enum.reduce(fragment_sources, fn {module, index}, sources ->
+          Map.put_new(sources, module, {node, Enum.at(tokens, index)})
+        end)
+
       {updated, sources, diagnostics}
     else
       {updated, fragment_sources, diagnostics}
@@ -145,16 +161,28 @@ defmodule Ash.SparkFile.Declarations do
       end
   end
 
+  defp fragment_reference_source(node, {text, {line, column}}) when is_binary(text) do
+    %{node | line: line, column: column, end_column: column + Parser.utf16_length(text)}
+  end
+
+  defp fragment_reference_source(node, _token), do: node
+
   def emit(scope, sections, config, options, emitter_extensions, fragment_sources) do
     host = Map.fetch!(@hosts, scope)
     available = available_extensions(scope, config.extensions)
-    attachments = List.wrap(options[:fragments])
+
+    {attachments, attachment_diagnostics} =
+      validate_fragment_hosts(List.wrap(options[:fragments]), scope, fragment_sources, config)
+
     fragments = expand_fragments(attachments, scope, config.fragments)
 
     fragment_diagnostics =
       check_fragment_data_layers(scope, options, attachments, fragments, fragment_sources, config)
 
-    options = if fragments == [], do: options, else: Keyword.put(options, :fragments, fragments)
+    options =
+      if Keyword.has_key?(options, :fragments),
+        do: Keyword.put(options, :fragments, fragments),
+        else: options
 
     inherited =
       inherited_extensions(scope, fragments, config.fragments) ++
@@ -212,7 +240,8 @@ defmodule Ash.SparkFile.Declarations do
 
     diagnostics =
       if config.check_declarations? do
-        fragment_diagnostics ++
+        attachment_diagnostics ++
+          fragment_diagnostics ++
           extension_diagnostics ++
           syntax_diagnostics ++
           section_diagnostics(host, extensions, sections, config.catalogs) ++
@@ -561,6 +590,7 @@ defmodule Ash.SparkFile.Declarations do
               line: line,
               column: column,
               end_column: end_column,
+              fragment_reference_tokens: node.fragment_reference_tokens,
               inline_call?: node.inline_call?
             }
           end
@@ -1071,6 +1101,56 @@ defmodule Ash.SparkFile.Declarations do
     _ in [CompileError, Parser.Error] -> options
   end
 
+  defp validate_fragment_hosts(attachments, scope, sources, config) do
+    Enum.flat_map_reduce(attachments, [], fn module, diagnostics ->
+      case fragment_host(module, config.fragment_scopes) do
+        host when host in [nil, scope] ->
+          {[module], diagnostics}
+
+        other ->
+          {option, token} = Map.fetch!(sources, module)
+          node = fragment_reference_source(option, token)
+          message = "#{inspect(module)} is a #{other} fragment and cannot attach to #{scope}."
+          position = {node.line, node.column, node.end_column}
+
+          if config.check_declarations? do
+            diagnostic = %{
+              file: node.file,
+              line: node.line,
+              column: node.column,
+              end_column: node.end_column,
+              severity: :error,
+              message: message
+            }
+
+            {[], [diagnostic | diagnostics]}
+          else
+            Parser.error!(node.file, position, message)
+          end
+      end
+    end)
+  end
+
+  defp fragment_host(module, scopes) when is_atom(module) do
+    case Map.fetch(scopes, module) do
+      {:ok, scope} ->
+        scope
+
+      :error ->
+        if Code.ensure_loaded?(module) and function_exported?(module, :__info__, 1) do
+          case module.__info__(:attributes)[:spark_fragment_of] do
+            [host] ->
+              Enum.find_value(@hosts, host, fn {scope, native} -> if native == host, do: scope end)
+
+            _ ->
+              nil
+          end
+        end
+    end
+  end
+
+  defp fragment_host(_module, _scopes), do: nil
+
   defp expand_fragments(fragments, scope, known) do
     host = Map.fetch!(@hosts, scope)
 
@@ -1474,7 +1554,7 @@ defmodule Ash.SparkFile.Declarations do
         attachment =
           Enum.find(attachments, &(module in expand_fragments([&1], :resource, config.fragments)))
 
-        node = Map.fetch!(sources, attachment)
+        {node, _token} = Map.fetch!(sources, attachment)
 
         message =
           "data_layer is selected by both #{first} and #{inspect(module)} (#{inspect(layer)})"

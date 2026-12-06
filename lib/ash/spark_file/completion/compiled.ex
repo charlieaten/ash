@@ -23,7 +23,8 @@ defmodule Ash.SparkFile.Completion.Compiled do
     %{
       domain: Enum.map(domains, &inspect/1),
       resource: Enum.map(resources, &inspect/1),
-      reactor: fn -> reactor_names(apps) end
+      reactor: fn -> reactor_names(apps) end,
+      fragment: fn scope -> fragment_names(apps, Declarations.host(scope)) end
     }
   end
 
@@ -37,6 +38,18 @@ defmodule Ash.SparkFile.Completion.Compiled do
         Ash.Resource.Actions.RunReactor.reactor?(module),
         do: inspect(module)
   end
+
+  defp fragment_names(apps, host) when is_atom(host) and not is_nil(host) do
+    for app <- apps,
+        _ <- [Application.load(app)],
+        module <- Application.spec(app, :modules) || [],
+        path when is_list(path) <- [:code.which(module)],
+        {:ok, {^module, [attributes: attributes]}} <- [:beam_lib.chunks(path, [:attributes])],
+        attributes[:spark_fragment_of] == [host],
+        do: inspect(module)
+  end
+
+  defp fragment_names(_apps, _host), do: []
 
   def expression_catalog(compiled_modules) do
     for {module, _} <- compiled_modules,

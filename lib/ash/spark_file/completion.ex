@@ -408,6 +408,40 @@ defmodule Ash.SparkFile.Completion do
           []
         end
 
+      {{:fragment_modules, selected}, [root | _path]} ->
+        target = scope(root)
+        kind = Atom.to_string(target)
+
+        project =
+          Parser.project_declarations(sources.()) ++
+            completion_document_nodes(document, prefix, root)
+
+        declared =
+          for %Parser.Node{name: "fragment", arguments: [name, "for", host]} <- project,
+              into: %{},
+              do: {fragment_module_name(name), host}
+
+        local = for {name, ^kind} <- declared, do: name
+
+        compiled =
+          case compiled_names.() do
+            %{fragment: lookup} when is_function(lookup, 1) -> lookup.(target)
+            _ -> []
+          end
+
+        excluded = [List.first(root.arguments) | selected] |> Enum.map(&fragment_module_name/1)
+
+        compiled =
+          compiled
+          |> Enum.map(&fragment_module_name/1)
+          |> Enum.reject(&Map.has_key?(declared, &1))
+
+        (local ++ compiled)
+        |> Enum.uniq()
+        |> Enum.reject(&(&1 in excluded))
+        |> Enum.sort()
+        |> Enum.map(&item(&1, 9, &1))
+
       {{:pipelines, selected}, [root | _path]} ->
         if scope(root) == :resource do
           document_nodes = completion_document_nodes(document, prefix, root)
@@ -545,6 +579,12 @@ defmodule Ash.SparkFile.Completion do
     |> alias_modules(context, relative?)
   end
 
+  defp fragment_module_name(name) when is_binary(name),
+    do: String.replace_prefix(name, "Elixir.", "")
+
+  defp fragment_module_name({:reference, parts}), do: Enum.join(parts, ".")
+  defp fragment_module_name(_name), do: nil
+
   defp signal_catalog(sources), do: sources |> Parser.project_declarations() |> Signals.catalog()
 
   defp signal_symbol_item(name) do
@@ -570,7 +610,9 @@ defmodule Ash.SparkFile.Completion do
        ),
        do: Fields.attribute_list_mode(path, position) != nil
 
-  defp positional_list?(_candidate, {{:pipelines, _}, _path}, _current_path), do: true
+  defp positional_list?(_candidate, {{kind, _}, _path}, _current_path)
+       when kind in [:pipelines, :fragment_modules],
+       do: true
 
   defp positional_list?(_candidate, {{:expression, [{:publication_topic, _}]}, _}, _path),
     do: true

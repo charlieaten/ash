@@ -321,6 +321,92 @@ defmodule Ash.SparkFile.FragmentTest do
   def confirm_title(input, _context),
     do: {:ok, "Confirmed " <> Ash.ActionInput.get_argument(input, :title)}
 
+  test "wrong fragment hosts underline each attachment and reject generation" do
+    sources = [
+      {"reactor.spark",
+       """
+       spark 1
+       alias SparkExamples.Fragment.Fields, as: Fields
+       reactor SparkExamples.Fragment.Host do
+           use_options fragments: [SparkExamples.Fragment.Good, Fields]
+           return :payload
+       end
+       """},
+      {"fragments.spark",
+       """
+       spark 1
+       fragment SparkExamples.Fragment.Good for reactor do
+           use_options do
+               fragments [
+                   SparkExamples.Fragment.Fields
+               ]
+           end
+           collect :payload do argument :title, value("Blog") end
+       end
+       fragment SparkExamples.Fragment.Fields for typed_struct do
+           typed_struct do field :title, :string end
+       end
+       """}
+    ]
+
+    diagnostics = Ash.SparkFile.Diagnostics.check(sources)
+
+    tokens =
+      Enum.map(diagnostics, fn diagnostic ->
+        %{
+          file: file,
+          line: line,
+          column: first,
+          end_column: last,
+          severity: :error,
+          message: message
+        } = diagnostic
+
+        assert message ==
+                 "SparkExamples.Fragment.Fields is a typed_struct fragment and cannot attach to reactor."
+
+        text = sources |> List.keyfind(file, 0) |> elem(1)
+        token = Enum.at(String.split(text, "\n"), line - 1) |> binary_part(first, last - first)
+        {file, token}
+      end)
+
+    assert tokens == [
+             {"fragments.spark", "SparkExamples.Fragment.Fields"},
+             {"reactor.spark", "Fields"}
+           ]
+
+    assert_raise CompileError, ~r/is a typed_struct fragment and cannot attach to reactor/, fn ->
+      Ash.SparkFile.compile!(sources)
+    end
+  end
+
+  defmodule NativeSignals do
+    use Spark.Dsl.Fragment, of: Ash.Signals
+
+    signals do
+      signal :published
+    end
+  end
+
+  test "compiled Elixir fragments must also match the attachment host" do
+    source = """
+    spark 1
+    reactor SparkExamples.Fragment.NativeFlow do
+        use_options fragments: [#{inspect(NativeSignals)}]
+        collect :payload do argument :title, value("Blog") end
+        return :payload
+    end
+    """
+
+    assert [%{line: 3, column: first, end_column: last, severity: :error, message: message}] =
+             Ash.SparkFile.Diagnostics.check([{"native_fragment.spark", source}])
+
+    assert message =~ "is a signals fragment and cannot attach to reactor"
+
+    assert binary_part(Enum.at(String.split(source, "\n"), 2), first, last - first) ==
+             inspect(NativeSignals)
+  end
+
   test "circular fragment attachments report the Spark source" do
     source = """
     spark 1

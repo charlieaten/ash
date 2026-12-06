@@ -33,6 +33,7 @@ defmodule Ash.SparkFile.Parser do
       argument_tokens: [],
       interface_argument_tokens: %{},
       default_action_tokens: %{},
+      fragment_reference_tokens: %{},
       behavior_call_tokens: %{},
       policy_action_type_tokens: %{},
       validation_action_tokens: [],
@@ -637,6 +638,9 @@ defmodule Ash.SparkFile.Parser do
       payload = signal_payload_completion(value, position, path) ->
         payload
 
+      fragments = fragment_completion(value, position, path) ->
+        fragments
+
       pipelines = pipeline_completion(value, position, path) ->
         pipelines
 
@@ -1201,6 +1205,26 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp signal_payload_value(_key, _entry, _action, _path), do: nil
+
+  defp fragment_completion(value, position, path) when is_list(value) do
+    case {position, Enum.reverse(path)} do
+      {{:option, "fragments"}, [%Node{name: "use_options"} | _]} ->
+        fragment_list_cursor(value, path)
+
+      {{:argument, 0}, [%Node{name: "fragments"}, %Node{name: "use_options"} | _]} ->
+        fragment_list_cursor(value, path)
+
+      _ ->
+        nil
+    end
+  end
+
+  defp fragment_completion(_value, _position, _path), do: nil
+
+  defp fragment_list_cursor(values, path) do
+    {cursor, selected} = Enum.split_with(values, &cursor_placeholder?/1)
+    if cursor != [], do: {{:fragment_modules, selected}, path}
+  end
 
   defp pipeline_completion(value, {:argument, 0}, path) do
     case Enum.reject(path, &(&1.name == "dsl")) do
@@ -3361,6 +3385,8 @@ defmodule Ash.SparkFile.Parser do
         Enum.map(located_arguments, fn {_, token, position} -> {token, position} end),
       interface_argument_tokens: interface_argument_tokens(name, located_arguments, tokens),
       default_action_tokens: default_action_tokens(name, located_arguments, tokens, file),
+      fragment_reference_tokens:
+        fragment_reference_tokens(name, {line, column}, located_arguments, tokens, file),
       behavior_call_tokens: behavior_call_tokens(located_arguments, tokens),
       policy_action_type_tokens: action_helper_tokens(expression_calls, tokens, "action_type"),
       validation_action_tokens:
@@ -4076,6 +4102,21 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp default_action_tokens(_name, _arguments, _tokens, _file), do: %{}
+
+  defp fragment_reference_tokens("fragments", key, [{_, _, position}], tokens, file) do
+    %{key => list_argument_tokens(at_position(tokens, position), file)}
+  end
+
+  defp fragment_reference_tokens("use_options", _key, arguments, tokens, file) do
+    for {{:option, key, _}, _, position} <- arguments,
+        option_key(key) == "fragments",
+        [_, {":", _} | values] <- [at_position(tokens, position)],
+        into: %{} do
+      {position, list_argument_tokens(skip_lines(values), file)}
+    end
+  end
+
+  defp fragment_reference_tokens(_name, _key, _arguments, _tokens, _file), do: %{}
 
   defp list_argument_tokens([{"[", opening} | fields], file) do
     {values, _rest} = located_values(fields, "]", file, opening, [], nil)

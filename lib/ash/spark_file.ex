@@ -1383,6 +1383,8 @@ defmodule Ash.SparkFile do
       end)
 
     by_module = Map.new(prepared, &{&1.module, &1})
+    scopes = Map.new(prepared, &{&1.module, elem(&1.sections, 0)})
+    config = Map.put(config, :fragment_scopes, scopes)
 
     config =
       Enum.reduce(prepared, config, fn fragment, config ->
@@ -1408,19 +1410,17 @@ defmodule Ash.SparkFile do
       config =
         Enum.reduce(attachments, config, fn child, config ->
           case Map.get(by_module, child) do
-            nil ->
-              config
-
             %{sections: {^scope, _, _, _, _, _}} = attached ->
               emit_fragment(attached, by_module, config, [module | path])
 
             _ ->
-              error!(node, "#{inspect(child)} is not a #{scope} fragment")
+              config
           end
         end)
 
       {options, statements, extensions} = emit_prepared_sections(fragment.sections, config)
       {expanded_attachments, options} = Keyword.pop(options, :fragments, [])
+      attachments = Enum.filter(attachments, &(&1 in expanded_attachments))
 
       if module in expanded_attachments do
         error!(
