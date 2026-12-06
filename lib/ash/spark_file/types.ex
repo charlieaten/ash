@@ -44,7 +44,7 @@ defmodule Ash.SparkFile.Types do
             {:new_type, :struct}
 
           "enum" ->
-            {:source_enum}
+            {:source_enum, declaration_option(node, "values")}
         end
 
       {canonical_name(name), type}
@@ -93,7 +93,7 @@ defmodule Ash.SparkFile.Types do
         {:ok, {:new_type, subtype}} ->
           {:new_type, resolve(subtype, catalog, MapSet.put(seen, name))}
 
-        {:ok, {:source_enum}} ->
+        {:ok, {:source_enum, _}} ->
           {:source_enum}
 
         {:ok, {:embedded_resource, _} = embedded} ->
@@ -162,6 +162,65 @@ defmodule Ash.SparkFile.Types do
       end
     end
   end
+
+  def finite_values(reference, constraints, catalog \\ %{}) do
+    finite_values(reference, load_options(constraints), catalog, MapSet.new())
+  end
+
+  defp finite_values({:symbol, name}, constraints, catalog, seen),
+    do: finite_values(name, constraints, catalog, seen)
+
+  defp finite_values(reference, constraints, catalog, seen) do
+    name = canonical_name(reference)
+
+    if MapSet.member?(seen, name) do
+      []
+    else
+      seen = MapSet.put(seen, name)
+
+      case Map.fetch(catalog, name) do
+        {:ok, {:source_enum, values}} when is_list(values) ->
+          Enum.flat_map(values, &source_enum_values/1)
+
+        {:ok, {:new_type, subtype, defaults}} ->
+          finite_values(subtype, Map.merge(constraints, load_options(defaults)), catalog, seen)
+
+        {:ok, _other} ->
+          []
+
+        :error ->
+          module = module(reference)
+
+          cond do
+            is_nil(module) ->
+              []
+
+            module == Ash.Type.Boolean ->
+              [true, false]
+
+            Ash.Helpers.implements_behaviour?(module, Ash.Type.Enum) ->
+              module.values()
+
+            Ash.Type.NewType.new_type?(module) ->
+              defaults = load_options(module.subtype_constraints())
+              finite_values(module.subtype_of(), Map.merge(constraints, defaults), catalog, seen)
+
+            true ->
+              case constraints["one_of"] do
+                {:list, values} -> values
+                values when is_list(values) -> values
+                _ -> []
+              end
+          end
+      end
+    end
+  end
+
+  defp source_enum_values({:option, key, _metadata}), do: source_enum_values(key)
+  defp source_enum_values({:tuple, [value, _metadata]}), do: source_enum_values(value)
+  defp source_enum_values({kind, _} = value) when kind in [:symbol, :string], do: [value]
+  defp source_enum_values(value) when is_binary(value), do: [{:symbol, value}]
+  defp source_enum_values(_value), do: []
 
   defp load_options({:list, entries}), do: load_options(entries)
 

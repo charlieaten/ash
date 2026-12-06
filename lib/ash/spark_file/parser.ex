@@ -600,18 +600,13 @@ defmodule Ash.SparkFile.Parser do
   defp option_completion(key, @completion_marker, path) when key in @sort_options,
     do: {{:expression, [{:sort_fields, []}]}, path}
 
-  defp option_completion(key, @completion_marker, path),
-    do:
-      reactor_reference_completion(@completion_marker, {:option, key}, path) ||
-        signal_payload_completion(@completion_marker, {:option, key}, path) ||
-        identity_completion(@completion_marker, {:option, key}, path) ||
-        interface_completion(@completion_marker, {:option, key}, path) ||
-        publication_completion(@completion_marker, {:option, key}, path) ||
-        declaration_load_completion(@completion_marker, {:option, key}, path) ||
-        multitenancy_attribute_completion(@completion_marker, {:option, key}, path) ||
-        relationship_attribute_completion(@completion_marker, {:option, key}, path) ||
-        declared_aggregate_completion(@completion_marker, {:option, key}, path) ||
-        {{:value, key}, path}
+  defp option_completion(key, @completion_marker, path) do
+    if filter = structured_filter_cursor(@completion_marker, {:option, key}, path) do
+      {{:expression, [filter]}, path}
+    else
+      declaration_option_completion(key, path)
+    end
+  end
 
   defp option_completion("upsert_condition", value, path) do
     case expression_or_binding(value, path) do
@@ -626,6 +621,19 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp option_completion(key, value, path), do: argument_completion(value, {:option, key}, path)
+
+  defp declaration_option_completion(key, path),
+    do:
+      reactor_reference_completion(@completion_marker, {:option, key}, path) ||
+        signal_payload_completion(@completion_marker, {:option, key}, path) ||
+        identity_completion(@completion_marker, {:option, key}, path) ||
+        interface_completion(@completion_marker, {:option, key}, path) ||
+        publication_completion(@completion_marker, {:option, key}, path) ||
+        declaration_load_completion(@completion_marker, {:option, key}, path) ||
+        multitenancy_attribute_completion(@completion_marker, {:option, key}, path) ||
+        relationship_attribute_completion(@completion_marker, {:option, key}, path) ||
+        declared_aggregate_completion(@completion_marker, {:option, key}, path) ||
+        {{:value, key}, path}
 
   defp argument_completion(value, position, path) do
     cond do
@@ -677,8 +685,8 @@ defmodule Ash.SparkFile.Parser do
       sort = structured_sort_cursor(value, position, List.last(path)) ->
         {{:expression, [sort]}, path}
 
-      selectors = structured_filter_cursor(value, position, path) ->
-        {{:filter_keys, selectors}, path}
+      filter = structured_filter_cursor(value, position, path) ->
+        {{:expression, [filter]}, path}
 
       cursor = constraint_cursor(value, position, path) ->
         {{:type_constraints, cursor}, path}
@@ -1581,14 +1589,14 @@ defmodule Ash.SparkFile.Parser do
 
   defp structured_filter_cursor(value, {:argument, 0}, path) do
     case List.last(path) do
-      %Node{name: name} when name in ["filter", "base_filter"] -> filter_key_cursor(value, [])
+      %Node{name: name} when name in ["filter", "base_filter"] -> filter_cursor(value)
       _ -> nil
     end
   end
 
   defp structured_filter_cursor(value, {:argument, 1}, path) do
     case List.last(path) do
-      %Node{name: "join_filter"} -> filter_key_cursor(value, [])
+      %Node{name: "join_filter"} -> filter_cursor(value)
       _ -> nil
     end
   end
@@ -1596,10 +1604,10 @@ defmodule Ash.SparkFile.Parser do
   defp structured_filter_cursor(value, {:option, key}, path) do
     case List.last(path) do
       %Node{name: name} when name in ["filter", "base_filter", "join_filter"] ->
-        filter_key_cursor({:option, key, value}, [])
+        filter_cursor({:option, key, value})
 
       _ when key in ["filter", "base_filter"] ->
-        filter_key_cursor(value, [])
+        filter_cursor(value)
 
       _ ->
         nil
@@ -1645,6 +1653,54 @@ defmodule Ash.SparkFile.Parser do
 
   defp constraint_step(key, _entries), do: {key, nil}
 
+  defp filter_cursor(value, visibility \\ :all) do
+    case filter_value_cursor(value, []) do
+      {selectors, spelling, selected} ->
+        {:filter_values, Enum.reverse(selectors), spelling, selected, visibility}
+
+      nil ->
+        if selectors = filter_key_cursor(value, []) do
+          key_kind = if visibility == :public, do: :filter_input_keys, else: :filter_keys
+          {key_kind, selectors}
+        end
+    end
+  end
+
+  defp filter_value_cursor({kind, entries}, selectors) when kind in [:list, :map],
+    do: filter_value_cursor(entries, selectors)
+
+  defp filter_value_cursor(entries, selectors) when is_list(entries),
+    do: Enum.find_value(entries, &filter_value_cursor(&1, selectors))
+
+  defp filter_value_cursor({kind, key, value}, selectors)
+       when kind in [:option, :entry, :map_entry] do
+    case filter_key_name(key) do
+      nil ->
+        nil
+
+      group when group in ["and", "or", "not"] ->
+        filter_value_cursor(value, selectors)
+
+      key ->
+        selectors = [key | selectors]
+        candidate = if key == "in", do: membership_cursor(value), else: comparison_literal(value)
+
+        case candidate do
+          {spelling, selected} -> {selectors, spelling, selected}
+          nil -> filter_value_cursor(value, selectors)
+        end
+    end
+  end
+
+  defp filter_value_cursor(_value, _selectors), do: nil
+
+  defp filter_key_name({kind, name})
+       when kind in [:symbol, :string, :literal] and is_binary(name),
+       do: name
+
+  defp filter_key_name(name) when is_binary(name), do: name
+  defp filter_key_name(_key), do: nil
+
   defp filter_key_cursor({kind, entries}, selectors) when kind in [:list, :map],
     do: filter_key_cursor(entries, selectors)
 
@@ -1658,14 +1714,7 @@ defmodule Ash.SparkFile.Parser do
 
   defp filter_key_cursor({kind, key, value}, selectors)
        when kind in [:option, :map_entry, :entry] do
-    key =
-      case key do
-        {format, name} when format in [:symbol, :string, :literal] and is_binary(name) -> name
-        name when is_binary(name) -> name
-        _ -> nil
-      end
-
-    case key do
+    case filter_key_name(key) do
       nil -> nil
       group when group in ["and", "or", "not"] -> filter_key_cursor(value, selectors)
       field -> filter_key_cursor(value, [field | selectors])
@@ -2242,8 +2291,11 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp filter_input_cursor(value) do
-    selectors = if cursor_placeholder?(value), do: [], else: filter_key_cursor(value, [])
-    if is_list(selectors), do: [{:filter_input_keys, selectors}]
+    if cursor_placeholder?(value) do
+      [{:filter_input_keys, []}]
+    else
+      if segment = filter_cursor(value, :public), do: [segment]
+    end
   end
 
   defp sort_completion_segments(value, key) do
@@ -2262,6 +2314,16 @@ defmodule Ash.SparkFile.Parser do
       {@completion_marker, path} -> path
       _ -> nil
     end
+  end
+
+  defp field_cursor({:operator, operator, left, right})
+       when operator in [:==, :!=, :<, :>, :<=, :>=, :in] do
+    if operator == :in do
+      comparison_cursor(left, membership_cursor(right))
+    else
+      comparison_cursor(left, comparison_literal(right)) ||
+        comparison_cursor(right, comparison_literal(left))
+    end || field_cursor(left) || field_cursor(right)
   end
 
   defp field_cursor({:operator, :|>, value, {:call, "type", [target | options]}}),
@@ -2378,6 +2440,56 @@ defmodule Ash.SparkFile.Parser do
 
   defp field_cursor(_), do: nil
 
+  defp comparison_cursor(reference, {spelling, selected}) do
+    if path = comparison_reference(reference),
+      do: [{:comparison_values, path, spelling, selected}]
+  end
+
+  defp comparison_cursor(_reference, nil), do: nil
+
+  defp comparison_reference({:reference, [first | _] = path})
+       when first not in ["actor", "arg", "context", @completion_marker],
+       do: path
+
+  defp comparison_reference({:call, name, [{:symbol, field}]})
+       when name in ["ref", "atomic_ref"] and field != @completion_marker,
+       do: [field]
+
+  defp comparison_reference({:call, "ref", [{:list, _} = path, {:symbol, field}]})
+       when field != @completion_marker do
+    case expression_target(path) do
+      {:path, path} -> path ++ [field]
+      _ -> nil
+    end
+  end
+
+  defp comparison_reference({:call, name, [value]})
+       when name in ["parent", "source", "parent_expr"] do
+    if path = comparison_reference(value), do: [:parent | path]
+  end
+
+  defp comparison_reference(_), do: nil
+
+  defp comparison_literal(value) do
+    case expression_argument_path(value) do
+      [] -> {:bare, []}
+      :symbol -> {:symbol, []}
+      nil when value == @completion_marker -> {:bare, []}
+      _ -> nil
+    end
+  end
+
+  defp membership_cursor({:list, entries}), do: membership_cursor(entries)
+
+  defp membership_cursor(entries) when is_list(entries) do
+    case Enum.find_value(entries, &comparison_literal/1) do
+      {spelling, []} -> {spelling, Enum.reject(entries, &cursor_placeholder?/1)}
+      nil -> nil
+    end
+  end
+
+  defp membership_cursor(_value), do: nil
+
   defp reference_field_cursor({:list, []}), do: [:reference_field]
 
   defp reference_field_cursor(path) do
@@ -2454,9 +2566,9 @@ defmodule Ash.SparkFile.Parser do
   defp aggregate_option_cursor({:option, "expr_type", type}), do: sort_type_cursor(type)
 
   defp aggregate_option_cursor({:option, "filter", filter}) do
-    case filter_key_cursor(filter, []) do
+    case filter_cursor(filter) do
       nil -> field_cursor(filter)
-      selectors -> [{:filter_keys, selectors}]
+      segment -> [segment]
     end
   end
 

@@ -318,9 +318,10 @@ defmodule Ash.SparkFile.Literal do
 
   def text(value) when is_binary(value), do: Jason.encode!(value)
 
-  def text(value) when is_atom(value) do
-    name = Atom.to_string(value)
+  def text(value) when is_atom(value), do: text({:symbol, Atom.to_string(value)})
+  def text({kind, value}) when kind in [:literal, :string], do: text(value)
 
+  def text({:symbol, name}) do
     if name == "*" or Identifier.path?(name),
       do: ":" <> name,
       else: ":" <> Jason.encode!(name)

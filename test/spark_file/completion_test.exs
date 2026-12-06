@@ -1174,6 +1174,110 @@ defmodule Ash.SparkFile.CompletionTest do
     refute Enum.any?(items.("recorded_at |> datetime_add("), &(&1.label == "title"))
   end
 
+  test "expression comparisons complete finite field values and omit selected membership values" do
+    resource = """
+    spark 1
+    resource Example.ComparisonPost do
+      storage embedded
+      attributes do
+        attribute :status, :atom, constraints: [one_of: [:draft, :published]]
+        attribute :active, :boolean
+        attribute :phase, Example.ComparisonPhase
+        attribute :state, Example.ComparisonState
+      end
+      relationships do
+        belongs_to :author, Example.ComparisonAuthor
+      end
+      calculations do
+        calculate :result, :boolean, expr(
+    """
+
+    inventory = fn ->
+      [
+        """
+        spark 1
+        enum Example.ComparisonState values: [queued, "in progress", :"ready-to-send": [label: "Ready"]]
+        new_type Example.ComparisonPhase do
+          subtype_of :atom
+          constraints [one_of: [:review, :copy_edit]]
+        end
+        resource Example.ComparisonAuthor do
+          attributes do
+            attribute :state, Example.ComparisonState
+          end
+        end
+        """
+      ]
+    end
+
+    items = fn suffix ->
+      Completion.items(String.trim_trailing(resource) <> suffix, [], %{}, inventory)
+    end
+
+    literals = fn suffix ->
+      Enum.sort(for %{label: label, kind: 12} <- items.(suffix), do: label)
+    end
+
+    assert literals.("status == :") == [":draft", ":published"]
+    assert literals.("ref(:status) != :") == [":draft", ":published"]
+    assert literals.("status in [:draft, :") == [":published"]
+    assert literals.("active == ") == ["false", "true"]
+    assert literals.("phase == :") == [":copy_edit", ":review"]
+    assert literals.("state == ") == [~s("in progress"), ~s(:"ready-to-send"), ":queued"]
+    assert literals.("author.state == :") == [~s(:"ready-to-send"), ":queued"]
+    assert literals.("ref([:author], :state) == :") == [~s(:"ready-to-send"), ":queued"]
+    assert literals.("exists(author, parent(status) == :") == [":draft", ":published"]
+
+    for expression <- ["status == ", "status in ["] do
+      assert Enum.any?(items.(expression), &(&1.label == "phase" and &1.kind == 5))
+    end
+  end
+
+  test "structured filter values follow predicate and field visibility rules" do
+    source = """
+    spark 1
+    resource Example.StructuredChoices do
+      attributes do
+        attribute :status, :atom, public?: true, constraints: [one_of: [:draft, :published]]
+        attribute :secret, :boolean
+        attribute :simple, :boolean, public?: true, filterable?: :simple_equality
+      end
+      relationships do
+        belongs_to :author, Example.FilterAuthorChoices, public?: true
+      end
+      actions do
+        read :search do
+    """
+
+    inventory = fn ->
+      [
+        """
+        spark 1
+        resource Example.FilterAuthorChoices do
+          attributes do
+            attribute :active, :boolean, public?: true
+          end
+        end
+        """
+      ]
+    end
+
+    literals = fn suffix ->
+      items = Completion.items(source <> suffix, [], %{}, inventory)
+      Enum.sort(for %{label: label, kind: 12} <- items, do: label)
+    end
+
+    assert literals.("filter [status: :") == [":draft", ":published"]
+    assert literals.("filter status: [eq: :") == [":draft", ":published"]
+    assert literals.("filter [status: [in: [:draft, :") == [":published"]
+    assert literals.("filter [status: [is_nil: ") == []
+    assert literals.("filter [simple: [eq: ") == ["false", "true"]
+    assert literals.("filter [simple: [not_eq: ") == []
+    assert literals.("filter [secret: ") == ["false", "true"]
+    assert literals.("prepare build(filter_input: [secret: ") == []
+    assert literals.("prepare build(filter_input: [or: [[author: [active: ") == ["false", "true"]
+  end
+
   test "Reactor completion follows nested fragment attachments across files" do
     project = """
     spark 1

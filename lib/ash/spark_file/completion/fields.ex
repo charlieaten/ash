@@ -248,6 +248,41 @@ defmodule Ash.SparkFile.Completion.Fields do
           compiled_names
         )
 
+      {{:comparison_values, field, spelling, selected}, scope} ->
+        values =
+          completion_values(root, path, scope, sources, registered_extensions, bindings, fn
+            stack, scope, modules, schemas ->
+              {name, relationships} = List.pop_at(field, -1)
+              Map.get(fields_at(stack, scope ++ relationships, modules, schemas), name)
+          end)
+
+        literals = literal_items(values, spelling, selected)
+
+        if spelling == :bare do
+          literals ++
+            field_items(
+              root,
+              path,
+              scope,
+              sources,
+              registered_extensions,
+              bindings,
+              upsert?,
+              compiled_names
+            )
+        else
+          literals
+        end
+
+      {{:filter_values, selectors, spelling, selected, visibility}, scope} ->
+        values =
+          completion_values(root, path, scope, sources, registered_extensions, bindings, fn
+            stack, scope, modules, schemas ->
+              filter_value_field(stack, scope, selectors, modules, schemas, visibility)
+          end)
+
+        literal_items(values, spelling, selected)
+
       {:upsert_conflict_field, []} ->
         if upsert?,
           do: scoped_fields(root, path, [], sources, registered_extensions, bindings, :selection),
@@ -2128,35 +2163,45 @@ defmodule Ash.SparkFile.Completion.Fields do
   end
 
   defp expression_argument_literals(types, path) when is_list(types) and path in [[], :symbol] do
-    values = Enum.flat_map(types, &expression_literal_values/1)
+    values =
+      Enum.flat_map(types, fn
+        {type, constraints} when is_list(constraints) -> Types.finite_values(type, constraints)
+        type -> Types.finite_values(type, nil)
+      end)
 
-    for value <- values,
-        path == [] or (is_atom(value) and value not in [nil, true, false]),
-        text = Literal.text(value),
-        uniq: true,
-        do: %{label: text, kind: 12, insertText: text}
+    literal_items(values, path, [])
   end
 
   defp expression_argument_literals(_types, _path), do: []
 
-  defp expression_literal_values({type, constraints}) when is_list(constraints) do
-    case Keyword.fetch(constraints, :one_of) do
-      {:ok, values} -> List.wrap(values)
-      :error -> expression_literal_values(type)
-    end
+  defp literal_items(values, spelling, selected) do
+    selected = MapSet.new(selected, &Literal.text/1)
+
+    for value <- values,
+        text = Literal.text(value),
+        spelling != :symbol or String.starts_with?(text, ":"),
+        not MapSet.member?(selected, text),
+        uniq: true,
+        do: %{label: text, kind: 12, insertText: text}
   end
 
-  defp expression_literal_values(type) when is_atom(type) do
-    module = Ash.Type.get_type(type)
+  defp completion_values(root, path, scope, sources, extensions, bindings, find_field) do
+    with {:ok, module} <- resource_name(root),
+         {:ok, scope} <- expression_scope(path, scope) do
+      project = Parser.project_declarations(sources.())
+      {modules, schemas} = field_inventory(root, project, extensions, bindings)
 
-    cond do
-      module == Ash.Type.Boolean -> [true, false]
-      Ash.Helpers.implements_behaviour?(module, Ash.Type.Enum) -> module.values()
-      true -> []
+      case find_field.([module], scope, modules, schemas) do
+        %{type: type} = field ->
+          Types.finite_values(type, Map.get(field, :constraints), Types.catalog(project))
+
+        _ ->
+          []
+      end
+    else
+      _ -> []
     end
   end
-
-  defp expression_literal_values(_), do: []
 
   defp known_expression_argument({:reference, parts}, target, {modules, schemas, catalog}) do
     {name, path} = List.pop_at(parts, -1)
@@ -2336,6 +2381,48 @@ defmodule Ash.SparkFile.Completion.Fields do
       Enum.map(logical, &filter_item(&1, 14)) ++ Enum.sort_by(field_items, & &1.label)
     end
   end
+
+  defp filter_value_field(stack, scope, [selector | rest], modules, schemas, visibility) do
+    fields = filter_fields(stack, scope, modules, schemas, visibility)
+
+    case Map.get(fields, selector) do
+      %{section: "relationships", destination: destination} when is_binary(destination) ->
+        scope = scope ++ [{:enter, {:path, [selector]}}]
+        filter_value_field(stack, scope, rest, modules, schemas, visibility)
+
+      %{section: section, filterable?: filterable?} = field when section != "relationships" ->
+        if field_value_predicate?(rest, filterable?), do: field
+
+      _ ->
+        nil
+    end
+  end
+
+  defp filter_value_field(_stack, _scope, [], _modules, _schemas, _visibility), do: nil
+
+  defp field_value_predicate?([], _filterable?), do: true
+
+  defp field_value_predicate?([operator], filterable?) do
+    case Ash.Filter.get_operator(operator) do
+      Ash.Query.Operator.Eq ->
+        true
+
+      _ when filterable? in [:simple_equality, {:symbol, "simple_equality"}] ->
+        false
+
+      module ->
+        module in [
+          Ash.Query.Operator.NotEq,
+          Ash.Query.Operator.In,
+          Ash.Query.Operator.GreaterThan,
+          Ash.Query.Operator.GreaterThanOrEqual,
+          Ash.Query.Operator.LessThan,
+          Ash.Query.Operator.LessThanOrEqual
+        ]
+    end
+  end
+
+  defp field_value_predicate?(_path, _filterable?), do: false
 
   defp filter_fields(stack, scope, modules, schemas, visibility) do
     stack
