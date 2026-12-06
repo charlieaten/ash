@@ -627,7 +627,7 @@ defmodule Ash.SparkFile do
         }
 
         entries = entry_locations(form, parsed, node.file)
-        policy_checks = Ash.SparkFile.PolicyDiagnostics.references(node, module)
+        policy_scope = policy_scope(node, module, form)
 
         {source,
          {first + size + 1,
@@ -636,7 +636,7 @@ defmodule Ash.SparkFile do
               location: location,
               module: inspect(module),
               entries: entries,
-              policy_checks: policy_checks
+              policy_scope: policy_scope
             }
             | locations
           ]}}
@@ -644,6 +644,18 @@ defmodule Ash.SparkFile do
 
     {@header <> Enum.join(forms, "\n\n") <> "\n", Enum.reverse(locations)}
   end
+
+  defp policy_scope(%Node{name: "resource"} = node, module, {:defmodule, _, arguments}) do
+    [{:use, _, [Ash.Resource, options]} | _] = block_entries(arguments)
+
+    {:resource, module, options[:fragments] || [],
+     Ash.SparkFile.PolicyDiagnostics.references(node)}
+  end
+
+  defp policy_scope(%Node{name: "fragment", arguments: [_, _, "resource"]} = node, module, _form),
+    do: {:fragment, module, Ash.SparkFile.PolicyDiagnostics.references(node)}
+
+  defp policy_scope(_node, _module, _form), do: nil
 
   defp entry_locations(
          {name, original_meta, original_args},

@@ -48,8 +48,8 @@ defmodule Ash.SparkFile.Diagnostics do
 
     cond do
       is_nil(failure) ->
-        checks = Enum.flat_map(locations, & &1.policy_checks)
-        diagnostics ++ Ash.SparkFile.PolicyDiagnostics.check(checks)
+        diagnostics ++
+          Ash.SparkFile.PolicyDiagnostics.check(Enum.map(locations, & &1.policy_scope))
 
       !Enum.any?(diagnostics, &(&1.severity == :error)) ->
         {error, stacktrace} = failure

@@ -8,32 +8,29 @@ defmodule Ash.SparkFile.PolicyDiagnostics do
   alias Ash.SparkFile.Parser
   alias Ash.SparkFile.Parser.Node
 
-  def references(%Node{name: "resource", children: children}, resource),
-    do: policy_sections(children || [], resource)
+  def references(%Node{children: children}), do: policy_sections(children || [])
 
-  def references(_node, _module), do: []
-
-  defp policy_sections(nodes, resource) do
+  defp policy_sections(nodes) do
     Enum.flat_map(nodes, fn
       %Node{name: "dsl", children: children} ->
-        policy_sections(children || [], resource)
+        policy_sections(children || [])
 
       %Node{name: name, children: children} when name in ["policies", "field_policies"] ->
-        policy_checks(children || [], resource)
+        policy_checks(children || [])
 
       _ ->
         []
     end)
   end
 
-  defp policy_checks(nodes, resource) do
+  defp policy_checks(nodes) do
     Enum.flat_map(nodes, fn node ->
       checks =
         node.arguments
         |> Enum.with_index()
         |> Enum.flat_map(fn {argument, index} -> calls(argument, [index], node) end)
 
-      Enum.map(checks, &{resource, &1}) ++ policy_checks(node.children || [], resource)
+      checks ++ policy_checks(node.children || [])
     end)
   end
 
@@ -93,10 +90,18 @@ defmodule Ash.SparkFile.PolicyDiagnostics do
     end)
   end
 
-  def check(references) do
-    for {resource, {location, name, path, action}} <- references,
+  def check(scopes) do
+    fragments = for {:fragment, module, checks} <- scopes, into: %{}, do: {module, checks}
+
+    for {:resource, resource, attachments, checks} <- scopes,
+        {supplied_by, checks} <- [
+          {resource, checks} | Enum.map(attachments, &{&1, Map.get(fragments, &1, [])})
+        ],
+        {location, name, path, action} <- checks,
+        Ash.Policy.Authorizer in Ash.Resource.Info.authorizers(resource),
         error = reference_error(resource, name, path, action) do
-      Map.merge(location, %{severity: :error, message: "#{name}: #{error}"})
+      context = if supplied_by != resource, do: " (applied to #{inspect(resource)})", else: ""
+      Map.merge(location, %{severity: :error, message: "#{name}: #{error}#{context}"})
     end
   end
 

@@ -1237,6 +1237,51 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert required =~ "read action :private_read requires arguments"
   end
 
+  test "policy fragment diagnostics use each consuming resource and point to the shared source" do
+    fragments = """
+    spark 1
+    fragment SparkDiagnostics.SharedPolicy.Wrapper for resource do
+      use_options fragments: [SparkDiagnostics.SharedPolicy.Checks]
+    end
+    fragment SparkDiagnostics.SharedPolicy.Checks for resource do
+      policies do
+        policy always() do
+          authorize_if can_read(:account)
+        end
+      end
+    end
+    """
+
+    resources = """
+    spark 1
+    resource SparkDiagnostics.SharedPolicy.Account do
+      domain SparkDiagnostics.SharedPolicy
+      attributes do uuid_primary_key :id end
+      actions do defaults [:read] end
+    end
+    resource SparkDiagnostics.SharedPolicy.Valid do
+      domain SparkDiagnostics.SharedPolicy
+      use_options fragments: [SparkDiagnostics.SharedPolicy.Wrapper, SparkDiagnostics.SharedPolicy.Checks]
+      attributes do uuid_primary_key :id end
+      relationships do belongs_to :account, SparkDiagnostics.SharedPolicy.Account end
+    end
+    resource SparkDiagnostics.SharedPolicy.Invalid do
+      domain SparkDiagnostics.SharedPolicy
+      use_options fragments: [SparkDiagnostics.SharedPolicy.Wrapper]
+      attributes do uuid_primary_key :id end
+    end
+    """
+
+    assert [%{file: "shared_policy.spark", line: 8, column: 19, message: message}] =
+             Diagnostics.check([
+               {"consumers.spark", resources},
+               {"shared_policy.spark", fragments}
+             ])
+
+    assert message =~ "unknown relationship :account on SparkDiagnostics.SharedPolicy.Invalid"
+    assert message =~ "applied to SparkDiagnostics.SharedPolicy.Invalid"
+  end
+
   test "host calls in declarations direct authors to named bindings" do
     source = """
     spark 1
