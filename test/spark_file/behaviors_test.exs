@@ -214,7 +214,20 @@ defmodule Ash.SparkFile.BehaviorsTest do
       imports: [Ash.Resource.Validation.Builtins, Ash.Resource.Change.Builtins],
       schema: [
         gate: [type: {:wrap_list, @validation}],
-        hooks: [type: {:map, :atom, {:tuple, [@validation, @change]}}]
+        hooks: [type: {:map, :atom, {:tuple, [@validation, @change]}}],
+        review_options: [
+          type: :keyword_list,
+          keys: [
+            check: [type: @validation],
+            handlers: [
+              type: :map,
+              keys: [
+                on_pass: [type: @change],
+                on_retry: [type: {:list, {:non_empty_keyword_list, [check: [type: @validation]]}}]
+              ]
+            ]
+          ]
+        ]
       ],
       entities: [@rule]
     }
@@ -1398,6 +1411,76 @@ defmodule Ash.SparkFile.BehaviorsTest do
     assert message == "unknown validation 'normalize_title'"
     line = invalid |> String.split("\n") |> Enum.at(7)
     assert binary_part(line, error.column, error.end_column - error.column) == "normalize_title"
+  end
+
+  test "keyed extension schemas resolve helpers by name in nested maps and keyword lists" do
+    source = """
+    spark 1
+    resource SparkExamples.KeyedExtensionHooks do
+      storage embedded
+      use_options extensions: [#{inspect(ReviewRules)}]
+      review_rules do
+        review_options [
+          check: valid_tax_id(:tax_id),
+          handlers: %{
+            on_pass: normalize_title(:title),
+            :on_retry => [[check: valid_tax_id(:tax_id)]]
+          }
+        ]
+      end
+    end
+    """
+
+    resource = SparkExamples.KeyedExtensionHooks
+    file = "keyed_hooks.spark"
+
+    SparkFile.compile!([{file, source}], behaviors: @behaviors) |> Code.compile_string()
+
+    on_exit(fn ->
+      :code.purge(resource)
+      :code.delete(resource)
+    end)
+
+    check = {ValidTaxId, [field: :tax_id]}
+    change = {NormalizeTitle, [field: :title]}
+
+    assert [
+             check: ^check,
+             handlers: %{on_pass: ^change, on_retry: [[check: ^check]]}
+           ] = Spark.Dsl.Extension.get_opt(resource, [:review_rules], :review_options)
+
+    for {marker, visible, hidden, argument} <- [
+          {"  check: ", "valid_tax_id", "normalize_title", ":tax_id"},
+          {"on_pass: ", "normalize_title", "valid_tax_id", "field"},
+          {"[[check: ", "valid_tax_id", "normalize_title", ":tax_id"}
+        ] do
+      [prefix, _] = String.split(source, marker, parts: 2)
+
+      items = fn suffix ->
+        Completion.items(
+          prefix <> marker <> suffix,
+          [],
+          %{},
+          fn -> [source] end,
+          source,
+          fn -> %{} end,
+          @behaviors
+        )
+        |> Enum.map(& &1.label)
+      end
+
+      assert visible in items.("")
+      refute hidden in items.("")
+      assert argument in items.(visible <> "(")
+    end
+
+    invalid = String.replace(source, "on_pass: normalize_title", "on_pass: valid_tax_id")
+
+    assert [%{file: ^file, severity: :error, message: "unknown change 'valid_tax_id'"} = error] =
+             Diagnostics.check([{file, invalid}], behaviors: @behaviors)
+
+    line = invalid |> String.split("\n") |> Enum.at(error.line - 1)
+    assert binary_part(line, error.column, error.end_column - error.column) == "valid_tax_id"
   end
 
   test "extension schemas select registered behavior kinds for options and entity arguments" do

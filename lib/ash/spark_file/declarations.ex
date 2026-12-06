@@ -1777,12 +1777,18 @@ defmodule Ash.SparkFile.Declarations do
     do: emit_schema_value!(values, node, path, bindings, types, kind)
 
   defp emit_schema_value!(values, node, path, bindings, types, kind) when is_list(values) do
-    types = Behaviors.list_binding_types(types)
+    item_types = Behaviors.list_binding_types(types)
 
     values
     |> Enum.with_index()
-    |> Enum.map(fn {value, index} ->
-      emit_schema_value!(value, node, [index | path], bindings, types, kind)
+    |> Enum.map(fn
+      {{:option, key, value}, index} ->
+        key = option_name!(key, node)
+        value_types = child_types(types, {:keyword_value, Atom.to_string(key)})
+        {key, emit_typed_value!(value, node, [1, index | path], bindings, value_types)}
+
+      {value, index} ->
+        emit_schema_value!(value, node, [index | path], bindings, item_types, kind)
     end)
   end
 
@@ -1799,24 +1805,26 @@ defmodule Ash.SparkFile.Declarations do
     {:{}, [], values}
   end
 
-  defp emit_schema_value!({:map, entries}, node, path, bindings, types, nil)
+  defp emit_schema_value!({:map, entries}, node, path, bindings, types, _kind)
        when types != [] do
     key_types = child_types(types, :map_key)
-    value_types = child_types(types, :map_value)
 
     entries =
       entries
       |> Enum.with_index()
       |> Enum.map(fn {entry, index} ->
-        {key, value} =
+        {key, field, value} =
           case entry do
             {:option, key, value} ->
-              {option_name!(key, node), value}
+              key = option_name!(key, node)
+              {key, Atom.to_string(key), value}
 
             {kind, key, value} when kind in [:entry, :map_entry] ->
-              {emit_typed_value!(key, node, [0, index | path], bindings, key_types), value}
+              {emit_typed_value!(key, node, [0, index | path], bindings, key_types),
+               Parser.structured_map_key(key), value}
           end
 
+        value_types = child_types(types, {:map_value, field})
         {key, emit_typed_value!(value, node, [1, index | path], bindings, value_types)}
       end)
 

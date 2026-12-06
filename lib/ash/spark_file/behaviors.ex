@@ -29,12 +29,12 @@ defmodule Ash.SparkFile.Behaviors do
     positions =
       for entity <- entities,
           {argument, index} <- Enum.with_index(Spark.Dsl.Entity.arg_names(entity)),
-          do: {{:argument, index}, entity.schema[argument][:type]}
+          do: {{:argument, index}, definition_type(entity.schema[argument])}
 
     positions
     |> Kernel.++(
       for entity <- entities, {key, definition} <- entity.schema do
-        {{:option, Atom.to_string(key)}, definition[:type]}
+        {{:option, Atom.to_string(key)}, definition_type(definition)}
       end
     )
     |> collect_types()
@@ -45,9 +45,20 @@ defmodule Ash.SparkFile.Behaviors do
       for schema <- schemas,
           {key, definition} <- schema,
           Atom.to_string(key) == name,
-          do: {{:argument, 0}, definition[:type]}
+          do: {{:argument, 0}, definition_type(definition)}
 
     collect_types(positions)
+  end
+
+  defp definition_type(definition) do
+    case {definition[:type], definition[:keys]} do
+      {type, keys}
+      when type in [:keyword_list, :non_empty_keyword_list, :map] and is_list(keys) ->
+        {type, keys}
+
+      {type, _keys} ->
+        type
+    end
   end
 
   defp collect_types(positions),
@@ -84,6 +95,26 @@ defmodule Ash.SparkFile.Behaviors do
 
   defp structured_binding_type({:tuple, types}, {:tuple, index}),
     do: Enum.slice(types, index, 1)
+
+  defp structured_binding_type({kind, schema}, {step, key})
+       when (kind == :map and step == :map_value) or
+              (kind in [:keyword_list, :non_empty_keyword_list] and step == :keyword_value) do
+    definitions = if match?(%Spark.Options{}, schema), do: schema.schema, else: schema
+
+    case Enum.find(definitions, fn {name, _} -> Atom.to_string(name) == key end) do
+      {_, definition} -> [definition_type(definition)]
+      nil -> if definition = definitions[:*], do: [definition_type(definition)], else: []
+    end
+  end
+
+  defp structured_binding_type(type, {:map_value, _key}),
+    do: structured_binding_type(type, :map_value)
+
+  defp structured_binding_type(type, {:keyword_value, _key})
+       when type in [:keyword_list, :non_empty_keyword_list, :any],
+       do: [:any]
+
+  defp structured_binding_type({:map, _schema}, :map_key), do: [:atom]
 
   defp structured_binding_type({:map, key, _value}, :map_key), do: [key]
   defp structured_binding_type({:map, _key, value}, :map_value), do: [value]

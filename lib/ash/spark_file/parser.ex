@@ -516,12 +516,12 @@ defmodule Ash.SparkFile.Parser do
 
   defp structured_behavior_cursor({:map, entries}, path) do
     Enum.find_value(entries, fn
-      {:option, _, value} ->
-        structured_behavior_cursor(value, [:map_value | path])
+      {:option, key, value} ->
+        structured_behavior_cursor(value, [{:map_value, option_key(key)} | path])
 
       {kind, key, value} when kind in [:entry, :map_entry] ->
         structured_behavior_cursor(key, [:map_key | path]) ||
-          structured_behavior_cursor(value, [:map_value | path])
+          structured_behavior_cursor(value, [{:map_value, structured_map_key(key)} | path])
 
       _ ->
         nil
@@ -531,14 +531,25 @@ defmodule Ash.SparkFile.Parser do
   defp structured_behavior_cursor({:list, items}, path),
     do: structured_behavior_cursor(items, path)
 
-  defp structured_behavior_cursor(items, path) when is_list(items),
-    do: Enum.find_value(items, &structured_behavior_cursor(&1, [:list | path]))
+  defp structured_behavior_cursor(items, path) when is_list(items) do
+    Enum.find_value(items, fn
+      {:option, key, value} ->
+        structured_behavior_cursor(value, [{:keyword_value, option_key(key)} | path])
+
+      value ->
+        structured_behavior_cursor(value, [:list | path])
+    end)
+  end
 
   defp structured_behavior_cursor(value, [_ | _] = path) do
     if behavior_candidate?(value), do: {value, path}
   end
 
   defp structured_behavior_cursor(_value, []), do: nil
+
+  @doc false
+  def structured_map_key({:symbol, key}), do: key
+  def structured_map_key(_key), do: nil
 
   defp find_value_completion(node, parents) do
     path = Enum.reverse([node | parents])
@@ -3682,21 +3693,23 @@ defmodule Ash.SparkFile.Parser do
   defp behavior_call_tokens(arguments, tokens) do
     arguments
     |> Enum.with_index()
-    |> Enum.reduce(%{}, fn
-      {{{:option, _, value}, _, position}, index}, locations ->
-        if contains_call?(value) do
-          case at_position(tokens, position) do
-            [_, {":", _} | rest] -> behavior_call_tokens(value, rest, [index], locations)
-            _ -> locations
+    |> Enum.reduce(%{}, fn {{_, _, position} = argument, index}, locations ->
+      case argument_value(argument) do
+        {:option, _, value} ->
+          if contains_call?(value) do
+            case at_position(tokens, position) do
+              [_, {":", _} | rest] -> behavior_call_tokens(value, rest, [index], locations)
+              _ -> locations
+            end
+          else
+            locations
           end
-        else
-          locations
-        end
 
-      {{value, _, position}, index}, locations ->
-        if contains_call?(value),
-          do: behavior_call_tokens(value, at_position(tokens, position), [index], locations),
-          else: locations
+        value ->
+          if contains_call?(value),
+            do: behavior_call_tokens(value, at_position(tokens, position), [index], locations),
+            else: locations
+      end
     end)
   end
 
