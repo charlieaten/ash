@@ -7,6 +7,114 @@ defmodule Ash.SparkFile.WorkflowTest do
 
   import Ash.Signals.Test, only: [assert_emits_signal: 4]
 
+  defmodule NativeListenerActions do
+    use Spark.Dsl.Fragment, of: Ash.Resource
+
+    actions do
+      read :find_title do
+        argument :previous_title, :string, allow_nil?: false
+        filter expr(title == ^arg(:previous_title))
+      end
+
+      update :rename do
+        argument :tag, :string
+      end
+    end
+  end
+
+  test "signal listener completion and runtime use actions from a compiled resource fragment" do
+    source = """
+    spark 1
+    resource SparkExamples.NativeListener.Note do
+      domain SparkExamples.NativeListener
+      storage ets
+      use_options fragments: [#{inspect(NativeListenerActions)}]
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string, public?: true
+      end
+      actions do
+        defaults [:read, create: [:title]]
+        default_accept [:title]
+      end
+      signals_in do
+        from SparkExamples.NativeListener.Events do
+          on :renamed, :listen, action: :rename, read_action: :find_title,
+            inputs: [title: :new_title], args: [previous_title: :old_title]
+        end
+      end
+    end
+    signals SparkExamples.NativeListener.Events do
+      signals do
+        signal :renamed do
+          phase :after_action
+          argument :new_title, :string
+          argument :old_title, :string
+        end
+      end
+    end
+    resource SparkExamples.NativeListener.Publisher do
+      domain SparkExamples.NativeListener
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :old_title, :string, public?: true
+        attribute :new_title, :string, public?: true
+      end
+      actions do
+        create :publish do
+          accept [:old_title, :new_title]
+          emit SparkExamples.NativeListener.Events, :renamed
+        end
+      end
+    end
+    """
+
+    labels = fn marker, fragments ->
+      [prefix, _rest] = String.split(source, marker, parts: 2)
+
+      prefix
+      |> Ash.SparkFile.Completion.items([], %{}, fn -> [source | fragments] end, source)
+      |> Enum.map(& &1.label)
+    end
+
+    assert labels.("title: :new_title]", []) == ["tag", "title"]
+    assert labels.("previous_title: :old_title]", []) == ["previous_title"]
+
+    edited = """
+    spark 1
+    fragment #{inspect(NativeListenerActions)} for resource do
+      actions do update :rename do accept []; argument :replacement, :string end end
+    end
+    """
+
+    assert labels.("title: :new_title]", [edited]) == ["replacement"]
+
+    modules =
+      [{"native_listener.spark", source}]
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string()
+
+    note = SparkExamples.NativeListener.Note
+    publisher = SparkExamples.NativeListener.Publisher
+
+    on_exit(fn ->
+      Ash.DataLayer.Ets.stop(note)
+      Ash.DataLayer.Ets.stop(publisher)
+
+      for {module, _binary} <- modules do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    matching = Ash.create!(note, %{title: "Old"})
+    unrelated = Ash.create!(note, %{title: "Other"})
+    Ash.create!(publisher, %{old_title: "Old", new_title: "New"}, action: :publish)
+    assert %{title: "New"} = Ash.get!(note, matching.id)
+    assert %{title: "Other"} = Ash.get!(note, unrelated.id)
+  end
+
   test "wildcard actions, pipelines, signals, and a core notifier compose through Ash" do
     fixture = Path.join([__DIR__, "fixtures", "signal_publications.spark"])
 

@@ -562,52 +562,73 @@ defmodule Ash.SparkFile.Completion.Fields do
   end
 
   defp listener_action_names(module, modules, name, kind, fields) do
+    {sections, _visited} = listener_action_sections(module, modules, MapSet.new())
+    defaults = last_listener_option(sections, :defaults)
+    default_accept = last_listener_option(sections, :default_accept) || []
+
+    generated =
+      for {type, accept} <- defaults || [] do
+        accept = if type == "destroy", do: [], else: accept
+        %{name: type, type: type, primary?: false, arguments: [], accept: accept, reject: []}
+      end
+
     candidates =
-      module
-      |> listener_actions(modules, MapSet.new())
-      |> Enum.filter(fn {action, _section} -> action_kind?(action.name, kind) end)
+      (generated ++ Enum.flat_map(sections, & &1.actions))
+      |> Enum.filter(&action_kind?(&1.type, kind))
 
     chosen =
       if name do
-        Enum.find(candidates, fn {action, _section} ->
-          field_name(List.first(action.arguments)) == name
-        end)
+        Enum.find(candidates, &(&1.name == name))
       else
-        Enum.find(candidates, List.first(candidates), fn {action, _section} ->
-          option(action, "primary?", false) in [true, "true"]
-        end)
+        Enum.find(candidates, List.first(candidates), & &1.primary?)
       end
 
     case chosen do
-      {action, section} when kind == :write ->
-        argument_names(action) ++ accepted_listener_fields(action, section, fields)
+      %{arguments: arguments} = action when kind == :write ->
+        arguments ++ expand_listener_accept(action, default_accept, fields)
 
-      {action, _section} ->
-        argument_names(action)
+      %{arguments: arguments} ->
+        arguments
 
       nil ->
         []
     end
   end
 
+  defp last_listener_option(sections, key),
+    do: Enum.find_value(Enum.reverse(sections), &Map.fetch!(&1, key))
+
   defp action_kind?("read", :read), do: true
   defp action_kind?(action, :write), do: action in @write_actions
   defp action_kind?(_action, _kind), do: false
 
-  defp listener_actions(module, modules, visited) do
-    if node = Map.get(modules, module) do
-      if MapSet.member?(visited, module) do
-        []
-      else
-        visited = MapSet.put(visited, module)
-
-        section_actions(node.children || []) ++
-          Enum.flat_map(Parser.resource_fragments(node), fn fragment ->
-            listener_actions(canonical_module_name(fragment), modules, visited)
-          end)
-      end
+  defp listener_action_sections(module, modules, visited) do
+    if MapSet.member?(visited, module) do
+      {[], visited}
     else
-      []
+      visited = MapSet.put(visited, module)
+
+      {sections, attachments} =
+        case Map.fetch(modules, module) do
+          {:ok, node} ->
+            {section_actions(node.children || []), Parser.resource_fragments(node)}
+
+          :error ->
+            case Compiled.fragment(module) do
+              {:ok, config, attachments} ->
+                {[Compiled.listener_action_section(config)], attachments}
+
+              :error ->
+                {[], []}
+            end
+        end
+
+      {inherited, visited} =
+        Enum.flat_map_reduce(attachments, visited, fn fragment, visited ->
+          listener_action_sections(canonical_module_name(fragment), modules, visited)
+        end)
+
+      {sections ++ inherited, visited}
     end
   end
 
@@ -617,45 +638,52 @@ defmodule Ash.SparkFile.Completion.Fields do
         section_actions(children || [])
 
       %Node{name: "actions", children: children} = section ->
-        explicit = for action <- children || [], action.name in @actions, do: {action, section}
-
-        defaults =
-          for entry <- List.wrap(option(section, "defaults", [])),
-              action = listener_default_action(entry) do
-            {action, section}
-          end
-
-        defaults ++ explicit
+        [
+          %{
+            defaults: listener_defaults(option(section, "defaults", nil)),
+            default_accept: listener_field_names(option(section, "default_accept", nil)),
+            actions:
+              for action <- children || [], action.name in @actions do
+                %{
+                  name: field_name(List.first(action.arguments)),
+                  type: action.name,
+                  primary?: option(action, "primary?", false) in [true, "true"],
+                  arguments: argument_names(action),
+                  accept: listener_accept(action),
+                  reject: listener_field_names(option(action, "reject", []))
+                }
+              end
+          }
+        ]
 
       _ ->
         []
     end)
   end
 
-  defp listener_default_action({:option, name, accept}) when is_binary(name) do
-    %Node{name: name, arguments: [{:symbol, name}, {:option, "accept", accept}]}
+  defp listener_defaults(nil), do: nil
+
+  defp listener_defaults(entries) do
+    Enum.flat_map(List.wrap(entries), fn
+      {:option, name, accept} when is_binary(name) -> [{name, listener_field_names(accept)}]
+      entry -> if name = field_name(entry), do: [{name, nil}], else: []
+    end)
   end
 
-  defp listener_default_action(entry) do
-    if name = field_name(entry), do: %Node{name: name, arguments: [{:symbol, name}]}
-  end
-
-  defp accepted_listener_fields(%Node{name: "destroy"} = action, section, fields) do
+  defp listener_accept(%Node{name: "destroy"} = action) do
     if option(action, "soft?", false) in [true, "true"],
-      do: expand_listener_accept(action, section, fields),
+      do: listener_field_names(option(action, "accept", nil)),
       else: []
   end
 
-  defp accepted_listener_fields(action, section, fields),
-    do: expand_listener_accept(action, section, fields)
+  defp listener_accept(action), do: listener_field_names(option(action, "accept", nil))
 
-  defp expand_listener_accept(action, section, fields) do
-    default = option(section, "default_accept", [])
-    accept = action |> option("accept", default) |> List.wrap() |> Enum.map(&field_name/1)
-    reject = action |> option("reject", []) |> List.wrap() |> Enum.map(&field_name/1)
+  defp listener_field_names(nil), do: nil
+  defp listener_field_names(value), do: Enum.map(List.wrap(value), &field_name/1)
 
+  defp expand_listener_accept(%{accept: accept, reject: reject}, default_accept, fields) do
     expanded =
-      Enum.flat_map(accept, fn
+      Enum.flat_map(accept || default_accept, fn
         "*" ->
           for {name, %{public?: true, writable?: true}} <- fields, do: name
 
@@ -663,7 +691,7 @@ defmodule Ash.SparkFile.Completion.Fields do
           if Map.has_key?(fields, name), do: [name], else: []
       end)
 
-    expanded -- reject
+    expanded -- (reject || [])
   end
 
   defp relationship_attribute_target(:source, _relationship, module, _modules, _schemas),

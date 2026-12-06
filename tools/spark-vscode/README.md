@@ -352,7 +352,8 @@ pre-action value. Completion offers the helper and resource attributes there.
 In listener mappings, such as `on :renamed, :record, inputs: [title: :new_title]`,
 completion uses action inputs, read arguments, or resource attributes for keys
 and the selected signal's fields for values, including Ash's built-in
-`:signal_id`. Native listener warnings point to the `on` declaration,
+`:signal_id`. Completion also reads actions supplied by compiled resource
+fragments. Native listener warnings point to the `on` declaration,
 including when the listener comes from a resource fragment.
 
 Read filters, pagination, and PubSub declarations use bare syntax such as

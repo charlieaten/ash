@@ -146,6 +146,47 @@ defmodule Ash.SparkFile.Completion.Compiled do
     end
   end
 
+  def listener_action_section(config) do
+    default_accept = Spark.Dsl.Extension.get_opt(config, [:actions], :default_accept)
+    defaults = Spark.Dsl.Extension.get_opt(config, [:actions], :defaults)
+
+    actions =
+      for action <- Ash.Resource.Info.actions(config) do
+        accept =
+          case action do
+            %{type: :destroy, soft?: false} -> []
+            _ -> Map.get(action, :accept)
+          end
+
+        %{
+          name: Atom.to_string(action.name),
+          type: Atom.to_string(action.type),
+          primary?: action.primary?,
+          arguments: Enum.map(action.arguments, &Atom.to_string(&1.name)),
+          accept: listener_field_names(accept),
+          reject: listener_field_names(Map.get(action, :reject, []))
+        }
+      end
+
+    %{
+      actions: actions,
+      defaults: listener_defaults(defaults),
+      default_accept: listener_field_names(default_accept)
+    }
+  end
+
+  defp listener_defaults(nil), do: nil
+
+  defp listener_defaults(entries) do
+    Enum.map(List.wrap(entries), fn
+      {type, accept} -> {Atom.to_string(type), listener_field_names(accept)}
+      type -> {Atom.to_string(type), nil}
+    end)
+  end
+
+  defp listener_field_names(nil), do: nil
+  defp listener_field_names(value), do: Enum.map(List.wrap(value), &Atom.to_string/1)
+
   defp destination(%{destination: module}) when is_atom(module) and not is_nil(module),
     do: inspect(module)
 
