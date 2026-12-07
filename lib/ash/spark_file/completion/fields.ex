@@ -1372,10 +1372,10 @@ defmodule Ash.SparkFile.Completion.Fields do
 
       names =
         case {kind, role} do
-          {:actions, :plain} ->
+          {:actions, role} when role in [:plain, :excluded_input, :transform_target] ->
             fields = fields_for(module, modules, schemas, MapSet.new(), :attributes)
             candidates = interface_action_candidates(module, modules, extensions, bindings)
-            interface_action_inputs(candidates, definition, fields, module, modules)
+            interface_action_inputs(candidates, definition, fields, module, modules, role)
 
           {:calculations, _} ->
             fields = fields_for(module, modules, schemas, MapSet.new(), :expression)
@@ -1391,8 +1391,15 @@ defmodule Ash.SparkFile.Completion.Fields do
             role == :plain or selected_role in [:plain, role],
             do: name
 
+      excluded =
+        if role in [:plain, :arg] do
+          listener_field_names(option(definition, "exclude_inputs", [])) || []
+        else
+          []
+        end
+
       names
-      |> Enum.reject(&(&1 in selected))
+      |> Enum.reject(&(&1 in selected or &1 in excluded))
       |> Enum.uniq()
       |> Enum.sort()
       |> Enum.map(&symbol_item/1)
@@ -1401,7 +1408,14 @@ defmodule Ash.SparkFile.Completion.Fields do
     end
   end
 
-  defp interface_action_inputs({actions, default_accept}, definition, fields, module, modules) do
+  defp interface_action_inputs(
+         {actions, default_accept},
+         definition,
+         fields,
+         module,
+         modules,
+         role
+       ) do
     name = field_name(option(definition, "action", List.first(definition.arguments)))
 
     case Enum.find(Enum.reverse(actions), &(&1.name == name)) do
@@ -1414,9 +1428,10 @@ defmodule Ash.SparkFile.Completion.Fields do
             do: expand_listener_accept(action, default_accept, fields),
             else: []
 
-        names = action.arguments ++ attributes ++ custom_input_names(definition)
+        custom = if role == :transform_target, do: [], else: custom_input_names(definition)
+        names = action.arguments ++ attributes ++ custom
 
-        if action.type in ["read", "update", "destroy"] do
+        if role == :plain and action.type in ["read", "update", "destroy"] do
           names -- interface_filter_keys(definition, module, modules)
         else
           names
@@ -1458,9 +1473,17 @@ defmodule Ash.SparkFile.Completion.Fields do
     case fields[name] do
       %{section: "calculations", arguments: arguments} ->
         case role do
-          :arg -> arguments
-          :ref -> Map.keys(fields)
-          :plain -> ["_record" | Map.keys(fields) ++ arguments ++ custom_input_names(definition)]
+          role when role in [:arg, :transform_target] ->
+            arguments
+
+          :excluded_input ->
+            arguments ++ custom_input_names(definition)
+
+          :ref ->
+            Map.keys(fields)
+
+          :plain ->
+            ["_record" | Map.keys(fields) ++ arguments ++ custom_input_names(definition)]
         end
 
       _ ->

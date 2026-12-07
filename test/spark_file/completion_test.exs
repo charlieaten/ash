@@ -4746,6 +4746,67 @@ resource Example.Post do
     end
   end
 
+  test "interface exclusions and transform targets complete actual action and calculation inputs" do
+    resource = """
+    spark 1
+    resource Example.InputPost do
+      domain Example.Inputs
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string
+        attribute :internal, :boolean
+      end
+      actions do
+        create :publish do
+          accept [:title]
+          argument :format, :string
+        end
+      end
+      calculations do
+        calculate :headline, :string, expr(title <> arg(:suffix)) do
+          argument :suffix, :string
+        end
+      end
+    end
+    """
+
+    domain = """
+    spark 1
+    domain Example.Inputs do
+      resources do
+        resource Example.InputPost do
+    """
+
+    local = String.replace_suffix(resource, "end\n", "  code_interface do\n")
+
+    for root <- [domain, local] do
+      labels = fn suffix ->
+        Completion.items(root <> suffix, [], %{}, fn -> [resource] end) |> Enum.map(& &1.label)
+      end
+
+      assert labels.("define :publish, exclude_inputs: [") == ~w(:format :title)
+      assert labels.("define :publish do\nexclude_inputs [:title, :") == [":format"]
+      assert labels.("define :publish do\nexclude_inputs [:title]\nargs [:") == [":format"]
+
+      assert labels.("define_calculation :headline do\nexclude_inputs [:") == [":suffix"]
+
+      assert labels.("define_calculation :headline, exclude_inputs: [:suffix], args: [{:arg, :") ==
+               []
+
+      assert ":title" in labels.("define_calculation :headline, args: [{:ref, :")
+
+      for {interface, inputs} <- [
+            {"define :publish", ~w(:format :title)},
+            {"define_calculation :headline", [":suffix"]}
+          ],
+          transform <- ["transform to: :", "transform do\nto :"] do
+        prefix = interface <> " do\ncustom_input :body, :map do\n"
+        assert labels.(prefix <> transform) == inputs
+      end
+    end
+  end
+
   test "project extensions define the binding type for their own options" do
     prefix = "spark 1\nresource Example.Record do\n"
     bindings = %{"trim" => &String.trim/1, "replace" => &String.replace/3}

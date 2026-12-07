@@ -613,6 +613,17 @@ defmodule Ash.SparkFile.Diagnostics do
   defp interface_argument_range(location, ["code_interface", _name, "get_by", field]),
     do: option_reference_range(location, "get_by", [field]) || location
 
+  defp interface_argument_range(location, [
+         "code_interface",
+         _name,
+         "custom_input",
+         _input,
+         "transform",
+         "to",
+         target
+       ]),
+       do: option_reference_range(location, "to", [target]) || location
+
   defp interface_argument_range(location, _path), do: location
 
   defp action_input_range(%{name: "defaults"} = location, ["actions", type, "defaults", field]) do

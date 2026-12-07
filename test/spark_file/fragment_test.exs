@@ -104,7 +104,7 @@ defmodule Ash.SparkFile.FragmentTest do
 
   def input_title(input), do: Map.fetch!(input, :title)
 
-  test "a domain interface transforms a custom input using a named host function" do
+  test "a domain interface transforms a host input and rejects explicitly excluded inputs" do
     source = """
     spark 1
     domain SparkExamples.InterfaceInput do
@@ -113,6 +113,7 @@ defmodule Ash.SparkFile.FragmentTest do
           define :publish do
             action :create
             args [:input]
+            exclude_inputs [:internal]
             custom_input :input, :map do
               transform to: :title, using: implementation("input_title")
             end
@@ -127,9 +128,10 @@ defmodule Ash.SparkFile.FragmentTest do
       attributes do
         uuid_primary_key :id
         attribute :title, :string, public?: true, allow_nil?: false
+        attribute :internal, :string
       end
       actions do
-        defaults [create: [:title]]
+        defaults [create: [:title, :internal]]
       end
     end
     """
@@ -148,6 +150,10 @@ defmodule Ash.SparkFile.FragmentTest do
 
     assert {:ok, %{title: "Spark"}} =
              apply(SparkExamples.InterfaceInput, :publish, [%{title: "Spark"}])
+
+    assert_raise ArgumentError, ~r/Input\(s\) `internal` not accepted/, fn ->
+      apply(SparkExamples.InterfaceInput, :publish, [%{title: "Spark"}, %{internal: "private"}])
+    end
   end
 
   test "nested fragments can be compiled before their consumer batch" do

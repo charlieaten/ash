@@ -836,6 +836,16 @@ defmodule Ash.SparkFile.Parser do
         "get_by_identity" when kind == :actions ->
           if cursor_placeholder?(value), do: {{:interface_targets, :identities, target}, cursor}
 
+        "exclude_inputs" ->
+          {cursors, selected} = Enum.split_with(List.wrap(value), &cursor_placeholder?/1)
+
+          if cursors != [],
+            do: {{:interface_args, kind, target, definition, :excluded_input, selected}, cursor}
+
+        "transform_target" ->
+          if cursor_placeholder?(value),
+            do: {{:interface_args, kind, target, definition, :transform_target, []}, cursor}
+
         "args" ->
           case interface_args_cursor(value) do
             {role, selected} ->
@@ -852,6 +862,19 @@ defmodule Ash.SparkFile.Parser do
       _ -> nil
     end
   end
+
+  defp interface_option({:option, "to"}, [
+         %Node{name: "transform"},
+         %Node{name: "custom_input"} | path
+       ]),
+       do: {"transform_target", path}
+
+  defp interface_option({:argument, 0}, [
+         %Node{name: "to"},
+         %Node{name: "transform"},
+         %Node{name: "custom_input"} | path
+       ]),
+       do: {"transform_target", path}
 
   defp interface_option({:option, key}, path), do: {key, path}
   defp interface_option({:argument, 0}, [%Node{name: key} | path]), do: {key, path}

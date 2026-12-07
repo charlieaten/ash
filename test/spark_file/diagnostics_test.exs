@@ -5166,6 +5166,72 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            |> Enum.sort() == [":internal", ":missing"]
   end
 
+  test "code interface warnings locate invalid transform targets and excluded positional arguments" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.InterfaceTransforms.Post do
+      domain SparkDiagnostics.InterfaceTransforms
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string
+        attribute :internal, :string
+      end
+      actions do
+        defaults [read, create: [:title]]
+      end
+      calculations do
+        calculate :headline, :string, expr(title <> arg(:suffix)) do
+          argument :suffix, :string
+        end
+      end
+      code_interface do
+        define :publish do
+          action :create
+          args [:input]
+          custom_input :input, :map do
+            transform to: :internal
+          end
+        end
+        define :conflicting do
+          action :create
+          exclude_inputs [:title]
+          args [:title]
+        end
+      end
+    end
+    domain SparkDiagnostics.InterfaceTransforms do
+      resources do
+        resource SparkDiagnostics.InterfaceTransforms.Post do
+          define_calculation :render do
+            calculation :headline
+            args [{:ref, :title}, :custom_suffix]
+            custom_input :custom_suffix, :string do
+              transform do
+                to :typo
+              end
+            end
+          end
+        end
+      end
+    end
+    """
+
+    diagnostics = Diagnostics.check([{"interface_transforms.spark", source}])
+
+    assert Enum.sort(
+             Enum.map(diagnostics, fn %{severity: :warning} = warning ->
+               line = source |> String.split("\n") |> Enum.at(warning.line - 1)
+               token = binary_part(line, warning.column, warning.end_column - warning.column)
+               {token, String.trim(line)}
+             end)
+           ) == [
+             {":internal", "transform to: :internal"},
+             {":title", "args [:title]"},
+             {":typo", "to :typo"}
+           ]
+  end
+
   test "an unresolved lookup identity is reported on the code interface option" do
     source = """
     spark 1

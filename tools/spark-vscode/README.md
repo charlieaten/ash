@@ -505,6 +505,9 @@ is underlined at its atom.
 For a code interface on a read, update, or destroy action, `get_by`
 suggests filterable fields on the target resource. Invalid keys get a
 warning on the field name.
+Interface `exclude_inputs` and custom input `transform to:` suggest the
+inputs of the target action or calculation. The editor warns on invalid
+transform targets and positional arguments excluded by the interface.
 In a resource or domain code interface, `define` completes action names and
 `define_calculation` completes calculation names from the target resource and
 its attached fragments. In `args` lists, action interfaces suggest inputs

@@ -44,11 +44,18 @@ defmodule Ash.Resource.Verifiers.ValidateArgumentsToCodeInterface do
     accepted = MapSet.new(action_accepts || [])
     custom_inputs = MapSet.new(interface.custom_inputs, & &1.name)
 
-    for {arg, index} <- Enum.with_index(Enum.map(interface.args || [], &to_non_optional_arg/1)),
-        arg not in custom_inputs and arg not in action_arguments,
-        error = action_arg_error(arg, action, attribute_names, action_accepts, accepted) do
-      invalid_argument(interface, module, index, error)
-    end
+    positional_errors =
+      for {arg, index} <- Enum.with_index(Enum.map(interface.args || [], &to_non_optional_arg/1)),
+          error =
+            excluded_arg_error(arg, interface) ||
+              if(arg not in custom_inputs and arg not in action_arguments,
+                do: action_arg_error(arg, action, attribute_names, action_accepts, accepted)
+              ) do
+        invalid_argument(interface, module, index, error)
+      end
+
+    positional_errors ++
+      transform_errors(interface, MapSet.union(action_arguments, accepted), module)
   end
 
   @doc false
@@ -104,17 +111,46 @@ defmodule Ash.Resource.Verifiers.ValidateArgumentsToCodeInterface do
 
       args = Enum.map(List.wrap(interface.args), &to_non_optional_calc_arg/1)
 
-      for {arg, index} <- Enum.with_index(args),
-          not valid_calc_arg?(arg, arguments, fields, custom_inputs) do
-        invalid_argument(
-          interface,
-          module,
-          index,
-          "Cannot accept the args `#{inspect([arg])}` because they are not arguments of the `#{inspect(interface.calculation)}` calculation or fields on the resource, and are not listed as a custom input"
-        )
-      end
+      positional_errors =
+        for {arg, index} <- Enum.with_index(args),
+            error =
+              excluded_arg_error(calculation_argument_name(arg), interface) ||
+                if(not valid_calc_arg?(arg, arguments, fields, custom_inputs),
+                  do:
+                    "Cannot accept the args `#{inspect([arg])}` because they are not arguments of the `#{inspect(interface.calculation)}` calculation or fields on the resource, and are not listed as a custom input"
+                ) do
+          invalid_argument(interface, module, index, error)
+        end
+
+      positional_errors ++ transform_errors(interface, arguments, module)
     else
       []
+    end
+  end
+
+  defp calculation_argument_name({:ref, _name}), do: nil
+  defp calculation_argument_name(:_record), do: nil
+  defp calculation_argument_name({:arg, name}), do: name
+  defp calculation_argument_name(name), do: name
+
+  defp excluded_arg_error(name, interface) do
+    if not is_nil(name) and name in interface.exclude_inputs do
+      "Cannot accept #{inspect(name)} as a positional argument because it is listed in exclude_inputs."
+    end
+  end
+
+  defp transform_errors(interface, inputs, module) do
+    inputs = Enum.reduce(interface.custom_inputs, inputs, &MapSet.put(&2, &1.name))
+
+    for %{name: input, transform: %{to: target} = transform} <- interface.custom_inputs,
+        not is_nil(target) and not MapSet.member?(inputs, target) do
+      DslError.exception(
+        module: module,
+        location: Entity.property_anno(transform, :to) || Entity.anno(transform),
+        message:
+          "Cannot transform custom input #{inspect(input)} to #{inspect(target)} because it is not an input to the target action or calculation.",
+        path: [:code_interface, interface.name, :custom_input, input, :transform, :to, target]
+      )
     end
   end
 
