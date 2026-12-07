@@ -5566,6 +5566,86 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "range diagnostics follow the initialized branch of unions and composite fields" do
+    for {type, constraints, bad_line} <- [
+          {":union",
+           """
+           types: [
+             earlier: [type: :range, constraints: [inner_type: :integer, lower: [inclusive?: false]]],
+             later: [type: :range, constraints: [inner_type: :date, lower: [inclusive?: false]]]
+           ]
+           """, "later:"},
+          {":map",
+           """
+           fields: [
+             deferred: [type: :range, init?: false, constraints: [inner_type: :integer, lower: [inclusive?: false]]],
+             scheduled: [type: {:array, :range}, constraints: [items: [inner_type: :date, lower: [inclusive?: false]]]]
+           ]
+           """, "scheduled:"},
+          {":union",
+           """
+           types: [
+             nested: [type: :union, constraints: [types: [
+               later: [type: :range, constraints: [inner_type: :integer, lower: [inclusive?: false]]]
+             ]]]
+           ]
+           """, "later:"}
+        ],
+        wrapper <- [:resource, :new_type] do
+      declaration =
+        case wrapper do
+          :resource ->
+            """
+            resource SparkDiagnostics.NestedRange.Resource do
+              domain SparkDiagnostics.NestedRange
+              storage ets
+              attributes do
+                uuid_primary_key :id
+                attribute :window, #{type}, constraints: [#{constraints}]
+              end
+            end
+            """
+
+          :new_type ->
+            """
+            new_type SparkDiagnostics.NestedRange.Window do
+              subtype_of #{type}
+              constraints [#{constraints}]
+            end
+            """
+        end
+
+      source = "spark 1\n" <> declaration
+
+      assert [%{severity: :error, line: line, column: first, end_column: last, message: message}] =
+               Diagnostics.check([{"nested_range_constraint.spark", source}])
+
+      text = source |> String.split("\n") |> Enum.at(line - 1)
+      assert binary_part(text, first, last - first) == "false"
+      assert text =~ bad_line
+      assert message =~ "its lower bound is inclusive"
+    end
+  end
+
+  test "range diagnostics leave union arms with deferred initialization alone" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.NestedRange.Valid do
+      domain SparkDiagnostics.NestedRange
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :window, :union, constraints: [types: [
+          deferred: [type: :range, init?: false, constraints: [inner_type: :integer, lower: [inclusive?: false]]],
+          fallback: [type: :string]
+        ]]
+      end
+    end
+    """
+
+    assert [] == Diagnostics.check([{"deferred_range_constraint.spark", source}])
+  end
+
   test "an unresolved lookup identity is reported on the code interface option" do
     source = """
     spark 1

@@ -527,7 +527,9 @@ In `new_type` declarations, invalid literal constraints such as
 when no resource uses the type yet. Range initialization errors also point to
 the bound, resolution, or anchor when the range uses a built-in inner type.
 Resource attributes and action arguments use the same source locations for
-range constraint errors raised by Ash.
+range constraint errors raised by Ash. The editor also follows range constraints
+into initialized union arms and fields in maps, keyword lists, structs, and
+tuples.
 Lists with schema-defined choices suggest the values that have yet to be
 entered. This includes interface `functions`, nested bulk strategies, and
 registered behavior arguments.

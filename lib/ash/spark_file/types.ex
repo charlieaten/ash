@@ -276,8 +276,10 @@ defmodule Ash.SparkFile.Types do
     end
   end
 
+  @composite_types [Ash.Type.Map, Ash.Type.Keyword, Ash.Type.Struct, Ash.Type.Tuple]
+
   defp range_type?({:array, type}), do: range_type?(type)
-  defp range_type?(type), do: type == Ash.Type.Range
+  defp range_type?(type), do: type in [Ash.Type.Range, Ash.Type.Union | @composite_types]
 
   defp declaration_option(node, name) do
     options =
@@ -520,6 +522,32 @@ defmodule Ash.SparkFile.Types do
     end
   end
 
+  defp range_constraint_error(Ash.Type.Union, constraints, path) when is_list(constraints) do
+    with true <- Keyword.keyword?(constraints),
+         arms when is_list(arms) <- constraints[:types],
+         true <- Keyword.keyword?(arms) do
+      # Union's schema normalizes arms using Keyword.put/3 before initialization.
+      arms =
+        Enum.reduce(arms, [], fn {name, options}, arms -> Keyword.put(arms, name, options) end)
+
+      nested_range_constraint_error(arms, path ++ [:types])
+    else
+      _ -> nil
+    end
+  end
+
+  defp range_constraint_error(type, constraints, path)
+       when type in @composite_types and is_list(constraints) do
+    with true <- Keyword.keyword?(constraints),
+         fields when is_list(fields) <- constraints[:fields],
+         true <-
+           Keyword.keyword?(fields) and Keyword.keys(fields) == Enum.uniq(Keyword.keys(fields)) do
+      nested_range_constraint_error(fields, path ++ [:fields])
+    else
+      _ -> nil
+    end
+  end
+
   defp range_constraint_error(Ash.Type.Range, quoted, path) do
     if Macro.quoted_literal?(quoted) do
       {constraints, _} = Code.eval_quoted(quoted)
@@ -540,6 +568,25 @@ defmodule Ash.SparkFile.Types do
   end
 
   defp range_constraint_error(_type, _constraints, _path), do: nil
+
+  defp nested_range_constraint_error(entries, path) do
+    Enum.find_value(entries, fn {name, options} ->
+      with true <- Keyword.keyword?(options),
+           init? when init? not in [false, nil] <- Keyword.get(options, :init?, true),
+           quoted = options[:type],
+           true <- Macro.quoted_literal?(quoted) do
+        {type, _} = Code.eval_quoted(quoted)
+
+        range_constraint_error(
+          Ash.Type.get_type(type),
+          options[:constraints] || [],
+          path ++ [name, :constraints]
+        )
+      else
+        _ -> nil
+      end
+    end)
+  end
 
   # Range initialization invokes constraints and casts on the inner type.
   # Only initialize it here when that type is provided by core Ash.
