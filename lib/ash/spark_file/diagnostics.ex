@@ -1496,6 +1496,35 @@ defmodule Ash.SparkFile.Diagnostics do
 
   defp first_argument_range(location), do: location
 
+  defp relationship_compile_range(
+         %Spark.Error.DslError{
+           path: [:relationships, kind, name],
+           message:
+             "invalid map in :read_action_arguments option: invalid value for map key: expected atom, got: " <>
+               key
+         },
+         %{entries: entries}
+       ) do
+    with %{scope: scope} = relationship <-
+           Enum.find(entries, &(&1.name == Atom.to_string(kind) and &1.declaration_name == name)) do
+      setter = Enum.find(entries, &(&1.name == "read_action_arguments" and &1.parent == scope))
+      entry = setter || relationship
+
+      invalid_key = {:invalid_key, String.trim(key)}
+
+      case entry.relationship_read_inputs do
+        %{^invalid_key => {line, column, end_column}} ->
+          %{entry | line: line, column: column, end_column: end_column}
+
+        %{constant: token} ->
+          token_range(entry, token)
+
+        _ ->
+          nil
+      end
+    end
+  end
+
   defp relationship_compile_range(%ArgumentError{message: message}, %{entries: entries}) do
     with [source, association] <-
            Regex.run(

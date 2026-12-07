@@ -5235,7 +5235,16 @@ defmodule Ash.SparkFile.Parser do
 
     Map.new(
       for {entry, spelling, position} <- entries, key = read_input_key(entry) do
-        {key, {spelling, position}}
+        token = {spelling, position}
+
+        case key do
+          {:invalid_key, _} ->
+            {last, _rest} = scan_to_separator(at_position(tokens, position), [], "=>", nil)
+            {key, constraint_token_range(token, last || token)}
+
+          _ ->
+            {key, token}
+        end
       end
     )
   end
@@ -5247,6 +5256,18 @@ defmodule Ash.SparkFile.Parser do
 
   defp read_input_key({:option, key, _}), do: option_key(key)
   defp read_input_key({:map_entry, {:symbol, name}, _}), do: name
+
+  defp read_input_key({:map_entry, {kind, key}, _})
+       when kind in [:literal, :string] and not is_atom(key),
+       do: {:invalid_key, inspect(key)}
+
+  defp read_input_key({:map_entry, key, _}) when is_binary(key) do
+    case number(key) do
+      {:ok, number} -> {:invalid_key, inspect(number)}
+      :error -> nil
+    end
+  end
+
   defp read_input_key(_), do: nil
 
   @signal_mapping_options ~w(fields values inputs args get_by)

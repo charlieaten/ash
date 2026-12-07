@@ -507,6 +507,19 @@ exports.run = async () => {
     outcome.relationshipReadCompletion = [":recent", "minimum"];
     outcome.relationshipReadArgumentWarning = "minimun";
 
+    const keyStart = relationshipDocument.positionAt(argumentMapOffset + argumentMap.length);
+    const keyEnd = keyStart.translate(0, "minimum:".length);
+    assert(await relationshipEditor.edit(edit => edit.replace(new vscode.Range(keyStart, keyEnd), '"minimum" =>')));
+    const invalidRelationshipKey = () => vscode.languages.getDiagnostics(relationshipDocument.uri)
+      .find(item => item.source === "Ash Spark" && item.message.includes("invalid value for map key"));
+    const keyError = await until(invalidRelationshipKey, "native relationship map key error");
+    assert.equal(keyError.severity, vscode.DiagnosticSeverity.Error);
+    assert.equal(relationshipDocument.getText(keyError.range), '"minimum"');
+    const arrowEnd = keyError.range.end.translate(0, " =>".length);
+    assert(await relationshipEditor.edit(edit => edit.replace(new vscode.Range(keyError.range.start, arrowEnd), "minimum:")));
+    await until(() => !invalidRelationshipKey(), "relationship key error to clear after correcting the map");
+    outcome.relationshipReadArgumentKeyError = '"minimum"';
+
     const mappingDocument = await open("signal_mappings.spark");
     const mappingEditor = await vscode.window.showTextDocument(mappingDocument);
     const emit = "emit EditorSmoke.MappingEvents, :renamed";

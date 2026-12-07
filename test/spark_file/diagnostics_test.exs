@@ -4187,6 +4187,57 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            ]
   end
 
+  test "native relationship read map errors underline the rejected key or constant" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.ReadInputKeys.Comment do
+      domain SparkDiagnostics.ReadInputKeys
+      storage ets
+      attributes do uuid_primary_key :id end
+      relationships do belongs_to :post, SparkDiagnostics.ReadInputKeys.Post end
+      actions do defaults [:read] end
+    end
+
+    resource SparkDiagnostics.ReadInputKeys.Post do
+      domain SparkDiagnostics.ReadInputKeys
+      storage ets
+      @keys %{"constant key" => 1}
+      attributes do uuid_primary_key :id end
+      relationships do
+        $relationship
+      end
+    end
+    """
+
+    on_exit(fn ->
+      for module <- [
+            SparkDiagnostics.ReadInputKeys,
+            SparkDiagnostics.ReadInputKeys.Comment,
+            SparkDiagnostics.ReadInputKeys.Post
+          ] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    relationship = "has_many :comments, SparkDiagnostics.ReadInputKeys.Comment"
+
+    for {options, token} <- [
+          {~s(, read_action_arguments: %{"invalid key" => 1}), ~s("invalid key")},
+          {" do\n      read_action_arguments %{-0x10 => 1}\n    end", "-0x10"},
+          {", read_action_arguments: @keys", "@keys"}
+        ] do
+      input = String.replace(source, "$relationship", relationship <> options)
+
+      assert [%{severity: :error, message: message} = error] =
+               Diagnostics.check([{"relationship_read_keys.spark", input}])
+
+      assert message =~ "invalid value for map key: expected atom"
+      line = input |> String.split("\n") |> Enum.at(error.line - 1)
+      assert binary_part(line, error.column, error.end_column - error.column) == token
+    end
+  end
+
   test "a missing relationship source rejected by Ecto points to the source field" do
     source = """
     spark 1
