@@ -1426,7 +1426,8 @@ defmodule Ash.SparkFile do
   end
 
   defp emit_fragment(fragment, by_module, config, path) do
-    %{module: module, node: node, sections: {scope, options, _, _, _, _}} = fragment
+    %{module: module, node: node, sections: {scope, options, _, _, fragment_sources, _}} =
+      fragment
 
     if module in path do
       cycle = Enum.reverse([module | path]) |> Enum.map_join(" -> ", &inspect/1)
@@ -1472,7 +1473,8 @@ defmodule Ash.SparkFile do
         form: form,
         options: options,
         extensions: Declarations.fragment_extensions(scope, options),
-        attachments: attachments
+        attachments: attachments,
+        fragment_sources: fragment_sources
       }
 
       %{config | fragments: Map.put(config.fragments, module, fragment)}

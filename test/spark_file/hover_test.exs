@@ -5,7 +5,7 @@
 defmodule Ash.SparkFile.HoverTest do
   use ExUnit.Case, async: true
 
-  alias Ash.SparkFile.Hover
+  alias Ash.SparkFile.{Diagnostics, Hover}
 
   defmodule NativePipeline do
     use Spark.Dsl.Fragment, of: Ash.Resource
@@ -70,12 +70,12 @@ defmodule Ash.SparkFile.HoverTest do
              hover("pipeline :prepare,", ":prepare")
   end
 
-  test "pipeline hover follows nested source and native fragment order" do
+  test "pipeline hover and duplicate warnings follow nested source and native fragment order" do
     source = """
     spark 1
     resource HoverExample.FragmentPost do
       storage embedded
-      use_options fragments: [HoverExample.Outer, #{inspect(NativePipeline)}]
+      use_options fragments: [HoverExample.NativeOuter, HoverExample.Nested]
       attributes do
         attribute :title, :string
       end
@@ -118,27 +118,70 @@ defmodule Ash.SparkFile.HoverTest do
     end
     """
 
+    native_outer =
+      outer
+      |> String.replace(
+        "HoverExample.Outer for resource",
+        "HoverExample.NativeOuter for resource"
+      )
+      |> String.replace(
+        "[HoverExample.Nested]",
+        "[HoverExample.Nested, #{inspect(NativePipeline)}]"
+      )
+
     assert %{documentation: "A pipeline from a native fragment."} =
-             hover(source, "pipe_through :prepare", ":prepare", [outer, nested])
+             hover(source, "pipe_through :prepare", ":prepare", [native_outer, nested])
 
     without_native =
       source
-      |> String.replace(", #{inspect(NativePipeline)}", "")
+      |> String.replace("[HoverExample.NativeOuter, HoverExample.Nested]", "[HoverExample.Outer]")
       |> String.replace("HoverExample.FragmentPost", "HoverExample.SourceFragmentPost")
 
     assert %{documentation: "The nested pipeline."} =
              hover(without_native, "pipe_through :prepare", ":prepare", [outer, nested])
 
-    fragments = [{"outer.spark", outer}, {"nested.spark", nested}]
-
-    Ash.SparkFile.compile!([
+    sources = [
       {"native.spark", source},
-      {"source.spark", without_native} | fragments
-    ])
+      {"source.spark", without_native},
+      {"outer.spark", outer},
+      {"nested.spark", nested},
+      {"native_outer.spark", native_outer}
+    ]
+
+    sources
+    |> Ash.SparkFile.compile!()
     |> Code.compile_string()
 
     assert pipeline_value(HoverExample.FragmentPost) == "native"
     assert pipeline_value(HoverExample.SourceFragmentPost) == "nested"
+
+    assert Enum.map(Ash.Resource.Info.pipelines(HoverExample.FragmentPost), & &1.description) ==
+             [
+               "The local pipeline.",
+               "The outer pipeline.",
+               "The nested pipeline.",
+               "A pipeline from a native fragment."
+             ]
+
+    files = Map.new(sources)
+
+    locations =
+      for diagnostic <- Diagnostics.check(sources) do
+        assert %{severity: :warning, file: file, line: line, column: first, end_column: last} =
+                 diagnostic
+
+        assert diagnostic.message =~ "Duplicate pipeline"
+        text = Enum.at(String.split(Map.fetch!(files, file), "\n"), line - 1)
+        {file, binary_part(text, first, last - first)}
+      end
+
+    assert Enum.sort(locations) ==
+             Enum.sort([
+               {"outer.spark", ":prepare"},
+               {"nested.spark", ":prepare"},
+               {"native_outer.spark", ":prepare"},
+               {"native_outer.spark", inspect(NativePipeline)}
+             ])
   end
 
   test "an unresolved later fragment hides a potentially overridden local description" do

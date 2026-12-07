@@ -6232,6 +6232,24 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert message =~ "`pipe_through :test` uses the last declaration"
   end
 
+  test "an unattached resource fragment reports its own duplicate pipelines" do
+    source = """
+    spark 1
+    fragment SparkDiagnostics.PipelineFragment.Shared for resource do
+      pipelines do
+        pipeline :test, description: "First"
+        pipeline :test, description: "Second"
+      end
+    end
+    """
+
+    assert [%{severity: :warning, line: 5, column: first, end_column: last}] =
+             Diagnostics.check([{"unattached_pipeline.spark", source}])
+
+    assert source |> String.split("\n") |> Enum.at(4) |> binary_part(first, last - first) ==
+             ":test"
+  end
+
   test "an unresolved lookup identity is reported on the code interface option" do
     source = """
     spark 1

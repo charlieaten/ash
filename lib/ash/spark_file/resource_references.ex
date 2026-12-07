@@ -56,13 +56,29 @@ defmodule Ash.SparkFile.ResourceReferences do
     Ash.Type.UtcDatetimeUsec
   ]
 
-  def diagnostics(sections, fragments, known, extensions, types, data_layer) do
-    duplicate_pipelines = duplicate_pipeline_warnings(entries(sections, "pipelines"))
+  def diagnostics(sections, fragments, known, extensions, types, data_layer, attachment_source) do
+    inherited = Enum.map(fragments, &fragment_inventory(&1, known))
+
+    duplicate_pipelines =
+      duplicate_pipeline_warnings(
+        entries(sections, "pipelines") ++ Enum.flat_map(inherited, &inherited_pipelines/1),
+        attachment_source
+      )
 
     # An extension transformer can add declarations that aren't visible in source.
     # In that case defer to the native compiler's view of the resource.
     with true <- Enum.all?(extensions, &source_inventory?/1),
-         {fragment_sections, compiled} <- fragment_declarations(fragments, known) do
+         false <- :unknown in inherited do
+      fragment_sections = for {:source, sections} <- inherited, section <- sections, do: section
+
+      compiled =
+        inherited
+        |> Enum.reverse()
+        |> Enum.flat_map(fn
+          {:compiled, _, config} -> [config]
+          _ -> []
+        end)
+
       sections = sections ++ fragment_sections
       pipelines = entries(sections, "pipelines")
 
@@ -312,25 +328,31 @@ defmodule Ash.SparkFile.ResourceReferences do
     extension.transformers() == [] && extension.dsl_patches() == []
   end
 
-  defp fragment_declarations(fragments, known) do
-    Enum.reduce_while(fragments, {[], []}, fn module, {source, compiled} ->
-      case Map.fetch(known, module) do
-        {:ok, %{scope: :resource, node: %{children: children}}} ->
-          {:cont, {source ++ unwrap_sections(children), compiled}}
+  defp fragment_inventory(module, known) do
+    case Map.fetch(known, module) do
+      {:ok, %{scope: :resource, node: %{children: children}}} ->
+        {:source, unwrap_sections(children)}
 
-        :error ->
-          if Declarations.loaded_fragment?(module, Ash.Resource) &&
-               function_exported?(module, :spark_dsl_config, 0) do
-            {:cont, {source, [module.spark_dsl_config() | compiled]}}
-          else
-            {:halt, :unknown}
-          end
+      :error ->
+        if Declarations.loaded_fragment?(module, Ash.Resource) &&
+             function_exported?(module, :spark_dsl_config, 0) do
+          {:compiled, module, module.spark_dsl_config()}
+        else
+          :unknown
+        end
 
-        _ ->
-          {:halt, :unknown}
-      end
-    end)
+      _ ->
+        :unknown
+    end
   end
+
+  defp inherited_pipelines({:source, sections}), do: entries(sections, "pipelines")
+
+  defp inherited_pipelines({:compiled, module, config}) do
+    for %{name: name} <- Info.pipelines(config), do: {:compiled, module, Atom.to_string(name)}
+  end
+
+  defp inherited_pipelines(:unknown), do: []
 
   defp unwrap_sections(nodes) do
     Enum.flat_map(nodes || [], fn
@@ -421,17 +443,31 @@ defmodule Ash.SparkFile.ResourceReferences do
     end
   end
 
-  defp duplicate_pipeline_warnings(entries) do
+  def local_pipeline_warnings(sections),
+    do: duplicate_pipeline_warnings(entries(sections, "pipelines"), fn _module -> nil end)
+
+  defp duplicate_pipeline_warnings(entries, attachment_source) do
     {warnings, _seen} =
       Enum.flat_map_reduce(entries, MapSet.new(), fn
         %{name: "pipeline", arguments: [{:symbol, name} | _], argument_tokens: [token | _]} = node,
         seen ->
           warnings =
-            if MapSet.member?(seen, name) do
-              message =
-                "Duplicate pipeline `:#{name}`. `pipe_through :#{name}` uses the last declaration."
+            if MapSet.member?(seen, name),
+              do: [duplicate_pipeline_warning(node, token, name)],
+              else: []
 
-              [%{diagnostic(node, token, message) | severity: :warning}]
+          {warnings, MapSet.put(seen, name)}
+
+        {:compiled, module, name}, seen ->
+          warnings =
+            if MapSet.member?(seen, name) do
+              case attachment_source.(module) do
+                %{line: line, column: column, end_column: last} = node ->
+                  [duplicate_pipeline_warning(node, {line, column, last}, name, module)]
+
+                nil ->
+                  []
+              end
             else
               []
             end
@@ -442,7 +478,16 @@ defmodule Ash.SparkFile.ResourceReferences do
           {[], seen}
       end)
 
-    warnings
+    Enum.uniq(warnings)
+  end
+
+  defp duplicate_pipeline_warning(node, token, name, module \\ nil) do
+    origin = if module, do: " from `#{inspect(module)}`", else: ""
+
+    message =
+      "Duplicate pipeline `:#{name}`#{origin}. `pipe_through :#{name}` uses the last declaration."
+
+    %{diagnostic(node, token, message) | severity: :warning}
   end
 
   defp pipeline_diagnostics(node, action, names, known) do

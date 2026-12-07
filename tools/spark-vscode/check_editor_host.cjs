@@ -180,7 +180,9 @@ exports.run = async () => {
 
     const pipelineDocument = await open("pipeline.spark");
     const pipelineEditor = await vscode.window.showTextDocument(pipelineDocument);
-    const pipelineSectionEnd = pipelineDocument.lineAt(15).range.start;
+    const sectionEnd = pipelineDocument.getText().indexOf("  end\n  use_options");
+    assert(sectionEnd >= 0);
+    const pipelineSectionEnd = pipelineDocument.positionAt(sectionEnd);
     assert(await pipelineEditor.edit(edit => edit.insert(pipelineSectionEnd,
       "    pipeline :test do\n\n    end\n")));
     const pipelineDiagnostics = () => vscode.languages.getDiagnostics(pipelineDocument.uri)
@@ -194,8 +196,17 @@ exports.run = async () => {
     assert.equal(pipelineDocument.getText(duplicate.range), ":test");
     outcome.duplicatePipelineWarning = duplicate.message;
 
-    await open("pipeline_fragment.spark");
-    const fragment = pipelineDocument.positionAt(pipelineDocument.getText().indexOf(":fragment") + 2);
+    const fragmentDocument = await open("pipeline_fragment.spark");
+    const overridingPipelineWarning = () => vscode.languages.getDiagnostics(fragmentDocument.uri)
+      .find(item => item.source === "Ash Spark" &&
+        item.severity === vscode.DiagnosticSeverity.Warning &&
+        item.message.startsWith("Duplicate pipeline"));
+    const fragmentWarning = await until(overridingPipelineWarning,
+      "duplicate pipeline warning in the attached fragment");
+    assert.equal(fragmentDocument.getText(fragmentWarning.range), ":fragment");
+    outcome.fragmentPipelineWarning = fragmentDocument.getText(fragmentWarning.range);
+    const reference = "pipe_through [:test, :";
+    const fragment = pipelineDocument.positionAt(pipelineDocument.getText().indexOf(reference) + reference.length);
     const fragmentHover = await until(async () => {
       const results = await vscode.commands.executeCommand("vscode.executeHoverProvider",
         pipelineDocument.uri, fragment);
@@ -208,6 +219,13 @@ exports.run = async () => {
     assert(await pipelineEditor.edit(edit => edit.replace(duplicate.range, ":other")));
     await until(() => !pipelineDiagnostics().some(item => item.message.startsWith("Duplicate pipeline")),
       "duplicate pipeline warning to clear after renaming");
+
+    const localPipeline = "pipeline ";
+    const localName = pipelineDocument.getText().indexOf(localPipeline + ":fragment") + localPipeline.length;
+    const localNameRange = new vscode.Range(pipelineDocument.positionAt(localName),
+      pipelineDocument.positionAt(localName + ":fragment".length));
+    assert(await pipelineEditor.edit(edit => edit.replace(localNameRange, ":local")));
+    await until(() => !overridingPipelineWarning(), "fragment warning to clear after renaming the local pipeline");
 
     const block = await vscode.workspace.openTextDocument({language: "ash-spark", content: "spark 1\nresource EditorSmoke.Block do"});
     const blockEditor = await vscode.window.showTextDocument(block);

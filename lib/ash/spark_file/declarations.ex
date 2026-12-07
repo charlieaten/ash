@@ -253,7 +253,15 @@ defmodule Ash.SparkFile.Declarations do
             fragment_sources,
             config
           ) ++
-          resource_reference_diagnostics(scope, sections, options, fragments, config, extensions)
+          resource_reference_diagnostics(
+            scope,
+            sections,
+            options,
+            fragments,
+            config,
+            extensions,
+            {attachments, fragment_sources}
+          )
       else
         []
       end
@@ -306,18 +314,32 @@ defmodule Ash.SparkFile.Declarations do
     end
   end
 
-  defp resource_reference_diagnostics(:resource, sections, options, fragments, config, extensions) do
-    if config.check_resource_references? && !options[:of] && config.sections == %{} do
-      ResourceReferences.diagnostics(
-        sections,
-        fragments,
-        config.fragments,
-        extensions,
-        config.catalogs.types,
-        options[:data_layer]
-      )
-    else
-      []
+  defp resource_reference_diagnostics(
+         :resource,
+         sections,
+         options,
+         fragments,
+         config,
+         extensions,
+         {attachments, sources}
+       ) do
+    cond do
+      not config.check_resource_references? or config.sections != %{} ->
+        []
+
+      options[:of] ->
+        ResourceReferences.local_pipeline_warnings(sections)
+
+      true ->
+        ResourceReferences.diagnostics(
+          sections,
+          fragments,
+          config.fragments,
+          extensions,
+          config.catalogs.types,
+          options[:data_layer],
+          &pipeline_attachment_source(&1, attachments, sources, config.fragments)
+        )
     end
   end
 
@@ -327,9 +349,29 @@ defmodule Ash.SparkFile.Declarations do
          _options,
          _fragments,
          _config,
-         _extensions
+         _extensions,
+         _sources
        ),
        do: []
+
+  defp pipeline_attachment_source(module, attachments, sources, known) do
+    attachment = Enum.find(attachments, &(module in expand_fragments([&1], :resource, known)))
+
+    nested =
+      case Map.get(known, attachment) do
+        %{attachments: children, fragment_sources: sources} when attachment != module ->
+          pipeline_attachment_source(module, children, sources, known)
+
+        _ ->
+          nil
+      end
+
+    nested ||
+      case Map.get(sources, attachment) do
+        {node, token} -> fragment_reference_source(node, token)
+        nil -> nil
+      end
+  end
 
   defp normalize_resource(:resource, sections),
     do: Enum.map(sections, &ResourceSyntax.normalize/1)

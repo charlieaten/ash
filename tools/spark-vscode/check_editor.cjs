@@ -144,7 +144,8 @@ async function run() {
       "spark 1", "resource EditorSmoke.Pipelines do", "  domain EditorSmoke", "  storage mnesia",
       "  attributes do", "    uuid_primary_key :id", "    attribute :version, :integer", "  end",
       "  pipelines do", "    pipeline :test do", "      change increment(:version)", "    end",
-      "    pipeline :foobar do", "      change increment(:version)", "    end", "  end",
+      "    pipeline :foobar do", "      change increment(:version)", "    end",
+      '    pipeline :fragment, description: "The local declaration."', "  end",
       "  use_options fragments: [EditorSmoke.PipelineDefaults]",
       "  actions do", "    create :test do", "      pipe_through [:test, :fragment]", "    end", "  end", "end", ""
     ].join("\n"));

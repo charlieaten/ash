@@ -421,6 +421,9 @@ and omits names already in the current list. Unknown pipeline names are
 underlined at the atom. When the resource's declarations are available,
 `increment(...)` underlines unknown attributes and attributes whose type
 cannot be incremented, even in an unused pipeline.
+When a resource and an attached fragment declare the same pipeline, the warning
+points to the later declaration. For a pipeline supplied by a compiled
+fragment, it points to the Spark attachment that brought in the fragment.
 For signal emitters and listeners, the editor suggests signal modules and then the
 events from the selected module and its fragments. It underlines unknown event
 names when the module's declarations are available. An `emit` suggests the
