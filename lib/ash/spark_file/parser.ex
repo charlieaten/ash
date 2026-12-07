@@ -4037,7 +4037,7 @@ defmodule Ash.SparkFile.Parser do
       sort_input_string_tokens: sort_input_strings,
       expression_reference_tokens: expression_references,
       aggregate_pagination_errors:
-        aggregate_pagination_errors(name, expression_calls, tokens, file),
+        aggregate_pagination_errors(name, located_arguments, expression_calls, tokens, file),
       reactor_reference_tokens:
         reactor_reference_tokens(name, located_arguments, expression_calls, tokens, file),
       option_locations: option_locations(located_arguments),
@@ -4347,11 +4347,17 @@ defmodule Ash.SparkFile.Parser do
 
   defp at_position(tokens, position), do: Enum.drop_while(tokens, &(elem(&1, 1) != position))
 
-  defp aggregate_pagination_errors(declaration, calls, tokens, file) do
-    for {name, position} <- calls,
-        kind = aggregate_call_kind(declaration, name),
-        [_, {"(", _} | arguments] <- [at_position(tokens, position)],
-        options <- aggregate_options(kind, arguments, file),
+  defp aggregate_pagination_errors(declaration, arguments, calls, tokens, file) do
+    call_options =
+      for {name, position} <- calls,
+          kind = aggregate_call_kind(declaration, name),
+          [_, {"(", _} | operands] <- [at_position(tokens, position)],
+          options <- aggregate_options(kind, operands, file),
+          do: options
+
+    default_options = interface_aggregate_options(declaration, arguments, tokens, file)
+
+    for options <- call_options ++ default_options,
         {"query", _, value} <- aggregate_keyword_entries(options, file),
         [{"[", _} | query] <- [skip_lines(value)],
         {key, {spelling, {line, column}}, value} <- aggregate_keyword_entries(query, file),
@@ -4366,6 +4372,38 @@ defmodule Ash.SparkFile.Parser do
         description: message
       )
     end
+  end
+
+  defp interface_aggregate_options("default_options", [{_, _, position}], tokens, file) do
+    nested_query_aggregate_options(at_position(tokens, position), file)
+  end
+
+  defp interface_aggregate_options("define", arguments, tokens, file) do
+    arguments
+    |> Enum.flat_map(fn
+      {{:located_keyword_list, entries}, _, _} -> entries
+      entry -> [entry]
+    end)
+    |> Enum.flat_map(fn
+      {{:option, key, _}, _, position} ->
+        with "default_options" <- option_key(key),
+             [_, {":", _} | value] <- at_position(tokens, position) do
+          nested_query_aggregate_options(value, file)
+        else
+          _ -> []
+        end
+
+      _ ->
+        []
+    end)
+  end
+
+  defp interface_aggregate_options(_declaration, _arguments, _tokens, _file), do: []
+
+  defp nested_query_aggregate_options(tokens, file) do
+    for {"query", _, value} <- aggregate_keyword_entries(tokens, file),
+        options <- query_aggregate_options(value, file),
+        do: options
   end
 
   defp aggregate_call_kind("prepare", name)
@@ -4383,14 +4421,19 @@ defmodule Ash.SparkFile.Parser do
        do: :expression
   end
 
-  defp aggregate_options(:preparation, arguments, file) do
-    for {"aggregate", _, value} <- aggregate_keyword_entries(arguments, file),
-        [{"{", _} | tuple] <- [skip_lines(value)],
-        options when is_list(options) <- [Enum.at(keyword_entries(tuple), 3)],
-        do: options
-  end
+  defp aggregate_options(:preparation, arguments, file),
+    do: query_aggregate_options(arguments, file)
 
   defp aggregate_options(:expression, arguments, _file), do: [next_list_entry(arguments, [])]
+
+  defp query_aggregate_options(tokens, file) do
+    for {"aggregate", _, value} <- aggregate_keyword_entries(tokens, file),
+        [{"{", _} | tuple] <- [skip_lines(value)],
+        options when is_list(options) <- [Enum.at(keyword_entries(tuple), 3)],
+        descendants = nested_query_aggregate_options(options, file),
+        node <- [options | descendants],
+        do: node
+  end
 
   defp aggregate_keyword_entries(tokens, file) do
     decode_keyword_entries(keyword_entries(tokens), file)

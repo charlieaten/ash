@@ -7788,6 +7788,77 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert Ash.SparkFile.compile!([{path, exists_filter}]) =~ "exists(children"
   end
 
+  test "aggregate pagination errors locate nested interface defaults in resources and domains" do
+    source =
+      __DIR__
+      |> Path.join("fixtures/prepared_aggregate.spark")
+      |> File.read!()
+      |> String.replace("SparkExamples.PreparedAggregate", "SparkDiagnostics.AggregatePagination")
+      |> String.replace(
+        "  actions do",
+        """
+          code_interface do
+            define :index do
+              action :read
+              default_options [query: [
+                limit: 3,
+                aggregate: {:matches, :count, :children, [query: ["limit": 1, offset: 2]]},
+                aggregate: {:other_matches, :count, :children, [query: [offset: 3]]},
+                aggregate: {:with_parent, :count, :children, [query: [
+                  aggregate: {:related_count, :count, :parent, [query: [limit: 2]]}
+                ]]}
+              ]]
+            end
+          end
+          actions do
+        """
+        |> String.trim_trailing(),
+        global: false
+      )
+      |> Kernel.<>("""
+
+      domain SparkDiagnostics.AggregatePagination do
+        resources do
+          resource SparkDiagnostics.AggregatePagination.Parent do
+            define :index, action: :read, default_options: [
+              query: [aggregate: {:matches, :count, :children, [query: [limit: 4]]}]
+            ]
+          end
+          resource SparkDiagnostics.AggregatePagination.Child
+        end
+      end
+      """)
+
+    lines = String.split(source, "\n")
+    diagnostics = Diagnostics.check([{"interface_aggregate_pagination.spark", source}])
+
+    assert Enum.map(diagnostics, fn
+             %{severity: :error, message: message, line: line, column: first, end_column: last} ->
+               {binary_part(Enum.at(lines, line - 1), first, last - first), message}
+           end) ==
+             [
+               {~s("limit"), "Cannot set limit on aggregate query"},
+               {"offset", "Cannot set offset on aggregate query"},
+               {"offset", "Cannot set offset on aggregate query"},
+               {"limit", "Cannot set limit on aggregate query"},
+               {"limit", "Cannot set limit on aggregate query"}
+             ]
+
+    assert_raise CompileError, ~r/Cannot set limit on aggregate query/, fn ->
+      Ash.SparkFile.compile!([{"interface_aggregate_pagination.spark", source}])
+    end
+
+    valid =
+      source
+      |> String.replace(~s("limit": 1), "limit: nil")
+      |> String.replace("offset: 2", "offset: 0")
+      |> String.replace("offset: 3", "offset: nil")
+      |> String.replace("limit: 2", "limit: nil")
+      |> String.replace("limit: 4", "limit: nil")
+
+    assert [] = Diagnostics.check([{"interface_aggregate_pagination.spark", valid}])
+  end
+
   test "native managed relationship warnings point to the originating pipeline arguments and options" do
     resource = """
     spark 1

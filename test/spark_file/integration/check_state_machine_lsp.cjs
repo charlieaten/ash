@@ -264,6 +264,17 @@ async function check() {
   assert.deepEqual(calculationErrors.map(item => highlight(invalidCalculations, item)), ["titel", "titel"]);
   assert.equal(new Set(calculationErrors.map(item => item.range.start.line)).size, 2);
 
+  const paginated = aggregate
+    .replace("default_options [query: [aggregate:", "default_options [query: [limit: 3, aggregate:")
+    .replace("query: [filter: expr(", "query: [limit: 1, offset: 2, filter: expr(");
+  change(paginated, 16);
+  const paginationErrors = (await diagnostics()).filter(item => item.severity === 1);
+  assert.deepEqual(paginationErrors.map(item => highlight(paginated, item)), ["limit", "offset"]);
+  assert(paginationErrors.every(item => /Cannot set .* on aggregate query/.test(item.message)));
+  const repaired = paginated.replace("query: [limit: 1, offset: 2,", "query: [limit: nil, offset: 0,");
+  change(repaired, 17);
+  assert.deepEqual(await diagnostics(), []);
+
   await ask("shutdown");
   send({method: "exit"});
 }
@@ -275,7 +286,7 @@ const timer = setTimeout(() => {
 }, 60000);
 
 check().then(() => {
-  console.log("Packaged LSP verified active AshStateMachine helpers, arguments, expression completion, and precise diagnostics. Registered extension and Reactor middleware section hover, completion, diagnostics, registration conflicts, and interface aggregate filters, expression sorts, and calculations passed.");
+  console.log("Packaged LSP verified active AshStateMachine helpers, arguments, expression completion, and precise diagnostics. Registered extension and Reactor middleware section hover, completion, diagnostics, registration conflicts, and interface aggregate filters, pagination, expression sorts, and calculations passed.");
 }).catch(error => {
   console.error(error);
   process.exitCode = 1;
