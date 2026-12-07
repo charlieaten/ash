@@ -205,7 +205,16 @@ function hoverToken(text, offset) {
   let token;
   while ((token = scan.exec(text)) && token.index <= offset) {
     if (token[1]) {
-      if (offset < scan.lastIndex) return {name: token[1], start: token.index, end: scan.lastIndex};
+      if (offset < scan.lastIndex) {
+        const call = /^[ \t]*\(/.test(text.slice(scan.lastIndex));
+        const name = token[1];
+        const leaf = name.lastIndexOf(".") + 1;
+        if (call && leaf && /^[\p{Ll}\p{Lo}_]/u.test(name) &&
+            !name.startsWith("__MODULE__.") && offset >= token.index + leaf) {
+          return {name: name.slice(leaf), start: token.index + leaf, end: scan.lastIndex, call};
+        }
+        return {name, start: token.index, end: scan.lastIndex, call};
+      }
     } else if (!character.test(token[0]) && !token[0].startsWith("#")) {
       scan.lastIndex = skipString(text, token[0], scan.lastIndex);
     }

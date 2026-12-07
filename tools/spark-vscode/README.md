@@ -65,6 +65,9 @@ Domain policies use the domain's explicit, inferred, and inherited resource
 registrations for action-name completion. A `resource(...)` condition narrows
 that scope. Unknown action names are underlined in the policy.
 
+Hover shows Ash expression function signatures and documentation, including
+functions available through a relationship path or the active data layer.
+
 Expression completion uses the types of preceding arguments, including
 explicit `ref(...)` and `atomic_ref(...)` calls and parent fields. Dotted function calls use the related
 resource for local fields and the surrounding query for `parent(...)`.

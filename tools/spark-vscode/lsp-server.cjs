@@ -196,7 +196,8 @@ async function hover(id, params) {
 }
 
 function hoverResult(suggestions, {token, range}) {
-  const suggestion = suggestions.find(item => item.label === token.name);
+  const matches = suggestions.filter(item => item.label === token.name);
+  const suggestion = (token.call && matches.find(item => item.kind === 3)) || matches[0];
   if (!suggestion) return null;
 
   const signature = suggestion.detail ||

@@ -7619,7 +7619,15 @@ defmodule Ash.SparkFile.DiagnosticsTest do
       |> Enum.map(& &1.label)
     end
 
-    assert "fake_ilike" in suggest.(prefix, source)
+    items =
+      Ash.SparkFile.Completion.items(prefix, [], %{}, fn -> [source] end, source, fn ->
+        %{expression_functions: catalog}
+      end)
+
+    assert %{label: "fake_ilike", detail: "fake_ilike(:string, :string)", documentation: docs} =
+             Enum.find(items, &(&1.label == "fake_ilike"))
+
+    assert docs =~ "supplied by a data layer"
 
     # The catalog makes the native function's module available to completion
     # even when only the authored resource declaration is in scope.

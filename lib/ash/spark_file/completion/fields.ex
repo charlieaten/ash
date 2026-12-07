@@ -2339,14 +2339,11 @@ defmodule Ash.SparkFile.Completion.Fields do
         fields =
           expression_field_items(fields_for(target, modules, schemas, MapSet.new(), :expression))
 
-        if Enum.all?(segments, &match?({:enter, _}, &1)) do
-          layer_functions =
-            data_layer_functions(target, modules, registered_extensions, bindings, compiled_names)
+        layer_functions =
+          data_layer_functions(target, modules, registered_extensions, bindings, compiled_names)
 
-          fields ++ expression_functions(upsert?, layer_functions)
-        else
-          fields
-        end
+        local_call? = Enum.all?(segments, &match?({:enter, _}, &1))
+        fields ++ expression_functions(upsert? and local_call?, layer_functions)
       else
         []
       end
@@ -2722,7 +2719,8 @@ defmodule Ash.SparkFile.Completion.Fields do
   defp expression_functions(upsert?, layer_functions) do
     builtin =
       for module <- Ash.Filter.builtin_functions() do
-        function_item(Atom.to_string(module.name()), module.args() == [[]])
+        name = Atom.to_string(module.name())
+        expression_function_item(name, Ash.Query.Function.argument_signatures(module), module)
       end
 
     custom =
@@ -2733,27 +2731,69 @@ defmodule Ash.SparkFile.Completion.Fields do
           function_exported?(module, :arguments, 0),
           name = Atom.to_string(module.name()),
           Identifier.field?(name) do
-        signatures = module.arguments()
-
-        detail =
-          Enum.map_join(signatures, " or ", fn signature ->
-            name <> "(" <> Enum.map_join(signature, ", ", &inspect/1) <> ")"
-          end)
-
-        function_item(name, signatures == [[]]) |> Map.put(:detail, detail)
+        expression_function_item(name, module.arguments(), module)
       end
 
     special = if upsert?, do: [function_item("upsert_conflict", false)], else: []
 
     layer =
-      for %{"name" => name, "zero_arity" => zero_arity?} <- layer_functions,
-          Identifier.field?(name),
-          do: function_item(name, zero_arity?)
+      for %{"name" => name, "zero_arity" => zero_arity?} = function <- layer_functions,
+          Identifier.field?(name) do
+        case Aliases.compiled_module(function["module"]) do
+          module when is_atom(module) and not is_nil(module) ->
+            if Code.ensure_loaded?(module) and function_exported?(module, :args, 0) do
+              expression_function_item(
+                name,
+                Ash.Query.Function.argument_signatures(module),
+                module
+              )
+            else
+              function_item(name, zero_arity?)
+            end
+
+          nil ->
+            function_item(name, zero_arity?)
+        end
+      end
 
     (custom ++ builtin ++ layer ++ special)
     |> Enum.uniq_by(& &1.label)
     |> Enum.sort_by(& &1.label)
   end
+
+  defp expression_function_item(name, signatures, module) do
+    signature =
+      case signatures do
+        :var_args ->
+          name <> "(…)"
+
+        signatures ->
+          Enum.map_join(Enum.uniq(signatures), "\n", fn types ->
+            name <> "(" <> Enum.map_join(types, ", ", &signature_type/1) <> ")"
+          end)
+      end
+
+    item = Map.put(function_item(name, signatures == [[]]), :detail, signature)
+
+    case Code.fetch_docs(module) do
+      {:docs_v1, _, _, _, %{"en" => documentation}, _, _} ->
+        Map.put(item, :documentation, documentation)
+
+      _ ->
+        item
+    end
+  end
+
+  defp signature_type({:keyword, constraints}) do
+    fields = Keyword.get(constraints, :fields, [])
+
+    options =
+      Enum.map_join(fields, ", ", fn {name, opts} -> "#{name}: #{inspect(opts[:type])}" end)
+
+    "[" <> options <> "]"
+  end
+
+  defp signature_type(type), do: inspect(type)
 
   defp function_item(name, no_arguments?) do
     body = if no_arguments?, do: "()", else: "($0)"

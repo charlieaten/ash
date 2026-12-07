@@ -841,10 +841,10 @@ defmodule Ash.SparkFile.CompletionTest do
            ]
 
     assert [%{label: "name", insertText: "name"}, %{label: "profile"}, %{label: "profile_id"}] =
-             candidates.("filter expr(author.")
+             Enum.filter(candidates.("filter expr(author."), &(&1.kind == 5))
 
     assert [%{label: "timezone", insertText: "timezone"}] =
-             candidates.("filter expr(author.profile.")
+             Enum.filter(candidates.("filter expr(author.profile."), &(&1.kind == 5))
 
     assert [%{label: "name"}, %{label: "profile"}, %{label: "profile_id"}] =
              Enum.filter(candidates.("filter expr(exists(author, "), &(&1.kind == 5))
@@ -1552,6 +1552,36 @@ defmodule Ash.SparkFile.CompletionTest do
 
     assert Completion.items(prefix_without_period, [], %{}, fn -> [project] end, document)
            |> Enum.map(& &1.label) == ["{:valid_at, :contract_period}"]
+  end
+
+  test "expression completion documents native functions in local and dotted scopes" do
+    prefix = """
+    spark 1
+    resource Example.Post do
+      attributes do attribute :title, :string end
+      relationships do belongs_to :previous, __MODULE__ end
+      calculations do
+        calculate :visible, :boolean, expr(
+    """
+
+    for scope <- ["", "previous."] do
+      functions =
+        prefix
+        |> Kernel.<>(scope)
+        |> Completion.items()
+        |> Map.new(&{&1.label, &1})
+
+      assert %{kind: 3, documentation: contains_docs, detail: contains_signatures} =
+               functions["contains"]
+
+      assert contains_docs =~ "first string contains the second"
+      assert contains_signatures =~ "contains(:string, :string)"
+      assert contains_signatures =~ "contains(:ci_string, :ci_string)"
+      assert %{detail: "now()", insertText: "now()"} = functions["now"]
+      assert %{detail: "fragment(…)"} = functions["fragment"]
+      assert %{detail: options} = functions["string_split"]
+      assert options =~ "[trim?: :boolean"
+    end
   end
 
   test "dotted expression calls preserve the enclosing query parent" do
@@ -3278,7 +3308,9 @@ defmodule Ash.SparkFile.CompletionTest do
     expression = "    actions do\n      read :list do\n        filter expr("
     assert "first_name" in labels.(expression <> "author.")
     assert "org" in labels.(expression <> "author.")
-    assert labels.(expression <> "author.org.") == ["id", "name", "users"]
+
+    assert Completion.items(prefix <> expression <> "author.org.") |> item_labels(5) ==
+             ["id", "name", "users"]
 
     assert "first_name" in labels.(
              "    actions do\n      read :list do\n        filter [author: ["
@@ -3325,7 +3357,9 @@ defmodule Ash.SparkFile.CompletionTest do
 
     assert "fragment_title" in labels.(expression)
     assert "title" in labels.(expression)
-    assert labels.(expression <> "fragment_org.") == ["id", "name", "users"]
+
+    assert Completion.items(prefix <> expression <> "fragment_org.") |> item_labels(5) ==
+             ["id", "name", "users"]
 
     filter = "    actions do\n      read :list do\n        filter ["
     assert "fragment_org_id" in labels.(filter)
@@ -3409,8 +3443,7 @@ defmodule Ash.SparkFile.CompletionTest do
     end
 
     assert Completion.items(String.trim_trailing(prefix), [], %{}, sources)
-           |> Enum.map(& &1.label) ==
-             ["body"]
+           |> item_labels(5) == ["body"]
   end
 
   test "live Spark fragment source takes precedence over a compiled fragment" do
@@ -3474,9 +3507,13 @@ defmodule Ash.SparkFile.CompletionTest do
       Completion.items(prefix <> suffix, [], %{}, sources) |> Enum.map(& &1.label)
     end
 
-    assert labels.("    actions do\n      read :list do\n        filter expr(author.") == [
-             "current_name"
-           ]
+    assert Completion.items(
+             prefix <> "    actions do\n      read :list do\n        filter expr(author.",
+             [],
+             %{},
+             sources
+           )
+           |> item_labels(5) == ["current_name"]
 
     assert labels.("    aggregates do\n      count :total, :author, read_action: ") == [
              ":current_read"
@@ -3569,10 +3606,10 @@ defmodule Ash.SparkFile.CompletionTest do
     assert labels.("first([:comments, :author], join_filters: %{[:comments, :author] => expr(") ==
              ["name"]
 
-    assert labels.(
+    assert items.(
              "first([:comments, :author], join_filters: %{[:comments, :author] => expr(parent("
-           ) ==
-             ["author", "author_id", "body"]
+           )
+           |> item_labels(5) == ["author", "author_id", "body"]
 
     refute "filter" in labels.("count(comments, query: [], ")
 

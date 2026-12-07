@@ -477,6 +477,16 @@ exports.run = async () => {
     }
     outcome.dottedScopeCompletion = true;
 
+    const containsOffset = dottedScopeDocument.getText().indexOf("profile.contains(") + "profile.".length;
+    const expressionHover = await until(async () => {
+      const results = await vscode.commands.executeCommand("vscode.executeHoverProvider",
+        dottedScopeDocument.uri, dottedScopeDocument.positionAt(containsOffset + 2));
+      return results?.find(item => item.range && dottedScopeDocument.getText(item.range) === "contains");
+    }, "documented dotted expression hover");
+    assert(expressionHover.contents.some(item => item.value.includes("contains(:string, :string)")));
+    assert(expressionHover.contents.some(item => item.value.includes("first string contains the second")));
+    outcome.documentedDottedExpression = true;
+
     const aggregateDocument = await open("aggregate_types.spark");
     const aggregateOffset = aggregateDocument.getText().indexOf("ref(:any_children)");
     assert(aggregateOffset >= 0);
