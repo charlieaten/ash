@@ -5412,6 +5412,62 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert [] == Diagnostics.check([{"valid_new_type_lists.spark", source}])
   end
 
+  test "new type scalar constraint errors underline the value in both option forms" do
+    for {declaration, value, explanation} <- [
+          {"""
+           new_type SparkDiagnostics.ScalarConstraint.BadMin do
+             subtype_of :integer
+             constraints [min: "ten", max: 10]
+           end
+           """, ~s("ten"), "must be an integer"},
+          {"""
+           new_type SparkDiagnostics.ScalarConstraint.BadLength subtype_of: :string, constraints: [min_length: -1]
+           """, "-1", "non negative integer"},
+          {"""
+           new_type SparkDiagnostics.ScalarConstraint.BadCount do
+             subtype_of :string
+             constraints [length_count: :lines]
+           end
+           """, ":lines", "expected one of"},
+          {"""
+           new_type SparkDiagnostics.ScalarConstraint.BadRange do
+             subtype_of :range
+             constraints [inner_constraints: [min: 1.5], inner_type: :integer]
+           end
+           """, "1.5", "must be an integer"}
+        ] do
+      source = "spark 1\n" <> declaration
+
+      assert [%{severity: :error, line: line, column: first, end_column: last, message: message}] =
+               Diagnostics.check([{"new_type_scalars.spark", source}])
+
+      assert message =~ explanation
+
+      assert source |> String.split("\n") |> Enum.at(line - 1) |> binary_part(first, last - first) ==
+               value
+    end
+  end
+
+  test "new type scalar constraints accept values coerced by the native subtype validator" do
+    source = """
+    spark 1
+    new_type SparkDiagnostics.ScalarConstraint.Money do
+      subtype_of :decimal
+      constraints [min: "1.25"]
+    end
+    resource SparkDiagnostics.ScalarConstraint.Account do
+      domain SparkDiagnostics.ScalarConstraint
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :balance, SparkDiagnostics.ScalarConstraint.Money
+      end
+    end
+    """
+
+    assert [] == Diagnostics.check([{"new_type_decimal.spark", source}])
+  end
+
   test "an unresolved lookup identity is reported on the code interface option" do
     source = """
     spark 1

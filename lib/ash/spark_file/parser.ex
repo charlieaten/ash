@@ -50,6 +50,7 @@ defmodule Ash.SparkFile.Parser do
       collect_diagnostics?: false,
       option_locations: [],
       constraint_locations: [],
+      constraint_value_ranges: %{},
       trailing_keyword_locations: []
     ]
   end
@@ -3672,6 +3673,8 @@ defmodule Ash.SparkFile.Parser do
     {expression_calls, expression_references, expression_inputs} =
       expression_tokens(located_arguments, tokens, children, rest, file)
 
+    constraint_locations = constraint_locations(name, located_arguments, tokens, file)
+
     node = %Node{
       name: String.normalize(name, :nfc),
       arguments: Enum.map(located_arguments, &argument_value/1),
@@ -3707,7 +3710,8 @@ defmodule Ash.SparkFile.Parser do
       reactor_reference_tokens:
         reactor_reference_tokens(name, located_arguments, expression_calls, tokens, file),
       option_locations: option_locations(located_arguments),
-      constraint_locations: constraint_locations(name, located_arguments, tokens, file),
+      constraint_locations: constraint_locations,
+      constraint_value_ranges: constraint_value_ranges(tokens, constraint_locations),
       trailing_keyword_locations: trailing_keyword_locations
     }
 
@@ -3815,6 +3819,33 @@ defmodule Ash.SparkFile.Parser do
       _ -> []
     end
   end
+
+  defp constraint_value_ranges(tokens, locations) do
+    for {_, _, line, column, _} <- locations,
+        [_, {":", _} | rest] <- [at_position(tokens, {line, column})],
+        [start | _] = value <- [skip_lines(rest)],
+        into: %{} do
+      members =
+        case value do
+          [{"[", _} | _] ->
+            value
+            |> action_helper_argument_tokens()
+            |> Enum.map(&constraint_token_range(&1, &1))
+
+          _ ->
+            []
+        end
+
+      {last, _} = scan_to_separator(value, [], ",", nil)
+      {{line, column}, {constraint_token_range(start, last || start), members}}
+    end
+  end
+
+  defp constraint_token_range({_, {line, column}}, {last, {line, last_column}}),
+    do: {line, column, last_column + utf16_length(last)}
+
+  defp constraint_token_range({first, {line, column}}, _last),
+    do: {line, column, column + utf16_length(first)}
 
   defp reactor_reference_tokens("wait_for", [{_, _, position} | _], _calls, tokens, file) do
     for token <- list_argument_tokens(at_position(tokens, position), file), do: {"result", token}

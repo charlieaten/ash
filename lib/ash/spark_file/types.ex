@@ -423,63 +423,74 @@ defmodule Ash.SparkFile.Types do
 
   # NewType defers initialization until a consumer uses it. Validate authored
   # literals here so diagnostics still belong to the type when it has no consumers.
-  def new_type_list_diagnostics(node, constraints, catalog) do
+  def new_type_constraint_diagnostics(node, constraints, catalog) do
     reference = declaration_type(node, :new_type)
-    locations = constraint_locations(node)
 
-    for {key, path, line, column, end_column} = entry <- locations,
+    ranges =
+      Enum.reduce(List.wrap(node.children), node.constraint_value_ranges, fn child, ranges ->
+        Map.merge(ranges, child.constraint_value_ranges)
+      end)
+
+    for {key, path, line, column, end_column} <- constraint_locations(node),
         schema when not is_nil(schema) <- [constraint_schema(reference, path, catalog)],
         config when not is_nil(config) <- [definition(schema, key)],
         type = config[:type],
-        list_types = finite_constraint_list_types(type),
-        list_types != [],
+        static_constraint_type?(type),
         {:ok, native_key, value} <- [constraint_value(constraints, path, key)],
         static_constraint_literal?(value),
         {:error, error} <- [Spark.Options.validate_single_value(type, native_key, value)] do
-      fallback = %{file: node.file, line: line, column: column, end_column: end_column}
+      {value_range, members} = Map.get(ranges, {line, column}, {{line, column, end_column}, []})
 
-      range =
-        case invalid_constraint_literal(list_types, value) do
-          {:invalid, member} ->
-            authored_constraint_range(node, locations, entry, member) || fallback
-
-          nil ->
-            fallback
+      {line, column, end_column} =
+        case invalid_constraint_member(type, value) do
+          nil -> value_range
+          index -> Enum.at(members, index, value_range)
         end
 
-      Map.merge(range, %{severity: :error, message: Exception.message(error)})
+      %{
+        file: node.file,
+        line: line,
+        column: column,
+        end_column: end_column,
+        severity: :error,
+        message: Exception.message(error)
+      }
     end
   end
 
-  defp finite_constraint_list_types(type) do
-    alternatives = constraint_type_alternatives(type)
+  # These schema validators operate on literals without running application
+  # callbacks or initializing a type referenced by its constraints.
+  defp static_constraint_type?(type)
+       when type in [
+              :atom,
+              :boolean,
+              :float,
+              :integer,
+              :non_neg_integer,
+              :number,
+              :pos_integer,
+              :regex_as_mfa,
+              :string
+            ],
+       do: true
 
-    list_items =
-      for {wrapper, item} <- alternatives,
-          wrapper in [:list, :wrap_list],
-          do: item
+  defp static_constraint_type?({kind, values}) when kind in [:in, :one_of], do: is_list(values)
+  defp static_constraint_type?({:literal, _}), do: true
 
-    if list_items != [] and Enum.all?(alternatives, &finite_constraint_alternative?/1),
-      do: Enum.flat_map(list_items, &constraint_type_alternatives/1),
-      else: []
-  end
+  defp static_constraint_type?({kind, type}) when kind in [:list, :wrap_list],
+    do: static_constraint_type?(type)
 
-  defp constraint_type_alternatives({:or, types}),
-    do: Enum.flat_map(types, &constraint_type_alternatives/1)
+  defp static_constraint_type?({:or, types}), do: Enum.all?(types, &static_constraint_type?/1)
 
-  defp constraint_type_alternatives(type), do: [type]
+  defp static_constraint_type?({:custom, module, function, []})
+       when {module, function} in [
+              {Ash.Type.Decimal, :decimal},
+              {Ash.Type.Float, :float},
+              {Ash.Type.Integer, :integer}
+            ],
+       do: true
 
-  defp finite_constraint_alternative?({wrapper, item}) when wrapper in [:list, :wrap_list],
-    do: Enum.all?(constraint_type_alternatives(item), &finite_constraint_scalar?/1)
-
-  defp finite_constraint_alternative?(type), do: finite_constraint_scalar?(type)
-
-  defp finite_constraint_scalar?({kind, values}) when kind in [:in, :one_of],
-    do: is_list(values)
-
-  defp finite_constraint_scalar?({:literal, _}), do: true
-  defp finite_constraint_scalar?(:boolean), do: true
-  defp finite_constraint_scalar?(_type), do: false
+  defp static_constraint_type?(_type), do: false
 
   defp constraint_value(options, [{parent, _} | path], key) do
     with {:ok, _parent, nested} <- constraint_value(options, [], parent) do
@@ -507,55 +518,23 @@ defmodule Ash.SparkFile.Types do
   defp static_constraint_scalar?(value),
     do: is_atom(value) or is_binary(value) or is_number(value)
 
-  defp invalid_constraint_literal(list_types, values) when is_list(values) do
-    Enum.find_value(values, fn value ->
-      if Enum.all?(list_types, fn type ->
-           match?({:error, _}, Spark.Options.validate_single_value(type, :constraint, value))
-         end),
-         do: {:invalid, value}
-    end)
-  end
+  defp invalid_constraint_member(type, values) when is_list(values) do
+    member_types = constraint_member_types(type)
 
-  defp invalid_constraint_literal(_list_types, value), do: {:invalid, value}
-
-  defp authored_constraint_range(node, locations, {_, parents, line, column, end_column}, value) do
-    stop =
-      locations
-      |> Enum.filter(fn {_, other_parents, next_line, next_column, _} ->
-        {next_line, next_column} > {line, column} and length(other_parents) <= length(parents)
+    if member_types != [] do
+      Enum.find_index(values, fn value ->
+        Enum.all?(member_types, fn type ->
+          match?({:error, _}, Spark.Options.validate_single_value(type, :constraint, value))
+        end)
       end)
-      |> Enum.map(fn {_, _, next_line, next_column, _} -> {next_line, next_column} end)
-      |> Enum.min(fn -> nil end)
-
-    [node | List.wrap(node.children)]
-    |> Enum.flat_map(& &1.expression_reference_tokens)
-    |> Enum.find_value(fn {spelling, {value_line, value_column} = position} ->
-      if position >= {line, end_column} and (is_nil(stop) or position < stop) and
-           matches_constraint_literal?(spelling, value, node.file, position) do
-        %{
-          file: node.file,
-          line: value_line,
-          column: value_column,
-          end_column: value_column + Parser.utf16_length(spelling)
-        }
-      end
-    end)
+    end
   end
 
-  defp matches_constraint_literal?(":" <> _ = text, value, file, position) when is_atom(value),
-    do: Parser.symbol!(text, file, position) == {:symbol, Atom.to_string(value)}
+  defp invalid_constraint_member(_type, _value), do: nil
 
-  defp matches_constraint_literal?(<<34, _::binary>> = text, value, file, position)
-       when is_binary(value),
-       do: Parser.string!(text, file, position) == value
-
-  defp matches_constraint_literal?(text, value, _file, _position) when is_atom(value),
-    do: text == Atom.to_string(value)
-
-  defp matches_constraint_literal?(text, value, _file, _position) when is_number(value),
-    do: Parser.number(text) == {:ok, value}
-
-  defp matches_constraint_literal?(_text, _value, _file, _position), do: false
+  defp constraint_member_types({kind, type}) when kind in [:list, :wrap_list], do: [type]
+  defp constraint_member_types({:or, types}), do: Enum.flat_map(types, &constraint_member_types/1)
+  defp constraint_member_types(_type), do: []
 
   defp unknown_constraint?(reference, path, key, catalog) do
     case constraint_schema(reference, path, catalog) do
