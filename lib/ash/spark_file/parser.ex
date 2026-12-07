@@ -42,7 +42,7 @@ defmodule Ash.SparkFile.Parser do
       argument_reference_tokens: [],
       managed_relationship_tokens: %{},
       signal_mapping_tokens: %{},
-      publication_topic_tokens: %{},
+      publication_tokens: %{},
       expression_call_tokens: [],
       expression_input_tokens: [],
       expression_keyword_calls: [],
@@ -3974,7 +3974,7 @@ defmodule Ash.SparkFile.Parser do
       argument_reference_tokens: argument_reference_tokens(expression_calls, tokens, file),
       managed_relationship_tokens: managed_relationship_tokens(name, located_arguments, tokens),
       signal_mapping_tokens: signal_mapping_tokens(name, located_arguments, tokens, children),
-      publication_topic_tokens: publication_topic_tokens(name, located_arguments, tokens, file),
+      publication_tokens: publication_tokens(name, located_arguments, tokens, file),
       expression_call_tokens: expression_calls,
       expression_input_tokens: expression_inputs,
       expression_keyword_calls: expression_keyword_calls,
@@ -5140,33 +5140,51 @@ defmodule Ash.SparkFile.Parser do
 
   defp managed_tuple_tokens(_value, _tokens, _key, locations), do: locations
 
-  defp publication_topic_tokens(name, arguments, tokens, file)
+  defp publication_tokens(name, arguments, tokens, file)
        when name in ["publish", "publish_all"] do
     positional = Enum.reject(arguments, &match?({{:option, _, _}, _, _}, &1))
 
-    case positional do
-      [_, {_, _, position}] -> publication_topic_locations(at_position(tokens, position), file)
-      [_, _, {_, _, position}] -> publication_topic_locations(at_position(tokens, position), file)
-      _ -> %{}
-    end
+    topic =
+      case positional do
+        [_, {_, _, position}] ->
+          publication_value_locations(at_position(tokens, position), file)
+
+        [_, _, {_, _, position}] ->
+          publication_value_locations(at_position(tokens, position), file)
+
+        _ ->
+          nil
+      end
+
+    exclusions =
+      for {{:option, key, _}, _, position} <- arguments,
+          option_key(key) == "except",
+          [_, {":", _} | value] <- [at_position(tokens, position)],
+          into: %{},
+          do: {:except, publication_value_locations(skip_lines(value), file)}
+
+    Map.put(exclusions, :topic, topic)
   end
 
-  defp publication_topic_tokens("topic", [{_, _, position}], tokens, file),
-    do: publication_topic_locations(at_position(tokens, position), file)
+  defp publication_tokens(name, [{_, _, position}], tokens, file)
+       when name in ["topic", "except"] do
+    key = if name == "topic", do: :topic, else: :except
+    %{key => publication_value_locations(at_position(tokens, position), file)}
+  end
 
-  defp publication_topic_tokens(_name, _arguments, _tokens, _file), do: %{}
+  defp publication_tokens(_name, _arguments, _tokens, _file), do: %{}
 
-  defp publication_topic_locations([{"[", opening} | entries], file) do
+  defp publication_value_locations([{"[", opening} | entries], file) do
     {values, _rest} = located_values(entries, "]", file, opening, [], nil)
 
     values
     |> Enum.with_index()
     |> Map.new(fn {{_, _, position}, index} ->
-      {index, publication_topic_locations(at_position(entries, position), file)}
+      {index, publication_value_locations(at_position(entries, position), file)}
     end)
   end
 
-  defp publication_topic_locations(tokens, _file), do: helper_argument_token(tokens)
+  defp publication_value_locations(tokens, _file), do: helper_argument_token(tokens)
 
   @signal_mapping_options ~w(fields values inputs args get_by)
 

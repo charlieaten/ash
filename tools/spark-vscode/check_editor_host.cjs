@@ -512,6 +512,14 @@ exports.run = async () => {
     await until(() => !pubSubWarning(), "the PubSub topic warning to clear on edit");
     outcome.pubSubTopicWarning = true;
 
+    const exclusionWarning = () => vscode.languages.getDiagnostics(mappingDocument.uri).find(item =>
+      item.severity === vscode.DiagnosticSeverity.Warning && item.message.includes("Unknown PubSub exclusion"));
+    const exclusion = await until(exclusionWarning, "warning on an unknown PubSub exclusion");
+    assert.equal(mappingDocument.getText(exclusion.range), ":renmae");
+    assert(await mappingEditor.edit(edit => edit.replace(exclusion.range, ":rename")));
+    await until(() => !exclusionWarning(), "the PubSub exclusion warning to clear on edit");
+    outcome.pubSubExclusionWarning = true;
+
     const dottedScopeDocument = await open("dotted_scope.spark");
     for (const [prefix, expected] of [
       ["parent(ref(:", ":title"], [")), ref(:", ":name"], ["author.if(ref(:", ":active?"]

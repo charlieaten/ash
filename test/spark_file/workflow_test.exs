@@ -347,6 +347,10 @@ defmodule Ash.SparkFile.WorkflowTest do
 
     assert %{title: "Spark", rename_signal_id: nil} = Ash.get!(log_resource, wrong_article.id)
     assert %{title: "Other", rename_signal_id: nil} = Ash.get!(log_resource, wrong_title.id)
+
+    refute_received {:broadcast, "posts:updates", "updated", _}
+    Ash.update!(result, %{title: "Archived"}, action: :archive)
+    assert_receive {:broadcast, "posts:updates", "updated", %{data: %{title: "Archived"}}}
   end
 
   test "generic actions call Reactors defined in the same batch" do

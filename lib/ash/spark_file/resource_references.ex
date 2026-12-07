@@ -142,31 +142,51 @@ defmodule Ash.SparkFile.ResourceReferences do
 
     for %{expression_scope: {:resource, resource, _, _}} <- locations,
         publication <- Ash.Notifier.PubSub.Info.publications(resource),
-        annotation = Entity.property_anno(publication, :topic) || Entity.anno(publication),
+        property <- [:topic, :except],
+        annotation = Entity.property_anno(publication, property) || Entity.anno(publication),
         source = ExpressionDiagnostics.expression_source(annotation, entries, generated_file),
         {name, token} <-
-          publication_topic_references(publication.topic, source.publication_topic_tokens),
-        is_nil(Info.field(resource, name)) and not Map.has_key?(resource.__struct__(), name),
+          publication_references(
+            Map.get(publication, property),
+            source.publication_tokens[property]
+          ),
+        message = publication_warning(property, resource, publication.type, name),
         uniq: true do
-      message = "Unknown PubSub topic field #{inspect(name)} on #{inspect(resource)}."
       %{diagnostic(source, token, message) | severity: :warning}
     end
   end
 
-  defp publication_topic_references(values, locations) when is_list(values) do
+  defp publication_warning(:topic, resource, _type, name) do
+    if name not in [nil, :_pkey, :_tenant] and is_nil(Info.field(resource, name)) and
+         not Map.has_key?(resource.__struct__(), name) do
+      "Unknown PubSub topic field #{inspect(name)} on #{inspect(resource)}."
+    end
+  end
+
+  defp publication_warning(:except, resource, type, name) do
+    case Info.action(resource, name) do
+      nil ->
+        "Unknown PubSub exclusion #{inspect(name)} on #{inspect(resource)}."
+
+      %{type: ^type} ->
+        nil
+
+      %{type: actual} ->
+        "PubSub exclusion #{inspect(name)} refers to a #{actual} action. This publication matches #{type} actions."
+    end
+  end
+
+  defp publication_references(values, locations) when is_list(values) do
     values
     |> Enum.with_index()
     |> Enum.flat_map(fn {value, index} ->
       location = if is_map(locations), do: Map.get(locations, index), else: locations
-      publication_topic_references(value, location)
+      publication_references(value, location)
     end)
   end
 
-  defp publication_topic_references(name, {_, _} = token)
-       when is_atom(name) and name not in [nil, :_pkey, :_tenant],
-       do: [{name, token}]
-
-  defp publication_topic_references(_value, _location), do: []
+  defp publication_references(name, {_, _} = token) when is_atom(name), do: [{name, token}]
+  defp publication_references(_value, _location), do: []
 
   defp compiled_change_errors(
          resource,

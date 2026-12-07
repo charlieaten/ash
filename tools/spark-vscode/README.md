@@ -489,7 +489,8 @@ Read filters, pagination, and PubSub declarations use bare syntax such as
 and `publish :create, ["created", :id]`. In a publication, completion suggests
 write actions, topic fields, transform calculations, and actions of the selected
 type in `publish_all` exclusions. PubSub warnings underline an unknown
-action, calculation, or topic field. On a typed publication, completion also
+action, calculation, or topic field, and exclusions that cannot match the
+publication’s action type. On a typed publication, completion also
 suggests constraints for the declared `returns` type.
 
 A calculation inside `prepare build(calculate: ...)` or a code-interface

@@ -900,7 +900,7 @@ defmodule Ash.SparkFile do
           change_target: original_meta[:spark_change_target],
           signal_mapping_tokens: original_meta[:spark_signal_mappings] || %{},
           publication_action_token: original_meta[:spark_publication_action],
-          publication_topic_tokens: original_meta[:spark_publication_topics] || %{}
+          publication_tokens: original_meta[:spark_publication_tokens] || %{}
         }
 
         children ++ [location]

@@ -8609,6 +8609,52 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert constant.message =~ ":missing_in_constant"
   end
 
+  test "PubSub exclusions warn on missing actions and actions of a different type" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.PublicationExclusions.Post do
+      domain nil
+      storage ets
+      @skip [:another_typo]
+      attributes do uuid_primary_key :id end
+      actions do
+        defaults [:create, :update, :destroy]
+        update :archive
+      end
+      pub_sub do
+        module SparkDiagnostics.PubSub
+        publish_all :update, "updates", except: [:archive, :updat]
+        publish_all "destroyed", :destroy, "deletes" do
+          except [:create, :destroy, :destory]
+        end
+        publish_all :update, "other_updates", except: @skip
+      end
+    end
+    """
+
+    on_exit(fn ->
+      :code.purge(SparkDiagnostics.PublicationExclusions.Post)
+      :code.delete(SparkDiagnostics.PublicationExclusions.Post)
+    end)
+
+    observed =
+      [{"exclusions.spark", source}]
+      |> Diagnostics.check()
+      |> Enum.sort_by(&{&1.line, &1.column})
+      |> Enum.map(fn warning ->
+        line = source |> String.split("\n") |> Enum.at(warning.line - 1)
+        token = binary_part(line, warning.column, warning.end_column - warning.column)
+        {token, warning.severity, warning.message}
+      end)
+
+    assert [
+             {":updat", :warning, "Unknown PubSub exclusion :updat" <> _},
+             {":create", :warning, "PubSub exclusion :create refers to a create action." <> _},
+             {":destory", :warning, "Unknown PubSub exclusion :destory" <> _},
+             {"@skip", :warning, "Unknown PubSub exclusion :another_typo" <> _}
+           ] = observed
+  end
+
   test "native warnings for missing read filter arguments point to the argument token" do
     source = """
     spark 1

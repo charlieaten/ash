@@ -196,6 +196,7 @@ async function run() {
       "    end", "  end",
       "  pub_sub do", "    module EditorSmoke.Broadcaster",
       '    publish :rename, ["renamed", [:unknown_topic_field, nil]]',
+      '    publish_all :update, "updates", except: [:renmae]',
       "  end", "end", ""
     ].join("\n"));
     await fs.writeFile(path.join(workspace, "dotted_scope.spark"), [
