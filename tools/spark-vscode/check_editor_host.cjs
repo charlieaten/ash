@@ -178,6 +178,29 @@ exports.run = async () => {
     assert.equal(document.getText(titleHover.range), ":title");
     outcome.descriptionHover = true;
 
+    const trim = document.getText().indexOf("trim?: true");
+    assert(trim >= 0);
+    const trimPosition = document.positionAt(trim + 3);
+    const trimOption = await until(async () => {
+      const result = await vscode.commands.executeCommand("vscode.executeCompletionItemProvider",
+        document.uri, trimPosition);
+      return result?.items.find(item => item.label === "trim?" && item.range instanceof vscode.Range);
+    }, "expression keyword completion");
+    assert.equal(document.getText(trimOption.range), "trim?");
+    assert.equal(trimOption.insertText, "trim?");
+    const trimDoc = typeof trimOption.documentation === "string"
+      ? trimOption.documentation : trimOption.documentation?.value;
+    assert(trimDoc?.includes("trim empty strings"));
+
+    const trimValue = document.positionAt(trim + "trim?: ".length);
+    const booleanOptions = await until(async () => {
+      const result = await vscode.commands.executeCommand("vscode.executeCompletionItemProvider",
+        document.uri, trimValue);
+      const values = result?.items.map(item => item.label) ?? [];
+      return values.includes("true") && values.includes("false") && values;
+    }, "boolean expression keyword values");
+    outcome.expressionOption = {name: trimOption.label, values: booleanOptions};
+
     const pipelineDocument = await open("pipeline.spark");
     const pipelineEditor = await vscode.window.showTextDocument(pipelineDocument);
     const sectionEnd = pipelineDocument.getText().indexOf("  end\n  use_options");

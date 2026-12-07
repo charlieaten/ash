@@ -133,7 +133,10 @@ async function run() {
       "      prepare build(limt: 1, select: [:title], deselect: [:subtitle], sort: [:title], load: [:title])",
       '      prepare build(sort_input: "title,-subtitle,title")',
       '      prepare build(calculate: {:heading, :string, concat([:title, :subtitle], " - ")})',
-      "    end", "  end", "end", ""
+      "    end", "  end",
+      "  calculations do",
+      '    calculate :words, {:array, :string}, expr(string_split(title, " ", trim?: true))',
+      "  end", "end", ""
     ].join("\n"));
     await fs.writeFile(path.join(workspace, "pipeline_fragment.spark"), [
       "spark 1", "fragment EditorSmoke.PipelineDefaults for resource do",

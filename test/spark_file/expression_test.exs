@@ -296,6 +296,42 @@ defmodule Ash.SparkFile.ExpressionTest do
              Ash.Expr.eval!(native, record: loaded, resource: SparkExamples.Expression.Score)
   end
 
+  test "typed keyword options in Spark expressions execute like native Ash" do
+    source = """
+    spark 1
+    resource SparkExamples.Expression.Words do
+      storage embedded
+      attributes do
+        attribute :title, :string
+      end
+      calculations do
+        calculate :inline, {:array, :string}, expr(string_split(title, " ", trim?: true))
+        calculate :explicit, {:array, :string}, expr(string_split(title, " ", [trim?: true]))
+        calculate :piped, {:array, :string}, expr(title |> string_split(" ", trim?: true))
+      end
+    end
+    """
+
+    modules = Code.compile_string(Ash.SparkFile.compile!([{"words.spark", source}]))
+    resource = SparkExamples.Expression.Words
+    record = struct(resource, title: "  Spark  DSL  ")
+
+    on_exit(fn ->
+      for {module, _} <- modules do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    native = expr(string_split(title, " ", trim?: true))
+    expected = Ash.Expr.eval!(native, record: record, resource: resource)
+    assert expected == ["Spark", "DSL"]
+
+    for calculation <- [:inline, :explicit, :piped] do
+      assert Ash.calculate!(record, calculation) == expected
+    end
+  end
+
   test "a portable Ash date expression replaces a host clock call in a calculation" do
     source = """
     spark 1

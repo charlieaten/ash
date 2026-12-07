@@ -573,6 +573,11 @@ and invalid list members in the failing union arm. If a module attribute
 supplies a constraint list, the editor underlines its reference at the use site.
 While editing the constant itself, completion offers keys and values shared
 by its constraint uses, including nested constraints and `new_type` uses.
+Expression functions suggest keyword options declared in their Ash signatures.
+For example, `string_split(title, " ", trim?: true)` offers `trim?` with its
+description, then `true` and `false` for the value. Options also complete in an
+explicit keyword list.
+
 Defaults for attributes and action arguments suggest finite values from the
 declared type, including enums, booleans, and constrained atoms. Completion
 also works inside array defaults and constants used as defaults.

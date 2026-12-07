@@ -1179,6 +1179,36 @@ defmodule Ash.SparkFile.CompletionTest do
     refute "views" in fields.(~s|string_length("Edition", |)
   end
 
+  test "expression functions complete declared keyword arguments" do
+    prefix = """
+    spark 1
+    resource Example.Post do
+      attributes do
+        attribute :title, :string
+      end
+      calculations do
+    """
+
+    for call <- [
+          ~s|string_split(title, " ", |,
+          ~s|string_split(title, " ", [|,
+          "title |> string_split(\" \", "
+        ] do
+      source = prefix <> "    calculate :words, {:array, :string}, expr(" <> call
+
+      assert %{label: "trim?", insertText: "trim?: ", documentation: doc} =
+               Enum.find(Completion.items(source), &(&1.label == "trim?"))
+
+      assert doc =~ "trim empty strings"
+
+      assert Completion.items(source <> "trim?: ") |> Enum.map(& &1.label) == ["true", "false"]
+      refute Enum.any?(Completion.items(source <> "trim?: true, "), &(&1.label == "trim?"))
+    end
+
+    source = prefix <> ~s|    calculate :matched, :boolean, expr(contains(title, |
+    refute Enum.any?(Completion.items(source), &(&1.label == "trim?"))
+  end
+
   test "expression arguments complete enums and constrained literals in direct and piped calls" do
     resource = """
     spark 1

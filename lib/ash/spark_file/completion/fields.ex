@@ -2310,28 +2310,40 @@ defmodule Ash.SparkFile.Completion.Fields do
               {modules, schemas, catalog}
             )
 
-          literals = expression_argument_literals(types, field_path)
+          case expression_keyword_items(types, field_path) do
+            {:ok, items} ->
+              items
 
-          if field_path == :symbol do
-            literals
-          else
-            fields =
-              [module]
-              |> fields_at(call_scope ++ field_path, modules, schemas)
-              |> filter_argument_fields(types, catalog)
-              |> expression_field_items()
+            :unknown when is_list(fallback) ->
+              items(root, path, scope ++ fallback, sources, extensions, bindings, compiled_names)
 
-            functions =
-              if field_path == [],
-                do: expression_functions(upsert_condition?(path), layer_functions),
-                else: []
+            :unknown ->
+              []
 
-            # A resource calculation of the same name takes a keyword-list
-            # argument, even when the expression function also exists.
-            keys =
-              calculation_argument_keys(name, field_path, arguments, target, modules, schemas)
+            :positional ->
+              literals = expression_argument_literals(types, field_path)
 
-            keys ++ literals ++ fields ++ functions
+              if field_path == :symbol do
+                literals
+              else
+                fields =
+                  [module]
+                  |> fields_at(call_scope ++ field_path, modules, schemas)
+                  |> filter_argument_fields(types, catalog)
+                  |> expression_field_items()
+
+                functions =
+                  if field_path == [],
+                    do: expression_functions(upsert_condition?(path), layer_functions),
+                    else: []
+
+                # A resource calculation of the same name takes a keyword-list
+                # argument, even when the expression function also exists.
+                keys =
+                  calculation_argument_keys(name, field_path, arguments, target, modules, schemas)
+
+                expression_keyword_keys(types, []) ++ keys ++ literals ++ fields ++ functions
+              end
           end
 
         _ when is_list(fallback) ->
@@ -2421,6 +2433,47 @@ defmodule Ash.SparkFile.Completion.Fields do
       argument = typed_field_reference(field, catalog)
       Enum.any?(types, &Ash.Query.Function.compatible_expr_type?(argument, &1))
     end)
+  end
+
+  defp expression_keyword_items(types, {:keyword_options, selected}) do
+    if expression_keyword_fields(types) == [],
+      do: :unknown,
+      else: {:ok, expression_keyword_keys(types, selected)}
+  end
+
+  defp expression_keyword_items(types, {:keyword_value, key, path}) do
+    case Enum.find(expression_keyword_fields(types), fn {name, _} ->
+           Atom.to_string(name) == key
+         end) do
+      {_key, definition} ->
+        values = Types.finite_values(definition[:type], definition[:constraints])
+        {:ok, literal_items(values, path, [])}
+
+      nil ->
+        :unknown
+    end
+  end
+
+  defp expression_keyword_items(_types, _path), do: :positional
+
+  defp expression_keyword_fields(:var_args), do: []
+
+  defp expression_keyword_fields(types) do
+    types
+    |> Enum.flat_map(fn
+      {:keyword, constraints} -> Keyword.get(constraints, :fields, [])
+      _ -> []
+    end)
+    |> Enum.uniq_by(&elem(&1, 0))
+  end
+
+  defp expression_keyword_keys(types, selected) do
+    for {key, definition} <- Enum.sort(expression_keyword_fields(types)),
+        name = Atom.to_string(key),
+        name not in selected do
+      item = %{label: name, kind: 10, insertText: name <> ": "}
+      if doc = definition[:doc], do: Map.put(item, :documentation, doc), else: item
+    end
   end
 
   defp expression_argument_literals(types, path) when is_list(types) and path in [[], :symbol] do

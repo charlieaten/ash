@@ -3025,16 +3025,30 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp expression_argument_cursor(name, relationships, arguments, fallback) do
-    if !Enum.any?(arguments, &match?({:option, _, _}, &1)) do
-      arguments
-      |> Enum.with_index()
-      |> Enum.find_value(fn {argument, index} ->
-        case expression_argument_path(argument) do
-          nil -> nil
-          path -> [{:expression_argument, name, relationships, index, arguments, path, fallback}]
+    {positional, options} = Enum.split_while(arguments, &(not match?({:option, _, _}, &1)))
+    arguments = if options == [], do: positional, else: positional ++ [{:list, options}]
+
+    arguments
+    |> Enum.with_index()
+    |> Enum.find_value(fn {argument, index} ->
+      case expression_argument_path(argument) do
+        nil -> nil
+        path -> [{:expression_argument, name, relationships, index, arguments, path, fallback}]
+      end
+    end)
+  end
+
+  defp expression_argument_path({:list, entries}) do
+    Enum.find_value(entries, fn
+      {:option, key, value} ->
+        case expression_argument_path(value) do
+          path when path in [[], :symbol] -> {:keyword_value, option_key(key), path}
+          _ -> nil
         end
-      end)
-    end
+
+      entry ->
+        if cursor_placeholder?(entry), do: {:keyword_options, named_option_keys(entries)}
+    end)
   end
 
   defp expression_argument_path({:symbol, @completion_marker}), do: :symbol
