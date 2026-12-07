@@ -235,6 +235,8 @@ defmodule Ash.SparkFile.Completion do
         Enum.map(Map.keys(@scopes) ++ ~w(spark fragment), &item(&1, 9, &1 <> " "))
 
       {{:expression, segments}, [root | path]} ->
+        path = Parser.atomic_insert_path(path, document)
+
         sources =
           scoped_action_completion_sources(root, dsl_path(path), document, prefix, sources)
 

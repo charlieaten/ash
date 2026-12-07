@@ -520,6 +520,24 @@ async function check() {
   change(atomicInsert, 48);
   assert.deepEqual(await diagnostics(), []);
 
+  const createFields = await labels(atomicInsert, "atomic_set(:points, expr(");
+  assert(createFields.includes("points"));
+  assert(createFields.includes("parent_id"));
+  assert(!createFields.includes("parent"));
+
+  const updateAtomic = atomicInsert.replace("create :insert do", "update :insert do");
+  change(updateAtomic, 49);
+  assert.deepEqual(await diagnostics(), []);
+  const updateFields = await labels(updateAtomic, "atomic_set(:points, expr(");
+  assert(updateFields.includes("parent"));
+
+  const uncheckedAtomic = atomicInsert.replace("+ 1))", "+ 1), cast_atomic?: false)");
+  assert.notEqual(uncheckedAtomic, atomicInsert);
+  change(uncheckedAtomic, 50);
+  assert.deepEqual(await diagnostics(), []);
+  const uncheckedFields = await labels(uncheckedAtomic, "atomic_set(:points, expr(");
+  assert(uncheckedFields.includes("parent"));
+
   await ask("shutdown");
   send({method: "exit"});
 }

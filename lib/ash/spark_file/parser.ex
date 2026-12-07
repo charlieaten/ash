@@ -260,6 +260,64 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
+  def atomic_insert_expression?([%Node{name: "dsl"} | path]),
+    do: atomic_insert_expression?(path)
+
+  def atomic_insert_expression?([
+        %Node{name: "actions"},
+        %Node{name: "create"},
+        %Node{name: "change", arguments: [{:call, name, [_attribute, expression | options]} | _]}
+      ])
+      when name in [
+             "atomic_set",
+             "Ash.Resource.Change.Builtins.atomic_set",
+             "Elixir.Ash.Resource.Change.Builtins.atomic_set"
+           ] do
+    options =
+      case options do
+        [{:list, values}] -> values
+        values -> values
+      end
+
+    completion_marker?(expression) and
+      not Enum.any?(options, fn
+        {:option, key, value} ->
+          option_key(key) == "cast_atomic?" and Literal.argument_value(value) == {:literal, false}
+
+        _ ->
+          false
+      end)
+  end
+
+  def atomic_insert_expression?(_path), do: false
+
+  def atomic_insert_path(path, document) when is_binary(document) do
+    with true <- atomic_insert_expression?(path),
+         %Node{
+           line: line,
+           column: column,
+           arguments: [{:call, name, [field, expression | _]} | rest]
+         } =
+           change <- List.last(path),
+         %Node{arguments: [{:call, ^name, [_, _ | options]} | _]} <-
+           change_at(project_declarations([document]), line, column) do
+      # Preserve the cursor expression from the prefix while reading options after it.
+      arguments = [{:call, name, [field, expression | options]} | rest]
+      List.replace_at(path, -1, %{change | arguments: arguments})
+    else
+      _ -> path
+    end
+  end
+
+  def atomic_insert_path(path, _document), do: path
+
+  defp change_at(nodes, line, column) do
+    Enum.find_value(nodes, fn
+      %Node{name: "change", line: ^line, column: ^column} = change -> change
+      %Node{children: children} -> change_at(List.wrap(children), line, column)
+    end)
+  end
+
   @doc false
   def constant_typed_contexts(prefix, suffix) do
     tokens = tokens(prefix <> @completion_marker <> suffix)

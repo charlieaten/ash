@@ -1786,6 +1786,89 @@ defmodule Ash.SparkFile.CompletionTest do
              Completion.items(update <> "contains(atomic_ref(:title), ref(:")
   end
 
+  test "atomic_set completes record-local fields for checked create expressions" do
+    declaration = """
+    spark 1
+    resource Example.Post do
+      alias Ash.Resource.Change.Builtins, as: Change
+      use_options fragments: [#{inspect(CompiledAggregateTypes)}]
+
+      attributes do
+        attribute :points, :integer
+        attribute :title, :string
+      end
+
+      relationships do
+        has_many :children, Example.Child
+        has_many :comments, Example.Child
+      end
+
+      aggregates do
+        count :child_count, :children
+        count :global_count, Example.Child
+      end
+
+      calculations do
+        calculate :doubled, :integer, expr(points * 2)
+      end
+    """
+
+    project = """
+    spark 1
+    resource Example.Child do
+      attributes do attribute :score, :integer end
+    end
+    """
+
+    prefix = fn type ->
+      declaration <>
+        "  actions do\n    #{type} :save do\n      change Change.atomic_set(:points, expr("
+    end
+
+    labels = fn type, suffix ->
+      Completion.items(prefix.(type) <> suffix, [], %{}, fn -> [project] end)
+      |> Enum.map(& &1.label)
+    end
+
+    for label <- ["points", "title", "doubled", "global_count"] do
+      assert label in labels.("create", "")
+    end
+
+    for label <- ["children", "child_count", "fragment_count", "fragment_visible"] do
+      refute label in labels.("create", "")
+      assert label in labels.("update", "")
+    end
+
+    assert labels.("create", "children.") == []
+    assert "score" in labels.("update", "children.")
+    refute "children" in labels.("create", "exists(")
+    assert "Example.Child" in labels.("create", "exists(")
+    assert "children" in labels.("update", "exists(")
+    assert labels.("create", "ref(:") == [":doubled", ":global_count", ":points", ":title"]
+    assert labels.("create", "atomic_ref(:") == [":points", ":title"]
+    refute ":child_count" in labels.("create", "is_nil(ref(:")
+    assert ":child_count" in labels.("update", "is_nil(ref(:")
+
+    partial = prefix.("create") <> "ref(:"
+    document = partial <> "points)), cast_atomic?: false)\n    end\n  end\nend\n"
+    cursor_end = byte_size(partial) + byte_size("points")
+
+    unrestricted =
+      Completion.items(partial, [], %{}, fn -> [project] end, {document, cursor_end})
+      |> Enum.map(& &1.label)
+
+    assert ":child_count" in unrestricted
+
+    partial = prefix.("create")
+    document = partial <> "(points + 1)), cast_atomic?: false)\n    end\n  end\nend\n"
+
+    unrestricted =
+      Completion.items(partial, [], %{}, fn -> [project] end, {document, byte_size(partial)})
+      |> Enum.map(& &1.label)
+
+    assert "children" in unrestricted
+  end
+
   test "aggregate completion uses the built-in and related result types" do
     resource = """
     spark 1

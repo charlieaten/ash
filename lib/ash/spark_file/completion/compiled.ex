@@ -224,6 +224,15 @@ defmodule Ash.SparkFile.Completion.Compiled do
           filterable?: Map.get(field, :filterable?, true)
         }
 
+        info =
+          case field do
+            %Ash.Resource.Aggregate{relationship_path: path} ->
+              Map.put(info, :related_aggregate?, path != [])
+
+            _ ->
+              info
+          end
+
         {Atom.to_string(field.name), aggregate_type_source(info, field)}
       end
     else

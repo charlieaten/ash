@@ -364,7 +364,7 @@ defmodule Ash.SparkFile.Completion.Fields do
 
       related =
         for {name, %{section: "relationships"}} <-
-              Enum.sort(fields_at([module], scope, modules, schemas)),
+              Enum.sort(fields_at([module], scope, modules, schemas, expression_mode(path))),
             relationships == [] or spelling == :list or Identifier.field?(name),
             do: relationship_target(name, spelling)
 
@@ -407,7 +407,7 @@ defmodule Ash.SparkFile.Completion.Fields do
             {:expression, ["calculations"]}
 
           purpose when purpose in [:reference_field, :atomic_reference_field] ->
-            {:expression, reference_field_sections(purpose)}
+            {expression_mode(path), reference_field_sections(purpose)}
 
           :attribute_field ->
             {:attributes, ["attributes"]}
@@ -2746,11 +2746,12 @@ defmodule Ash.SparkFile.Completion.Fields do
     with {:ok, module} <- resource_name(root),
          {:ok, segments} <- expression_scope(path, segments) do
       {modules, schemas} = field_inventory(root, sources, registered_extensions, bindings)
-      target = resource_at([module], segments, modules, schemas, :expression)
+      mode = expression_mode(path)
+      target = resource_at([module], segments, modules, schemas, mode)
 
       if target do
         fields =
-          expression_field_items(fields_for(target, modules, schemas, MapSet.new(), :expression))
+          expression_field_items(fields_for(target, modules, schemas, MapSet.new(), mode))
 
         layer_functions =
           data_layer_functions(target, modules, registered_extensions, bindings, compiled_names)
@@ -2805,6 +2806,7 @@ defmodule Ash.SparkFile.Completion.Fields do
     with {:ok, stack, modules, schemas} <-
            expression_call_scope(root, path, scope, relationships, project, extensions, bindings) do
       target = List.first(stack)
+      mode = expression_mode(path)
 
       layer_functions =
         if target,
@@ -2833,7 +2835,7 @@ defmodule Ash.SparkFile.Completion.Fields do
 
             {:value, {:field_reference, purpose, relative_path}, types, _literals} ->
               stack
-              |> typed_fields_at(relative_path, modules, schemas)
+              |> typed_fields_at(relative_path, modules, schemas, mode)
               |> typed_reference_items(purpose, types, catalog)
 
             {:value, :symbol, _types, literals} ->
@@ -2842,7 +2844,7 @@ defmodule Ash.SparkFile.Completion.Fields do
             {:value, relative_path, types, literals} ->
               fields =
                 stack
-                |> typed_fields_at(relative_path, modules, schemas)
+                |> typed_fields_at(relative_path, modules, schemas, mode)
                 |> filter_argument_fields(types, catalog)
                 |> expression_field_items()
 
@@ -2862,7 +2864,7 @@ defmodule Ash.SparkFile.Completion.Fields do
               {:field_reference, purpose, relative_path} = field_path
 
               stack
-              |> typed_fields_at(relative_path, modules, schemas)
+              |> typed_fields_at(relative_path, modules, schemas, mode)
               |> typed_reference_items(purpose, types, catalog)
 
             :positional ->
@@ -2873,7 +2875,7 @@ defmodule Ash.SparkFile.Completion.Fields do
               else
                 fields =
                   stack
-                  |> typed_fields_at(field_path, modules, schemas)
+                  |> typed_fields_at(field_path, modules, schemas, mode)
                   |> filter_argument_fields(types, catalog)
                   |> expression_field_items()
 
@@ -2914,7 +2916,7 @@ defmodule Ash.SparkFile.Completion.Fields do
           expression_scope ++ relationships,
           modules,
           schemas,
-          :expression
+          expression_mode(path)
         )
 
       {:ok, stack, modules, schemas}
@@ -3515,6 +3517,10 @@ defmodule Ash.SparkFile.Completion.Fields do
   defp canonical_module_name("Elixir." <> name), do: name
   defp canonical_module_name(name), do: name
 
+  defp expression_mode(path) do
+    if Parser.atomic_insert_expression?(path), do: :atomic_insert, else: :expression
+  end
+
   defp expression_scope([%Node{name: "dsl"} | rest], segments),
     do: expression_scope(rest, segments)
 
@@ -3565,13 +3571,13 @@ defmodule Ash.SparkFile.Completion.Fields do
     end
   end
 
-  defp typed_fields_at(stack, path, modules, schemas) do
-    case resource_at(stack, path, modules, schemas, :expression) do
+  defp typed_fields_at(stack, path, modules, schemas, mode \\ :expression) do
+    case resource_at(stack, path, modules, schemas, mode) do
       nil ->
         %{}
 
       module ->
-        Map.new(fields_for(module, modules, schemas, MapSet.new(), :expression), fn {name, field} ->
+        Map.new(fields_for(module, modules, schemas, MapSet.new(), mode), fn {name, field} ->
           {name, resolve_aggregate_type(field, module, name, modules, schemas, MapSet.new())}
         end)
     end
@@ -3640,6 +3646,15 @@ defmodule Ash.SparkFile.Completion.Fields do
 
   defp resource_stack_at(stack, [{:enter, {:module, target}} | rest], modules, schemas, mode),
     do: resource_stack_at([target | stack], rest, modules, schemas, mode)
+
+  defp resource_stack_at(
+         _stack,
+         [{:enter, {:path, [_ | _]}} | _],
+         _modules,
+         _schemas,
+         :atomic_insert
+       ),
+       do: []
 
   defp resource_stack_at(
          [current | _] = stack,
@@ -3765,6 +3780,14 @@ defmodule Ash.SparkFile.Completion.Fields do
   defp sort_lookup_mode(mode), do: mode
 
   defp fields_for(module, modules, schemas, visited, mode, kind \\ :resource)
+
+  defp fields_for(module, modules, schemas, visited, :atomic_insert, kind) do
+    module
+    |> fields_for(modules, schemas, visited, :expression, kind)
+    |> Map.reject(fn {_name, field} ->
+      field.section == "relationships" or Map.get(field, :related_aggregate?, false)
+    end)
+  end
 
   defp fields_for({:union_load, members}, _modules, _schemas, _visited, _mode, _kind) do
     members
@@ -3991,10 +4014,14 @@ defmodule Ash.SparkFile.Completion.Fields do
     }
 
   defp field_info(node, "aggregates", [target | args], _module, options) do
+    target =
+      if target == "__MODULE__", do: {:module, :self}, else: Parser.expression_target(target)
+
     base = %{
       section: "aggregates",
       type: nil,
       constraints: nil,
+      related_aggregate?: match?({:path, [_ | _]}, target),
       sortable?: sortable?(node, options),
       public?: public?(node, options),
       filterable?: filterable?(node, options)
@@ -4005,9 +4032,6 @@ defmodule Ash.SparkFile.Completion.Fields do
         %{base | type: List.first(args)}
 
       name when is_map_key(@aggregate_kinds, name) ->
-        target =
-          if target == "__MODULE__", do: {:module, :self}, else: Parser.expression_target(target)
-
         input = List.first(args) || option(node, "field", nil)
         Map.put(base, :aggregate_type_source, {@aggregate_kinds[name], target, field_name(input)})
 
