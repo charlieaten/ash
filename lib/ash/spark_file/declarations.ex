@@ -230,7 +230,7 @@ defmodule Ash.SparkFile.Declarations do
         Enum.flat_map(top_level_schemas, & &1.schema),
         extensions,
         [],
-        config.check_declarations?
+        config
       )
 
     sections =
@@ -336,24 +336,24 @@ defmodule Ash.SparkFile.Declarations do
 
   defp normalize_resource(_scope, sections), do: sections
 
-  defp normalize_dsl_options(nodes, sections, entities, schema, extensions, path, check?) do
+  defp normalize_dsl_options(nodes, sections, entities, schema, extensions, path, config) do
     recursive = recursive_entities(entities)
 
     Enum.flat_map_reduce(nodes, [], fn node, diagnostics ->
       {nodes, errors} =
         case Enum.filter(sections, &(Atom.to_string(&1.name) == node.name)) do
           [] ->
-            normalize_entity(node, entities, recursive, check?, schema, path, [schema])
+            normalize_entity(node, entities, recursive, config, schema, path, [schema])
 
           matching ->
-            normalize_section(node, matching, extensions, path, check?)
+            normalize_section(node, matching, extensions, path, config)
         end
 
       {nodes, errors ++ diagnostics}
     end)
   end
 
-  defp normalize_section(node, matching, extensions, path, check?) do
+  defp normalize_section(node, matching, extensions, path, config) do
     Parser.validate_bare_declaration!(node)
 
     if !(node.arguments == [] and is_list(node.children)) do
@@ -378,13 +378,13 @@ defmodule Ash.SparkFile.Declarations do
         Enum.flat_map(matching, & &1.schema),
         extensions,
         section_path,
-        check?
+        config
       )
 
     {[%{node | children: children}], errors}
   rescue
     error in Parser.Error ->
-      if check? do
+      if config.check_declarations? do
         {[], [Ash.SparkFile.compile_error_diagnostic(error)]}
       else
         reraise error, __STACKTRACE__
@@ -395,7 +395,7 @@ defmodule Ash.SparkFile.Declarations do
          %Node{children: children} = node,
          entities,
          recursive,
-         check?,
+         config,
          schema,
          path,
          behavior_schemas
@@ -426,8 +426,8 @@ defmodule Ash.SparkFile.Declarations do
       end
 
     constraint_type =
-      if check? && Types.constraint_locations(node) != [],
-        do: Types.entity_constraint_type(node, matching)
+      if config.check_declarations? && Types.constraint_locations(node) != [],
+        do: Types.entity_constraint_type(node, matching, config.catalogs.range_types)
 
     node = %{node | schema_types: schema_types, constraint_type: constraint_type}
 
@@ -443,7 +443,7 @@ defmodule Ash.SparkFile.Declarations do
               child,
               nested,
               recursive,
-              check?,
+              config,
               setter_schema,
               [],
               behavior_schemas
@@ -458,7 +458,7 @@ defmodule Ash.SparkFile.Declarations do
     end
   rescue
     error in Parser.Error ->
-      if check? do
+      if config.check_declarations? do
         {[], [Ash.SparkFile.compile_error_diagnostic(error)]}
       else
         reraise error, __STACKTRACE__
@@ -1895,15 +1895,15 @@ defmodule Ash.SparkFile.Declarations do
   # this entity. Schema and type initialization still run normally in Ash.
   defp range_constraint_error(%Node{constraint_type: nil}, _options), do: nil
 
-  defp range_constraint_error(node, options) do
+  defp range_constraint_error(%Node{constraint_type: {type, catalog}} = node, options) do
     case Keyword.fetch(options, :constraints) do
       {:ok, constraints} ->
-        Types.range_constraint_diagnostic(node, node.constraint_type, constraints)
+        Types.range_constraint_diagnostic(node, type, constraints, catalog)
 
       :error ->
         with {:__block__, _, children} <- options[:do],
              {:constraints, _, [constraints]} <- List.keyfind(children, :constraints, 0) do
-          Types.range_constraint_diagnostic(node, node.constraint_type, constraints)
+          Types.range_constraint_diagnostic(node, type, constraints, catalog)
         else
           _ -> nil
         end

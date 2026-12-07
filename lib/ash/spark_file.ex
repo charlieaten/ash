@@ -988,6 +988,11 @@ defmodule Ash.SparkFile do
         Map.new(declarations, &{declaration_module!(&1), declared_fragment_host(&1)}),
       catalogs: %{
         types: if(check_declarations?, do: Types.catalog(declarations), else: %{}),
+        range_types:
+          if(check_declarations?,
+            do: range_type_catalog(declarations, Keyword.get(opts, :bindings, %{})),
+            else: %{}
+          ),
         signals: if(check_declarations?, do: Signals.catalog(declarations), else: %{})
       },
       fragments: %{}
@@ -1663,6 +1668,21 @@ defmodule Ash.SparkFile do
   defp dependency_error(:reactors, cycle),
     do: "cannot order dependent Reactors: #{cycle}; check compose and recurse references"
 
+  defp range_type_catalog(declarations, bindings) do
+    for %{name: "new_type"} = node <- declarations,
+        options when is_list(options) <- [range_type_options(node, bindings)],
+        into: %{} do
+      {Atom.to_string(declaration_module!(node)), options}
+    end
+  end
+
+  defp range_type_options(node, bindings) do
+    {_, required, schema} = Map.fetch!(@type_declarations, node.name)
+    Declarations.type_options!(node, required, Keyword.keys(schema), bindings)
+  rescue
+    _ in [Parser.Error, CompileError] -> nil
+  end
+
   defp emit_type(node, config) do
     {module, required, schema} = Map.fetch!(@type_declarations, node.name)
     options = Declarations.type_options!(node, required, Keyword.keys(schema), config.bindings)
@@ -1676,8 +1696,16 @@ defmodule Ash.SparkFile do
 
       diagnostics =
         case Types.diagnostics(node, [:new_type], catalog) do
-          [] -> Types.new_type_constraint_diagnostics(node, options[:constraints], catalog)
-          diagnostics -> diagnostics
+          [] ->
+            Types.new_type_constraint_diagnostics(
+              node,
+              options[:constraints],
+              catalog,
+              config.catalogs.range_types
+            )
+
+          diagnostics ->
+            diagnostics
         end
 
       {name, Keyword.put(meta, :spark_diagnostics, diagnostics), arguments}

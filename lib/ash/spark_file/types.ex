@@ -264,22 +264,37 @@ defmodule Ash.SparkFile.Types do
       entity.schema[type_key][:default]
   end
 
-  def entity_constraint_type(node, entities) do
+  @composite_types [Ash.Type.Map, Ash.Type.Keyword, Ash.Type.Struct, Ash.Type.Tuple]
+
+  def entity_constraint_type(node, entities, catalog) do
     types =
       for entity <- entities,
           Keyword.has_key?(entity.schema, :constraints),
-          do: node |> declaration_type(entity) |> resolve(%{})
+          do: node |> declaration_type(entity) |> range_type_reference(catalog)
 
     case Enum.uniq(types) do
-      [type] -> if range_type?(type), do: type
+      [type] -> if range_type?(type, catalog), do: {type, catalog}
       _ -> nil
     end
   end
 
-  @composite_types [Ash.Type.Map, Ash.Type.Keyword, Ash.Type.Struct, Ash.Type.Tuple]
+  defp range_type_reference({:tuple, [array, type]}, catalog)
+       when array in ["array", {:symbol, "array"}],
+       do: {:array, range_type_reference(type, catalog)}
 
-  defp range_type?({:array, type}), do: range_type?(type)
-  defp range_type?(type), do: type in [Ash.Type.Range, Ash.Type.Union | @composite_types]
+  defp range_type_reference(reference, catalog) when is_binary(reference) do
+    name = "Elixir." <> canonical_name(reference)
+    if Map.has_key?(catalog, name), do: name, else: module(reference)
+  end
+
+  defp range_type_reference(reference, _catalog), do: resolve(reference, %{})
+
+  defp range_type?({:array, type}, catalog), do: range_type?(type, catalog)
+
+  defp range_type?(type, catalog),
+    do:
+      type in [Ash.Type.Range, Ash.Type.Union | @composite_types] or
+        Map.has_key?(catalog, range_type_name(type))
 
   defp declaration_option(node, name) do
     options =
@@ -440,7 +455,7 @@ defmodule Ash.SparkFile.Types do
 
   # NewType defers initialization until a consumer uses it. Validate authored
   # literals here so diagnostics still belong to the type when it has no consumers.
-  def new_type_constraint_diagnostics(node, constraints, catalog) do
+  def new_type_constraint_diagnostics(node, constraints, catalog, range_types) do
     reference = declaration_type(node, :new_type)
 
     ranges = constraint_value_ranges(node)
@@ -449,7 +464,11 @@ defmodule Ash.SparkFile.Types do
     case literal_constraint_diagnostics(node, reference, constraints, catalog, locations, ranges) do
       [] ->
         node
-        |> range_constraint_diagnostic(resolve(reference, catalog), constraints || [])
+        |> range_constraint_diagnostic(
+          range_type_reference(reference, range_types),
+          constraints || [],
+          range_types
+        )
         |> List.wrap()
 
       diagnostics ->
@@ -457,8 +476,8 @@ defmodule Ash.SparkFile.Types do
     end
   end
 
-  def range_constraint_diagnostic(node, type, constraints) do
-    case range_constraint_error(type, constraints, []) do
+  def range_constraint_diagnostic(node, type, constraints, catalog) do
+    case range_constraint_error(type, constraints, [], catalog) do
       {:error, path, message} ->
         {line, column, end_column} =
           constraint_diagnostic_range(
@@ -516,13 +535,20 @@ defmodule Ash.SparkFile.Types do
     end
   end
 
-  defp range_constraint_error({:array, type}, constraints, path) when is_list(constraints) do
+  defp range_constraint_error({:array, type}, constraints, path, catalog)
+       when is_list(constraints) do
     if Keyword.keyword?(constraints) do
-      range_constraint_error(type, Keyword.get(constraints, :items, []), path ++ [:items])
+      range_constraint_error(
+        type,
+        Keyword.get(constraints, :items, []),
+        path ++ [:items],
+        catalog
+      )
     end
   end
 
-  defp range_constraint_error(Ash.Type.Union, constraints, path) when is_list(constraints) do
+  defp range_constraint_error(Ash.Type.Union, constraints, path, catalog)
+       when is_list(constraints) do
     with true <- Keyword.keyword?(constraints),
          arms when is_list(arms) <- constraints[:types],
          true <- Keyword.keyword?(arms) do
@@ -530,25 +556,25 @@ defmodule Ash.SparkFile.Types do
       arms =
         Enum.reduce(arms, [], fn {name, options}, arms -> Keyword.put(arms, name, options) end)
 
-      nested_range_constraint_error(arms, path ++ [:types])
+      nested_range_constraint_error(arms, path ++ [:types], catalog)
     else
       _ -> nil
     end
   end
 
-  defp range_constraint_error(type, constraints, path)
+  defp range_constraint_error(type, constraints, path, catalog)
        when type in @composite_types and is_list(constraints) do
     with true <- Keyword.keyword?(constraints),
          fields when is_list(fields) <- constraints[:fields],
          true <-
            Keyword.keyword?(fields) and Keyword.keys(fields) == Enum.uniq(Keyword.keys(fields)) do
-      nested_range_constraint_error(fields, path ++ [:fields])
+      nested_range_constraint_error(fields, path ++ [:fields], catalog)
     else
       _ -> nil
     end
   end
 
-  defp range_constraint_error(Ash.Type.Range, quoted, path) do
+  defp range_constraint_error(Ash.Type.Range, quoted, path, _catalog) do
     if Macro.quoted_literal?(quoted) do
       {constraints, _} = Code.eval_quoted(quoted)
 
@@ -561,31 +587,55 @@ defmodule Ash.SparkFile.Types do
             end
 
           {:error, %Spark.Options.ValidationError{key: key, keys_path: keys} = error} ->
-            {:error, path ++ keys ++ List.wrap(key), Exception.message(error)}
+            {:error, path ++ keys ++ List.wrap(key), Exception.format(:error, error)}
         end
       end
     end
   end
 
-  defp range_constraint_error(_type, _constraints, _path), do: nil
+  defp range_constraint_error(type, constraints, path, catalog) when is_list(constraints) do
+    with {options, catalog} when is_list(options) <- Map.pop(catalog, range_type_name(type)),
+         false <- Keyword.get(options, :lazy_init?, false),
+         fixed = options[:constraints] || [],
+         true <- Keyword.keyword?(constraints) and Keyword.keyword?(fixed),
+         {:ok, subtype} <- literal_type(options[:subtype_of]),
+         # NewType's default merge gives declaration-level constraints priority.
+         merged = Keyword.merge(constraints, fixed),
+         {:error, keys, message} <-
+           range_constraint_error(subtype, merged, path, catalog) do
+      {:error, keys, Exception.format(:error, message)}
+    else
+      _ -> nil
+    end
+  end
 
-  defp nested_range_constraint_error(entries, path) do
+  defp range_constraint_error(_type, _constraints, _path, _catalog), do: nil
+
+  defp nested_range_constraint_error(entries, path, catalog) do
     Enum.find_value(entries, fn {name, options} ->
       with true <- Keyword.keyword?(options),
            init? when init? not in [false, nil] <- Keyword.get(options, :init?, true),
-           quoted = options[:type],
-           true <- Macro.quoted_literal?(quoted) do
-        {type, _} = Code.eval_quoted(quoted)
-
+           {:ok, type} <- literal_type(options[:type]) do
         range_constraint_error(
-          Ash.Type.get_type(type),
+          type,
           options[:constraints] || [],
-          path ++ [name, :constraints]
+          path ++ [name, :constraints],
+          catalog
         )
       else
         _ -> nil
       end
     end)
+  end
+
+  defp range_type_name(type) when is_atom(type), do: Atom.to_string(type)
+  defp range_type_name(type), do: type
+
+  defp literal_type(quoted) do
+    if Macro.quoted_literal?(quoted) do
+      {type, _} = Code.eval_quoted(quoted)
+      {:ok, Ash.Type.get_type(type)}
+    end
   end
 
   # Range initialization invokes constraints and casts on the inner type.

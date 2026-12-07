@@ -5646,6 +5646,91 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert [] == Diagnostics.check([{"deferred_range_constraint.spark", source}])
   end
 
+  test "range diagnostics follow a source new type chain to its constraints" do
+    types = """
+    spark 1
+    new_type SparkDiagnostics.InheritedRange.Base do
+      subtype_of :range
+      constraints [inner_type: :integer]
+    end
+    new_type SparkDiagnostics.InheritedRange.Window subtype_of: SparkDiagnostics.InheritedRange.Base
+    """
+
+    for declaration <- [
+          """
+          resource SparkDiagnostics.InheritedRange.Resource do
+            domain SparkDiagnostics.InheritedRange
+            storage ets
+            attributes do
+              uuid_primary_key :id
+              attribute :window, SparkDiagnostics.InheritedRange.Window,
+                constraints: [lower: [inclusive?: false]]
+            end
+          end
+          """,
+          """
+          resource SparkDiagnostics.InheritedRange.Resource do
+            domain SparkDiagnostics.InheritedRange
+            storage ets
+            attributes do
+              uuid_primary_key :id
+              attribute :window, :union, constraints: [types: [
+                slot: [type: SparkDiagnostics.InheritedRange.Window, constraints: [lower: [inclusive?: false]]]
+              ]]
+            end
+          end
+          """,
+          """
+          new_type SparkDiagnostics.InheritedRange.Narrow do
+            subtype_of SparkDiagnostics.InheritedRange.Window
+            constraints [lower: [inclusive?: false]]
+          end
+          """
+        ] do
+      source = "spark 1\n" <> declaration
+
+      assert [
+               %{
+                 file: "window.spark",
+                 severity: :error,
+                 line: line,
+                 column: first,
+                 end_column: last,
+                 message: message
+               }
+             ] = Diagnostics.check([{"types.spark", types}, {"window.spark", source}])
+
+      text = source |> String.split("\n") |> Enum.at(line - 1)
+      assert binary_part(text, first, last - first) == "false"
+      assert message =~ "its lower bound is inclusive"
+    end
+  end
+
+  test "native new type precedence and lazy initialization govern inherited range diagnostics" do
+    for {name, options} <- [
+          {"Fixed", "constraints [inner_type: :integer, lower: [inclusive?: true]]"},
+          {"Deferred", "lazy_init? true\nconstraints [inner_type: :integer]"}
+        ] do
+      source = """
+      spark 1
+      new_type SparkDiagnostics.FixedRange.#{name} do
+        subtype_of :range
+        #{options}
+      end
+      resource SparkDiagnostics.FixedRange.Resource do
+        domain SparkDiagnostics.FixedRange
+        storage ets
+        attributes do
+          uuid_primary_key :id
+          attribute :window, SparkDiagnostics.FixedRange.#{name}, constraints: [lower: [inclusive?: false]]
+        end
+      end
+      """
+
+      assert [] == Diagnostics.check([{"fixed_range.spark", source}])
+    end
+  end
+
   test "an unresolved lookup identity is reported on the code interface option" do
     source = """
     spark 1
