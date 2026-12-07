@@ -2314,6 +2314,18 @@ defmodule Ash.SparkFile.Completion.Fields do
             {:ok, items} ->
               items
 
+            {:value, :symbol, _types, literals} ->
+              literals
+
+            {:value, relative_path, types, literals} ->
+              fields =
+                [module]
+                |> fields_at(call_scope ++ relative_path, modules, schemas)
+                |> filter_argument_fields(types, catalog)
+                |> expression_field_items()
+
+              literals ++ fields
+
             :unknown when is_list(fallback) ->
               items(root, path, scope ++ fallback, sources, extensions, bindings, compiled_names)
 
@@ -2442,15 +2454,28 @@ defmodule Ash.SparkFile.Completion.Fields do
   end
 
   defp expression_keyword_items(types, {:keyword_value, key, path}) do
-    case Enum.find(expression_keyword_fields(types), fn {name, _} ->
-           Atom.to_string(name) == key
-         end) do
-      {_key, definition} ->
-        values = Types.finite_values(definition[:type], definition[:constraints])
-        {:ok, literal_items(values, path, [])}
+    definitions =
+      for {name, definition} <- expression_keyword_fields(types),
+          Atom.to_string(name) == key,
+          do: definition
 
-      nil ->
+    case definitions do
+      [] ->
         :unknown
+
+      definitions ->
+        types = Enum.map(definitions, &(&1[:type] || :any))
+
+        literals =
+          if path in [[], :symbol] do
+            definitions
+            |> Enum.flat_map(&Types.finite_values(&1[:type], &1[:constraints]))
+            |> literal_items(path, [])
+          else
+            []
+          end
+
+        {:value, path, types, literals}
     end
   end
 
@@ -2464,11 +2489,12 @@ defmodule Ash.SparkFile.Completion.Fields do
       {:keyword, constraints} -> Keyword.get(constraints, :fields, [])
       _ -> []
     end)
-    |> Enum.uniq_by(&elem(&1, 0))
   end
 
   defp expression_keyword_keys(types, selected) do
-    for {key, definition} <- Enum.sort(expression_keyword_fields(types)),
+    fields = types |> expression_keyword_fields() |> Enum.uniq_by(&elem(&1, 0))
+
+    for {key, definition} <- Enum.sort(fields),
         name = Atom.to_string(key),
         name not in selected do
       item = %{label: name, kind: 10, insertText: name <> ": "}

@@ -54,7 +54,7 @@ exports.run = async () => {
         item.message.includes("Primary read action"));
     }, "native warning after correcting the unsaved error");
     assert(document.isDirty);
-    assert(warning.range.start.line >= 9 && warning.range.start.line <= 12);
+    assert(warning.range.start.line >= 10 && warning.range.start.line <= 13);
     outcome.warning = warning.message.split("\n")[0];
 
     const deselectField = document.getText().indexOf("deselect: [:subtitle]") + "deselect: [".length;
@@ -199,6 +199,8 @@ exports.run = async () => {
       const values = result?.items.map(item => item.label) ?? [];
       return values.includes("true") && values.includes("false") && values;
     }, "boolean expression keyword values");
+    assert(booleanOptions.includes("trim_blanks"));
+    assert(!booleanOptions.includes("title"));
     outcome.expressionOption = {name: trimOption.label, values: booleanOptions};
 
     const typedValueRange = new vscode.Range(trimValue, trimValue.translate(0, "true".length));
@@ -229,7 +231,15 @@ exports.run = async () => {
     }));
     await until(() => !diagnostics().some(item => item.message === unknownOption.message ||
       item.message === invalidOptionValue.message), "expression keyword warnings to clear after correction");
-    outcome.expressionOptionWarnings = ["trm?", ":unknown", compoundValue];
+    assert(await editor.edit(edit => edit.replace(typedValueRange, "title")));
+    const incompatibleField = await until(() => diagnostics().find(item =>
+      item.severity === vscode.DiagnosticSeverity.Warning &&
+      item.message === invalidOptionValue.message && document.getText(item.range) === "title"
+    ), "expression keyword field type warning");
+    assert(await editor.edit(edit => edit.replace(incompatibleField.range, "trim_blanks")));
+    await until(() => !diagnostics().some(item => item.message === incompatibleField.message),
+      "expression keyword field type warning to clear after using a boolean field");
+    outcome.expressionOptionWarnings = ["trm?", ":unknown", compoundValue, "title"];
 
     const pipelineDocument = await open("pipeline.spark");
     const pipelineEditor = await vscode.window.showTextDocument(pipelineDocument);

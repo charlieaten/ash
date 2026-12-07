@@ -7667,6 +7667,10 @@ defmodule Ash.SparkFile.DiagnosticsTest do
         attribute :trim, :boolean
       end
 
+      relationships do
+        belongs_to :author, SparkDiagnostics.KeywordOptions.Author
+      end
+
       calculations do
         calculate :inline, {:array, :string}, expr(string_split(title, " ", trm?: true, trim?: "false"))
         calculate :explicit, {:array, :string}, expr(string_split(title, " ", [
@@ -7680,7 +7684,26 @@ defmodule Ash.SparkFile.DiagnosticsTest do
         calculate :map, {:array, :string}, expr(string_split(title, " ", trim?: %{enabled: true}))
         calculate :tuple, {:array, :string}, expr(string_split(title, " ", trim?: {true, false}))
         calculate :negative, {:array, :string}, expr(string_split(title, " ", trim?: -1))
+        calculate :wrong_field, {:array, :string}, expr(string_split(title, " ", trim?: title))
+        calculate :explicit_ref, {:array, :string}, expr(string_split(title, " ", trim?: ref(:title)))
+        calculate :related_field, {:array, :string}, expr(string_split(title, " ", trim?: author.bio))
+        calculate :valid_related_field, {:array, :string}, expr(string_split(title, " ", trim?: author.strip))
+        calculate :explicit_related_ref, {:array, :string}, expr(string_split(title, " ", trim?: ref([:author], :bio)))
+        calculate :typed_argument, {:array, :string}, expr(string_split(title, " ", trim?: arg(:strip))) do
+          argument :strip, :boolean
+        end
       end
+    end
+
+    resource SparkDiagnostics.KeywordOptions.Author do
+      domain SparkDiagnostics.KeywordOptions
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :bio, :string
+        attribute :strip, :boolean
+      end
+      actions do defaults [:read] end
     end
     """
 
@@ -7705,6 +7728,14 @@ defmodule Ash.SparkFile.DiagnosticsTest do
              {:warning, "{true, false}",
               "Option `trim?` for expression function `string_split` expects :boolean."},
              {:warning, "-1",
+              "Option `trim?` for expression function `string_split` expects :boolean."},
+             {:warning, "title",
+              "Option `trim?` for expression function `string_split` expects :boolean."},
+             {:warning, "ref(:title)",
+              "Option `trim?` for expression function `string_split` expects :boolean."},
+             {:warning, "author.bio",
+              "Option `trim?` for expression function `string_split` expects :boolean."},
+             {:warning, "ref([:author], :bio)",
               "Option `trim?` for expression function `string_split` expects :boolean."}
            ]
   end

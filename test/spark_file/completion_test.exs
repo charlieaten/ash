@@ -1182,9 +1182,19 @@ defmodule Ash.SparkFile.CompletionTest do
   test "expression functions complete declared keyword arguments" do
     prefix = """
     spark 1
+    resource Example.Author do
+      attributes do
+        attribute :display_name, :string
+        attribute :strip_spaces, :boolean
+      end
+    end
     resource Example.Post do
       attributes do
         attribute :title, :string
+        attribute :strip, :boolean
+      end
+      relationships do
+        belongs_to :author, Example.Author
       end
       calculations do
     """
@@ -1201,7 +1211,12 @@ defmodule Ash.SparkFile.CompletionTest do
 
       assert doc =~ "trim empty strings"
 
-      assert Completion.items(source <> "trim?: ") |> Enum.map(& &1.label) == ["true", "false"]
+      assert Completion.items(source <> "trim?: ") |> Enum.map(& &1.label) ==
+               ["true", "false", "author", "strip"]
+
+      assert Completion.items(source <> "trim?: author.") |> Enum.map(& &1.label) ==
+               ["strip_spaces"]
+
       refute Enum.any?(Completion.items(source <> "trim?: true, "), &(&1.label == "trim?"))
     end
 

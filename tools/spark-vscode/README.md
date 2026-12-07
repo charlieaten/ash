@@ -578,7 +578,8 @@ For example, `string_split(title, " ", trim?: true)` offers `trim?` with its
 description, then `true` and `false` for the value. Options also complete in an
 explicit keyword list. The editor warns on unknown option names and static
 values that do not match the option's declared type, including literal lists,
-maps, and tuples. The same checks use the signatures of registered Ash custom
+maps, tuples, and references to fields with known types. Value completion
+includes compatible fields as well as finite literals. The same checks use the signatures of registered Ash custom
 expressions and functions from the active data layer. Inside a relationship
 `exists(...)` body they follow the related resource, and `parent(...)`
 restores the enclosing resource's function schema. Resource targets written

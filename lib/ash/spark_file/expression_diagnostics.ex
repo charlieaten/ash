@@ -100,7 +100,9 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
   defp keyword_warnings(source, resource, parents) do
     for entry <- [source | List.wrap(Map.get(source, :children))],
         {scopes, {{path, name}, arity, slots}} <- Map.get(entry, :expression_keyword_calls, []),
-        [scope | _] <- [Enum.reduce(scopes, [resource | parents], &keyword_resource_scope/2)],
+        [scope | ancestors] <- [
+          Enum.reduce(scopes, [resource | parents], &keyword_resource_scope/2)
+        ],
         target = Info.related(scope, path),
         signatures = keyword_call_signatures(name, arity, target),
         {index, options} <- slots,
@@ -108,7 +110,9 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
         schemas != [] and Enum.all?(schemas, &(&1 != [])),
         {key, key_range, literal, value_range} <- options,
         {location, message} <-
-          keyword_warning(name, key, literal, key_range, value_range, schemas) do
+          keyword_warning(name, key, literal, key_range, value_range, schemas, [
+            target | ancestors
+          ]) do
       {line, column, last} = location
 
       %{
@@ -175,7 +179,7 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
   defp keyword_fields({:keyword, constraints}), do: Keyword.get(constraints, :fields, [])
   defp keyword_fields(_type), do: []
 
-  defp keyword_warning(name, key, literal, key_range, value_range, schemas) do
+  defp keyword_warning(name, key, value, key_range, value_range, schemas, resources) do
     definitions =
       for schema <- schemas,
           {field, definition} <- schema,
@@ -189,7 +193,9 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
       definitions ->
         types = Enum.map(definitions, & &1[:type]) |> Enum.uniq()
 
-        if Enum.all?(definitions, &invalid_keyword_value?(literal, &1)) do
+        typed_value = keyword_value(value, resources)
+
+        if Enum.all?(definitions, &invalid_keyword_value?(typed_value, &1)) do
           expected = Enum.map_join(types, " or ", &inspect/1)
 
           [
@@ -202,15 +208,72 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
     end
   end
 
-  defp invalid_keyword_value?(literal, definition) do
-    case static_keyword_value(literal) do
-      {:ok, nil} -> definition[:allow_nil?] == false
-      {:ok, value} -> not valid_keyword_type?(value, definition)
-      :dynamic -> false
+  defp keyword_value(value, resources) do
+    case static_keyword_value(value) do
+      {:ok, value} -> {:literal, value}
+      :dynamic -> keyword_reference(value, resources)
     end
   rescue
-    # A symbol from an uncompiled expression need not exist in the VM.
-    ArgumentError -> false
+    # An authored symbol may be missing from the running compiler.
+    ArgumentError -> :unknown
+  end
+
+  defp invalid_keyword_value?({:literal, nil}, definition), do: definition[:allow_nil?] == false
+
+  defp invalid_keyword_value?({:literal, value}, definition),
+    do: not valid_keyword_type?(value, definition)
+
+  defp invalid_keyword_value?(%Ash.Query.Ref{} = value, definition),
+    do: not Ash.Query.Function.compatible_expr_type?(value, definition[:type] || :any)
+
+  defp invalid_keyword_value?(:unknown, _definition), do: false
+
+  defp keyword_reference({:reference, [scope, _ | _]}, _resources)
+       when scope in ["arg", "actor", "context"],
+       do: :unknown
+
+  defp keyword_reference({:reference, [_ | _] = names}, [resource | _]),
+    do: keyword_field_reference(resource, names)
+
+  defp keyword_reference({:call, name, [value]}, [_current | ancestors])
+       when name in ["parent", "source", "parent_expr"],
+       do: keyword_reference(value, ancestors)
+
+  defp keyword_reference({:call, "ref", [{:symbol, name}]}, [resource | _]),
+    do: keyword_field_reference(resource, [name])
+
+  defp keyword_reference({:call, "ref", [{:list, _} = path, {:symbol, name}]}, [resource | _]) do
+    case Parser.expression_target(path) do
+      {:path, relationships} -> keyword_field_reference(resource, relationships ++ [name])
+      _ -> :unknown
+    end
+  end
+
+  defp keyword_reference(_value, _resources), do: :unknown
+
+  defp keyword_field_reference(resource, names) do
+    {name, path} = List.pop_at(names, -1)
+
+    with target when not is_nil(target) <- Info.related(resource, path) do
+      case Info.field(target, name) do
+        %Ash.Resource.Aggregate{} = aggregate ->
+          case Ash.Query.Aggregate.aggregate_type(target, aggregate) do
+            {:ok, type, constraints} ->
+              %Ash.Query.Ref{attribute: %{type: type, constraints: constraints}}
+
+            _ ->
+              :unknown
+          end
+
+        %{type: _} = field ->
+          %Ash.Query.Ref{attribute: field}
+
+        _ ->
+          :unknown
+      end
+    else
+      nil -> :unknown
+    end
   end
 
   defp static_keyword_value({:literal, value}), do: {:ok, value}
