@@ -530,7 +530,9 @@ Resource attributes and action arguments use the same source locations for
 range constraint errors raised by Ash. The editor also follows range constraints
 into initialized union arms and fields in maps, keyword lists, structs, and
 tuples. For ranges inherited from a `new_type` declared in Spark, the editor
-uses Ash’s constraint precedence and points to the authored value.
+uses Ash’s constraint precedence and points to the authored value. This also
+works for host-defined ranges when the error identifies a unique authored
+constraint.
 Lists with schema-defined choices suggest the values that have yet to be
 entered. This includes interface `functions`, nested bulk strategies, and
 registered behavior arguments.

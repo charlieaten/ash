@@ -7,6 +7,21 @@ defmodule Ash.SparkFile.DiagnosticsTest do
 
   alias Ash.SparkFile.Diagnostics
 
+  defmodule HostRange do
+    use Ash.Type.NewType, subtype_of: :range
+
+    @impl true
+    def type_constraints(constraints, inherited) do
+      super(constraints, inherited) |> Keyword.put(:inner_type, :integer)
+    end
+  end
+
+  defmodule HostFixedInvalidRange do
+    use Ash.Type.NewType,
+      subtype_of: :range,
+      constraints: [inner_type: :integer, lower: [inclusive?: false]]
+  end
+
   defmodule HasText do
     use Ash.CustomExpression, name: :has_text, arguments: [[:string]]
 
@@ -5728,6 +5743,36 @@ defmodule Ash.SparkFile.DiagnosticsTest do
       """
 
       assert [] == Diagnostics.check([{"fixed_range.spark", source}])
+    end
+  end
+
+  test "native range errors from host types point to the authored constraint value" do
+    for {type, constraints, expected} <- [
+          {inspect(HostRange), "[lower: [inclusive?: false]]", "false"},
+          {":union",
+           "[types: [window: [type: #{inspect(HostRange)}, constraints: [lower: [inclusive?: false]]]]]",
+           "false"},
+          {inspect(HostFixedInvalidRange), "[lower: [inclusive?: true]]", "attribute"}
+        ] do
+      source = """
+      spark 1
+      resource SparkDiagnostics.HostType.Widget do
+        domain SparkDiagnostics.HostType
+        storage ets
+        attributes do
+          uuid_primary_key :id
+          attribute :window, #{type}, constraints: #{constraints}
+        end
+      end
+      """
+
+      assert [%{severity: :error, line: line, column: first, end_column: last, message: message}] =
+               Diagnostics.check([{"host_range_constraint.spark", source}])
+
+      assert source |> String.split("\n") |> Enum.at(line - 1) |> binary_part(first, last - first) ==
+               expected
+
+      assert message =~ "its lower bound is inclusive"
     end
   end
 

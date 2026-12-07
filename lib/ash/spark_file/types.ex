@@ -501,10 +501,22 @@ defmodule Ash.SparkFile.Types do
     end
   end
 
-  defp constraint_value_ranges(node) do
+  def constraint_value_ranges(node) do
     Enum.reduce(List.wrap(node.children), node.constraint_value_ranges, fn child, ranges ->
       Map.merge(ranges, child.constraint_value_ranges)
     end)
+  end
+
+  def authored_constraint_values(node, constraints) do
+    for {key, path, line, column, _} <- constraint_locations(node),
+        {:ok, _, quoted} <- [constraint_value(constraints, path, key)],
+        Macro.quoted_literal?(quoted),
+        {value, _} = Code.eval_quoted(quoted),
+        into: %{} do
+      {{line, column}, value}
+    end
+  rescue
+    _ -> %{}
   end
 
   defp literal_constraint_diagnostics(node, reference, constraints, catalog, locations, ranges) do

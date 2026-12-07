@@ -97,13 +97,15 @@ defmodule Ash.SparkFile.Diagnostics do
   defp compile(source, locations, catalog?) do
     generated = Path.expand("ash_spark_diagnostics.ex")
 
-    {result, messages} =
-      Code.with_diagnostics(fn ->
-        try do
-          {:ok, compile_with_annotations(source, generated)}
-        rescue
-          error -> {:error, error, __STACKTRACE__}
-        end
+    {{result, messages}, range_errors} =
+      Ash.Type.Range.collect_constraint_errors(fn ->
+        Code.with_diagnostics(fn ->
+          try do
+            {:ok, compile_with_annotations(source, generated)}
+          rescue
+            error -> {:error, error, __STACKTRACE__}
+          end
+        end)
       end)
 
     diagnostics =
@@ -177,7 +179,7 @@ defmodule Ash.SparkFile.Diagnostics do
                     List.first(locations).location
 
                 [
-                  native_range_error_range(error, location) ||
+                  native_range_error_range(error, location, range_errors) ||
                     native_list_error_range(error, location, owner) ||
                     exception_range(error, location)
                 ]
@@ -1446,11 +1448,56 @@ defmodule Ash.SparkFile.Diagnostics do
 
   defp native_range_error_range(
          %Spark.Error.DslError{message: message},
-         %{range_constraint_error: %{message: message} = range}
+         %{range_constraint_error: %{message: message} = range},
+         _range_errors
        ),
        do: range
 
-  defp native_range_error_range(_error, _location), do: nil
+  defp native_range_error_range(
+         %Spark.Error.DslError{message: message},
+         %{
+           constraint_locations: locations,
+           constraint_value_ranges: ranges,
+           constraint_values: values
+         } = location,
+         range_errors
+       )
+       when is_binary(message) do
+    paths =
+      range_errors
+      |> Enum.filter(fn {_, _, reported} -> wrapped_range_error?(message, reported) end)
+      |> Enum.map(fn {path, value, _} -> {Enum.map(path, &Atom.to_string/1), value} end)
+      |> Enum.uniq()
+
+    matches =
+      for {key, parents, line, column, _} <- locations,
+          path = Enum.map(parents, &elem(&1, 0)) ++ [key],
+          {:ok, value} <- [Map.fetch(values, {line, column})],
+          Enum.any?(paths, fn {keys, actual} ->
+            value === actual and Enum.take(path, -length(keys)) == keys
+          end),
+          {range, _} <- List.wrap(ranges[{line, column}]),
+          do: range
+
+    case Enum.uniq(matches) do
+      [{line, column, end_column}] ->
+        %{location | line: line, column: column, end_column: end_column}
+
+      _ ->
+        nil
+    end
+  end
+
+  defp native_range_error_range(_error, _location, _range_errors), do: nil
+
+  defp wrapped_range_error?(message, message), do: true
+
+  # Ash.Type.init/2 formats errors as they cross each NewType boundary.
+  defp wrapped_range_error?(message, reported)
+       when is_binary(reported) and byte_size(reported) < byte_size(message),
+       do: wrapped_range_error?(message, Exception.format(:error, reported))
+
+  defp wrapped_range_error?(_message, _reported), do: false
 
   defp native_list_error_range(%Spark.Error.DslError{message: message}, location, owner) do
     with [key, ":" <> _ = spelling] <-

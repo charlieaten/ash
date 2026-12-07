@@ -1868,11 +1868,16 @@ defmodule Ash.SparkFile.Declarations do
 
     arguments = if options == [], do: positional, else: positional ++ [options]
 
+    constraints = if check?, do: emitted_constraints(options)
+
     metadata = [
       spark_range: {node.line, node.column, node.end_column},
       spark_option_locations: node.option_locations,
       spark_constraint_locations: Types.constraint_locations(node),
-      spark_range_constraint_error: range_constraint_error(node, options),
+      spark_constraint_value_ranges: if(check?, do: Types.constraint_value_ranges(node)),
+      spark_constraint_values:
+        if(check?, do: Types.authored_constraint_values(node, constraints)),
+      spark_range_constraint_error: range_constraint_error(node, constraints),
       spark_argument_tokens: node.argument_tokens,
       spark_interface_argument_tokens: node.interface_argument_tokens,
       spark_default_action_tokens: node.default_action_tokens,
@@ -1891,26 +1896,31 @@ defmodule Ash.SparkFile.Declarations do
     {name, metadata, arguments}
   end
 
-  # The candidate is used only when Ash raises the same error while building
-  # this entity. Schema and type initialization still run normally in Ash.
-  defp range_constraint_error(%Node{constraint_type: nil}, _options), do: nil
-
-  defp range_constraint_error(%Node{constraint_type: {type, catalog}} = node, options) do
+  defp emitted_constraints(options) do
     case Keyword.fetch(options, :constraints) do
       {:ok, constraints} ->
-        Types.range_constraint_diagnostic(node, type, constraints, catalog)
+        constraints
 
       :error ->
         with {:__block__, _, children} <- options[:do],
              {:constraints, _, [constraints]} <- List.keyfind(children, :constraints, 0) do
-          Types.range_constraint_diagnostic(node, type, constraints, catalog)
+          constraints
         else
           _ -> nil
         end
     end
+  end
+
+  # The candidate is used only when Ash raises the same error while building
+  # this entity. Schema and type initialization still run normally in Ash.
+  defp range_constraint_error(%Node{constraint_type: {type, catalog}} = node, constraints)
+       when not is_nil(constraints) do
+    Types.range_constraint_diagnostic(node, type, constraints, catalog)
   rescue
     _ -> nil
   end
+
+  defp range_constraint_error(_node, _constraints), do: nil
 
   defp publication_action_token(%Node{name: "publish"} = node) do
     tokens =
