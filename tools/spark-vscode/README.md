@@ -662,7 +662,9 @@ maps, tuples, and references to fields with known types. The editor also checks
 declared `arg(...)` values and the return types of helpers whose Ash signatures
 determine the result. A positional argument with an incompatible known type
 gets a warning on the argument expression. Value completion includes
-compatible fields and finite literals. Inside `arg(...)` and `arg.name`, it uses the expected option type
+compatible fields and finite literals. When an earlier operand has a known
+result type, completion uses it to select compatible function signatures.
+Inside `arg(...)` and `arg.name`, it uses the expected option type
 to filter arguments declared on the action or calculation, including those
 Ash generates from `get_by` fields. `ref(...)` and
 `atomic_ref(...)` also use the expected type to filter field suggestions

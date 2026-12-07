@@ -10,6 +10,7 @@ defmodule Ash.SparkFile.Completion.Fields do
     Aliases,
     Behaviors,
     Declarations,
+    Expression,
     Identifier,
     Literal,
     Parser,
@@ -2976,7 +2977,13 @@ defmodule Ash.SparkFile.Completion.Fields do
               index,
               arguments,
               stack,
-              {modules, schemas, catalog}
+              %{
+                modules: modules,
+                schemas: schemas,
+                catalog: catalog,
+                functions:
+                  &data_layer_functions(&1, modules, extensions, bindings, compiled_names)
+              }
             )
 
           case expression_keyword_items(types, field_path) do
@@ -3120,17 +3127,22 @@ defmodule Ash.SparkFile.Completion.Fields do
   end
 
   defp data_layer_signatures(name, layer_functions) do
-    case Enum.find(layer_functions, &(&1["name"] == name)) do
-      nil ->
-        nil
+    case layer_function_module(name, layer_functions) do
+      module when not is_nil(module) ->
+        Ash.Query.Function.argument_signatures(module)
 
-      function ->
-        with module when not is_nil(module) <- Aliases.compiled_module(function["module"]),
-             true <- Code.ensure_loaded?(module) and function_exported?(module, :args, 0) do
-          Ash.Query.Function.argument_signatures(module)
-        else
-          _ -> :var_args
-        end
+      nil ->
+        if Enum.any?(layer_functions, &(&1["name"] == name)), do: :var_args
+    end
+  end
+
+  defp layer_function_module(name, functions) do
+    with %{"module" => module} <- Enum.find(functions, &(&1["name"] == name)),
+         module when not is_nil(module) <- Aliases.compiled_module(module),
+         true <- Code.ensure_loaded?(module) and function_exported?(module, :args, 0) do
+      module
+    else
+      _ -> nil
     end
   end
 
@@ -3300,9 +3312,40 @@ defmodule Ash.SparkFile.Completion.Fields do
     ArgumentError -> :unknown
   end
 
-  defp known_expression_argument(argument, stack, {modules, schemas, catalog}) do
-    with [_ | _] = reference <- Parser.expression_reference_path(argument),
-         {name, path} <- List.pop_at(reference, -1),
+  defp known_expression_argument({:list, values}, stack, inventory),
+    do: known_expression_values(values, stack, inventory)
+
+  defp known_expression_argument({:tuple, values}, stack, inventory) do
+    with {:ok, values} <- known_expression_values(values, stack, inventory),
+         do: {:ok, List.to_tuple(values)}
+  end
+
+  defp known_expression_argument({:option, {kind, key}, value}, stack, inventory)
+       when kind in [:symbol, :string],
+       do: known_expression_argument({:option, key, value}, stack, inventory)
+
+  defp known_expression_argument({:option, key, value}, stack, inventory) when is_binary(key) do
+    with {:ok, key} <- known_expression_argument({:symbol, key}, stack, inventory),
+         {:ok, value} <- known_expression_argument(value, stack, inventory) do
+      {:ok, {key, value}}
+    end
+  end
+
+  defp known_expression_argument(_argument, [], _inventory), do: :unknown
+
+  defp known_expression_argument(argument, stack, inventory) do
+    case Parser.expression_reference_path(argument) do
+      [_ | _] = path -> known_expression_field(path, stack, inventory)
+      nil -> computed_expression_argument(argument, stack, inventory)
+    end
+  end
+
+  defp known_expression_field(reference, stack, %{
+         modules: modules,
+         schemas: schemas,
+         catalog: catalog
+       }) do
+    with {name, path} <- List.pop_at(reference, -1),
          module when is_binary(module) <- resource_at(stack, path, modules, schemas, :expression),
          {:ok, field} <-
            Map.fetch(fields_for(module, modules, schemas, MapSet.new(), :expression), name) do
@@ -3310,6 +3353,115 @@ defmodule Ash.SparkFile.Completion.Fields do
       {:ok, typed_field_reference(field, catalog)}
     else
       _ -> :unknown
+    end
+  end
+
+  defp computed_expression_argument(
+         {:operator, :|>, receiver, {:call, "call", [target | args]}},
+         stack,
+         inventory
+       ),
+       do:
+         computed_expression_argument(
+           {:call, "call", [target, receiver | args]},
+           stack,
+           inventory
+         )
+
+  defp computed_expression_argument(
+         {:operator, :|>, receiver, {:call, name, args}},
+         stack,
+         inventory
+       ),
+       do: computed_expression_argument({:call, name, [receiver | args]}, stack, inventory)
+
+  defp computed_expression_argument({:operator, operator, left, right}, stack, inventory) do
+    infer_expression_result(Ash.Filter.get_operator(operator), [left, right], stack, inventory)
+  end
+
+  defp computed_expression_argument({:call, name, [value]}, [_ | parents], inventory)
+       when name in ["parent", "source", "parent_expr"],
+       do: known_expression_argument(value, parents, inventory)
+
+  defp computed_expression_argument({:call, "type", [_, type | _]}, stack, inventory) do
+    with {:ok, type} <- known_expression_argument(type, stack, inventory),
+         %Ash.Query.Ref{} = reference <-
+           Expression.function_result_reference(Ash.Query.Function.Type, [nil, type]) do
+      {:ok, reference}
+    else
+      _ -> :unknown
+    end
+  end
+
+  defp computed_expression_argument(
+         {:call, "call", [{kind, _} = target | args]},
+         stack,
+         inventory
+       )
+       when kind in [:symbol, :quoted_call_target],
+       do:
+         named_expression_result(Parser.explicit_expression_path(target), args, stack, inventory)
+
+  defp computed_expression_argument({:call, name, args}, stack, inventory) do
+    {path, [name]} = name |> String.split(".") |> Enum.split(-1)
+    named_expression_result({path, name}, args, stack, inventory)
+  end
+
+  defp computed_expression_argument(_, _stack, _inventory), do: :unknown
+
+  defp named_expression_result({path, name}, args, stack, inventory) do
+    %{modules: modules, schemas: schemas, functions: functions, catalog: catalog} = inventory
+
+    with [target | _] = scope <- resource_stack_at(stack, path, modules, schemas, :expression) do
+      args = Expression.group_keyword_arguments(args)
+
+      calculation =
+        if Expression.keyword_arguments?(args) do
+          target |> fields_for(modules, schemas, MapSet.new(), :expression) |> Map.get(name)
+        end
+
+      cond do
+        match?(%{section: "calculations"}, calculation) ->
+          {:ok, typed_field_reference(calculation, catalog)}
+
+        Ash.Filter.custom_expression_module(name) ->
+          # Native custom expressions don't declare return types.
+          :unknown
+
+        true ->
+          function =
+            Enum.find(Ash.Filter.builtin_functions(), &(Atom.to_string(&1.name()) == name)) ||
+              layer_function_module(name, functions.(target))
+
+          infer_expression_result(function, args, scope, inventory)
+      end
+    else
+      _ -> :unknown
+    end
+  end
+
+  defp infer_expression_result(nil, _arguments, _stack, _inventory), do: :unknown
+
+  defp infer_expression_result(function, arguments, stack, inventory) do
+    with {:ok, values} <- known_expression_values(arguments, stack, inventory),
+         %Ash.Query.Ref{} = reference <- Expression.function_result_reference(function, values) do
+      {:ok, reference}
+    else
+      _ -> :unknown
+    end
+  end
+
+  defp known_expression_values(arguments, stack, inventory) do
+    arguments
+    |> Enum.reduce_while({:ok, []}, fn argument, {:ok, known} ->
+      case known_expression_argument(argument, stack, inventory) do
+        {:ok, value} -> {:cont, {:ok, [value | known]}}
+        :unknown -> {:halt, :unknown}
+      end
+    end)
+    |> case do
+      {:ok, known} -> {:ok, Enum.reverse(known)}
+      :unknown -> :unknown
     end
   end
 

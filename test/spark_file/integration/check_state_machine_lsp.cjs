@@ -718,6 +718,25 @@ async function check() {
   change(correctedArguments, 66);
   assert.deepEqual(await diagnostics(), []);
 
+  const nestedResult = [
+    "spark 1", "resource SparkExamples.Integration.NestedResult do",
+    "  domain SparkExamples.Integration", "  storage ets",
+    "  attributes do", "    uuid_primary_key :id", "    attribute :title, :string", "  end",
+    "  calculations do",
+    "    calculate :shift, :utc_datetime, expr(ago(string_length(title), :day))",
+    "  end", "end", ""
+  ].join("\n");
+  change(nestedResult, 67);
+  assert.deepEqual(await diagnostics(), []);
+  assert((await labels(nestedResult, "ago(string_length(title), :")).includes(":day"));
+
+  const wrongNestedType = nestedResult.replace("string_length(title)", "string_downcase(title)");
+  change(wrongNestedType, 68);
+  const nestedWarnings = await diagnostics();
+  assert(nestedWarnings.some(item => item.severity === 2 &&
+    highlight(wrongNestedType, item) === "string_downcase(title)"));
+  assert(!(await labels(wrongNestedType, "ago(string_downcase(title), :")).includes(":day"));
+
   await ask("shutdown");
   send({method: "exit"});
 }

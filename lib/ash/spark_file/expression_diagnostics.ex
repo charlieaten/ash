@@ -24,7 +24,7 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
   alias Ash.Resource.{Aggregate, Calculation, Change, Info, Preparation, Validation}
   alias Ash.Resource.Actions.{Action, Create, Destroy, Emit, PipeThrough, Read, Update}
   alias Ash.Resource.Preparation.Build
-  alias Ash.SparkFile.{ActionGuards, Aliases, Behaviors, Literal, Parser, Types}
+  alias Ash.SparkFile.{ActionGuards, Aliases, Behaviors, Expression, Literal, Parser, Types}
   alias Ash.SparkFile.Parser.Node
   alias Spark.Dsl.Entity
 
@@ -388,8 +388,7 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
         :unknown
 
       target ->
-        {positional, options} = Enum.split_while(operands, &(not match?({:option, _, _}, &1)))
-        operands = if options == [], do: positional, else: positional ++ [{:list, options}]
+        operands = Expression.group_keyword_arguments(operands)
         scope = {[target | ancestors], arguments}
 
         case keyword_calculation(target, name, operands) do
@@ -401,11 +400,9 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
 
   defp keyword_function_type(_function, _operands, _scope), do: :unknown
 
-  defp keyword_calculation(resource, name, [{:list, entries}]) do
-    if Enum.all?(entries, &match?({:option, _, _}, &1)), do: Info.calculation(resource, name)
+  defp keyword_calculation(resource, name, operands) do
+    if Expression.keyword_arguments?(operands), do: Info.calculation(resource, name)
   end
-
-  defp keyword_calculation(_resource, _name, _operands), do: nil
 
   defp keyword_named_function_type(resource, name, operands, scope) do
     # Custom expressions choose their implementation at hydration time.
@@ -427,25 +424,7 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
         end
       end)
 
-    keyword_function_result(function, values)
-  end
-
-  defp keyword_function_result(Ash.Query.Function.Type, [_, type | _]) do
-    type = Ash.Type.get_type(type)
-    if Ash.Type.ash_type?(type), do: %Ash.Query.Ref{attribute: %{type: type}}, else: :unknown
-  end
-
-  defp keyword_function_result(function, values) do
-    case Ash.Expr.determine_types(function, values) do
-      {_, {:array, _} = type} ->
-        %Ash.Query.Ref{attribute: %{type: Ash.Type.get_type(type), constraints: []}}
-
-      {_, {type, constraints}} when is_list(constraints) ->
-        %Ash.Query.Ref{attribute: %{type: type, constraints: constraints}}
-
-      _ ->
-        :unknown
-    end
+    Expression.function_result_reference(function, values)
   end
 
   defp keyword_field_reference(resource, names) do

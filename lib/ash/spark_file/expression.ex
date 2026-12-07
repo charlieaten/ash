@@ -64,6 +64,43 @@ defmodule Ash.SparkFile.Expression do
     normalize_call(call_name(name), arguments)
   end
 
+  @doc false
+  def group_keyword_arguments(arguments) do
+    case Enum.split_while(arguments, &(not match?({:option, _, _}, &1))) do
+      {positional, []} -> positional
+      {positional, options} -> positional ++ [{:list, options}]
+    end
+  end
+
+  @doc false
+  def keyword_arguments?([{:list, entries}]),
+    do: Enum.all?(entries, &match?({:option, _, _}, &1))
+
+  def keyword_arguments?(_arguments), do: false
+
+  @doc false
+  def function_result_reference(Ash.Query.Function.Type, [_, type | _]) do
+    result_reference(type, [])
+  end
+
+  def function_result_reference(function, arguments) do
+    case Ash.Expr.determine_types(function, arguments) do
+      {_, {:array, _} = type} -> result_reference(type, [])
+      {_, {type, constraints}} when is_list(constraints) -> result_reference(type, constraints)
+      _ -> :unknown
+    end
+  end
+
+  defp result_reference(type, constraints) do
+    type = Ash.Type.get_type(type)
+
+    if Ash.Type.ash_type?(type) do
+      %Ash.Query.Ref{attribute: %{type: type, constraints: constraints}}
+    else
+      :unknown
+    end
+  end
+
   def parse_call!("custom_aggregate" = name, tokens, file, line) do
     {arguments, rest} = arguments(tokens, ")", file, line, &inline_aggregate_argument/3)
     {normalize_call(name, arguments), rest}

@@ -1278,6 +1278,81 @@ defmodule Ash.SparkFile.CompletionTest do
     refute "views" in fields.(~s|string_length("Edition", |)
   end
 
+  test "expression completion narrows signatures using nested expression result types" do
+    source = """
+    spark 1
+    resource Example.NestedArgument do
+      storage embedded
+      attributes do
+        attribute :title, :string
+        attribute :precision, :integer
+      end
+      relationships do
+        belongs_to :detail, Example.Detail
+      end
+      calculations do
+        calculate :precision_value, :integer, expr(precision) do
+          argument :mode, :atom, default: :standard
+        end
+        calculate :title_value, :string, expr(title) do
+          argument :mode, :atom, default: :standard
+        end
+        calculate :score, :integer, expr(
+    """
+
+    detail = """
+    spark 1
+    resource Example.Detail do
+      storage embedded
+      attributes do
+        attribute :label, :string
+        attribute :weight, :integer
+      end
+    end
+    """
+
+    labels = fn expression ->
+      Completion.items(String.trim_trailing(source) <> expression, [], %{}, fn -> [detail] end)
+      |> Enum.map(& &1.label)
+    end
+
+    for first <- [
+          "string_length(title)",
+          "call(:string_length, title)",
+          "title |> string_length()",
+          "detail.string_length(label)",
+          "string_length(string_downcase(title))",
+          "string_length(title) + 1",
+          "precision_value(mode: :standard)",
+          "string_length(string_join(string_split(title, \" \"), \"-\"))",
+          "type(fragment(\"integer_sql\"), :integer)",
+          "length(type(fragment(\"array_sql\"), {:array, :integer}))"
+        ] do
+      assert ":precision" in labels.("round(" <> first <> ", ref(:")
+      assert ":day" in labels.("ago(" <> first <> ", :")
+    end
+
+    for first <- [
+          "string_downcase(title)",
+          "call(:string_downcase, title)",
+          "title |> string_downcase()",
+          "detail.string_downcase(label)",
+          "title_value(mode: :standard)",
+          "type(fragment(\"text_sql\"), :string)"
+        ] do
+      refute ":precision" in labels.("round(" <> first <> ", ref(:")
+      refute ":day" in labels.("ago(" <> first <> ", :")
+    end
+
+    refute "trim?" in labels.("string_split(string_length(title), \" \", ")
+
+    assert ":weight" in labels.("exists(detail, round(parent(string_length(title)), ref(:")
+    refute ":weight" in labels.("exists(detail, round(parent(string_downcase(title)), ref(:")
+
+    assert ":precision" in labels.("round(fragment(\"unknown_type\"), ref(:")
+    assert ":day" in labels.("ago(fragment(\"unknown_type\"), :")
+  end
+
   test "expression functions complete declared keyword arguments" do
     prefix = """
     spark 1
