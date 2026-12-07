@@ -271,7 +271,7 @@ defmodule Ash.SparkFile.Completion.Compiled do
 
     default_reads =
       if :read in List.wrap(defaults),
-        do: [%{name: "read", inputs: [], requires_inputs?: false}],
+        do: [%{name: "read", inputs: %{}, requires_inputs?: false}],
         else: []
 
     default_reads ++ configured_read_actions(config)
@@ -282,7 +282,12 @@ defmodule Ash.SparkFile.Completion.Compiled do
           Ash.Resource.Info.actions(config) do
       %{
         name: Atom.to_string(name),
-        inputs: for(argument <- arguments, argument.public?, do: Atom.to_string(argument.name)),
+        inputs:
+          Map.new(
+            for argument <- arguments, argument.public? do
+              {Atom.to_string(argument.name), Map.take(argument, [:type, :constraints])}
+            end
+          ),
         requires_inputs?: Enum.any?(arguments, &(!&1.allow_nil? and is_nil(&1.default)))
       }
     end

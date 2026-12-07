@@ -501,7 +501,7 @@ exports.run = async () => {
         relationshipDocument.uri, relationshipDocument.positionAt(argumentMapOffset + argumentMap.length));
       return result?.items.some(item => item.label === "minimum") && result.items;
     }, "destination read action argument completion");
-    assert.deepEqual(readInputs.map(item => item.label), ["minimum"]);
+    assert.deepEqual(readInputs.map(item => item.label), ["enabled?", "minimum"]);
     assert(await relationshipEditor.edit(edit => edit.replace(inputWarning.range, "minimum")));
     await until(() => !unknownRelationshipInput(), "relationship warning to clear after correcting the argument");
     outcome.relationshipReadCompletion = [":recent", "minimum"];
@@ -531,6 +531,18 @@ exports.run = async () => {
     assert(await relationshipEditor.edit(edit => edit.replace(valueWarning.range, '"4"')));
     await until(() => !invalidRelationshipValue(), "relationship value warning to clear for a castable string");
     outcome.relationshipReadArgumentValueWarning = '"many"';
+
+    const booleanInput = "enabled?: ";
+    const booleanInputOffset = relationshipDocument.getText().indexOf(booleanInput);
+    assert(booleanInputOffset >= 0);
+    const relationshipValues = await until(async () => {
+      const result = await vscode.commands.executeCommand("vscode.executeCompletionItemProvider",
+        relationshipDocument.uri, relationshipDocument.positionAt(booleanInputOffset + booleanInput.length));
+      const labels = result?.items.map(item => item.label);
+      return labels?.includes("true") && labels.includes("false") && labels;
+    }, "typed relationship read argument value completion");
+    assert.deepEqual([...relationshipValues].sort(), ["false", "true"]);
+    outcome.relationshipReadArgumentValues = relationshipValues;
 
     const mappingDocument = await open("signal_mappings.spark");
     const mappingEditor = await vscode.window.showTextDocument(mappingDocument);

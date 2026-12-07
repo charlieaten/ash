@@ -655,7 +655,7 @@ defmodule Ash.SparkFile.Completion.Fields do
 
         default_reads =
           if is_list(defaults) and Enum.any?(defaults, &(field_name(&1) == "read")),
-            do: [%{name: "read", inputs: [], requires_inputs?: false}],
+            do: [%{name: "read", inputs: %{}, requires_inputs?: false}],
             else: []
 
         default_reads ++ Enum.flat_map(List.wrap(children), &read_action_details/1)
@@ -679,16 +679,20 @@ defmodule Ash.SparkFile.Completion.Fields do
       end)
 
     inputs =
-      for %Node{arguments: [name | _]} = argument <- arguments,
-          option(argument, "public?", true) not in ["false", false],
-          name = field_name(name),
-          do: name
+      Map.new(
+        for %Node{arguments: [name, type | _]} = argument <- arguments,
+            option(argument, "public?", true) not in ["false", false],
+            name = field_name(name) do
+          {name, %{type: type, constraints: Types.declaration_constraints(argument)}}
+        end
+      )
 
     explicit = for %Node{arguments: [field | _]} <- arguments, do: field_name(field)
     generated = read_lookup_fields(action) -- explicit
 
     if name = field_name(name) do
-      [%{name: name, inputs: inputs ++ generated, requires_inputs?: required? or generated != []}]
+      inputs = Enum.reduce(generated, inputs, &Map.put(&2, &1, :lookup_field))
+      [%{name: name, inputs: inputs, requires_inputs?: required? or generated != []}]
     else
       []
     end
@@ -1476,8 +1480,10 @@ defmodule Ash.SparkFile.Completion.Fields do
   end
 
   def relationship_read_items(root, relationship, selection, sources, extensions, bindings) do
+    project = Parser.project_declarations(sources.())
+
     with {:ok, module} <- resource_name(root),
-         {modules, schemas} <- field_inventory(root, sources, extensions, bindings),
+         {modules, schemas} <- field_inventory(root, project, extensions, bindings),
          target when is_binary(target) <-
            relationship_attribute_target(:destination, relationship, module, modules, schemas) do
       target = canonical_module_name(target)
@@ -1488,7 +1494,7 @@ defmodule Ash.SparkFile.Completion.Fields do
         :actions ->
           reads |> Enum.map(& &1.name) |> Enum.uniq() |> Enum.sort() |> Enum.map(&symbol_item/1)
 
-        {:arguments, selected} ->
+        input_selection ->
           declaration = relationship_declaration(Map.fetch!(modules, module), relationship)
 
           name =
@@ -1507,12 +1513,57 @@ defmodule Ash.SparkFile.Completion.Fields do
               end
 
           case Enum.find(read_actions_for(target, modules, MapSet.new()), &(&1.name == name)) do
-            %{inputs: inputs} -> calculation_input_items(inputs, selected)
-            nil -> []
+            %{inputs: inputs} ->
+              relationship_read_input_items(
+                input_selection,
+                inputs,
+                target,
+                modules,
+                schemas,
+                project
+              )
+
+            nil ->
+              []
           end
       end
     else
       _ -> []
+    end
+  end
+
+  defp relationship_read_input_items(
+         {:arguments, selected},
+         inputs,
+         _target,
+         _modules,
+         _schemas,
+         _project
+       ),
+       do: calculation_input_items(Map.keys(inputs), selected)
+
+  defp relationship_read_input_items(
+         {:argument_value, name, {spelling, depth}},
+         inputs,
+         target,
+         modules,
+         schemas,
+         project
+       ) do
+    schema =
+      case Map.get(inputs, name) do
+        :lookup_field -> Map.get(typed_fields_at([target], [], modules, schemas), name)
+        schema -> schema
+      end
+
+    case schema do
+      %{type: type, constraints: constraints} ->
+        type
+        |> Types.finite_values(constraints, Types.catalog(project), depth)
+        |> literal_items(spelling, [])
+
+      _ ->
+        []
     end
   end
 

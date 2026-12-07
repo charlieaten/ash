@@ -1706,15 +1706,22 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp relationship_attribute_slot("read_action_arguments", {:map, entries}, relationship, path) do
-    if Enum.any?(entries, &filter_key_placeholder?/1) do
-      selected =
-        for {kind, key, _} <- entries,
-            kind in [:option, :entry, :map_entry],
-            name = filter_key_name(key),
-            do: name
+    entries_with_keys =
+      for {kind, key, value} <- entries,
+          kind in [:option, :entry, :map_entry],
+          name = filter_key_name(key),
+          do: {name, value}
 
-      {{:relationship_read, {:arguments, selected}, relationship}, path}
-    end
+    selection =
+      if Enum.any?(entries, &filter_key_placeholder?/1) do
+        {:arguments, Enum.map(entries_with_keys, &elem(&1, 0))}
+      else
+        Enum.find_value(entries_with_keys, fn {name, value} ->
+          if cursor = default_value_cursor(value, 0), do: {:argument_value, name, cursor}
+        end)
+      end
+
+    if selection, do: {{:relationship_read, selection, relationship}, path}
   end
 
   defp relationship_attribute_slot(key, value, %Node{name: kind} = relationship, path)

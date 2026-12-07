@@ -2302,6 +2302,90 @@ defmodule Ash.SparkFile.CompletionTest do
              ["default_limit"]
   end
 
+  defmodule CompiledRelationshipReadValues do
+    use Spark.Dsl.Fragment, of: Ash.Resource
+
+    actions do
+      read :compiled_view do
+        argument :mode, :atom, constraints: [one_of: [:compact, :full]]
+      end
+    end
+  end
+
+  test "relationship read argument values follow the selected action and destination types" do
+    project = """
+    spark 1
+    enum Example.State values: [:draft, :published]
+    resource Example.Comment do
+      use_options fragments: [Example.CommentReads, #{inspect(CompiledRelationshipReadValues)}]
+      attributes do attribute :active?, :boolean end
+      actions do
+        read :all do
+          primary? true
+          argument :enabled?, :boolean
+        end
+        read :by_activity do get_by [:active?] end
+      end
+    end
+    fragment Example.CommentReads for resource do
+      actions do
+        read :recent do
+          argument :state, Example.State
+          argument :labels, {:array, :atom}, constraints: [items: [one_of: [:top, :pinned]]]
+          argument :enabled?, :boolean, public?: false
+        end
+      end
+    end
+    """
+
+    prefix = """
+    spark 1
+    alias Example.Comment, as: Comment
+    resource Example.Post do
+      relationships do
+    """
+
+    values = fn source, suffix ->
+      cursor = prefix <> source
+      document = cursor <> suffix <> "\n  end\nend"
+
+      Completion.items(cursor, [], %{}, fn -> [project] end, document)
+      |> Enum.map(& &1.label)
+    end
+
+    inline = "    has_many :comments, Comment, "
+    block = "    has_many :comments, Comment do\n      "
+
+    assert values.(inline <> "read_action: :recent, read_action_arguments: %{state: :", "draft}") ==
+             [":draft", ":published"]
+
+    assert values.(
+             block <> "read_action_arguments %{labels: [:",
+             "top]}\n      read_action :recent\n    end"
+           ) == [":top", ":pinned"]
+
+    assert values.(inline <> "read_action_arguments: %{enabled?: ", "false}") ==
+             ["true", "false"]
+
+    assert values.(
+             inline <> "read_action: :recent, read_action_arguments: %{enabled?: ",
+             "false}"
+           ) ==
+             []
+
+    assert values.(
+             inline <> "read_action: :by_activity, read_action_arguments: %{:active? => ",
+             "false}"
+           ) ==
+             ["true", "false"]
+
+    assert values.(
+             inline <> "read_action: :compiled_view, read_action_arguments: %{mode: :",
+             "compact}"
+           ) ==
+             [":compact", ":full"]
+  end
+
   test "listener mappings complete action inputs and signal fields in separate slots" do
     prefix = """
     spark 1

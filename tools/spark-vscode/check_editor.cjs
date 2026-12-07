@@ -186,13 +186,14 @@ async function run() {
       "  attributes do uuid_primary_key :id end",
       "  relationships do",
       "    has_many :comments, EditorSmoke.ReadComment do",
-      "      read_action :recnt", "      read_action_arguments %{minimun: 4}", "    end",
+      "      read_action :recnt", "      read_action_arguments %{minimun: 4, enabled?: false}", "    end",
       "  end", "end",
       "resource EditorSmoke.ReadComment do", "  domain EditorSmoke", "  storage ets",
       "  attributes do uuid_primary_key :id end",
       "  relationships do belongs_to :read_post, EditorSmoke.ReadPost end",
       "  actions do", "    defaults [:read, :create]", "    read :recent do",
-      "      argument :minimum, :integer, allow_nil?: false", "    end", "  end", "end", ""
+      "      argument :minimum, :integer, allow_nil?: false", "      argument :enabled?, :boolean",
+      "    end", "  end", "end", ""
     ].join("\n"));
     await fs.writeFile(path.join(workspace, "signal_mappings.spark"), [
       "spark 1", "signals EditorSmoke.MappingEvents do",
