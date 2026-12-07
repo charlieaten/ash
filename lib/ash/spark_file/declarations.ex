@@ -207,19 +207,10 @@ defmodule Ash.SparkFile.Declarations do
     extensions = enabled_extensions(scope, host, options, inherited)
     options = if inherited_layer?, do: Keyword.delete(options, :data_layer), else: options
 
-    behaviors =
-      case Behaviors.with_extensions(config.behaviors, extensions) do
-        {:ok, registry} ->
-          registry
-
-        {:error, message} ->
-          raise CompileError, file: "config/config.exs", line: 1, description: message
-      end
-
-    {behaviors, collisions} = Behaviors.check_extension_builtins(behaviors, extensions)
+    {behaviors, registration_errors} = Behaviors.with_extensions(config.behaviors, extensions)
 
     registration_diagnostics =
-      Enum.map(collisions, &behavior_registration_diagnostic(&1, declaration, config))
+      Enum.map(registration_errors, &behavior_registration_diagnostic(&1, declaration, config))
 
     {top_level_schemas, section_schemas} =
       extensions |> Enum.flat_map(& &1.sections()) |> Enum.split_with(& &1.top_level?)
@@ -283,12 +274,7 @@ defmodule Ash.SparkFile.Declarations do
     {options, body}
   end
 
-  defp behavior_registration_diagnostic({kind, name}, declaration, config) do
-    builtins = Behaviors.builtins_module(kind)
-
-    message =
-      "Spark #{Behaviors.label(kind)} '#{name}' conflicts with a built-in from #{inspect(builtins)}"
-
+  defp behavior_registration_diagnostic(message, declaration, config) do
     case declaration do
       %Node{} = node when config.check_declarations? ->
         node

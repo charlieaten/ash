@@ -300,14 +300,37 @@ defmodule Ash.SparkFile.Behaviors do
   def new(_registrations), do: {:error, "Spark behavior registrations must be a keyword list"}
 
   def with_extensions(registry, extensions) do
-    Enum.reduce_while(extensions, {:ok, registry}, fn extension, {:ok, registry} ->
-      with {:ok, entries} <- new(extension_registrations(extension)),
-           {:ok, registry} <- merge_extension(registry, entries) do
-        {:cont, {:ok, registry}}
-      else
-        {:error, message} -> {:halt, {:error, "#{inspect(extension)}: #{message}"}}
-      end
-    end)
+    {errors, registry} =
+      Enum.flat_map_reduce(extensions, registry, fn extension, registry ->
+        case new(extension_registrations(extension)) do
+          {:ok, entries} ->
+            conflicts =
+              for {kind, offered} <- Enum.sort(entries),
+                  name <- Enum.sort(Map.keys(offered)),
+                  Map.has_key?(Map.get(registry, kind, %{}), name) do
+                "#{inspect(extension)}: Spark behavior '#{name}' conflicts with an existing registration"
+              end
+
+            registry =
+              Map.merge(registry, entries, fn _kind, current, offered ->
+                Map.merge(offered, current)
+              end)
+
+            {conflicts, registry}
+
+          {:error, message} ->
+            {["#{inspect(extension)}: #{message}"], registry}
+        end
+      end)
+
+    {registry, builtins} = check_extension_builtins(registry, extensions)
+
+    builtin_errors =
+      Enum.map(builtins, fn {kind, name} ->
+        "Spark #{label(kind)} '#{name}' conflicts with a built-in from #{inspect(builtins_module(kind))}"
+      end)
+
+    {registry, errors ++ builtin_errors}
   end
 
   defp extension_registrations(extension) do
@@ -339,20 +362,6 @@ defmodule Ash.SparkFile.Behaviors do
   end
 
   defp legacy_extension_registrations(_extension), do: []
-
-  defp merge_extension(registry, entries) do
-    collision =
-      Enum.find_value(Enum.sort(entries), fn {group, offered} ->
-        current = Map.get(registry, group, %{})
-        offered |> Map.keys() |> Enum.sort() |> Enum.find(&Map.has_key?(current, &1))
-      end)
-
-    if collision do
-      {:error, "Spark behavior '#{collision}' conflicts with an existing registration"}
-    else
-      {:ok, Map.merge(registry, entries, fn _kind, left, right -> Map.merge(left, right) end)}
-    end
-  end
 
   defp registration_kind(kind) when is_map_key(@kinds, kind), do: kind
 
@@ -702,7 +711,7 @@ defmodule Ash.SparkFile.Behaviors do
     )
   end
 
-  def check_extension_builtins(registry, extensions) do
+  defp check_extension_builtins(registry, extensions) do
     if Enum.any?(Map.keys(registry), &(not is_map_key(@kinds, &1))) do
       collisions =
         for extension <- extensions,

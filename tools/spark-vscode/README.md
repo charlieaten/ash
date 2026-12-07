@@ -324,6 +324,9 @@ An Ash extension can expose helpers by exporting `spark_file_behaviors/0`
 with the same registration format. These helpers are available only where
 the extension is active, including through attached fragments. Set a
 registration's `qualifier` to the module that provides its qualified spelling.
+If active providers register the same helper name for the same behavior, the
+editor flags the resource or fragment that activated them. Unrelated helpers
+and their arguments remain available in completion.
 With AshStateMachine installed, a `state_machine do` block activates the
 extension and enables its `transition_state(...)` and `next_state(...)`
 helpers. The block can live in the resource or an attached resource fragment.

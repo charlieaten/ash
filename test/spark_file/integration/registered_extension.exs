@@ -21,8 +21,38 @@ defmodule SparkExamples.Integration.SearchIndex do
   }
 
   use Spark.Dsl.Extension, sections: [@index]
+
+  def spark_file_behaviors do
+    [change: [write_index_status: status_change()]]
+  end
+
+  def status_change do
+    [
+      implementation: Ash.Resource.Change.SetAttribute,
+      arguments: [
+        attribute: [type: {:in, [:status]}, required: true],
+        value: [type: :string, required: true]
+      ]
+    ]
+  end
+end
+
+defmodule SparkExamples.Integration.IndexAudit do
+  alias SparkExamples.Integration.SearchIndex
+
+  @audit %Spark.Dsl.Section{name: :index_audit}
+  use Spark.Dsl.Extension, sections: [@audit]
+
+  def spark_file_behaviors do
+    [
+      change: [
+        write_index_status: SearchIndex.status_change(),
+        write_audit_status: SearchIndex.status_change()
+      ]
+    ]
+  end
 end
 
 Application.put_env(:ash, :spark_file_extensions,
-  resource: [SparkExamples.Integration.SearchIndex]
+  resource: [SparkExamples.Integration.SearchIndex, SparkExamples.Integration.IndexAudit]
 )

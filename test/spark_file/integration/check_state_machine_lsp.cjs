@@ -169,6 +169,28 @@ async function check() {
   assert.match(middlewareErrors[0].message, /descripton/);
   assert.equal(highlight(invalidMiddleware, middlewareErrors[0]), "descripton");
 
+  const colliding = [
+    "spark 1", "resource SparkExamples.SearchAudit do", "  storage embedded",
+    "  search_index do settings do visibility :shared end end",
+    "  index_audit do end",
+    "  attributes do attribute :status, :string end",
+    "  actions do",
+    "    create :index do",
+    '      change write_audit_status(:status, "recorded")',
+    "    end", "  end", "end", ""
+  ].join("\n");
+  change(colliding, 8);
+  const collisions = (await diagnostics()).filter(item => item.severity === 1);
+  assert.equal(collisions.length, 1, JSON.stringify(collisions));
+  assert.match(collisions[0].message, /write_index_status.*conflicts with an existing registration/);
+  assert.equal(highlight(colliding, collisions[0]), "resource");
+  assert((await labels(colliding, "      change ")).includes("write_audit_status"));
+  assert((await labels(colliding, "write_audit_status(")).includes(":status"));
+
+  const auditOnly = colliding.replace("  search_index do settings do visibility :shared end end\n", "");
+  change(auditOnly, 9);
+  assert.deepEqual(await diagnostics(), []);
+
   await ask("shutdown");
   send({method: "exit"});
 }
@@ -180,7 +202,7 @@ const timer = setTimeout(() => {
 }, 60000);
 
 check().then(() => {
-  console.log("Packaged LSP verified active AshStateMachine helpers, arguments, expression completion, and precise diagnostics. Registered extension and Reactor middleware section hover, completion, and diagnostics passed.");
+  console.log("Packaged LSP verified active AshStateMachine helpers, arguments, expression completion, and precise diagnostics. Registered extension and Reactor middleware section hover, completion, diagnostics, and extension registration conflicts passed.");
 }).catch(error => {
   console.error(error);
   process.exitCode = 1;

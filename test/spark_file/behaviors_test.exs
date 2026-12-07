@@ -69,14 +69,14 @@ defmodule Ash.SparkFile.BehaviorsTest do
     use Spark.Dsl.Extension, sections: []
 
     def spark_file_behaviors do
+      [change: [trim_title: registration(), trim_subtitle: registration()]]
+    end
+
+    def registration do
       [
-        change: [
-          trim_title: [
-            qualifier: __MODULE__,
-            implementation: NormalizeTitle,
-            arguments: [field: [type: {:in, [:title]}, required: true]]
-          ]
-        ]
+        qualifier: __MODULE__,
+        implementation: NormalizeTitle,
+        arguments: [field: [type: {:in, [:title]}, required: true]]
       ]
     end
   end
@@ -663,11 +663,23 @@ defmodule Ash.SparkFile.BehaviorsTest do
       SparkFile.compile!([{"without_extension.spark", header <> body}])
     end
 
-    assert_raise CompileError, ~r/trim_title.*conflicts with an existing registration/, fn ->
-      SparkFile.compile!([{"extension.spark", source}],
-        behaviors: TitleExtension.spark_file_behaviors()
-      )
+    registrations = [change: [trim_title: TitleExtension.registration()]]
+
+    assert [%{file: "extension.spark", line: 2, column: 0, end_column: 8, message: message}] =
+             Diagnostics.check([{"extension.spark", source}], behaviors: registrations)
+
+    assert message =~ "#{inspect(TitleExtension)}: Spark behavior 'trim_title' conflicts"
+
+    assert_raise CompileError, ~r/extension.spark:2: .*trim_title.*conflicts/, fn ->
+      SparkFile.compile!([{"extension.spark", source}], behaviors: registrations)
     end
+
+    items = fn suffix ->
+      Completion.items(prefix <> suffix, [], %{}, fn -> [] end, nil, fn -> %{} end, registrations)
+    end
+
+    assert Enum.any?(items.(""), &(&1.label == "trim_subtitle"))
+    assert Enum.any?(items.("trim_subtitle("), &(&1.label == ":title"))
 
     modules = [{"extension.spark", source}] |> SparkFile.compile!() |> Code.compile_string()
     resource = SparkExamples.ExtensionBehavior.Post
