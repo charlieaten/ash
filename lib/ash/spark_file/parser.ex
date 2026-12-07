@@ -3359,7 +3359,9 @@ defmodule Ash.SparkFile.Parser do
     do: %{
       node
       | arguments: resolve_local_module(arguments, module),
-        children: resolve_local_module(children, module)
+        children: resolve_local_module(children, module),
+        expression_keyword_calls:
+          resolve_local_keyword_scopes(node.expression_keyword_calls, module)
     }
 
   defp resolve_local_module({:local_module, relative_name}, module),
@@ -3377,6 +3379,18 @@ defmodule Ash.SparkFile.Parser do
     do: value |> Tuple.to_list() |> resolve_local_module(module) |> List.to_tuple()
 
   defp resolve_local_module(value, _module), do: value
+
+  defp resolve_local_keyword_scopes(calls, module) do
+    Enum.map(calls, fn {scopes, call} ->
+      scopes =
+        Enum.map(scopes, fn
+          {:local_module_reference, suffix} -> {:module, module <> "." <> suffix}
+          scope -> scope
+        end)
+
+      {scopes, call}
+    end)
+  end
 
   def local_module_suffix("__MODULE__." <> suffix) do
     if module_name?(suffix), do: suffix
@@ -4370,10 +4384,17 @@ defmodule Ash.SparkFile.Parser do
 
       {path, "exists"} ->
         case expression_scope_target(arguments, file) do
-          {{:path, target}, body} -> keyword_body_scope(body, {:related, path ++ target})
-          {{:module, target}, body} when path == [] -> keyword_body_scope(body, {:module, target})
-          {_target, body} -> keyword_body_scope(body, :unknown)
-          nil -> []
+          {{:path, target}, body} ->
+            keyword_body_scope(body, {:related, path ++ target})
+
+          {{kind, target}, body} when path == [] and kind in [:module, :local_module_reference] ->
+            keyword_body_scope(body, {kind, target})
+
+          {_target, body} ->
+            keyword_body_scope(body, :unknown)
+
+          nil ->
+            []
         end
 
       _ ->
@@ -4385,7 +4406,10 @@ defmodule Ash.SparkFile.Parser do
     with [{_, position} | _] <- skip_lines(arguments),
          {{:call, "expr", [target]}, tail} <- Expression.parse_inline!(arguments, file, position),
          [{",", _} | body] <- skip_lines(tail) do
-      {expression_target(target), body}
+      case target do
+        {:local_module_reference, _} -> {target, body}
+        _ -> {expression_target(target), body}
+      end
     else
       _ -> nil
     end

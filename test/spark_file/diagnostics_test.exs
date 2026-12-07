@@ -7766,7 +7766,9 @@ defmodule Ash.SparkFile.DiagnosticsTest do
   test "keyword diagnostics follow resource scopes inside exists and parent expressions" do
     source = """
     spark 1
+    alias SparkDiagnostics.RelatedKeywordScope.Post.Comment, as: Related
     resource SparkDiagnostics.RelatedKeywordScope.Post do
+      alias Related, as: Child
       domain SparkDiagnostics.RelatedKeywordScope
       use_options data_layer: Ash.Test.Expressions.ScopedDataLayer
       attributes do
@@ -7774,7 +7776,7 @@ defmodule Ash.SparkFile.DiagnosticsTest do
         attribute :title, :string
       end
       relationships do
-        has_many :comments, SparkDiagnostics.RelatedKeywordScope.Comment
+        has_many :comments, SparkDiagnostics.RelatedKeywordScope.Post.Comment
       end
       actions do
         read :find do
@@ -7791,12 +7793,18 @@ defmodule Ash.SparkFile.DiagnosticsTest do
           )
         end
         read :find_unrelated do
-          filter expr(exists(SparkDiagnostics.RelatedKeywordScope.Comment, scope_value(text, width: false) == text))
+          filter expr(exists(SparkDiagnostics.RelatedKeywordScope.Post.Comment, scope_value(text, width: false) == text))
+        end
+        read :find_aliased do
+          filter expr(exists(Child, scope_value(text, widht: 7) == text))
+        end
+        read :find_relative do
+          filter expr(exists(__MODULE__.Comment, scope_value(text, width: "bad") == text))
         end
       end
     end
 
-    resource SparkDiagnostics.RelatedKeywordScope.Comment do
+    resource SparkDiagnostics.RelatedKeywordScope.Post.Comment do
       domain SparkDiagnostics.RelatedKeywordScope
       use_options data_layer: Ash.Test.Expressions.ScopedDataLayer
       attributes do
@@ -7831,6 +7839,9 @@ defmodule Ash.SparkFile.DiagnosticsTest do
              {:warning, "rooot?",
               "Unknown option `rooot?` for expression function `scope_value`."},
              {:warning, "false",
+              "Option `width` for expression function `scope_value` expects :integer."},
+             {:warning, "widht", "Unknown option `widht` for expression function `scope_value`."},
+             {:warning, ~s("bad"),
               "Option `width` for expression function `scope_value` expects :integer."}
            ]
 
@@ -7847,6 +7858,9 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     refute "root?" in suggest.("widht: 4")
     assert "root?" in suggest.("rooot?: true")
     refute "width" in suggest.("rooot?: true")
+    assert "width" in suggest.("widht: 7")
+    refute "root?" in suggest.("widht: 7")
+    assert "width" in suggest.(~s(width: "bad"))
   end
 
   test "upsert conditions locate unknown calls in block and inline expressions" do
