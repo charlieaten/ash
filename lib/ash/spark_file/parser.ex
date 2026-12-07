@@ -4333,29 +4333,74 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp expression_keyword_calls(tokens, file) do
-    expression_keyword_calls(tokens, nil, file)
+    expression_keyword_calls(tokens, nil, [], file)
   end
 
-  defp expression_keyword_calls([{name, _}, {"(", _} | arguments], previous, file)
+  defp expression_keyword_calls([{name, position}, {"(", _} | arguments], previous, scopes, file)
        when is_binary(name) do
-    call =
-      if Identifier.path?(name) do
-        # A piped call receives the left-hand operand before its authored arguments.
-        offset = if previous == "|>", do: 1, else: 0
-        keyword_call(name, arguments, offset, file)
-      end
+    scopes = Enum.filter(scopes, fn {_first, last, _scope} -> position <= last end)
 
-    remaining = expression_keyword_calls(arguments, "(", file)
-    if call, do: [call | remaining], else: remaining
+    if Identifier.path?(name) do
+      active =
+        for {first, _last, scope} <- Enum.reverse(scopes), first <= position, do: scope
+
+      # A piped call receives the left-hand operand before its authored arguments.
+      offset = if previous == "|>", do: 1, else: 0
+      call = keyword_call(name, arguments, offset, file)
+      scopes = keyword_call_scope(name, arguments, file) ++ scopes
+      remaining = expression_keyword_calls(arguments, "(", scopes, file)
+      if call, do: [{active, call} | remaining], else: remaining
+    else
+      expression_keyword_calls(arguments, "(", scopes, file)
+    end
   end
 
-  defp expression_keyword_calls([{:end_line, _} | rest], previous, file),
-    do: expression_keyword_calls(rest, previous, file)
+  defp expression_keyword_calls([{:end_line, _} | rest], previous, scopes, file),
+    do: expression_keyword_calls(rest, previous, scopes, file)
 
-  defp expression_keyword_calls([{token, _} | rest], _previous, file),
-    do: expression_keyword_calls(rest, token, file)
+  defp expression_keyword_calls([{token, _} | rest], _previous, scopes, file),
+    do: expression_keyword_calls(rest, token, scopes, file)
 
-  defp expression_keyword_calls([], _previous, _file), do: []
+  defp expression_keyword_calls([], _previous, _scopes, _file), do: []
+
+  defp keyword_call_scope(name, arguments, file) do
+    case call_path(name) do
+      {[], name} when name in ["parent", "source", "parent_expr"] ->
+        keyword_body_scope(arguments, :parent)
+
+      {path, "exists"} ->
+        case expression_scope_target(arguments, file) do
+          {{:path, target}, body} -> keyword_body_scope(body, {:related, path ++ target})
+          {{:module, target}, body} when path == [] -> keyword_body_scope(body, {:module, target})
+          {_target, body} -> keyword_body_scope(body, :unknown)
+          nil -> []
+        end
+
+      _ ->
+        []
+    end
+  end
+
+  defp expression_scope_target(arguments, file) do
+    with [{_, position} | _] <- skip_lines(arguments),
+         {{:call, "expr", [target]}, tail} <- Expression.parse_inline!(arguments, file, position),
+         [{",", _} | body] <- skip_lines(tail) do
+      {expression_target(target), body}
+    else
+      _ -> nil
+    end
+  rescue
+    _ in Error -> nil
+  end
+
+  defp keyword_body_scope(tokens, scope) do
+    with [{_, first} | _] = body <- skip_lines(tokens),
+         {{_, last}, _} <- scan_to_separator(body, [], ")", nil) do
+      [{first, last, scope}]
+    else
+      _ -> []
+    end
+  end
 
   defp keyword_call(name, arguments, offset, file) do
     {positional, inline_options} =

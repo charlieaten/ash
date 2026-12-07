@@ -7763,6 +7763,92 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert invalid == "Option `width` for expression function `layer_value` expects :integer."
   end
 
+  test "keyword diagnostics follow resource scopes inside exists and parent expressions" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.RelatedKeywordScope.Post do
+      domain SparkDiagnostics.RelatedKeywordScope
+      use_options data_layer: Ash.Test.Expressions.ScopedDataLayer
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string
+      end
+      relationships do
+        has_many :comments, SparkDiagnostics.RelatedKeywordScope.Comment
+      end
+      actions do
+        read :find do
+          filter expr(
+            exists(comments, scope_value(text, width: 4) == text
+              and scope_value(text, widht: 4) == text
+              and parent(scope_value(title, root?: true))
+                == parent(scope_value(title, rooot?: true)))
+            and scope_value(title, root?: true) == title
+            and exists([:comments], scope_value(text, width: 4) == text)
+            and comments.exists(post, scope_value(title, root?: true) == title)
+            and exists(comments, exists(post, scope_value(title, root?: true)
+              == parent(parent(scope_value(title, root?: true)))))
+          )
+        end
+        read :find_unrelated do
+          filter expr(exists(SparkDiagnostics.RelatedKeywordScope.Comment, scope_value(text, width: false) == text))
+        end
+      end
+    end
+
+    resource SparkDiagnostics.RelatedKeywordScope.Comment do
+      domain SparkDiagnostics.RelatedKeywordScope
+      use_options data_layer: Ash.Test.Expressions.ScopedDataLayer
+      attributes do
+        uuid_primary_key :id
+        attribute :text, :string
+      end
+      relationships do
+        belongs_to :post, SparkDiagnostics.RelatedKeywordScope.Post
+      end
+      actions do defaults [:read] end
+    end
+    """
+
+    {diagnostics, catalog} =
+      Diagnostics.check_with_expression_catalog([{"related_keyword_scope.spark", source}], [])
+
+    lines = String.split(source, "\n")
+
+    assert Enum.map(diagnostics, fn warning ->
+             token = Enum.at(lines, warning.line - 1)
+
+             span =
+               binary_part(
+                 token,
+                 warning.column || 0,
+                 (warning.end_column || 0) - (warning.column || 0)
+               )
+
+             {warning.severity, span, warning.message}
+           end) == [
+             {:warning, "widht", "Unknown option `widht` for expression function `scope_value`."},
+             {:warning, "rooot?",
+              "Unknown option `rooot?` for expression function `scope_value`."},
+             {:warning, "false",
+              "Option `width` for expression function `scope_value` expects :integer."}
+           ]
+
+    suggest = fn preceding ->
+      [prefix, _] = String.split(source, preceding, parts: 2)
+
+      Ash.SparkFile.Completion.items(prefix, [], %{}, fn -> [source] end, source, fn ->
+        %{expression_functions: catalog}
+      end)
+      |> Enum.map(& &1.label)
+    end
+
+    assert "width" in suggest.("widht: 4")
+    refute "root?" in suggest.("widht: 4")
+    assert "root?" in suggest.("rooot?: true")
+    refute "width" in suggest.("rooot?: true")
+  end
+
   test "upsert conditions locate unknown calls in block and inline expressions" do
     source = """
     spark 1

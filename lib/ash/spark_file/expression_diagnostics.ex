@@ -94,14 +94,15 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
 
   defp expression_diagnostics(source, expression, resource, parents, fallback?) do
     errors = List.wrap(expression_diagnostic(source, expression, resource, parents, fallback?))
-    errors ++ keyword_warnings(source, resource)
+    errors ++ keyword_warnings(source, resource, parents)
   end
 
-  defp keyword_warnings(source, resource) do
+  defp keyword_warnings(source, resource, parents) do
     for entry <- [source | List.wrap(Map.get(source, :children))],
-        {callee, arity, slots} <- Map.get(entry, :expression_keyword_calls, []),
+        {scopes, {callee, arity, slots}} <- Map.get(entry, :expression_keyword_calls, []),
         {path, [name]} = callee |> String.split(".") |> Enum.split(-1),
-        target = keyword_call_resource(resource, path),
+        [scope | _] <- [Enum.reduce(scopes, [resource | parents], &keyword_resource_scope/2)],
+        target = Info.related(scope, path),
         signatures = keyword_call_signatures(name, arity, target),
         {index, options} <- slots,
         schemas = Enum.map(signatures, &keyword_fields(Enum.at(&1, index))),
@@ -122,16 +123,23 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
     end
   end
 
-  defp keyword_call_resource(resource, []), do: resource
+  defp keyword_resource_scope(:parent, [_current | parents]), do: parents
 
-  defp keyword_call_resource(resource, path) do
-    Enum.reduce_while(path, resource, fn segment, current ->
-      case current && Info.relationship(current, segment) do
-        %{destination: destination} -> {:cont, destination}
-        _ -> {:halt, nil}
-      end
-    end)
+  defp keyword_resource_scope({:related, path}, [current | _] = stack) do
+    case Info.related(current, path) do
+      nil -> []
+      target -> [target | stack]
+    end
   end
+
+  defp keyword_resource_scope({:module, target}, [_ | _] = stack) do
+    case Aliases.compiled_module(target) do
+      nil -> []
+      module -> if Info.resource?(module), do: [module | stack], else: []
+    end
+  end
+
+  defp keyword_resource_scope(_scope, _stack), do: []
 
   defp keyword_call_signatures(_name, _arity, nil), do: []
 
