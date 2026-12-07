@@ -191,8 +191,30 @@ defmodule Ash.SparkFile.Signals do
 
   defp source_location(node), do: Map.take(node, [:file, :line, :column, :end_column])
 
-  defp mapping_source_location(node),
-    do: Map.put(source_location(node), :signal_mapping_tokens, node.signal_mapping_tokens)
+  defp mapping_source_location(node) do
+    location = signal_option_location(node)
+
+    if node.name == "on" do
+      setters = Map.new(node.children || [], &{&1.name, signal_option_location(&1)})
+      Map.put(location, :signal_option_setters, setters)
+    else
+      location
+    end
+  end
+
+  defp signal_option_location(node) do
+    Map.take(node, [
+      :file,
+      :line,
+      :column,
+      :end_column,
+      :name,
+      :argument_tokens,
+      :option_locations,
+      :expression_reference_tokens,
+      :signal_mapping_tokens
+    ])
+  end
 
   def diagnostics(node, entities, catalog) do
     case Enum.uniq_by(entities, & &1.target) do

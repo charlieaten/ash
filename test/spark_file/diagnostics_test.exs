@@ -3092,6 +3092,67 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert message =~ ":unknown_field"
   end
 
+  test "native listener action warnings locate the explicit option or implicit target" do
+    for {{declaration, token, expected}, index} <-
+          Enum.with_index([
+            {"on :edited, :handler, action: :missing", ":missing", "No action named"},
+            {"on :edited, :missing", ":missing", "defaults to the listener's name"},
+            {"on :edited, :handler do\n        action :lookup\n      end", ":lookup",
+             "listeners cannot be read actions"},
+            {"on :edited, :store, read_action: :record", ":record", "is not a read action"},
+            {"on :edited, :record, read_action: :lookup", "read_action",
+             "is only for update and destroy actions"},
+            {"on :edited, :store do\n        read_action :record\n      end", ":record",
+             "is not a read action"}
+          ]) do
+      namespace = "SparkDiagnostics.ListenerActions#{index}"
+      signals = Module.concat([namespace, "Events"])
+      resource = Module.concat([namespace, "Post"])
+      fragment = Module.concat([namespace, "Handlers"])
+
+      source = """
+      spark 1
+      signals #{inspect(signals)} do
+        signals do signal :edited end
+      end
+      resource #{inspect(resource)} do
+        storage embedded
+        use_options fragments: [#{inspect(fragment)}]
+        actions do
+          create :record
+          update :store
+          read :lookup
+        end
+      end
+      """
+
+      handlers = """
+      spark 1
+      fragment #{inspect(fragment)} for resource do
+        signals_in do
+          from #{inspect(signals)} do
+            #{declaration}
+          end
+        end
+      end
+      """
+
+      on_exit(fn ->
+        for module <- [signals, Ash.Signals.Registry.index_module(signals), resource, fragment] do
+          :code.purge(module)
+          :code.delete(module)
+        end
+      end)
+
+      assert [%{file: "handlers.spark", severity: :warning} = warning] =
+               Diagnostics.check([{"resource.spark", source}, {"handlers.spark", handlers}])
+
+      assert warning.message =~ expected
+      line = handlers |> String.split("\n") |> Enum.at(warning.line - 1)
+      assert binary_part(line, warning.column, warning.end_column - warning.column) == token
+    end
+  end
+
   test "native emit mapping warnings distinguish payload keys from resource fields" do
     source = """
     spark 1

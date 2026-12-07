@@ -216,6 +216,15 @@ async function run() {
       '    publish_all :update, "updates", except: [:renmae]',
       "  end", "end", ""
     ].join("\n"));
+    await fs.writeFile(path.join(workspace, "signal_listener.spark"), [
+      "spark 1", "resource EditorSmoke.MappingListener do",
+      "  domain EditorSmoke", "  storage ets",
+      "  attributes do uuid_primary_key :id end",
+      "  actions do", "    create :record", "    update :store", "    read :observe", "  end",
+      "  signals_in do", "    from EditorSmoke.MappingEvents do",
+      "      on :renamed, :receive, action: :store, read_action: :record",
+      "    end", "  end", "end", ""
+    ].join("\n"));
     await fs.writeFile(path.join(workspace, "dotted_scope.spark"), [
       "spark 1", "resource EditorSmoke.DottedScopePost do", "  domain EditorSmoke", "  storage ets",
       "  attributes do", "    uuid_primary_key :id", "    attribute :title, :string", "  end",

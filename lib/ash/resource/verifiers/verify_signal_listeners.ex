@@ -61,15 +61,24 @@ defmodule Ash.Resource.Verifiers.VerifySignalListeners do
         raise_error(
           listener,
           module,
-          "No action named `#{inspect(listener.action)}`.#{if listener.action == listener.name, do: " The action defaults to the listener's name: set `action` to run a different one."}"
+          "No action named `#{inspect(listener.action)}`.#{if listener.action == listener.name, do: " The action defaults to the listener's name: set `action` to run a different one."}",
+          [:action, :value]
         )
 
     signal_fields = [:signal_id | Enum.map(signal.arguments, & &1.name)]
 
     case action.type do
-      :action -> verify_generic(listener, module, action, signal)
-      :read -> raise_error(listener, module, "Signal listeners cannot be read actions.")
-      _ -> verify_bulk(listener, module, action, signal_fields, dsl_state)
+      :action ->
+        verify_generic(listener, module, action, signal)
+
+      :read ->
+        raise_error(listener, module, "Signal listeners cannot be read actions.", [
+          :action,
+          :value
+        ])
+
+      _ ->
+        verify_bulk(listener, module, action, signal_fields, dsl_state)
     end
 
     verify_delivery(listener, module, signal, dsl_state)
@@ -103,7 +112,8 @@ defmodule Ash.Resource.Verifiers.VerifySignalListeners do
       raise_error(
         listener,
         module,
-        "`#{option}` is only for create, update and destroy actions, but `#{inspect(action.name)}` is a generic action."
+        "`#{option}` is only for create, update and destroy actions, but `#{inspect(action.name)}` is a generic action.",
+        [option]
       )
     end
 
@@ -139,7 +149,8 @@ defmodule Ash.Resource.Verifiers.VerifySignalListeners do
       raise_error(
         listener,
         module,
-        "`batch?` is only for generic actions. #{String.capitalize(to_string(action.type))} actions always handle signals in bulk."
+        "`batch?` is only for generic actions. #{String.capitalize(to_string(action.type))} actions always handle signals in bulk.",
+        [:batch?]
       )
     end
 
@@ -147,7 +158,8 @@ defmodule Ash.Resource.Verifiers.VerifySignalListeners do
       raise_error(
         listener,
         module,
-        "`argument` is only for generic actions. #{String.capitalize(to_string(action.type))} actions set their inputs from the signal with `inputs`."
+        "`argument` is only for generic actions. #{String.capitalize(to_string(action.type))} actions set their inputs from the signal with `inputs`.",
+        [:argument]
       )
     end
 
@@ -175,7 +187,8 @@ defmodule Ash.Resource.Verifiers.VerifySignalListeners do
         raise_error(
           listener,
           module,
-          "`#{option}` is only for update and destroy actions, but `#{inspect(action.name)}` is a create action."
+          "`#{option}` is only for update and destroy actions, but `#{inspect(action.name)}` is a create action.",
+          [option]
         )
       end
     else
@@ -200,7 +213,8 @@ defmodule Ash.Resource.Verifiers.VerifySignalListeners do
           raise_error(
             listener,
             module,
-            "`#{inspect(listener.read_action)}` is not a read action."
+            "`#{inspect(listener.read_action)}` is not a read action.",
+            [:read_action, :value]
           )
       end
 
@@ -245,7 +259,14 @@ defmodule Ash.Resource.Verifiers.VerifySignalListeners do
     raise DslError,
       module: module,
       path: [:signals_in, :from, listener.signal_module, :on, listener.name] ++ path,
-      location: Entity.anno(listener),
+      location: listener_location(listener, path),
       message: message
   end
+
+  defp listener_location(listener, [option, :value]), do: listener_location(listener, [option])
+
+  defp listener_location(listener, [option]),
+    do: Entity.property_anno(listener, option) || Entity.anno(listener)
+
+  defp listener_location(listener, _path), do: Entity.anno(listener)
 end

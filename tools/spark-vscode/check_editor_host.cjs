@@ -651,6 +651,31 @@ exports.run = async () => {
     assert(actionLabels.includes(":rename"));
     outcome.pubSubReadCompletion = true;
 
+    const listenerDocument = await open("signal_listener.spark");
+    const listenerEditor = await vscode.window.showTextDocument(listenerDocument);
+    const listenerLookupWarning = () => vscode.languages.getDiagnostics(listenerDocument.uri).find(item =>
+      item.severity === vscode.DiagnosticSeverity.Warning && item.message.includes("is not a read action"));
+    const lookupWarning = await until(listenerLookupWarning, "invalid listener lookup action");
+    assert.equal(listenerDocument.getText(lookupWarning.range), ":record");
+    const listenerActionLabels = async (option, expected) => {
+      const offset = listenerDocument.getText().indexOf(option);
+      assert(offset >= 0);
+      const position = listenerDocument.positionAt(offset + option.length);
+      const result = await vscode.commands.executeCommand("vscode.executeCompletionItemProvider",
+        listenerDocument.uri, position);
+      const labels = result?.items.map(item => item.label);
+      return labels?.includes(expected) && labels;
+    };
+    const listenerTargets = await until(() => listenerActionLabels(", action: :", ":store"),
+      "listener action completion");
+    assert.deepEqual(listenerTargets, [":record", ":store"]);
+    const lookupActions = await until(() => listenerActionLabels(", read_action: :", ":observe"),
+      "listener lookup action completion");
+    assert.deepEqual(lookupActions, [":observe"]);
+    assert(await listenerEditor.edit(edit => edit.replace(lookupWarning.range, ":observe")));
+    await until(() => !listenerLookupWarning(), "the listener lookup warning to clear on edit");
+    outcome.signalListenerActions = {targets: listenerTargets, lookups: lookupActions, warning: ":record"};
+
     const dottedScopeDocument = await open("dotted_scope.spark");
     for (const [prefix, expected] of [
       ["parent(ref(:", ":title"], [")), ref(:", ":name"], ["author.if(ref(:", ":active?"]

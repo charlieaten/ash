@@ -1317,7 +1317,7 @@ defmodule Ash.SparkFile.Parser do
          %Node{name: "from", arguments: [module | _]},
          %Node{name: "signals_in"} | _
        ]}
-      when key in ["inputs", "args", "get_by"] ->
+      when key in ["inputs", "args", "get_by", "action", "read_action"] ->
         listener_mapping_cursor(key, value, module, listener, path)
 
       {{:option, key},
@@ -1337,6 +1337,11 @@ defmodule Ash.SparkFile.Parser do
       _ ->
         nil
     end
+  end
+
+  defp listener_mapping_cursor(key, value, _module, listener, path)
+       when key in ["action", "read_action"] do
+    if cursor_placeholder?(value), do: {{:listener_action, key, listener}, path}
   end
 
   defp listener_mapping_cursor(key, {:list, entries}, module, listener, path),

@@ -943,11 +943,34 @@ defmodule Ash.SparkFile.Diagnostics do
     end
   end
 
-  defp signal_mapping_range(
-         %{option_locations: options} = location,
-         {["actions", _, _, "emit", _], [option]}
-       )
-       when option in ["fields", "values", "where"] do
+  defp signal_mapping_range(location, {["actions", _, _, "emit", _], [option]})
+       when option in ["fields", "values", "where"],
+       do: signal_option_range(location, option)
+
+  defp signal_mapping_range(location, {["signals_in", "from", _, "on", _], [option]}),
+    do: signal_option_range(listener_option_location(location, option), option)
+
+  defp signal_mapping_range(location, {["signals_in", "from", _, "on", _], [option, "value"]}) do
+    option_location = listener_option_location(location, option)
+
+    option_reference_range(option_location, option, :first_reference) ||
+      listener_implicit_range(location, option)
+  end
+
+  defp signal_mapping_range(location, _path), do: location
+
+  defp listener_implicit_range(
+         %{name: "on", argument_tokens: [_, token | _]} = location,
+         "action"
+       ),
+       do: token_range(location, token)
+
+  defp listener_implicit_range(location, _option), do: location
+
+  defp listener_option_location(location, option),
+    do: get_in(location || %{}, [:signal_option_setters, option]) || location
+
+  defp signal_option_range(%{option_locations: options} = location, option) do
     case List.keyfind(options, option, 0) do
       {^option, line, column, end_column} ->
         token_range(location, {line, column, end_column})
@@ -957,7 +980,7 @@ defmodule Ash.SparkFile.Diagnostics do
     end
   end
 
-  defp signal_mapping_range(location, _path), do: location
+  defp signal_option_range(location, _option), do: location
 
   defp mapping_side("key"), do: :key
   defp mapping_side("value"), do: :value

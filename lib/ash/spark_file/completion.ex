@@ -425,6 +425,14 @@ defmodule Ash.SparkFile.Completion do
           []
         end
 
+      {{:listener_action, option, listener}, [root | _path]} ->
+        if scope(root) == :resource do
+          sources = fn -> sources.() ++ [document || prefix] end
+          Fields.listener_action_items(root, listener, option, sources, extensions, bindings)
+        else
+          []
+        end
+
       {{:listener_mapping_keys, module, signal, key, listener, spelling, selected},
        [root | _path]} ->
         if scope(root) == :resource do

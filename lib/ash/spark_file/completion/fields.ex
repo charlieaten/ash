@@ -1833,6 +1833,49 @@ defmodule Ash.SparkFile.Completion.Fields do
     action_candidates(module, modules, embedded?)
   end
 
+  def listener_action_items(root, listener, key, sources, extensions, bindings) do
+    with {:ok, module} <- resource_name(root) do
+      {modules, _schemas} = field_inventory(root, sources, extensions, bindings)
+      listener = argument_owner_at(Map.fetch!(modules, module).children, listener) || listener
+      target = listener |> option("action", Enum.at(listener.arguments, 1)) |> field_name()
+
+      consumers =
+        case resource_consumers(root, Map.values(modules)) do
+          [] -> [root]
+          consumers -> consumers
+        end
+
+      names =
+        for consumer <- consumers,
+            {:ok, resource} <- [resource_name(consumer)],
+            {actions, _accept} =
+              interface_action_candidates(resource, modules, extensions, bindings),
+            action <- listener_action_candidates(actions, key, target),
+            uniq: true,
+            do: action.name
+
+      names |> Enum.sort() |> Enum.map(&symbol_item/1)
+    else
+      _ -> []
+    end
+  end
+
+  defp listener_action_candidates(actions, "action", _target),
+    do: Enum.filter(actions, &(&1.type in ["action", "create", "update", "destroy"]))
+
+  defp listener_action_candidates(actions, "read_action", target) do
+    case Enum.find(actions, &(&1.name == target)) do
+      %{type: type} when type in ["update", "destroy"] ->
+        Enum.filter(actions, &(&1.type == "read"))
+
+      nil ->
+        Enum.filter(actions, &(&1.type == "read"))
+
+      _ ->
+        []
+    end
+  end
+
   def listener_mapping_names(root, listener, key, sources, extensions, bindings) do
     with {:ok, module} <- resource_name(root) do
       {modules, schemas} = field_inventory(root, sources, extensions, bindings)

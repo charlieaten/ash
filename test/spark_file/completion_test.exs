@@ -2460,6 +2460,51 @@ defmodule Ash.SparkFile.CompletionTest do
              |> Enum.map(& &1.label)
   end
 
+  test "listener action completion distinguishes targets from lookup actions across fragments" do
+    prefix = """
+    spark 1
+    fragment Example.Handlers for resource do
+      signals_in do
+        from Example.Events do
+    """
+
+    project = """
+    spark 1
+    resource Example.Log do
+      storage ets
+      use_options fragments: [Example.Handlers, Example.LogActions]
+      actions do
+        defaults [:destroy]
+        create :record
+        read :by_title
+      end
+    end
+    fragment Example.LogActions for resource do
+      actions do
+        action :notify do argument :signal, :term end
+        update :store
+      end
+    end
+    """
+
+    labels = fn declaration, document ->
+      Completion.items(prefix <> declaration, [], %{}, fn -> [project] end, document)
+      |> Enum.map(& &1.label)
+    end
+
+    targets = [":destroy", ":notify", ":record", ":store"]
+    assert labels.("      on :edited, :handle, action: :", nil) == targets
+    assert labels.("      on :edited, :handle do\n        action ", nil) == targets
+    assert labels.("      on :edited, :store, read_action: :", nil) == [":by_title"]
+    assert labels.("      on :edited, :record, read_action: :", nil) == []
+    assert labels.("      on :edited, :notify, read_action: :", nil) == []
+    assert labels.("      on :edited, :destroy do\n        read_action ", nil) == [":by_title"]
+
+    before_target = "      on :edited, :record, read_action: :"
+    document = prefix <> before_target <> "by_title, action: :store\n    end\n  end\nend"
+    assert labels.(before_target, document) == [":by_title"]
+  end
+
   test "emit phase completion follows the selected signal, including fragment declarations" do
     declarations = """
     spark 1
