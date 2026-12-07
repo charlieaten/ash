@@ -1838,6 +1838,7 @@ defmodule Ash.SparkFile.Completion.Fields do
       {modules, _schemas} = field_inventory(root, sources, extensions, bindings)
       listener = argument_owner_at(Map.fetch!(modules, module).children, listener) || listener
       target = listener |> option("action", Enum.at(listener.arguments, 1)) |> field_name()
+      batch? = option(listener, "batch?", false) in [true, "true"]
 
       consumers =
         case resource_consumers(root, Map.values(modules)) do
@@ -1850,9 +1851,9 @@ defmodule Ash.SparkFile.Completion.Fields do
             {:ok, resource} <- [resource_name(consumer)],
             {actions, _accept} =
               interface_action_candidates(resource, modules, extensions, bindings),
-            action <- listener_action_candidates(actions, key, target),
+            name <- listener_action_option_names(actions, key, target, batch?),
             uniq: true,
-            do: action.name
+            do: name
 
       names |> Enum.sort() |> Enum.map(&symbol_item/1)
     else
@@ -1860,19 +1861,24 @@ defmodule Ash.SparkFile.Completion.Fields do
     end
   end
 
-  defp listener_action_candidates(actions, "action", _target),
-    do: Enum.filter(actions, &(&1.type in ["action", "create", "update", "destroy"]))
+  defp listener_action_option_names(actions, "action", _target, _batch?) do
+    for action <- actions,
+        action.type in ["action", "create", "update", "destroy"],
+        do: action.name
+  end
 
-  defp listener_action_candidates(actions, "read_action", target) do
+  defp listener_action_option_names(actions, "read_action", target, _batch?) do
     case Enum.find(actions, &(&1.name == target)) do
-      %{type: type} when type in ["update", "destroy"] ->
-        Enum.filter(actions, &(&1.type == "read"))
+      %{type: type} when type not in ["update", "destroy"] -> []
+      _ -> for action <- actions, action.type == "read", do: action.name
+    end
+  end
 
-      nil ->
-        Enum.filter(actions, &(&1.type == "read"))
-
-      _ ->
-        []
+  defp listener_action_option_names(actions, "argument", target, batch?) do
+    case Enum.find(actions, &(&1.name == target and &1.type == "action")) do
+      nil -> []
+      action when batch? -> action.array_arguments
+      action -> action.arguments
     end
   end
 
@@ -2030,6 +2036,7 @@ defmodule Ash.SparkFile.Completion.Fields do
           type: type,
           primary?: false,
           arguments: [],
+          array_arguments: [],
           accept: accept,
           reject: [],
           soft?: false,
@@ -2104,6 +2111,7 @@ defmodule Ash.SparkFile.Completion.Fields do
                   type: action.name,
                   primary?: option(action, "primary?", false) in [true, "true"],
                   arguments: argument_names(action),
+                  array_arguments: array_argument_names(action),
                   soft?: option(action, "soft?", false) in [true, "true"],
                   skip_global_validations?:
                     option(action, "skip_global_validations?", false) in [true, "true"],
@@ -2117,6 +2125,12 @@ defmodule Ash.SparkFile.Completion.Fields do
       _ ->
         []
     end)
+  end
+
+  defp array_argument_names(action) do
+    for {name, %{type: {:tuple, [tag, _]}}} <- argument_fields(action),
+        field_name(tag) == "array",
+        do: name
   end
 
   defp listener_defaults(nil), do: nil

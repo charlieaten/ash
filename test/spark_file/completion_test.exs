@@ -2481,7 +2481,10 @@ defmodule Ash.SparkFile.CompletionTest do
     end
     fragment Example.LogActions for resource do
       actions do
-        action :notify do argument :signal, :term end
+        action :notify do
+          argument :event, :term
+          argument :events, {:array, :term}
+        end
         update :store
       end
     end
@@ -2498,11 +2501,24 @@ defmodule Ash.SparkFile.CompletionTest do
     assert labels.("      on :edited, :store, read_action: :", nil) == [":by_title"]
     assert labels.("      on :edited, :record, read_action: :", nil) == []
     assert labels.("      on :edited, :notify, read_action: :", nil) == []
+    assert labels.("      on :edited, :notify, argument: :", nil) == [":event", ":events"]
+
+    assert labels.("      on :edited, :handle, action: :notify, batch?: true, argument: :", nil) ==
+             [":events"]
+
+    assert labels.("      on :edited, :record, argument: :", nil) == []
     assert labels.("      on :edited, :destroy do\n        read_action ", nil) == [":by_title"]
 
     before_target = "      on :edited, :record, read_action: :"
     document = prefix <> before_target <> "by_title, action: :store\n    end\n  end\nend"
     assert labels.(before_target, document) == [":by_title"]
+
+    before_batch = "      on :edited, :notify do\n        argument :"
+
+    document =
+      prefix <> before_batch <> "events\n        batch? true\n      end\n    end\n  end\nend"
+
+    assert labels.(before_batch, document) == [":events"]
   end
 
   test "emit phase completion follows the selected signal, including fragment declarations" do

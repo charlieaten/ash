@@ -961,8 +961,9 @@ defmodule Ash.SparkFile.Diagnostics do
 
   defp listener_implicit_range(
          %{name: "on", argument_tokens: [_, token | _]} = location,
-         "action"
-       ),
+         option
+       )
+       when option in ["action", "argument"],
        do: token_range(location, token)
 
   defp listener_implicit_range(location, _option), do: location

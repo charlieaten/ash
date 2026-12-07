@@ -3103,7 +3103,12 @@ defmodule Ash.SparkFile.DiagnosticsTest do
             {"on :edited, :record, read_action: :lookup", "read_action",
              "is only for update and destroy actions"},
             {"on :edited, :store do\n        read_action :record\n      end", ":record",
-             "is not a read action"}
+             "is not a read action"},
+            {"on :edited, :notify, argument: :missing", ":missing", "must accept an argument"},
+            {"on :edited, :notify do\n        argument :missing\n      end", ":missing",
+             "must accept an argument"},
+            {"on :edited, :notify", ":notify", "must accept an argument"},
+            {"on :edited, :notify, argument: :event, batch?: true", "batch?", "must be an array"}
           ]) do
       namespace = "SparkDiagnostics.ListenerActions#{index}"
       signals = Module.concat([namespace, "Events"])
@@ -3122,6 +3127,10 @@ defmodule Ash.SparkFile.DiagnosticsTest do
           create :record
           update :store
           read :lookup
+
+          action :notify do
+            argument :event, :term
+          end
         end
       end
       """

@@ -668,13 +668,24 @@ exports.run = async () => {
     };
     const listenerTargets = await until(() => listenerActionLabels(", action: :", ":store"),
       "listener action completion");
-    assert.deepEqual(listenerTargets, [":record", ":store"]);
+    assert.deepEqual(listenerTargets, [":collect", ":record", ":store"]);
     const lookupActions = await until(() => listenerActionLabels(", read_action: :", ":observe"),
       "listener lookup action completion");
     assert.deepEqual(lookupActions, [":observe"]);
     assert(await listenerEditor.edit(edit => edit.replace(lookupWarning.range, ":observe")));
     await until(() => !listenerLookupWarning(), "the listener lookup warning to clear on edit");
     outcome.signalListenerActions = {targets: listenerTargets, lookups: lookupActions, warning: ":record"};
+
+    const listenerArgumentWarning = () => vscode.languages.getDiagnostics(listenerDocument.uri).find(item =>
+      item.severity === vscode.DiagnosticSeverity.Warning && item.message.includes("must accept an argument"));
+    const argumentWarning = await until(listenerArgumentWarning, "invalid generic listener argument");
+    assert.equal(listenerDocument.getText(argumentWarning.range), ":missing");
+    const listenerArguments = await until(() => listenerActionLabels(", argument: :", ":events"),
+      "batch listener argument completion");
+    assert.deepEqual(listenerArguments, [":events"]);
+    assert(await listenerEditor.edit(edit => edit.replace(argumentWarning.range, ":events")));
+    await until(() => !listenerArgumentWarning(), "the listener argument warning to clear on edit");
+    outcome.signalListenerBatchArgument = listenerArguments[0];
 
     const dottedScopeDocument = await open("dotted_scope.spark");
     for (const [prefix, expected] of [

@@ -220,9 +220,12 @@ async function run() {
       "spark 1", "resource EditorSmoke.MappingListener do",
       "  domain EditorSmoke", "  storage ets",
       "  attributes do uuid_primary_key :id end",
-      "  actions do", "    create :record", "    update :store", "    read :observe", "  end",
+      "  actions do", "    create :record", "    update :store", "    read :observe",
+      "    action :collect do", "      argument :event, :term",
+      "      argument :events, {:array, EditorSmoke.MappingEvents.Renamed}", "    end", "  end",
       "  signals_in do", "    from EditorSmoke.MappingEvents do",
       "      on :renamed, :receive, action: :store, read_action: :record",
+      "      on :renamed, :collect, batch?: true, argument: :missing",
       "    end", "  end", "end", ""
     ].join("\n"));
     await fs.writeFile(path.join(workspace, "dotted_scope.spark"), [

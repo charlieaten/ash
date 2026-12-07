@@ -168,6 +168,11 @@ defmodule Ash.SparkFile.WorkflowTest do
       update :rename do
         argument :tag, :string
       end
+
+      action :collect do
+        argument :event, :term
+        argument :events, {:array, :term}
+      end
     end
   end
 
@@ -229,6 +234,12 @@ defmodule Ash.SparkFile.WorkflowTest do
 
     assert labels.("title: :new_title]", []) == ["tag", "title"]
     assert labels.("previous_title: :old_title]", []) == ["previous_title"]
+
+    [before_listener, _] = String.split(source, "on :renamed", parts: 2)
+    prefix = before_listener <> "on :renamed, :collect, batch?: true, argument: :"
+
+    assert [%{label: ":events"}] =
+             Ash.SparkFile.Completion.items(prefix, [], %{}, fn -> [] end)
 
     edited = """
     spark 1

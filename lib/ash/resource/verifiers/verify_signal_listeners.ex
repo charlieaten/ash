@@ -129,14 +129,16 @@ defmodule Ash.Resource.Verifiers.VerifySignalListeners do
         raise_error(
           listener,
           module,
-          "Action `#{inspect(action.name)}` must accept an argument named `#{inspect(listener.argument)}` for the signal, e.g `argument #{inspect(listener.argument)}, #{example}`."
+          "Action `#{inspect(action.name)}` must accept an argument named `#{inspect(listener.argument)}` for the signal, e.g `argument #{inspect(listener.argument)}, #{example}`.",
+          [:argument, :value]
         )
 
       listener.batch? and !match?({:array, _}, argument.type) ->
         raise_error(
           listener,
           module,
-          "With `batch?: true`, the `#{inspect(listener.argument)}` argument of `#{inspect(action.name)}` receives a list of signals, so it must be an array, e.g `argument #{inspect(listener.argument)}, #{example}`."
+          "With `batch?: true`, the `#{inspect(listener.argument)}` argument of `#{inspect(action.name)}` receives a list of signals, so it must be an array, e.g `argument #{inspect(listener.argument)}, #{example}`.",
+          [:batch?]
         )
 
       true ->
