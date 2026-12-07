@@ -218,7 +218,8 @@ exports.run = async () => {
     assert(await editor.edit(edit => edit.replace(typedValueRange, ":unknown")));
     const invalidOptionValue = await until(() => diagnostics().find(item =>
       item.severity === vscode.DiagnosticSeverity.Warning &&
-        item.message.includes("expression function `string_split` expects :boolean")
+        item.message.includes("expression function `string_split` expects :boolean") &&
+        document.getText(item.range) === ":unknown"
     ), "expression keyword value warning");
     assert.equal(document.getText(invalidOptionValue.range), ":unknown");
 
