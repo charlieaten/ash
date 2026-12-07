@@ -55,7 +55,8 @@ defmodule Ash.Resource.Verifiers.ValidateArgumentsToCodeInterface do
       end
 
     positional_errors ++
-      transform_errors(interface, MapSet.union(action_arguments, accepted), module)
+      transform_errors(interface, MapSet.union(action_arguments, accepted), module) ++
+      default_option_errors(interface, action, module)
   end
 
   @doc false
@@ -126,6 +127,50 @@ defmodule Ash.Resource.Verifiers.ValidateArgumentsToCodeInterface do
     else
       []
     end
+  end
+
+  defp default_option_errors(%{default_options: defaults} = interface, action, module)
+       when is_list(defaults) and defaults != [] do
+    schema = Ash.Resource.Interface.default_option_schema(action.type, interface)
+
+    for {path, message} <- option_errors(defaults, schema, []) do
+      DslError.exception(
+        module: module,
+        location: Entity.property_anno(interface, :default_options) || Entity.anno(interface),
+        message: message,
+        path: [:code_interface, interface.name, :default_options | path]
+      )
+    end
+  end
+
+  defp default_option_errors(_interface, _action, _module), do: []
+
+  defp option_errors(options, schema, path) do
+    Enum.flat_map(options, fn {name, value} ->
+      option_path = path ++ [name]
+
+      case Keyword.fetch(schema, name) do
+        {:ok, definition} ->
+          nested = definition[:keys]
+
+          nested_errors =
+            if is_list(nested) and Keyword.keyword?(value),
+              do: option_errors(value, nested, option_path),
+              else: []
+
+          if nested_errors == [] do
+            case Spark.Options.validate_single_value(definition[:type], name, value) do
+              {:ok, _value} -> []
+              {:error, error} -> [{option_path, Exception.message(error)}]
+            end
+          else
+            nested_errors
+          end
+
+        :error ->
+          [{option_path, "Unknown code interface default option #{inspect(name)}."}]
+      end
+    end)
   end
 
   defp calculation_argument_name({:ref, _name}), do: nil

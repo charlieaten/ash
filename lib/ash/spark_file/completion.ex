@@ -539,6 +539,39 @@ defmodule Ash.SparkFile.Completion do
           bindings
         )
 
+      {{:interface_defaults, target, definition, {kind, keys, detail}}, [root | _path]} ->
+        declarations =
+          matching_declarations(root, completion_document_nodes(document, prefix, root))
+
+        schema =
+          Fields.interface_default_schema(
+            target,
+            definition,
+            declarations,
+            fn -> sources.() ++ [document || prefix] end,
+            extensions,
+            bindings
+          )
+
+        case kind do
+          :keys ->
+            builtin_option_items(nested_default_schema(schema, keys), detail)
+
+          :value ->
+            {name, _spelling} = detail
+
+            types =
+              for {key, config} <- nested_default_schema(schema, keys),
+                  Atom.to_string(key) == name,
+                  do: config[:type]
+
+            value_items(types)
+            |> expand_project_names(prefix, root, sources, compiled_names)
+
+          _ ->
+            []
+        end
+
       {{:interface_lookup, target, definition, selected}, [root | _path]} ->
         declarations =
           matching_declarations(root, completion_document_nodes(document, prefix, root))
@@ -1370,6 +1403,17 @@ defmodule Ash.SparkFile.Completion do
         name = Atom.to_string(name),
         key in [name, {:symbol, name}, {:string, name}],
         do: config
+  end
+
+  defp nested_default_schema(schema, []), do: schema
+
+  defp nested_default_schema(schema, [{name, _} | rest]) do
+    nested =
+      Enum.find_value(schema, [], fn {key, config} ->
+        if Atom.to_string(key) == name, do: config[:keys]
+      end)
+
+    nested_default_schema(nested, rest)
   end
 
   defp builtin_option_items(schema, used) do

@@ -304,6 +304,38 @@ defmodule Ash.Resource.Interface do
     generic_action_opts()
   end
 
+  @doc false
+  def default_option_schema(type, interface) do
+    type
+    |> interface_options(interface)
+    |> then(& &1.schema())
+    |> Enum.reject(fn {_key, definition} -> definition[:private?] end)
+    |> Enum.map(fn
+      {:query, definition} ->
+        {:query, Keyword.put(definition, :keys, Ash.Query.build_opts())}
+
+      {:page, definition} ->
+        page = Keyword.merge(Ash.Page.Keyset.page_opts(), Ash.Page.Offset.page_opts())
+        {:page, Keyword.put(definition, :keys, page)}
+
+      {:bulk_options, definition} ->
+        bulk =
+          case type do
+            :create -> Ash.bulk_create_opts()
+            :update -> Ash.bulk_update_opts()
+            :destroy -> Ash.bulk_destroy_opts()
+          end
+
+        {:bulk_options, Keyword.put(definition, :keys, bulk)}
+
+      {:stream_options, definition} ->
+        {:stream_options, Keyword.put(definition, :keys, Ash.stream_opts())}
+
+      entry ->
+        entry
+    end)
+  end
+
   @schema [
     name: [
       type: :atom,

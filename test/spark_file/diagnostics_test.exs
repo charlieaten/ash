@@ -5232,6 +5232,38 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            ]
   end
 
+  test "invalid interface defaults underline the option keys in both declaration forms" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.DefaultOptions.Post do
+      domain SparkDiagnostics.DefaultOptions
+      storage ets
+      attributes do uuid_primary_key :id end
+      actions do defaults [read, create: []] end
+      code_interface do
+        define :index, action: :read, default_options: [limt: 1, page: [count: 1]]
+      end
+    end
+    domain SparkDiagnostics.DefaultOptions do
+      resources do
+        resource SparkDiagnostics.DefaultOptions.Post do
+          define :lookup do
+            action :read
+            default_options [query: [limt: 2], stream_options: [batch_size: :invalid]]
+          end
+        end
+      end
+    end
+    """
+
+    assert Enum.map(Diagnostics.check([{"default_options.spark", source}]), fn
+             %{severity: :warning, line: line, column: first, end_column: last} ->
+               text = source |> String.split("\n") |> Enum.at(line - 1)
+               binary_part(text, first, last - first)
+           end)
+           |> Enum.sort() == ~w(batch_size count limt limt)
+  end
+
   test "an unresolved lookup identity is reported on the code interface option" do
     source = """
     spark 1

@@ -353,8 +353,12 @@ defmodule Ash.SparkFile.Types do
   def constraint_locations(node) do
     node.constraint_locations ++
       Enum.flat_map(node.children || [], fn
-        %{name: "constraints", constraint_locations: locations} -> locations
-        _ -> []
+        %{name: name, constraint_locations: locations}
+        when name in ["constraints", "default_options"] ->
+          locations
+
+        _ ->
+          []
       end)
   end
 

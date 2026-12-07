@@ -129,9 +129,13 @@ defmodule Ash.SparkFile.NativeParityTest do
     end
 
     code_interface do
+      define :host_top, action: :read, default_options: &__MODULE__.top_options/0
+      define :top, action: :read, default_options: [query: [sort: [locale: :desc], limit: 1]]
       define :find, action: :read, get_by: [:slug, :locale]
       define :set_visible, action: :update, get_by: [:slug, :locale], args: [:visible]
     end
+
+    def top_options, do: [query: [sort: [locale: :desc], limit: 1]]
 
     actions do
       defaults [:read, :destroy, create: [:slug, :locale, :visible], update: [:visible]]
@@ -159,6 +163,11 @@ defmodule Ash.SparkFile.NativeParityTest do
         attribute :visible, :boolean
       end
       code_interface do
+        define :host_top, action: :read, default_options: implementation(top_options)
+        define :top do
+          action :read
+          default_options [query: [sort: [locale: :desc], limit: 1]]
+        end
         define :find, action: :read, get_by: [:slug, :locale]
         define :set_visible do
           action :update
@@ -188,7 +197,7 @@ defmodule Ash.SparkFile.NativeParityTest do
 
     modules =
       [{"read_lookup.spark", source}]
-      |> Ash.SparkFile.compile!()
+      |> Ash.SparkFile.compile!(bindings: %{"top_options" => &NativeReadLookup.top_options/0})
       |> Code.compile_string()
 
     on_exit(fn ->
@@ -219,6 +228,12 @@ defmodule Ash.SparkFile.NativeParityTest do
                |> Ash.Query.for_read(:lookup, %{slug: "home", locale: "fr"})
                |> Ash.read_one!()
              )
+
+      assert {:ok, [%{locale: "fr"}]} = apply(resource, :top, [])
+      assert {:ok, [%{locale: "fr"}]} = apply(resource, :host_top, [])
+
+      assert {:ok, [%{locale: "en"}, %{locale: "fr"}]} =
+               apply(resource, :top, [[query: [sort: [locale: :asc]]]])
 
       assert {:ok, %{id: ^id}} = apply(resource, :find, ["home", "en"])
 

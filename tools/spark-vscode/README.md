@@ -508,6 +508,10 @@ warning on the field name.
 Interface `exclude_inputs` and custom input `transform to:` suggest the
 inputs of the target action or calculation. The editor warns on invalid
 transform targets and positional arguments excluded by the interface.
+Interface `default_options` completion follows the selected action. It also
+offers keys inside declarative query, pagination, bulk, and stream options
+when the action supports them. Invalid defaults get a warning on the option
+key. A named zero-arity host implementation can supply dynamic defaults.
 In a resource or domain code interface, `define` completes action names and
 `define_calculation` completes calculation names from the target resource and
 its attached fragments. In `args` lists, action interfaces suggest inputs

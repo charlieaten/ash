@@ -4092,6 +4092,44 @@ defmodule Ash.SparkFile.CompletionTest do
     assert labels.(prefix, document) == ~w(:id :locale :lower_slug :slug)
   end
 
+  test "default interface options complete according to the action and nested schema" do
+    resource = """
+    spark 1
+    resource Example.DefaultPost do
+      domain Example.Defaults
+      storage ets
+      attributes do uuid_primary_key :id end
+      actions do defaults [read, create: []] end
+    end
+    """
+
+    root = """
+    spark 1
+    domain Example.Defaults do
+      resources do
+        resource Example.DefaultPost do
+    """
+
+    items = fn suffix ->
+      Completion.items(root <> suffix, [], %{}, fn -> [resource] end)
+      |> Enum.map(& &1.label)
+    end
+
+    read = items.("define :read, default_options: [authorize?: true, ")
+    assert "query" in read
+    assert "stream_options" in read
+    refute "bulk_options" in read
+    refute "authorize?" in read
+
+    assert items.("define :read do\ndefault_options [page: [count: ") == ~w(true false)
+    query = items.("define :read do\ndefault_options [query: [limit: 1, ")
+    assert "sort" in query
+    refute "limit" in query
+    assert "batch_size" in items.("define :read, default_options: [stream_options: [")
+    assert "return_records?" in items.("define :create, default_options: [bulk_options: [")
+    refute "stream_options" in items.("define :create, default_options: [")
+  end
+
   test "code interfaces complete implicit actions of embedded resources" do
     prefix = """
     spark 1

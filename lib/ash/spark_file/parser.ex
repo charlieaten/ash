@@ -846,6 +846,12 @@ defmodule Ash.SparkFile.Parser do
           if cursor_placeholder?(value),
             do: {{:interface_args, kind, target, definition, :transform_target, []}, cursor}
 
+        "default_options" when kind == :actions ->
+          case constraint_entries(value, []) do
+            nil -> nil
+            context -> {{:interface_defaults, target, definition, context}, cursor}
+          end
+
         "args" ->
           case interface_args_cursor(value) do
             {role, selected} ->
@@ -3641,14 +3647,16 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
-  # Keep ranges for literal constraint keys, while leaving the value AST used
-  # by the compiler unchanged.
-  defp constraint_locations("constraints", [{value, _, position}], tokens, file)
-       when is_list(value) or (is_tuple(value) and elem(value, 0) == :located_keyword_list),
-       do: constraint_list_locations(at_position(tokens, position), file, [])
+  # Keep ranges for nested schema keys without changing the value AST.
+  defp constraint_locations(name, [{value, _, position}], tokens, file)
+       when name in ["constraints", "default_options"] and
+              (is_list(value) or (is_tuple(value) and elem(value, 0) == :located_keyword_list)),
+       do:
+         constraint_list_locations(at_position(tokens, position), file, nested_option_path(name))
 
-  defp constraint_locations("constraints", arguments, tokens, file),
-    do: constraint_entry_locations(arguments, tokens, file, [])
+  defp constraint_locations(name, arguments, tokens, file)
+       when name in ["constraints", "default_options"],
+       do: constraint_entry_locations(arguments, tokens, file, nested_option_path(name))
 
   defp constraint_locations(_name, arguments, tokens, file) do
     arguments
@@ -3658,14 +3666,20 @@ defmodule Ash.SparkFile.Parser do
     end)
     |> Enum.flat_map(fn
       {{:option, key, value}, _, position}
-      when key in ["constraints", {:symbol, "constraints"}, {:string, "constraints"}] and
-             is_list(value) ->
-        constraint_option_locations(tokens, position, file, [])
+      when is_list(value) ->
+        key = option_key(key)
+
+        if key in ["constraints", "default_options"],
+          do: constraint_option_locations(tokens, position, file, nested_option_path(key)),
+          else: []
 
       _ ->
         []
     end)
   end
+
+  defp nested_option_path("constraints"), do: []
+  defp nested_option_path("default_options"), do: [{"default_options", nil}]
 
   defp constraint_list_locations([{"[", opening} | rest], file, path) do
     {entries, _rest} = located_values(rest, "]", file, opening, [], nil)

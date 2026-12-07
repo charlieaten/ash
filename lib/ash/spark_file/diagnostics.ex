@@ -610,6 +610,25 @@ defmodule Ash.SparkFile.Diagnostics do
     end
   end
 
+  defp interface_argument_range(%{constraint_locations: locations} = location, [
+         "code_interface",
+         _name,
+         "default_options" | keys
+       ])
+       when keys != [] do
+    {key, parents} = List.pop_at(keys, -1)
+    parents = ["default_options" | parents]
+
+    Enum.find_value(locations, location, fn
+      {^key, path, line, column, end_column} ->
+        if Enum.map(path, &elem(&1, 0)) == parents,
+          do: %{location | line: line, column: column, end_column: end_column}
+
+      _ ->
+        nil
+    end)
+  end
+
   defp interface_argument_range(location, ["code_interface", _name, "get_by", field]),
     do: option_reference_range(location, "get_by", [field]) || location
 
