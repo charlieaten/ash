@@ -228,6 +228,26 @@ defmodule Ash.SparkFile.CompletionTest do
     assert ["rank"] == item_labels(Completion.items(source), 5)
   end
 
+  test "completes nested sections of the top-level Reactor DSL" do
+    prefix = "spark 1\nreactor Example.Workflow do\n  "
+
+    assert %{
+             documentation: "Middleware to be added to the Reactor",
+             insertText: "middlewares do\n\t$0\nend"
+           } =
+             Enum.find(Completion.items(prefix), &(&1.label == "middlewares"))
+
+    assert %{documentation: "Name a middleware to be added to the Reactor."} =
+             Enum.find(
+               Completion.items(prefix <> "middlewares do\n    "),
+               &(&1.label == "middleware")
+             )
+
+    assert "description" in labels(
+             prefix <> "middlewares do\n    middleware Example.Middleware do\n      "
+           )
+  end
+
   test "suggests the declarations in an unfinished core DSL block" do
     assert "resource" in labels("spark 1\n")
     assert "attributes" in labels("spark 1\nresource Example.Post do\n")

@@ -230,7 +230,7 @@ defmodule Ash.SparkFile.Declarations do
     {sections, syntax_diagnostics} =
       normalize_dsl_options(
         sections,
-        section_schemas,
+        visible_sections(top_level_schemas, section_schemas),
         top_level_entities,
         Enum.flat_map(top_level_schemas, & &1.schema),
         extensions,
@@ -405,24 +405,34 @@ defmodule Ash.SparkFile.Declarations do
 
   defp normalize_resource(_scope, sections), do: sections
 
+  @doc false
+  def visible_sections(top_level, named) do
+    Enum.map(named, &{&1, []}) ++
+      Enum.flat_map(top_level, fn section ->
+        Enum.map(section.sections, &{&1, [section.name]})
+      end)
+  end
+
   defp normalize_dsl_options(nodes, sections, entities, schema, extensions, path, check?) do
     recursive = recursive_entities(entities)
 
     Enum.flat_map_reduce(nodes, [], fn node, diagnostics ->
       {nodes, errors} =
-        case Enum.filter(sections, &(Atom.to_string(&1.name) == node.name)) do
+        case Enum.filter(sections, fn {section, _} ->
+               Atom.to_string(section.name) == node.name
+             end) do
           [] ->
             normalize_entity(node, entities, recursive, check?, schema, path, [schema])
 
           matching ->
-            normalize_section(node, matching, extensions, path, check?)
+            normalize_section(node, matching, extensions, check?)
         end
 
       {nodes, errors ++ diagnostics}
     end)
   end
 
-  defp normalize_section(node, matching, extensions, path, check?) do
+  defp normalize_section(node, matching, extensions, check?) do
     Parser.validate_bare_declaration!(node)
 
     if !(node.arguments == [] and is_list(node.children)) do
@@ -433,20 +443,26 @@ defmodule Ash.SparkFile.Declarations do
       )
     end
 
-    section_path = path ++ [hd(matching).name]
-    nested_sections = Enum.flat_map(matching, & &1.sections)
+    {first, prefix} = hd(matching)
+
+    nested_sections =
+      Enum.flat_map(matching, fn {section, prefix} ->
+        Enum.map(section.sections, &{&1, prefix ++ [section.name]})
+      end)
 
     nested_entities =
-      Enum.flat_map(matching, &section_entities(&1, section_path, extensions))
+      Enum.flat_map(matching, fn {section, prefix} ->
+        section_entities(section, prefix ++ [section.name], extensions)
+      end)
 
     {children, errors} =
       normalize_dsl_options(
         node.children,
         nested_sections,
         nested_entities,
-        Enum.flat_map(matching, & &1.schema),
+        Enum.flat_map(matching, fn {section, _} -> section.schema end),
         extensions,
-        section_path,
+        prefix ++ [first.name],
         check?
       )
 

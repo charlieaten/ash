@@ -2155,7 +2155,11 @@ defmodule Ash.SparkFile.Completion do
     {top_level, named} = Enum.split_with(selected_sections ++ other_sections, & &1.top_level?)
 
     schemas = {selected, extensions -- selected}
-    sections = Enum.map(named, &section(&1, [], schemas))
+
+    sections =
+      top_level
+      |> Declarations.visible_sections(named)
+      |> Enum.map(fn {section, prefix} -> section(section, prefix, schemas) end)
 
     sections =
       case Declarations.use_option_schema(scope) do

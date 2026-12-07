@@ -148,6 +148,27 @@ async function check() {
   assert.match(misplacedErrors[0].message, /Unknown declaration 'authorize_if'/);
   assert.equal(highlight(misplaced, misplacedErrors[0]), "authorize_if");
 
+  const reactor = [
+    "spark 1", "reactor SparkExamples.MiddlewareWorkflow do", "  middlewares do",
+    "    middleware Reactor.Middleware.Telemetry do", '      description "Report workflow events."',
+    "    end", "  end", "  collect :result do", "    argument :value, value(:ready)",
+    "  end", "end", ""
+  ].join("\n");
+  change(reactor, 6);
+  assert.deepEqual(await diagnostics(), []);
+  assert((await labels(reactor, "    ")).includes("middleware"));
+  const middlewareSection = await hover(reactor, "middlewares");
+  assert(middlewareSection);
+  assert.equal(highlight(reactor, middlewareSection), "middlewares");
+  assert(middlewareSection.contents.some(content =>
+    (typeof content === "string" ? content : content.value).includes("Middleware to be added")));
+  const invalidMiddleware = reactor.replace("description ", "descripton ");
+  change(invalidMiddleware, 7);
+  const middlewareErrors = (await diagnostics()).filter(item => item.severity === 1);
+  assert.equal(middlewareErrors.length, 1, JSON.stringify(middlewareErrors));
+  assert.match(middlewareErrors[0].message, /descripton/);
+  assert.equal(highlight(invalidMiddleware, middlewareErrors[0]), "descripton");
+
   await ask("shutdown");
   send({method: "exit"});
 }
@@ -159,7 +180,7 @@ const timer = setTimeout(() => {
 }, 60000);
 
 check().then(() => {
-  console.log("Packaged LSP verified active AshStateMachine helpers, arguments, expression completion, and precise diagnostics. Project-registered section descriptions, completion, and diagnostics passed.");
+  console.log("Packaged LSP verified active AshStateMachine helpers, arguments, expression completion, and precise diagnostics. Registered extension and Reactor middleware section hover, completion, and diagnostics passed.");
 }).catch(error => {
   console.error(error);
   process.exitCode = 1;

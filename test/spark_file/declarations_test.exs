@@ -1681,6 +1681,72 @@ defmodule Ash.SparkFile.DeclarationsTest do
     assert Ash.Resource.get_metadata(result, :label) == "published"
   end
 
+  defmodule AddMiddlewareResult do
+    @behaviour Reactor.Middleware
+
+    @impl true
+    def complete(result, _context), do: {:ok, Map.put(result, :middleware, :ran)}
+  end
+
+  defmodule NativeMiddlewareWorkflow do
+    use Reactor
+
+    middlewares do
+      middleware AddMiddlewareResult, description: "Adds a marker"
+    end
+
+    collect :result do
+      argument :value, value(:ready)
+    end
+  end
+
+  test "a nested section of the top-level Reactor DSL runs native middleware" do
+    source = """
+    spark 1
+    reactor SparkExamples.Declarations.MiddlewareWorkflow do
+      middlewares do
+        middleware #{inspect(AddMiddlewareResult)} do
+          description "Adds a marker"
+        end
+      end
+      collect :result do
+        argument :value, value(:ready)
+      end
+    end
+    """
+
+    modules =
+      [{"middleware.spark", source}]
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string()
+
+    on_exit(fn ->
+      for {module, _binary} <- modules do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    reactor = SparkExamples.Declarations.MiddlewareWorkflow
+
+    assert %{module: AddMiddlewareResult, description: "Adds a marker"} =
+             Enum.find(
+               Reactor.Info.reactor_middlewares(reactor),
+               &(&1.module == AddMiddlewareResult)
+             )
+
+    assert Reactor.run(NativeMiddlewareWorkflow) == {:ok, %{value: :ready, middleware: :ran}}
+    assert Reactor.run(reactor) == Reactor.run(NativeMiddlewareWorkflow)
+
+    invalid = String.replace(source, "description", "descripton")
+
+    assert [%{severity: :error, line: 5, column: 6, end_column: 16, message: message}] =
+             Ash.SparkFile.Diagnostics.check([{"middleware.spark", invalid}])
+
+    assert message =~ "descripton"
+    assert message =~ "middleware"
+  end
+
   test "generates typed structs, signals, and embedded resources" do
     source = """
     spark 1
