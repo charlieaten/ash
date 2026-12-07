@@ -5,28 +5,30 @@
 defmodule Ash.SparkFile.Hover do
   @moduledoc false
 
-  alias Ash.SparkFile.{Literal, Parser}
+  alias Ash.SparkFile.{Aliases, Declarations, Literal, Parser}
 
   @modules ~w(resource domain enum new_type typed_struct signals reactor fragment)
   @named ~w(attribute argument field calculate calculation identity pipeline read create update destroy action belongs_to has_one has_many many_to_many)
   @typed ~w(attribute argument field calculate calculation)
 
-  def item({source, cursor_end}, label)
+  def item(document, label, sources \\ fn -> [] end)
+
+  def item({source, cursor_end}, label, sources)
       when is_integer(cursor_end) and cursor_end > 0 and cursor_end <= byte_size(source) do
     lines = source |> binary_part(0, cursor_end) |> String.split(~r/\r\n|\n|\r/)
     position = {length(lines), Parser.utf16_length(List.last(lines))}
 
-    source
-    |> then(&Parser.project_declarations([&1]))
-    |> Enum.find_value(&find(&1, &1, position, label))
+    nodes = Parser.project_declarations([source])
+    project = fn -> Parser.project_declarations(sources.()) ++ nodes end
+    Enum.find_value(nodes, &find(&1, &1, position, label, project))
   end
 
-  def item(_document, _label), do: nil
+  def item(_document, _label, _sources), do: nil
 
-  defp find(node, root, position, label) do
+  defp find(node, root, position, label, project) do
     declaration(node, position, label) ||
-      pipeline_reference(node, root, position, label) ||
-      Enum.find_value(List.wrap(node.children), &find(&1, root, position, label))
+      pipeline_reference(node, root, position, label, project) ||
+      Enum.find_value(List.wrap(node.children), &find(&1, root, position, label, project))
   end
 
   defp declaration(
@@ -55,22 +57,113 @@ defmodule Ash.SparkFile.Hover do
 
   defp declaration(_node, _position, _label), do: nil
 
-  defp pipeline_reference(%{name: "pipe_through"} = node, root, position, ":" <> name = label) do
+  defp pipeline_reference(
+         %{name: "pipe_through"} = node,
+         root,
+         position,
+         ":" <> name = label,
+         project
+       ) do
     if Enum.any?(node.expression_reference_tokens, &at_token?(&1, position, label)) do
-      root
-      |> pipeline_nodes()
-      |> Enum.reverse()
-      |> Enum.find_value(fn
-        %{name: "pipeline", arguments: [{:symbol, ^name} | _]} = target ->
-          suggestion(target, label, "pipeline #{label}")
+      case selected_pipeline(root, name, project) do
+        %Parser.Node{} = pipeline ->
+          suggestion(pipeline, label, "pipeline #{label}")
 
-        _ ->
+        %Ash.Resource.Pipeline{description: description} ->
+          hover_item(label, "pipeline #{label}", description)
+
+        nil ->
           nil
-      end)
+      end
     end
   end
 
-  defp pipeline_reference(_node, _root, _position, _label), do: nil
+  defp pipeline_reference(_node, _root, _position, _label, _project), do: nil
+
+  defp selected_pipeline(root, name, project) do
+    case Parser.resource_fragments(root) do
+      [] ->
+        find_pipeline(pipeline_nodes(root), name)
+
+      fragments ->
+        known =
+          for %{name: "fragment", arguments: [module, "for", scope]} = node <- project.(),
+              into: %{},
+              do: {fragment_name(module), {scope, node}}
+
+        lookup = fn name -> fragment_source(name, known) end
+
+        fragments
+        |> Enum.map(&fragment_name/1)
+        |> Declarations.fragment_order(fn module ->
+          case lookup.(module) do
+            {:source, node} ->
+              Enum.map(Parser.resource_fragments(node), &fragment_name/1)
+
+            {:compiled, atom} ->
+              Enum.map(
+                Declarations.loaded_fragment_attachments(atom, Ash.Resource),
+                &fragment_name/1
+              )
+
+            nil ->
+              []
+          end
+        end)
+        |> Enum.reverse()
+        |> Enum.reduce_while(find_pipeline(pipeline_nodes(root), name), fn module, local ->
+          case lookup.(module) do
+            {:source, node} ->
+              continue_pipeline_lookup(find_pipeline(pipeline_nodes(node), name), local)
+
+            {:compiled, atom} ->
+              continue_pipeline_lookup(
+                find_pipeline(Ash.Resource.Info.pipelines(atom.spark_dsl_config()), name),
+                local
+              )
+
+            nil ->
+              {:halt, nil}
+          end
+        end)
+    end
+  end
+
+  defp continue_pipeline_lookup(nil, local), do: {:cont, local}
+  defp continue_pipeline_lookup(pipeline, _local), do: {:halt, pipeline}
+
+  defp find_pipeline(pipelines, name) do
+    pipelines
+    |> Enum.reverse()
+    |> Enum.find(fn
+      %{name: "pipeline", arguments: [{:symbol, ^name} | _]} -> true
+      %Ash.Resource.Pipeline{name: atom} -> Atom.to_string(atom) == name
+      _ -> false
+    end)
+  end
+
+  defp fragment_source(name, known) do
+    case Map.fetch(known, name) do
+      {:ok, {"resource", node}} ->
+        {:source, node}
+
+      :error ->
+        with module when not is_nil(module) <- Aliases.compiled_module(name),
+             true <- Declarations.loaded_fragment?(module, Ash.Resource),
+             true <- function_exported?(module, :spark_dsl_config, 0) do
+          {:compiled, module}
+        else
+          _ -> nil
+        end
+
+      _ ->
+        nil
+    end
+  end
+
+  defp fragment_name(name) when is_atom(name), do: name |> Atom.to_string() |> fragment_name()
+  defp fragment_name("Elixir." <> name), do: name
+  defp fragment_name(name), do: name
 
   defp pipeline_nodes(root) do
     root.children
@@ -87,9 +180,11 @@ defmodule Ash.SparkFile.Hover do
 
   defp at_token?(_token, _position, _label), do: false
 
-  defp suggestion(node, label, detail) do
+  defp suggestion(node, label, detail), do: hover_item(label, detail, description(node))
+
+  defp hover_item(label, detail, doc) do
     item = %{label: label, detail: detail, insertText: label}
-    if doc = description(node), do: Map.put(item, :documentation, doc), else: item
+    if is_binary(doc), do: Map.put(item, :documentation, doc), else: item
   end
 
   defp description(node) do

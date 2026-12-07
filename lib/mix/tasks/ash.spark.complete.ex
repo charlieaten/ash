@@ -31,7 +31,7 @@ defmodule Mix.Tasks.Ash.Spark.Complete do
     end
 
     suggestions =
-      case opts[:hover] && Hover.item(document, opts[:hover]) do
+      case opts[:hover] && Hover.item(document, opts[:hover], project_sources) do
         nil -> completion_items(prefix, config, project_sources, document)
         item -> [item]
       end

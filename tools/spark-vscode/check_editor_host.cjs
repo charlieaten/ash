@@ -88,6 +88,18 @@ exports.run = async () => {
     assert.equal(duplicate.range.start.line, pipelineSectionEnd.line);
     assert.equal(pipelineDocument.getText(duplicate.range), ":test");
     outcome.duplicatePipelineWarning = duplicate.message;
+
+    await open("pipeline_fragment.spark");
+    const fragment = pipelineDocument.positionAt(pipelineDocument.getText().indexOf(":fragment") + 2);
+    const fragmentHover = await until(async () => {
+      const results = await vscode.commands.executeCommand("vscode.executeHoverProvider",
+        pipelineDocument.uri, fragment);
+      return results?.find(item =>
+        item.contents.some(content => content.value.includes("Normalize input from the attached fragment.")));
+    }, "attached fragment pipeline description hover");
+    assert.equal(pipelineDocument.getText(fragmentHover.range), ":fragment");
+    outcome.fragmentPipelineHover = true;
+
     assert(await pipelineEditor.edit(edit => edit.replace(duplicate.range, ":other")));
     await until(() => !pipelineDiagnostics().some(item => item.message.startsWith("Duplicate pipeline")),
       "duplicate pipeline warning to clear after renaming");

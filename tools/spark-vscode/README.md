@@ -83,7 +83,7 @@ When no extension supplies the section, the editor flags `graphql` at its name
 and the generator reports the same error. If the source selects a provider,
 completion uses that provider's schema, including providers selected through
 attached fragments. Build project dependencies first so Mix can load Ash and the host
-modules used by the DSL. Use `ashSpark.mixPath` for a custom Mix executable.
+modules used by the DSL. Set `ashSpark.mixPath` to the absolute path to Mix when the editor cannot find it on PATH, then reload the window.
 The server runs Mix non-interactively. When Mix cannot find Hex and Hex is
 already installed under `~/.mix/archives`, it retries with that archive path.
 Compiler startup failures appear in the **Ash Spark** output channel.
@@ -455,7 +455,8 @@ Hover over a recognized DSL declaration, option, type, or helper to see its
 signature or type. Where Ash exposes documentation for the item, the tooltip
 shows it too. Hover over a resource or declaration name to read its authored
 `description`, including descriptions supplied by a module attribute. A
-`pipe_through` reference shows the description of the pipeline Ash uses.
+`pipe_through` reference shows the description of the pipeline Ash uses,
+including pipelines supplied by nested Spark and compiled Ash fragments.
 Registered helpers show their declared arguments. Projects that
 delegate to a language server can display its hover results when it supports
 `textDocument/hover`.

@@ -1222,30 +1222,30 @@ defmodule Ash.SparkFile.Declarations do
   defp expand_fragments(fragments, scope, known) do
     host = Map.fetch!(@hosts, scope)
 
-    {expanded, _seen} =
-      collect_fragments(List.wrap(fragments), {[], MapSet.new()}, scope, host, known)
+    fragment_order(fragments, fn module ->
+      case Map.fetch(known, module) do
+        {:ok, %{scope: ^scope, attachments: attachments}} -> attachments
+        {:ok, _other_scope} -> []
+        :error -> loaded_fragment_attachments(module, host)
+      end
+    end)
+  end
 
+  @doc false
+  def fragment_order(fragments, attachments) do
+    {expanded, _seen} = collect_fragments(List.wrap(fragments), {[], MapSet.new()}, attachments)
     Enum.reverse(expanded)
   end
 
-  defp collect_fragments(fragments, acc, scope, host, known) do
+  defp collect_fragments(fragments, acc, attachments) do
     Enum.reduce(fragments, acc, fn module, {expanded, seen} = acc ->
       if MapSet.member?(seen, module) do
         acc
       else
-        attachments =
-          case Map.fetch(known, module) do
-            {:ok, %{scope: ^scope, attachments: attachments}} -> attachments
-            {:ok, _other_scope} -> []
-            :error -> loaded_fragment_attachments(module, host)
-          end
-
         collect_fragments(
-          attachments,
+          attachments.(module),
           {[module | expanded], MapSet.put(seen, module)},
-          scope,
-          host,
-          known
+          attachments
         )
       end
     end)
