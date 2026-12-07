@@ -7,6 +7,8 @@ defmodule Ash.SparkFile.Hover do
 
   alias Ash.SparkFile.{Completion, Literal, Parser, Pipelines, Signals}
 
+  alias Ash.SparkFile.Completion.Fields
+
   @modules ~w(resource domain enum new_type typed_struct signals reactor fragment)
 
   def item(document, label, sources \\ fn -> [] end, config \\ [])
@@ -32,7 +34,7 @@ defmodule Ash.SparkFile.Hover do
   defp find(node, root, path, position, label, {project, _, _} = context) do
     module_declaration(node, position, label) ||
       pipeline_reference(node, root, position, label, project) ||
-      signal_reference(path, position, label, project) ||
+      signal_reference(root, path, position, label, context) ||
       entity_declaration(node, root, path, position, label, context) ||
       Enum.find_value(List.wrap(node.children), fn child ->
         find(child, root, [child | path], position, label, context)
@@ -141,31 +143,36 @@ defmodule Ash.SparkFile.Hover do
   defp schema_description(_entity), do: nil
 
   defp signal_reference(
+         root,
          [
            %{name: "emit", arguments: [module, signal | _], argument_tokens: [_, token | _]} =
              emit,
-           %{name: action},
+           %{name: action} = action_node,
            %{name: "actions"} | _
          ],
          position,
          label,
-         project
+         {project, _, _} = context
        )
        when action in ["create", "update", "destroy", "action"] do
     signal_hover(module, signal, token, position, label, project) ||
-      mapping_field_hover(
-        emit,
-        ["fields", "values"],
-        :key,
-        module,
-        signal,
-        position,
-        label,
-        project
+      merge_mapping_hovers(
+        mapping_field_hover(
+          emit,
+          ["fields", "values"],
+          :key,
+          module,
+          signal,
+          position,
+          label,
+          project
+        ),
+        emitter_field_hover(root, action_node, emit, position, label, context)
       )
   end
 
   defp signal_reference(
+         root,
          [
            %{name: "on", arguments: [signal | _], argument_tokens: [token | _]} = listener,
            %{name: "from", arguments: [module | _]},
@@ -173,22 +180,25 @@ defmodule Ash.SparkFile.Hover do
          ],
          position,
          label,
-         project
+         {project, _, _} = context
        ) do
     signal_hover(module, signal, token, position, label, project) ||
-      mapping_field_hover(
-        listener,
-        ["inputs", "args", "get_by"],
-        :value,
-        module,
-        signal,
-        position,
-        label,
-        project
+      merge_mapping_hovers(
+        mapping_field_hover(
+          listener,
+          ["inputs", "args", "get_by"],
+          :value,
+          module,
+          signal,
+          position,
+          label,
+          project
+        ),
+        listener_field_hover(root, listener, position, label, context)
       )
   end
 
-  defp signal_reference(_path, _position, _label, _project), do: nil
+  defp signal_reference(_root, _path, _position, _label, _context), do: nil
 
   defp signal_hover(module, {:symbol, _} = signal, token, position, label, project)
        when is_binary(module) do
@@ -209,14 +219,7 @@ defmodule Ash.SparkFile.Hover do
   defp signal_hover(_module, _signal, _token, _position, _label, _project), do: nil
 
   defp mapping_field_hover(node, options, side, module, signal, position, label, project) do
-    mapped_field? =
-      Enum.any?(options, fn option ->
-        Enum.any?(Map.get(node.signal_mapping_tokens, option, %{}), fn {_index, entry} ->
-          at_token?(Map.get(entry, side), position, label)
-        end)
-      end)
-
-    with true <- mapped_field?,
+    with option when is_binary(option) <- mapping_option(node, options, side, position, label),
          reference when not is_nil(reference) <-
            Signals.reference(module, signal, Signals.catalog(project.())),
          name = mapped_field_name(label, node.file, position),
@@ -226,6 +229,103 @@ defmodule Ash.SparkFile.Hover do
     else
       _ -> nil
     end
+  end
+
+  defp emitter_field_hover(root, action, emit, position, label, {project, extensions, bindings}) do
+    kind =
+      cond do
+        mapping_option(emit, ["values"], :action_argument, position, label) ->
+          :argument
+
+        action.name in ["update", "destroy"] &&
+            mapping_option(emit, ["values"], :previous_argument, position, label) ->
+          :attribute
+
+        action.name != "action" && mapping_option(emit, ["fields"], :value, position, label) ->
+          :attribute
+
+        true ->
+          nil
+      end
+
+    if kind do
+      name = mapped_field_name(label, emit.file, position)
+
+      references =
+        Fields.emitter_mapping_references(
+          root,
+          action,
+          kind,
+          name,
+          project.(),
+          extensions,
+          bindings
+        )
+
+      resource_field_hover(references, name, label)
+    end
+  end
+
+  defp listener_field_hover(root, listener, position, label, {project, extensions, bindings}) do
+    if option = mapping_option(listener, ["inputs", "args", "get_by"], :key, position, label) do
+      name = mapped_field_name(label, listener.file, position)
+
+      references =
+        Fields.listener_mapping_references(
+          root,
+          listener,
+          option,
+          name,
+          project.(),
+          extensions,
+          bindings
+        )
+
+      resource_field_hover(references, name, label)
+    end
+  end
+
+  defp mapping_option(node, options, side, position, label) do
+    Enum.find(options, fn option ->
+      Enum.any?(Map.get(node.signal_mapping_tokens, option, %{}), fn {_index, entry} ->
+        at_token?(Map.get(entry, side), position, label)
+      end)
+    end)
+  end
+
+  defp resource_field_hover([], _name, _label), do: nil
+
+  defp resource_field_hover(references, name, label) do
+    symbol = Literal.text({:symbol, name})
+
+    references =
+      Enum.map(references, fn {resource, kind, field} ->
+        detail = "#{kind} #{symbol}#{type_suffix(Map.get(field, :type))}"
+        {resource, detail, field_description(field)}
+      end)
+
+    case Enum.uniq(Enum.map(references, fn {_, detail, doc} -> {detail, doc} end)) do
+      [{detail, doc}] ->
+        hover_item(label, detail, doc)
+
+      _ ->
+        details = references |> Enum.map(&elem(&1, 1)) |> Enum.uniq() |> Enum.join("\n")
+
+        doc =
+          Enum.map_join(references, "\n\n", fn {resource, detail, doc} ->
+            ["**#{resource}**", "`#{detail}`", doc] |> Enum.reject(&is_nil/1) |> Enum.join("\n\n")
+          end)
+
+        hover_item(label, details, doc)
+    end
+  end
+
+  defp merge_mapping_hovers(nil, resource), do: resource
+  defp merge_mapping_hovers(signal, nil), do: signal
+
+  defp merge_mapping_hovers(signal, resource) do
+    doc = [signal[:documentation], resource[:documentation]] |> Enum.reject(&is_nil/1)
+    hover_item(signal.label, signal.detail <> "\n" <> resource.detail, Enum.join(doc, "\n\n"))
   end
 
   defp mapped_field_name(":" <> _ = token, file, position) do
@@ -253,6 +353,7 @@ defmodule Ash.SparkFile.Hover do
 
   defp field_description(%{node: node}), do: description(node)
   defp field_description(%{description: doc}), do: doc
+  defp field_description(_field), do: nil
 
   defp signal_hover_details(%{node: node}) do
     arguments =

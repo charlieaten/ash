@@ -5348,9 +5348,11 @@ defmodule Ash.SparkFile.Parser do
     value = if tokens != [], do: helper_argument_token(tokens)
     locations = %{key: key, value: value}
 
-    with [{"previous", _}, {"(", _} | arguments] <- tokens,
+    with [{helper, _}, {"(", _} | arguments] <- tokens,
+         key when not is_nil(key) <-
+           %{"previous" => :previous_argument, "arg" => :action_argument}[helper],
          [argument | _] <- skip_lines(arguments) do
-      Map.put(locations, :previous_argument, argument)
+      Map.put(locations, key, argument)
     else
       _ -> locations
     end

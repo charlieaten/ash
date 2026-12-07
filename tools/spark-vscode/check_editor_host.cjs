@@ -725,6 +725,22 @@ exports.run = async () => {
     }
     outcome.signalMappingHover = true;
 
+    for (const [target, prefix, name, detail, description] of [
+      [mappingDocument, "fields [{:title, ", ":title", "attribute :title, :string", "The title stored on the resource."],
+      [listenerDocument, "args: [", "search", "argument :search, :string", "The listener lookup term."]
+    ]) {
+      const offset = target.getText().indexOf(prefix + name);
+      assert(offset >= 0);
+      const position = target.positionAt(offset + prefix.length + 1);
+      const result = await until(async () => {
+        const items = await vscode.commands.executeCommand("vscode.executeHoverProvider", target.uri, position);
+        return items?.find(item => item.contents.some(content => content.value.includes(description)));
+      }, "hover for a resource-side signal mapping field");
+      assert.equal(target.getText(result.range), name);
+      assert(result.contents.some(content => content.value.includes(detail)));
+    }
+    outcome.signalMappingResourceHover = true;
+
     const listenerWarning = message => vscode.languages.getDiagnostics(listenerDocument.uri).find(item =>
       item.severity === vscode.DiagnosticSeverity.Warning && item.message.includes(message));
     const configuredArgument = "argument: :events";

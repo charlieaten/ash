@@ -183,7 +183,8 @@ defmodule Ash.SparkFile.Completion.Compiled do
            attribute.filterable?
          )
          |> Map.put(:type, attribute.type)
-         |> Map.put(:constraints, attribute.constraints)}
+         |> Map.put(:constraints, attribute.constraints)
+         |> Map.put(:description, attribute.description)}
       end
 
     if mode in [:expression, :filter, :sort] do
@@ -317,6 +318,7 @@ defmodule Ash.SparkFile.Completion.Compiled do
           type: Atom.to_string(action.type),
           primary?: action.primary?,
           arguments: Enum.map(action.arguments, &Atom.to_string(&1.name)),
+          argument_fields: Map.new(action.arguments, &{Atom.to_string(&1.name), &1}),
           array_arguments:
             for(%{name: name, type: {:array, _}} <- action.arguments, do: Atom.to_string(name)),
           soft?: Map.get(action, :soft?, false),

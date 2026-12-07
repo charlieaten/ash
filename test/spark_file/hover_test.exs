@@ -18,6 +18,17 @@ defmodule Ash.SparkFile.HoverTest do
     end
   end
 
+  defmodule NativeMappingTargets do
+    use Spark.Dsl.Fragment, of: Ash.Resource
+
+    actions do
+      read :find do
+        primary? true
+        argument :search, :string, description: "The native lookup term."
+      end
+    end
+  end
+
   defmodule NativeEvents do
     use Ash.Signals
 
@@ -260,6 +271,68 @@ defmodule Ash.SparkFile.HoverTest do
     assert hover(source, "tags: :saved_tags", ":saved_tags", [project]) == nil
     assert hover(source, "received: :tags", "received", [project]) == nil
     assert hover(source, "current: :inexistent", ":inexistent", [project]) == nil
+  end
+
+  test "resource-side signal mapping hovers follow attributes and action arguments" do
+    source = """
+    spark 1
+    signals HoverExample.Events do
+      signals do
+        signal :edited do
+          argument :title, :string, description: "The signal title."
+          argument :subject, :string
+          argument :before, :string
+          argument :after, :string
+        end
+      end
+    end
+    resource HoverExample.Post do
+      storage embedded
+      use_options fragments: [#{inspect(NativeMappingTargets)}, HoverExample.Handlers]
+      attributes do
+        attribute :title, :string, description: "The stored title."
+      end
+      actions do
+        update :revise do
+          accept [:title]
+          argument :headline, :string, description: "The proposed headline."
+          emit HoverExample.Events, :edited do
+            fields [:title, subject: :title]
+            values [before: previous(:title), after: arg(:headline)]
+          end
+        end
+      end
+    end
+    fragment HoverExample.Handlers for resource do
+      signals_in do
+        from HoverExample.Events do
+          on :edited, :revise, inputs: [headline: :after, title: :subject],
+            args: [search: :before], get_by: [{:title, :subject}]
+        end
+      end
+    end
+    """
+
+    for {context, label, type, description} <- [
+          {"subject: :title", ":title", "attribute :title, :string", "The stored title."},
+          {"previous(:title)", ":title", "attribute :title, :string", "The stored title."},
+          {"arg(:headline)", ":headline", "argument :headline, :string",
+           "The proposed headline."},
+          {"inputs: [headline: :after", "headline", "argument :headline, :string",
+           "The proposed headline."},
+          {"title: :subject", "title", "attribute :title, :string", "The stored title."},
+          {"search: :before", "search", "argument :search, Ash.Type.String",
+           "The native lookup term."},
+          {"get_by: [{:title, :subject}]", ":title", "attribute :title, :string",
+           "The stored title."}
+        ] do
+      assert %{detail: ^type, documentation: ^description} = hover(source, context, label, [])
+    end
+
+    assert %{
+             detail: "signal field :title, :string\nattribute :title, :string",
+             documentation: "The signal title.\n\nThe stored title."
+           } = hover(source, "fields [:title,", ":title", [])
   end
 
   test "quoted signal mapping fields resolve escaped names and quoted keys" do

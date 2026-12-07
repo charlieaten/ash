@@ -884,7 +884,12 @@ defmodule Ash.SparkFile.Completion.Fields do
   defp argument_fields(%Node{children: children} = owner) do
     explicit =
       for %Node{name: "argument", arguments: [name | rest]} = argument <- children || [] do
-        metadata = %{type: List.first(rest), constraints: option(argument, "constraints", [])}
+        metadata = %{
+          type: List.first(rest),
+          constraints: option(argument, "constraints", []),
+          node: argument
+        }
+
         {field_name(name), metadata}
       end
 
@@ -1864,14 +1869,8 @@ defmodule Ash.SparkFile.Completion.Fields do
       listener = argument_owner_at(Map.fetch!(modules, module).children, listener) || listener
       target = listener |> option("action", Enum.at(listener.arguments, 1)) |> field_name()
 
-      consumers =
-        case resource_consumers(root, Map.values(modules)) do
-          [] -> [root]
-          consumers -> consumers
-        end
-
       resources =
-        for consumer <- consumers,
+        for consumer <- mapping_consumers(root, modules),
             {:ok, resource} <- [resource_name(consumer)],
             {actions, default_accept} =
               interface_action_candidates(resource, modules, extensions, bindings),
@@ -1880,6 +1879,13 @@ defmodule Ash.SparkFile.Completion.Fields do
       {listener, target, resources, modules, schemas}
     else
       _ -> {listener, nil, [], %{}, %{}}
+    end
+  end
+
+  defp mapping_consumers(root, modules) do
+    case resource_consumers(root, Map.values(modules)) do
+      [] -> [root]
+      consumers -> Enum.sort_by(consumers, & &1.arguments)
     end
   end
 
@@ -1934,13 +1940,118 @@ defmodule Ash.SparkFile.Completion.Fields do
   end
 
   defp listener_lookup_arguments(actions, lookup) do
-    read =
-      Enum.find(
-        actions,
-        &(&1.type == "read" and if(lookup, do: &1.name == lookup, else: &1.primary?))
-      )
+    case listener_lookup_action(actions, lookup) do
+      nil -> []
+      read -> read.arguments
+    end
+  end
 
-    if read, do: read.arguments, else: []
+  defp listener_lookup_action(actions, lookup) do
+    Enum.find(
+      actions,
+      &(&1.type == "read" and if(lookup, do: &1.name == lookup, else: &1.primary?))
+    )
+  end
+
+  def emitter_mapping_references(root, action, kind, name, project, extensions, bindings) do
+    {modules, schemas} = field_inventory(root, project, extensions, bindings)
+
+    for consumer <- mapping_consumers(root, modules),
+        {:ok, resource} <- [resource_name(consumer)],
+        reference <- [
+          if kind == :argument do
+            case List.keyfind(argument_fields(action), name, 0) do
+              {^name, field} -> {:argument, field}
+              nil -> nil
+            end
+          else
+            attribute_reference(resource, name, modules, schemas)
+          end
+        ],
+        {kind, field} <- [reference] do
+      {resource, kind, field}
+    end
+  end
+
+  def listener_mapping_references(root, listener, option, name, project, extensions, bindings) do
+    {listener, target, resources, modules, schemas} =
+      listener_context(root, listener, project, extensions, bindings)
+
+    lookup = listener |> option("read_action", nil) |> field_name()
+
+    for {resource, actions, default_accept} <- resources,
+        action = Enum.find(actions, &(&1.name == target)),
+        {kind, field} <- [
+          listener_mapping_reference(
+            option,
+            action,
+            {resource, name, modules, schemas},
+            actions,
+            lookup,
+            default_accept
+          )
+        ] do
+      {resource, kind, field}
+    end
+  end
+
+  defp listener_mapping_reference(
+         "inputs",
+         %{type: type} = action,
+         {resource, name, modules, schemas} = context,
+         _actions,
+         _lookup,
+         default_accept
+       )
+       when type in @write_actions do
+    action_argument_reference(action, context) ||
+      with fields = fields_for(resource, modules, schemas, MapSet.new(), :attributes),
+           true <- name in expand_listener_accept(action, default_accept, fields),
+           %{type: _} = field <- Map.get(fields, name) do
+        {:attribute, field}
+      else
+        _ -> nil
+      end
+  end
+
+  defp listener_mapping_reference("args", %{type: type}, context, actions, lookup, _accept)
+       when type in ["update", "destroy"],
+       do: action_argument_reference(listener_lookup_action(actions, lookup), context)
+
+  defp listener_mapping_reference(
+         "get_by",
+         %{type: type},
+         {resource, name, modules, schemas},
+         _actions,
+         _lookup,
+         _accept
+       )
+       when type in ["update", "destroy"],
+       do: attribute_reference(resource, name, modules, schemas)
+
+  defp listener_mapping_reference(_option, _action, _context, _actions, _lookup, _accept),
+    do: nil
+
+  defp action_argument_reference(nil, _context), do: nil
+
+  defp action_argument_reference(action, {resource, name, modules, schemas}) do
+    case Map.get(action.argument_fields, name) do
+      :lookup_field ->
+        if field =
+             Map.get(fields_for(resource, modules, schemas, MapSet.new(), :expression), name),
+           do: {:argument, field}
+
+      nil ->
+        nil
+
+      field ->
+        {:argument, field}
+    end
+  end
+
+  defp attribute_reference(resource, name, modules, schemas) do
+    if field = Map.get(fields_for(resource, modules, schemas, MapSet.new(), :attributes), name),
+      do: {:attribute, field}
   end
 
   def publication_actions(root, type, selected, sources, extensions, bindings) do
@@ -2048,6 +2159,7 @@ defmodule Ash.SparkFile.Completion.Fields do
           type: type,
           primary?: !Enum.any?(actions, &(&1.type == type and &1.primary?)),
           arguments: [],
+          argument_fields: %{},
           array_arguments: [],
           accept: accept,
           reject: [],
@@ -2114,12 +2226,15 @@ defmodule Ash.SparkFile.Completion.Fields do
             default_accept: listener_field_names(option(section, "default_accept", nil)),
             actions:
               for action <- children || [], action.name in @actions do
+                fields = argument_fields(action)
+
                 %{
                   name: field_name(List.first(action.arguments)),
                   type: action.name,
                   primary?: option(action, "primary?", false) in [true, "true"],
-                  arguments: argument_names(action),
-                  array_arguments: array_argument_names(action),
+                  arguments: argument_names_for_type(fields, :untyped),
+                  argument_fields: Map.new(fields),
+                  array_arguments: array_argument_names(fields),
                   soft?: option(action, "soft?", false) in [true, "true"],
                   skip_global_validations?:
                     option(action, "skip_global_validations?", false) in [true, "true"],
@@ -2135,8 +2250,8 @@ defmodule Ash.SparkFile.Completion.Fields do
     end)
   end
 
-  defp array_argument_names(action) do
-    for {name, %{type: {:tuple, [tag, _]}}} <- argument_fields(action),
+  defp array_argument_names(fields) do
+    for {name, %{type: {:tuple, [tag, _]}}} <- fields,
         field_name(tag) == "array",
         do: name
   end
@@ -3667,6 +3782,7 @@ defmodule Ash.SparkFile.Completion.Fields do
       )
       |> Map.put(:type, List.first(args) || option(node, "type", options[:type][:default]))
       |> Map.put(:constraints, option(node, "constraints", nil))
+      |> Map.put(:node, node)
 
     Map.put(fields, name, info)
   end
