@@ -343,6 +343,50 @@ defmodule Ash.SparkFile.CompletionTest do
     assert "public?" in labels(actions <> "action :greet, :string do\n      ")
   end
 
+  test "generic action signal mappings complete fields of the declared result" do
+    project = """
+    spark 1
+    typed_struct Example.Published do
+      typed_struct do
+        field :title, :string
+        field :headline, :string
+      end
+    end
+    signals Example.Events do
+      signals do signal :published do argument :title, :string end end
+    end
+    """
+
+    prefix = fn action ->
+      """
+      spark 1
+      resource Example.Article do
+        storage embedded
+        attributes do attribute :local_only, :string end
+        actions do
+          #{action} do
+      """ <> "      emit Example.Events, :published, fields: ["
+    end
+
+    labels = fn source, document ->
+      Completion.items(source, [], %{}, fn -> [project] end, document) |> Enum.map(& &1.label)
+    end
+
+    result = prefix.("action :send, Example.Published")
+    assert labels.(result <> "title: :", nil) == [":headline", ":title"]
+    assert labels.(result, nil) == ["title", ":title"]
+
+    result = prefix.("action :preview, :map")
+    assert labels.(result <> "title: :", nil) == []
+    with_key = result <> "title: :"
+
+    document =
+      with_key <>
+        "excerpt]\n      constraints fields: [excerpt: [type: :string]]\n    end\n  end\nend"
+
+    assert labels.(with_key, document) == [":excerpt"]
+  end
+
   test "completes calculation options around an optional implementation" do
     calculations = "spark 1\nresource Example.Post do\n  calculations do\n    "
 

@@ -163,6 +163,113 @@ defmodule Ash.SparkFile.Types do
     end
   end
 
+  def result_fields(type, constraints, project) do
+    declarations =
+      for %{name: kind, arguments: [name | _]} = node <- project,
+          kind in ["new_type", "typed_struct"] ||
+            (kind == "fragment" and match?([_, "for", "typed_struct"], node.arguments)),
+          into: %{},
+          do: {canonical_name(name), node}
+
+    result_fields(type, load_options(constraints), declarations, MapSet.new())
+  end
+
+  defp result_fields({:symbol, name}, constraints, declarations, seen),
+    do: result_fields(name, constraints, declarations, seen)
+
+  defp result_fields(type, constraints, declarations, seen) do
+    name = canonical_name(type)
+
+    if MapSet.member?(seen, name) do
+      %{}
+    else
+      seen = MapSet.put(seen, name)
+
+      case Map.get(declarations, name) do
+        %{name: kind, children: children} = node when kind in ["typed_struct", "fragment"] ->
+          inherited =
+            Enum.reduce(Parser.resource_fragments(node), %{}, fn fragment, fields ->
+              Map.merge(fields, result_fields(fragment, %{}, declarations, seen))
+            end)
+
+          Map.merge(inherited, result_struct_fields(children))
+
+        %{name: "new_type"} = node ->
+          defaults = load_options(declaration_option(node, "constraints"))
+
+          result_fields(
+            declaration_type(node, :new_type),
+            Map.merge(constraints, defaults),
+            declarations,
+            seen
+          )
+
+        nil ->
+          compiled_result_fields(module(type), constraints, declarations, seen)
+      end
+    end
+  end
+
+  defp result_struct_fields(nodes) do
+    Enum.reduce(nodes || [], %{}, fn
+      %{name: "dsl", children: children}, fields ->
+        Map.merge(fields, result_struct_fields(children))
+
+      %{name: "typed_struct", children: children}, fields ->
+        Enum.reduce(children || [], fields, fn
+          %{name: "field", arguments: [value, type | _]} = node, fields ->
+            if name = field_name(value),
+              do: Map.put(fields, name, %{type: type, node: node}),
+              else: fields
+
+          _, fields ->
+            fields
+        end)
+
+      _, fields ->
+        fields
+    end)
+  end
+
+  defp compiled_result_fields(type, constraints, declarations, seen)
+       when type in [Ash.Type.Map, Ash.Type.Struct] do
+    fields =
+      for {name, metadata} <- load_options(constraints["fields"]),
+          %{"type" => type} = options <- [load_options(metadata)],
+          into: %{} do
+        {name, %{type: type, description: result_description(options["description"])}}
+      end
+
+    if type == Ash.Type.Struct and constraints["instance_of"] do
+      Map.merge(result_fields(constraints["instance_of"], %{}, declarations, seen), fields)
+    else
+      fields
+    end
+  end
+
+  defp compiled_result_fields(nil, _constraints, _declarations, _seen), do: %{}
+
+  defp compiled_result_fields(type, constraints, declarations, seen) do
+    cond do
+      Spark.Dsl.is?(type, Ash.TypedStruct) ->
+        Map.new(Ash.TypedStruct.Info.fields(type), &{to_string(&1.name), &1})
+
+      Ash.Resource.Info.resource?(type) && Ash.Resource.Info.embedded?(type) ->
+        Map.new(Ash.Resource.Info.attributes(type), &{to_string(&1.name), &1})
+
+      Ash.Type.NewType.new_type?(type) ->
+        defaults = load_options(type.subtype_constraints())
+        result_fields(type.subtype_of(), Map.merge(constraints, defaults), declarations, seen)
+
+      true ->
+        %{}
+    end
+  end
+
+  defp result_description({:string, description}), do: description
+  defp result_description(description) when is_binary(description), do: description
+  defp result_description(_description), do: nil
+
   def finite_values(reference, constraints, catalog \\ %{}) do
     finite_values(reference, constraints, catalog, 0)
   end
@@ -323,6 +430,7 @@ defmodule Ash.SparkFile.Types do
       _ -> nil
     end) ||
       Enum.find_value(List.wrap(node.children), fn
+        %{name: ^name, arguments: [{:option, _, _} | _] = options} -> options
         %{name: ^name, arguments: [value]} -> value
         _ -> nil
       end)

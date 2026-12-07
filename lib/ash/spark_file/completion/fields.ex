@@ -1953,6 +1953,38 @@ defmodule Ash.SparkFile.Completion.Fields do
     )
   end
 
+  def emitter_result_fields(root, action, project, extensions, bindings) do
+    action = complete_declaration(root, action, project)
+
+    returns =
+      action.arguments
+      |> Enum.reject(&match?({:option, _, _}, &1))
+      |> Enum.at(1)
+
+    returns = option(action, "returns", returns)
+    fields = Types.result_fields(returns, Types.declaration_constraints(action), project)
+
+    if fields == %{} do
+      with {:ok, resource} <- resource_name(returns),
+           %{name: "resource"} = node <-
+             Enum.find(project, &(resource_name(&1) == {:ok, resource})),
+           :embedded <- Declarations.completion_data_layer(node, project, extensions, bindings) do
+        {modules, schemas} = field_inventory(root, project, extensions, bindings)
+        fields_for(resource, modules, schemas, MapSet.new(), :attributes)
+      else
+        _ -> fields
+      end
+    else
+      fields
+    end
+  end
+
+  def emitter_mapping_references(root, action, :result_field, name, project, extensions, bindings) do
+    fields = emitter_result_fields(root, action, project, extensions, bindings)
+
+    if field = Map.get(fields, name), do: [{nil, "result field", field}], else: []
+  end
+
   def emitter_mapping_references(root, action, kind, name, project, extensions, bindings) do
     {modules, schemas} = field_inventory(root, project, extensions, bindings)
 

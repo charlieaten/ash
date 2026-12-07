@@ -9,6 +9,9 @@ defmodule Ash.SparkFile.WorkflowTest do
 
   def acknowledge(_input, _context), do: :ok
 
+  def return_signal_title(input, _context),
+    do: {:ok, %{title: input.arguments.proposed_title}}
+
   defmodule CollectSignalBatch do
     use Ash.Resource.Actions.Implementation
 
@@ -27,6 +30,56 @@ defmodule Ash.SparkFile.WorkflowTest do
       send(self(), {:delivered_batch, opts[:queue], length(signals)})
       Ash.Signals.Delivery.Inline.deliver(signals, listeners, [], context)
     end
+  end
+
+  test "generic actions emit fields from a typed result" do
+    source = """
+    spark 1
+    typed_struct SparkExamples.SignalResult.Report do
+      typed_struct do
+        field :title, :string, description: "The returned title."
+      end
+    end
+    signals SparkExamples.SignalResult.Events do
+      signals do
+        signal :published do argument :headline, :string end
+      end
+    end
+    resource SparkExamples.SignalResult.Publisher do
+      domain SparkExamples.SignalResult
+      storage ets
+      actions do
+        action :publish, SparkExamples.SignalResult.Report do
+          argument :proposed_title, :string
+          run implementation(return_title)
+          emit SparkExamples.SignalResult.Events, :published, fields: [headline: :title]
+        end
+      end
+    end
+    """
+
+    bindings = %{"return_title" => &__MODULE__.return_signal_title/2}
+
+    modules =
+      [{"signal_result.spark", source}]
+      |> Ash.SparkFile.compile!(bindings: bindings)
+      |> Code.compile_string()
+
+    events = SparkExamples.SignalResult.Events
+
+    on_exit(fn ->
+      for module <- [Ash.Signals.Registry.index_module(events) | Enum.map(modules, &elem(&1, 0))] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    assert_emits_signal(events, :published, %{headline: "Ash"}, fn ->
+      assert %{title: "Ash"} =
+               SparkExamples.SignalResult.Publisher
+               |> Ash.ActionInput.for_action(:publish, %{proposed_title: "Ash"})
+               |> Ash.run_action!()
+    end)
   end
 
   test "generic listeners receive a batch of generated signal types" do

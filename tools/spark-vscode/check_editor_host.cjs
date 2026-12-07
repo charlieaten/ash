@@ -741,6 +741,23 @@ exports.run = async () => {
     }
     outcome.signalMappingResourceHover = true;
 
+    const returnMapping = "fields: [old_title: :";
+    const returnOffset = mappingDocument.getText().indexOf(returnMapping) + returnMapping.length;
+    assert(returnOffset >= returnMapping.length);
+    const returnFieldPosition = mappingDocument.positionAt(returnOffset);
+    const resultCompletion = await until(async () => {
+      const result = await vscode.commands.executeCommand("vscode.executeCompletionItemProvider", mappingDocument.uri, returnFieldPosition);
+      return result?.items.some(item => item.label === ":headline") && result.items.map(item => item.label);
+    }, "generic action result field completion");
+    assert.deepEqual(resultCompletion, [":headline"]);
+    const resultHover = await until(async () => {
+      const items = await vscode.commands.executeCommand("vscode.executeHoverProvider", mappingDocument.uri, returnFieldPosition);
+      return items?.find(item => item.contents.some(content => content.value.includes("Headline returned by the action.")));
+    }, "generic action result field hover");
+    assert.equal(mappingDocument.getText(resultHover.range), ":headline");
+    assert(resultHover.contents.some(content => content.value.includes("result field :headline, :string")));
+    outcome.signalResultField = ":headline";
+
     const listenerWarning = message => vscode.languages.getDiagnostics(listenerDocument.uri).find(item =>
       item.severity === vscode.DiagnosticSeverity.Warning && item.message.includes(message));
     const configuredArgument = "argument: :events";

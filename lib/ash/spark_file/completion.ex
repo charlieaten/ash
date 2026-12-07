@@ -455,6 +455,20 @@ defmodule Ash.SparkFile.Completion do
           []
         end
 
+      {:signal_result_fields, [root | path]} ->
+        if scope(root) == :resource do
+          signal_result_names(
+            root,
+            path,
+            sources.() ++ [document || prefix],
+            extensions,
+            bindings
+          )
+          |> Enum.map(&signal_symbol_item/1)
+        else
+          []
+        end
+
       {{:signal_payload_keys, module, signal, key, action, spelling, selected}, [root | path]} ->
         if scope(root) == :resource do
           sources = fn -> sources.() ++ [document || prefix] end
@@ -462,25 +476,34 @@ defmodule Ash.SparkFile.Completion do
           names = Signals.argument_names(module, signal, catalog) -- selected
 
           fields =
-            if spelling != :tuple_key && key == "fields" &&
-                 action in ["create", "update", "destroy"] do
-              symbols =
-                MapSet.new(names, fn name ->
-                  ":" <> if(Identifier.field?(name), do: name, else: Jason.encode!(name))
-                end)
+            cond do
+              spelling == :tuple_key || key != "fields" ->
+                []
 
-              Fields.items(
-                root,
-                path,
-                [:attribute_field],
-                sources,
-                extensions,
-                bindings,
-                compiled_names
-              )
-              |> Enum.filter(&MapSet.member?(symbols, &1.label))
-            else
-              []
+              action == "action" ->
+                signal_result_names(root, path, sources.(), extensions, bindings)
+                |> Enum.filter(&(&1 in names))
+                |> Enum.map(&signal_symbol_item/1)
+
+              action in ["create", "update", "destroy"] ->
+                symbols =
+                  MapSet.new(names, fn name ->
+                    ":" <> if(Identifier.field?(name), do: name, else: Jason.encode!(name))
+                  end)
+
+                Fields.items(
+                  root,
+                  path,
+                  [:attribute_field],
+                  sources,
+                  extensions,
+                  bindings,
+                  compiled_names
+                )
+                |> Enum.filter(&MapSet.member?(symbols, &1.label))
+
+              true ->
+                []
             end
 
           signal_key_items(names, spelling) ++ fields
@@ -931,6 +954,21 @@ defmodule Ash.SparkFile.Completion do
   defp fragment_module_name(_name), do: nil
 
   defp signal_catalog(sources), do: sources |> Parser.project_declarations() |> Signals.catalog()
+
+  defp signal_result_names(root, path, sources, extensions, bindings) do
+    case Enum.find(path, &(&1.name == "action")) do
+      nil ->
+        []
+
+      action ->
+        project = Parser.project_declarations(sources)
+
+        root
+        |> Fields.emitter_result_fields(action, project, extensions, bindings)
+        |> Map.keys()
+        |> Enum.sort()
+    end
+  end
 
   defp signal_symbol_item(name) do
     symbol = ":" <> if(Identifier.field?(name), do: name, else: Jason.encode!(name))

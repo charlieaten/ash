@@ -335,6 +335,45 @@ defmodule Ash.SparkFile.HoverTest do
            } = hover(source, "fields [:title,", ":title", [])
   end
 
+  test "generic action mapping hover describes the declared result fields" do
+    source = """
+    spark 1
+    typed_struct HoverExample.Receipt do
+      use_options fragments: [HoverExample.ResultFields]
+    end
+    fragment HoverExample.ResultFields for typed_struct do
+      typed_struct do
+        field :headline, :string, description: "The finalized headline."
+      end
+    end
+    signals HoverExample.Events do
+      signals do signal :published do argument :title, :string end end
+    end
+    resource HoverExample.Article do
+      storage embedded
+      attributes do attribute :headline, :integer end
+      actions do
+        action :publish, HoverExample.Receipt do
+          emit HoverExample.Events, :published, fields: [title: :headline]
+        end
+        action :preview, :map do
+          constraints fields: [title: [type: :string, description: "Preview text."]]
+          emit HoverExample.Events, :published, fields: [:title]
+        end
+      end
+    end
+    """
+
+    assert %{detail: "result field :headline, :string", documentation: "The finalized headline."} =
+             hover(source, "title: :headline", ":headline", [])
+
+    assert %{
+             detail: "signal field :title, :string\nresult field :title, :string",
+             documentation: "Preview text."
+           } =
+             hover(source, "fields: [:title]", ":title", [])
+  end
+
   test "quoted signal mapping fields resolve escaped names and quoted keys" do
     source = ~S"""
     spark 1

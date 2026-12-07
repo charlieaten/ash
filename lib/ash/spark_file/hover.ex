@@ -241,8 +241,8 @@ defmodule Ash.SparkFile.Hover do
             mapping_option(emit, ["values"], :previous_argument, position, label) ->
           :attribute
 
-        action.name != "action" && mapping_option(emit, ["fields"], :value, position, label) ->
-          :attribute
+        mapping_option(emit, ["fields"], :value, position, label) ->
+          if action.name == "action", do: :result_field, else: :attribute
 
         true ->
           nil

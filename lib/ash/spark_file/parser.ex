@@ -1437,6 +1437,10 @@ defmodule Ash.SparkFile.Parser do
   defp signal_payload_value("fields", {:tuple, [key, value]}, action, path),
     do: signal_payload_value("fields", {:option, key, value}, action, path)
 
+  defp signal_payload_value("fields", {:option, _key, value}, {_, _, "action"}, path) do
+    if cursor_placeholder?(value), do: {:signal_result_fields, path}
+  end
+
   defp signal_payload_value("fields", {:option, _key, value}, {_, _, action}, path)
        when action in ["create", "update", "destroy"] do
     if cursor_placeholder?(value), do: {{:expression, [:attribute_field]}, path}
