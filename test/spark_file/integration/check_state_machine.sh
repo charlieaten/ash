@@ -35,6 +35,7 @@ cat > "$mix_wrapper" <<'SCRIPT'
 #!/bin/sh
 exec mix run --no-start --no-compile -e '
 Code.append_path(System.fetch_env!("SPARK_CHECK_EXTENSION_EBIN"))
+Code.require_file("test/spark_file/integration/registered_extension.exs")
 [task | args] = System.argv()
 Mix.Task.run(task, args)
 ' -- "$@"

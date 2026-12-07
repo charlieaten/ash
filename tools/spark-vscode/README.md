@@ -108,6 +108,17 @@ completion uses that provider's schema, including providers selected through
 attached fragments. Build project dependencies first so Mix can load Ash and the host
 modules used by the DSL. Set `ashSpark.mixPath` to the absolute path to Mix when the editor cannot find it on PATH, then reload the window. In a multi-folder
 workspace, you can set this separately in each folder's settings.
+For a third-party Spark DSL, add the dependency to the Mix project and
+register its provider module in project configuration.
+
+    config :ash, :spark_file_extensions,
+      resource: [MySearch.Resource]
+
+A section or entity supplied by the provider can select it directly in a
+resource. Completion and hover use the section descriptions, options, and
+value types supplied by the active schema. The compiler and the editor read
+the same project configuration.
+
 The server runs Mix non-interactively. When Mix cannot find Hex and Hex is
 already installed under `~/.mix/archives`, it retries with that archive path.
 Compiler startup failures appear in the **Ash Spark** output channel.

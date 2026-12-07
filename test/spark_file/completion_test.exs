@@ -11,6 +11,14 @@ defmodule Ash.SparkFile.CompletionTest do
   defmodule LocalExtension do
     @section %Spark.Dsl.Section{
       name: :ranking,
+      describe: "Configures ranking for this resource.",
+      sections: [
+        %Spark.Dsl.Section{
+          name: :output,
+          describe: "Controls how the rank is presented.",
+          schema: [format: [type: {:in, [:decimal, :percent]}, doc: "The output format."]]
+        }
+      ],
       schema: [threshold: [type: :integer], processor: [type: {:fun, 3}]]
     }
     @attribute Ash.Resource.Dsl.sections()
@@ -6418,6 +6426,30 @@ resource Example.Post do
         assert labels.(prefix <> transform) == inputs
       end
     end
+  end
+
+  test "registered extensions provide the descriptions and values in their nested schema" do
+    root = "spark 1\nresource Example.Record do\n"
+    extensions = [resource: [LocalExtension]]
+
+    assert %{documentation: "Configures ranking for this resource."} =
+             Enum.find(Completion.items(root, extensions), &(&1.label == "ranking"))
+
+    refute Enum.any?(Completion.items(root), &(&1.label == "ranking"))
+
+    assert %{documentation: "Controls how the rank is presented."} =
+             Enum.find(
+               Completion.items(root <> "  ranking do\n", extensions),
+               &(&1.label == "output")
+             )
+
+    nested = root <> "  ranking do\n    output do\n"
+
+    assert %{documentation: "The output format."} =
+             Enum.find(Completion.items(nested, extensions), &(&1.label == "format"))
+
+    assert [":decimal", ":percent"] =
+             Enum.map(Completion.items(nested <> "      format :", extensions), & &1.label)
   end
 
   test "project extensions define the binding type for their own options" do

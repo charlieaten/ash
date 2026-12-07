@@ -572,6 +572,15 @@ defmodule Ash.SparkFile.Parser do
     {:options, path}
   end
 
+  defp completion_at(
+         %Node{arguments: [{:symbol, @completion_marker}]} = node,
+         :cursor,
+         [_ | _] = parents
+       ) do
+    find_value_completion(node, parents) ||
+      {{:block_value, node.name}, Enum.reverse([%{node | arguments: []} | parents])}
+  end
+
   defp completion_at(node, :cursor, parents), do: find_value_completion(node, parents)
 
   defp completion_at(node, :options, parents) do

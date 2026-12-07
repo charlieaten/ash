@@ -2177,6 +2177,7 @@ defmodule Ash.SparkFile.Completion do
     %{
       name: section.name,
       block_only?: true,
+      describe: section.describe,
       schema: section.schema,
       sections: Enum.map(section.sections, &section(&1, path, schemas)),
       entities: section_completion_entities(section, path, schemas) ++ imported_entities(path)

@@ -120,6 +120,34 @@ async function check() {
   assert(!inactiveHelpers.includes("transition_state"));
   assert(!inactiveHelpers.includes("next_state"));
 
+  const configured = [
+    "spark 1", "resource SparkExamples.RegisteredSearch do", "  storage embedded",
+    "  search_index do", "    settings do", "      visibility :shared",
+    "    end", "  end", "end", ""
+  ].join("\n");
+  change(configured, 4);
+  assert.deepEqual(await diagnostics(), []);
+  for (const [text, expected] of [
+    ["search_index", "Configure the search index for this resource."],
+    ["settings", "Settings supplied by the installed search extension."],
+    ["visibility", "Who can search the index."]
+  ]) {
+    const item = await hover(configured, text);
+    assert(item, "Missing hover for " + text);
+    assert.equal(highlight(configured, item), text);
+    assert(item.contents.some(content =>
+      (typeof content === "string" ? content : content.value).includes(expected)));
+  }
+  const visibilityValues = await labels(configured, "visibility :");
+  assert.deepEqual(visibilityValues.sort(), [":private", ":shared"]);
+
+  const misplaced = configured.replace("visibility :shared", "authorize_if always()");
+  change(misplaced, 5);
+  const misplacedErrors = (await diagnostics()).filter(item => item.severity === 1);
+  assert.equal(misplacedErrors.length, 1, JSON.stringify(misplacedErrors));
+  assert.match(misplacedErrors[0].message, /Unknown declaration 'authorize_if'/);
+  assert.equal(highlight(misplaced, misplacedErrors[0]), "authorize_if");
+
   await ask("shutdown");
   send({method: "exit"});
 }
@@ -131,7 +159,7 @@ const timer = setTimeout(() => {
 }, 60000);
 
 check().then(() => {
-  console.log("Packaged LSP verified active AshStateMachine helpers, arguments, expression completion, and precise diagnostics.");
+  console.log("Packaged LSP verified active AshStateMachine helpers, arguments, expression completion, and precise diagnostics. Project-registered section descriptions, completion, and diagnostics passed.");
 }).catch(error => {
   console.error(error);
   process.exitCode = 1;
