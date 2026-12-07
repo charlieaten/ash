@@ -2519,6 +2519,39 @@ defmodule Ash.SparkFile.CompletionTest do
       prefix <> before_batch <> "events\n        batch? true\n      end\n    end\n  end\nend"
 
     assert labels.(before_batch, document) == [":events"]
+
+    assert labels.("      on :edited, :notify, ", nil) ==
+             ["action", "argument", "batch?", "delivery", "description"]
+
+    assert labels.("      on :edited, :record do\n        ", nil) ==
+             ["action", "delivery", "description", "inputs"]
+
+    assert labels.("      on :edited, :handler, action: :store, ", nil) ==
+             ["args", "delivery", "description", "get_by", "inputs", "read_action"]
+
+    keyword_list = "      on :edited, :destroy, ["
+
+    assert labels.(keyword_list, nil) ==
+             ["action", "args", "delivery", "description", "get_by", "inputs", "read_action"]
+
+    assert labels.("      on :edited, :unknown, ", nil) ==
+             [
+               "action",
+               "args",
+               "argument",
+               "batch?",
+               "delivery",
+               "description",
+               "get_by",
+               "inputs",
+               "read_action"
+             ]
+
+    before_target = "      on :edited, :record do\n        "
+    document = prefix <> before_target <> "action :notify\n      end\n    end\n  end\nend"
+
+    assert labels.(before_target, document) ==
+             ["action", "argument", "batch?", "delivery", "description"]
   end
 
   test "emit phase completion follows the selected signal, including fragment declarations" do

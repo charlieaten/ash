@@ -1834,11 +1834,35 @@ defmodule Ash.SparkFile.Completion.Fields do
   end
 
   def listener_action_items(root, listener, key, sources, extensions, bindings) do
+    {listener, target, action_sets} =
+      listener_action_context(root, listener, sources, extensions, bindings)
+
+    batch? = option(listener, "batch?", false) in [true, "true"]
+
+    names =
+      for actions <- action_sets,
+          name <- listener_action_option_names(actions, key, target, batch?),
+          uniq: true,
+          do: name
+
+    names |> Enum.sort() |> Enum.map(&symbol_item/1)
+  end
+
+  def listener_action_types(root, listener, sources, extensions, bindings) do
+    {_, target, action_sets} =
+      listener_action_context(root, listener, sources, extensions, bindings)
+
+    for actions <- action_sets,
+        %{type: type} <- [Enum.find(actions, &(&1.name == target))],
+        uniq: true,
+        do: type
+  end
+
+  defp listener_action_context(root, listener, sources, extensions, bindings) do
     with {:ok, module} <- resource_name(root) do
       {modules, _schemas} = field_inventory(root, sources, extensions, bindings)
       listener = argument_owner_at(Map.fetch!(modules, module).children, listener) || listener
       target = listener |> option("action", Enum.at(listener.arguments, 1)) |> field_name()
-      batch? = option(listener, "batch?", false) in [true, "true"]
 
       consumers =
         case resource_consumers(root, Map.values(modules)) do
@@ -1846,18 +1870,16 @@ defmodule Ash.SparkFile.Completion.Fields do
           consumers -> consumers
         end
 
-      names =
+      action_sets =
         for consumer <- consumers,
             {:ok, resource} <- [resource_name(consumer)],
             {actions, _accept} =
               interface_action_candidates(resource, modules, extensions, bindings),
-            name <- listener_action_option_names(actions, key, target, batch?),
-            uniq: true,
-            do: name
+            do: actions
 
-      names |> Enum.sort() |> Enum.map(&symbol_item/1)
+      {listener, target, action_sets}
     else
-      _ -> []
+      _ -> {listener, nil, []}
     end
   end
 

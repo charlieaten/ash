@@ -480,7 +480,10 @@ completion uses action inputs, read arguments, or resource attributes for keys
 and the selected signal's fields for values, including Ash's built-in
 `:signal_id`. Completion also reads actions supplied by compiled resource
 fragments. Native emit and listener mapping warnings underline the offending
-key or field, including in resource fragments.
+key or field, including in resource fragments. Once the listener action is
+known, completion suggests the options Ash accepts for that action type.
+Generic actions offer `argument` and `batch?`, create actions offer `inputs`,
+and update and destroy actions also offer lookup options.
 Generated signal structs are available in type completion. For example,
 a generic listener configured with `batch?: true` can declare its argument as
 `{:array, MyApp.Events.Renamed}`. Spark orders the signal module before

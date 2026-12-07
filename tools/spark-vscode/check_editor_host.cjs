@@ -687,6 +687,14 @@ exports.run = async () => {
     await until(() => !listenerArgumentWarning(), "the listener argument warning to clear on edit");
     outcome.signalListenerBatchArgument = listenerArguments[0];
 
+    const updateOptions = await until(
+      () => listenerActionLabels("on :renamed, :receive, ", "read_action"), "update listener options");
+    assert.deepEqual(updateOptions, ["action", "args", "delivery", "description", "get_by", "inputs", "read_action"]);
+    const genericOptions = await until(
+      () => listenerActionLabels("on :renamed, :collect, ", "batch?"), "generic listener options");
+    assert.deepEqual(genericOptions, ["action", "argument", "batch?", "delivery", "description"]);
+    outcome.signalListenerOptions = {update: updateOptions, generic: genericOptions};
+
     const dottedScopeDocument = await open("dotted_scope.spark");
     for (const [prefix, expected] of [
       ["parent(ref(:", ":title"], [")), ref(:", ":name"], ["author.if(ref(:", ":active?"]

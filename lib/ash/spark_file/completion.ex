@@ -860,8 +860,11 @@ defmodule Ash.SparkFile.Completion do
               {mode, []}
           end
 
+        editor_sources = fn -> sources.() ++ [document || prefix] end
+
         container
-        |> scoped_items(root, path, mode, fn -> sources.() ++ [document || prefix] end)
+        |> scoped_items(root, path, mode, editor_sources)
+        |> scope_listener_options(root, path, mode, editor_sources, extensions, bindings)
         |> Enum.concat(root_options(scope, path, mode))
         |> Enum.concat(behavior_items)
         |> expand_project_names(prefix, root, sources, compiled_names)
@@ -1590,6 +1593,40 @@ defmodule Ash.SparkFile.Completion do
   end
 
   defp scoped_items(container, _root, path, mode, _sources), do: path_items(container, path, mode)
+
+  defp scope_listener_options(items, root, path, mode, sources, extensions, bindings)
+       when mode in [:options, :body] or
+              (is_tuple(mode) and elem(mode, 0) == :keyword_option_keys) do
+    case {scope(root), Enum.reverse(path)} do
+      {:resource, [%{name: "on"} = listener, %{name: "from"}, %{name: "signals_in"} | _]} ->
+        types = Fields.listener_action_types(root, listener, sources, extensions, bindings)
+
+        Enum.filter(items, fn
+          %{kind: 10, label: name} -> listener_option?(name, types)
+          _ -> true
+        end)
+
+      _ ->
+        items
+    end
+  end
+
+  defp scope_listener_options(items, _root, _path, _mode, _sources, _extensions, _bindings),
+    do: items
+
+  defp listener_option?(name, _types) when name in ["signal", "name"], do: false
+  defp listener_option?(_name, []), do: true
+
+  defp listener_option?(name, types) when name in ["argument", "batch?"],
+    do: "action" in types
+
+  defp listener_option?("inputs", types),
+    do: Enum.any?(types, &(&1 in ["create", "update", "destroy"]))
+
+  defp listener_option?(name, types) when name in ["read_action", "args", "get_by"],
+    do: Enum.any?(types, &(&1 in ["update", "destroy"]))
+
+  defp listener_option?(_name, _types), do: true
 
   defp constraint_key_items(schema, used) do
     container_items(%{schema: Keyword.delete(schema, :*)}, :options, nil)
