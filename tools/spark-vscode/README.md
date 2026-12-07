@@ -583,7 +583,9 @@ expressions and functions from the active data layer. Inside a relationship
 `exists(...)` body they follow the related resource, and `parent(...)`
 restores the enclosing resource's function schema. Resource targets written
 with an alias or a `__MODULE__` prefix use the same schema as fully qualified
-module names.
+module names. Inline aggregate filters and query options use the aggregate
+target's schema. Each join filter uses the resource at the end of its own
+relationship path.
 
 Defaults for attributes and action arguments suggest finite values from the
 declared type, including enums, booleans, and constrained atoms. Completion

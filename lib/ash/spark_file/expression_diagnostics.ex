@@ -125,6 +125,13 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
 
   defp keyword_resource_scope(:parent, [_current | parents]), do: parents
 
+  defp keyword_resource_scope({:aggregate_origin, path}, [current | _]) do
+    case Info.related(current, path) do
+      nil -> []
+      parent -> [parent]
+    end
+  end
+
   defp keyword_resource_scope({:related, path}, [current | _] = stack) do
     case Info.related(current, path) do
       nil -> []

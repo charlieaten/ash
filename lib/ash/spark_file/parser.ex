@@ -2691,15 +2691,8 @@ defmodule Ash.SparkFile.Parser do
 
   @inline_aggregates ["custom_aggregate" | @declared_aggregates -- ["exists", "custom"]]
 
-  defp field_cursor({:call, name, [target | options]}) when name in @inline_aggregates do
-    aggregate_target_cursor(target) ||
-      if expression_target(target) && Enum.any?(options, &cursor_placeholder?/1) do
-        [{:aggregate_options, name, named_option_keys(options)}]
-      else
-        aggregate_value_cursor(target, options) ||
-          inline_aggregate_implementation_cursor(name, options)
-      end
-  end
+  defp field_cursor({:call, name, [target | options]}) when name in @inline_aggregates,
+    do: aggregate_target_cursor(target) || aggregate_call_cursor(name, target, options)
 
   defp field_cursor({:call, "call", [{kind, name} | arguments]})
        when kind in [:symbol, :quoted_call_target] do
@@ -2723,21 +2716,31 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp field_cursor({:call, name, [target | arguments]}) do
-    if String.ends_with?(name, ".exists") do
-      at_path = name |> String.split(".") |> Enum.drop(-1)
+    case call_path(name) do
+      {at_path, "exists"} ->
+        case aggregate_target_cursor(target) do
+          [{:aggregate_target, path, spelling}] ->
+            at_path ++ [{:relationship_target, path, spelling}]
 
-      case aggregate_target_cursor(target) do
-        [{:aggregate_target, path, spelling}] ->
-          at_path ++ [{:relationship_target, path, spelling}]
+          nil ->
+            case expression_target(target) do
+              {:path, path} -> scoped_cursor(arguments, {:enter, {:path, at_path ++ path}})
+              _ -> nil
+            end
+        end
 
-        nil ->
-          case expression_target(target) do
-            {:path, path} -> scoped_cursor(arguments, {:enter, {:path, at_path ++ path}})
-            _ -> nil
-          end
-      end
-    else
-      ordinary_call_cursor(name, [target | arguments])
+      {at_path, aggregate} when aggregate in @inline_aggregates ->
+        case aggregate_target_cursor(target) do
+          [{:aggregate_target, path, spelling}] ->
+            at_path ++ [{:relationship_target, path, spelling}]
+
+          nil ->
+            if segments = aggregate_call_cursor(aggregate, target, arguments),
+              do: [{:enter, {:path, at_path}} | segments]
+        end
+
+      _ ->
+        ordinary_call_cursor(name, [target | arguments])
     end
   end
 
@@ -2808,9 +2811,6 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
-  defp inline_aggregate_implementation_cursor("custom_aggregate", [{:list, options}]),
-    do: inline_aggregate_implementation_cursor("custom_aggregate", options)
-
   defp inline_aggregate_implementation_cursor("custom_aggregate", options) do
     Enum.find_value(options, fn
       {:option, key, value} ->
@@ -2830,6 +2830,18 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp inline_aggregate_implementation_cursor(_name, _options), do: nil
+
+  defp aggregate_call_cursor(name, target, [{:list, options}]),
+    do: aggregate_call_cursor(name, target, options)
+
+  defp aggregate_call_cursor(name, target, options) do
+    if expression_target(target) && Enum.any?(options, &cursor_placeholder?/1) do
+      [{:aggregate_options, name, named_option_keys(options)}]
+    else
+      aggregate_value_cursor(target, options) ||
+        inline_aggregate_implementation_cursor(name, options)
+    end
+  end
 
   defp aggregate_value_cursor(target, options) do
     Enum.find_value(options, &aggregate_join_filters_cursor/1) ||
@@ -4356,7 +4368,10 @@ defmodule Ash.SparkFile.Parser do
 
     if Identifier.path?(name) do
       active =
-        for {first, _last, scope} <- Enum.reverse(scopes), first <= position, do: scope
+        for {first, _last, transitions} <- Enum.reverse(scopes),
+            first <= position,
+            transition <- transitions,
+            do: transition
 
       # A piped call receives the left-hand operand before its authored arguments.
       offset = if previous == "|>", do: 1, else: 0
@@ -4380,26 +4395,96 @@ defmodule Ash.SparkFile.Parser do
   defp keyword_call_scope(name, arguments, file) do
     case call_path(name) do
       {[], name} when name in ["parent", "source", "parent_expr"] ->
-        keyword_body_scope(arguments, :parent)
+        keyword_body_scope(arguments, ")", [:parent])
 
       {path, "exists"} ->
         case expression_scope_target(arguments, file) do
           {{:path, target}, body} ->
-            keyword_body_scope(body, {:related, path ++ target})
+            keyword_body_scope(body, ")", [{:related, path ++ target}])
 
           {{kind, target}, body} when path == [] and kind in [:module, :local_module_reference] ->
-            keyword_body_scope(body, {kind, target})
+            keyword_body_scope(body, ")", [{kind, target}])
 
           {_target, body} ->
-            keyword_body_scope(body, :unknown)
+            keyword_body_scope(body, ")", [:unknown])
 
           nil ->
             []
         end
 
+      {path, aggregate} when aggregate in @inline_aggregates ->
+        inline_aggregate_keyword_scopes(path, arguments, file)
+
       _ ->
         []
     end
+  end
+
+  defp inline_aggregate_keyword_scopes(path, arguments, file) do
+    case expression_scope_target(arguments, file) do
+      {target, options} ->
+        origin = {:aggregate_origin, path}
+
+        target_scope =
+          case target do
+            {:path, target} -> {:related, target}
+            {kind, _} = module when kind in [:module, :local_module_reference] -> module
+            _ -> :unknown
+          end
+
+        aggregate_keyword_entries(options, file)
+        |> Enum.flat_map(fn
+          {key, _, value} when key in ["filter", "expr", "implementation"] ->
+            keyword_body_scope(value, ",", [origin, target_scope])
+
+          {"query", _, value} ->
+            for {key, _, input} <- aggregate_keyword_entries(value, file),
+                key in ["filter", "filter_input", "calculate", "sort", "sort_input"],
+                scope <- keyword_body_scope(input, ",", [origin, target_scope]),
+                do: scope
+
+          {"join_filters", _, value} ->
+            inline_join_keyword_scopes(value, origin, file)
+
+          _ ->
+            []
+        end)
+
+      nil ->
+        []
+    end
+  end
+
+  defp inline_join_keyword_scopes(value, origin, file) do
+    case skip_lines(value) do
+      [{"%", _}, {"{", _} | entries] ->
+        for entry <- call_argument_entries(entries),
+            {path, filter} <- inline_join_scope_entries(entry, file),
+            scope <- keyword_body_scope(filter, ",", [origin | Enum.map(path, &{:related, [&1]})]),
+            do: scope
+
+      _ ->
+        []
+    end
+  end
+
+  defp inline_join_scope_entries(entry, file) do
+    case decode_keyword_entries([entry], file) do
+      [{key, _, value}] -> [{[key], value}]
+      [] -> explicit_join_scope_entry(entry, file)
+    end
+  end
+
+  defp explicit_join_scope_entry([{_, position} | _] = entry, file) do
+    with {{:call, "expr", [path]}, tail} <- Expression.parse_inline!(entry, file, position),
+         [{"=>", _} | filter] <- skip_lines(tail),
+         {:path, path} <- expression_target(path) do
+      [{path, filter}]
+    else
+      _ -> []
+    end
+  rescue
+    _ in Error -> []
   end
 
   defp expression_scope_target(arguments, file) do
@@ -4417,10 +4502,10 @@ defmodule Ash.SparkFile.Parser do
     _ in Error -> nil
   end
 
-  defp keyword_body_scope(tokens, scope) do
+  defp keyword_body_scope(tokens, separator, scopes) do
     with [{_, first} | _] = body <- skip_lines(tokens),
-         {{_, last}, _} <- scan_to_separator(body, [], ")", nil) do
-      [{first, last, scope}]
+         {{_, last}, _} <- scan_to_separator(body, [], separator, nil) do
+      [{first, last, scopes}]
     else
       _ -> []
     end

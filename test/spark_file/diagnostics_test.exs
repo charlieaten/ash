@@ -7763,7 +7763,7 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert invalid == "Option `width` for expression function `layer_value` expects :integer."
   end
 
-  test "keyword diagnostics follow resource scopes inside exists and parent expressions" do
+  test "keyword diagnostics follow resource scopes inside exists, parent, and inline aggregates" do
     source = """
     spark 1
     alias SparkDiagnostics.RelatedKeywordScope.Post.Comment, as: Related
@@ -7777,6 +7777,23 @@ defmodule Ash.SparkFile.DiagnosticsTest do
       end
       relationships do
         has_many :comments, SparkDiagnostics.RelatedKeywordScope.Post.Comment
+      end
+      calculations do
+        calculate :direct_count, :integer, expr(count(comments, filter: expr(
+          scope_value(text, width: 4) == parent(scope_value(title, root?: true))
+        )))
+        calculate :query_count, :integer, expr(count(Child, [query: [filter: expr(
+          scope_value(text, width: "wide") == text
+        )]]))
+        calculate :joined_count, :integer, expr(count([:comments, :post], join_filters: %{
+          comments: expr(scope_value(text, wdith: 4) == text),
+          [:comments, :post] => expr(
+            scope_value(title, root?: true) == parent(scope_value(text, width: 4))
+          )
+        }))
+        calculate :qualified_count, :integer, expr(comments.count(post, filter: expr(
+          scope_value(title, root?: true) == parent(scope_value(text, width: 12))
+        )))
       end
       actions do
         read :find do
@@ -7835,6 +7852,9 @@ defmodule Ash.SparkFile.DiagnosticsTest do
 
              {warning.severity, span, warning.message}
            end) == [
+             {:warning, ~s("wide"),
+              "Option `width` for expression function `scope_value` expects :integer."},
+             {:warning, "wdith", "Unknown option `wdith` for expression function `scope_value`."},
              {:warning, "widht", "Unknown option `widht` for expression function `scope_value`."},
              {:warning, "rooot?",
               "Unknown option `rooot?` for expression function `scope_value`."},
@@ -7861,6 +7881,11 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert "width" in suggest.("widht: 7")
     refute "root?" in suggest.("widht: 7")
     assert "width" in suggest.(~s(width: "bad"))
+    assert "width" in suggest.(~s(width: "wide"))
+    refute "root?" in suggest.(~s(width: "wide"))
+    assert "width" in suggest.("wdith: 4")
+    assert "width" in suggest.("width: 12")
+    refute "root?" in suggest.("width: 12")
   end
 
   test "upsert conditions locate unknown calls in block and inline expressions" do

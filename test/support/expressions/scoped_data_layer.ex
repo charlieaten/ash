@@ -19,6 +19,7 @@ defmodule Ash.Test.Expressions.ScopedDataLayer do
   end
 
   defdelegate resource_to_query(resource, domain), to: Ash.DataLayer.Simple
+  def can?(_resource, {:aggregate, _kind}), do: true
   defdelegate can?(resource, feature), to: Ash.DataLayer.Simple
 
   def functions(SparkDiagnostics.RelatedKeywordScope.Post), do: [RootScopeFunction]
