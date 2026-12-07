@@ -63,12 +63,23 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
 
     for %{expression_scope: {:resource, resource, _, _}} <- locations,
         entity <- behavior_entities(resource),
-        {key, expression, target, parents} <- behavior_expressions(entity, resource),
-        annotation = Spark.Dsl.Entity.property_anno(entity, key) || Spark.Dsl.Entity.anno(entity),
-        source = expression_source(annotation, entries, generated_file),
+        {slot, expression, target, parents} <- behavior_expressions(entity, resource),
+        source = behavior_expression_source(entity, slot, entries, generated_file),
         diagnostic = check_authored_expression(source, expression, target, parents),
         uniq: true,
         do: diagnostic
+  end
+
+  defp behavior_expression_source(entity, {:build, option, occurrence}, entries, generated_file) do
+    entity
+    |> option_annotation(:preparation)
+    |> build_option_source(entries, generated_file, option, occurrence)
+  end
+
+  defp behavior_expression_source(entity, key, entries, generated_file) do
+    entity
+    |> option_annotation(key)
+    |> expression_source(entries, generated_file)
   end
 
   def check_authored_expression(source, expression, resource, parents \\ [])
@@ -310,9 +321,9 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
     entries = Map.new(Enum.flat_map(locations, & &1.entries), &{&1.first, &1})
 
     for %{expression_scope: {:resource, resource, _, _}} <- locations,
-        {annotation, target, key, sort} <- resource_sorts(resource),
+        {annotation, target, key, sort, occurrence} <- resource_sorts(resource),
         not is_nil(target) and sort not in [nil, []] and not runtime_template?(sort),
-        source = expression_source(annotation, entries, generated_file),
+        source = build_option_source(annotation, entries, generated_file, key, occurrence),
         {:error, error} <- [validate_sort(target, key, sort)],
         sort_error?(error),
         uniq: true do
@@ -328,9 +339,9 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
     entries = Map.new(Enum.flat_map(locations, & &1.entries), &{&1.first, &1})
 
     for %{expression_scope: {:resource, resource, _, _}} <- locations,
-        {annotation, key, load} <- resource_loads(resource),
+        {annotation, key, load, occurrence} <- resource_loads(resource),
         load not in [nil, []],
-        source = expression_source(annotation, entries, generated_file),
+        source = build_option_source(annotation, entries, generated_file, key, occurrence),
         error <- load_statement_errors(resource, load),
         uniq: true do
       range =
@@ -359,7 +370,7 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
           do: {option_annotation(entity, :calculation), calculation}
 
     prepared =
-      for {annotation, :calculate, value} <- build_options(resource),
+      for {annotation, :calculate, value, _occurrence} <- build_options(resource),
           calculation = query_calculation(value),
           do: {annotation, calculation}
 
@@ -415,14 +426,10 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
     entries = Map.new(Enum.flat_map(locations, & &1.entries), &{&1.first, &1})
 
     for %{expression_scope: {:resource, resource, _, _}} <- locations,
-        {{annotation, key, fields}, occurrence} <-
-          with_occurrences(resource_selections(resource), fn {annotation, key, _} ->
-            {annotation, key}
-          end),
+        {annotation, key, fields, occurrence} <- resource_selections(resource),
         not runtime_template?(fields),
-        source = expression_source(annotation, entries, generated_file),
-        scoped = query_option_source(source, ["build", Atom.to_string(key)], occurrence),
-        diagnostic <- query_option_diagnostics(resource, key, fields, scoped),
+        source = build_option_source(annotation, entries, generated_file, key, occurrence),
+        diagnostic <- query_option_diagnostics(resource, key, fields, source),
         uniq: true,
         do: diagnostic
   end
@@ -564,6 +571,12 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
         occurrence
       )
 
+  defp build_option_source(annotation, entries, generated_file, key, occurrence) do
+    if source = expression_source(annotation, entries, generated_file) do
+      query_option_source(source, ["build", Atom.to_string(key)], occurrence)
+    end
+  end
+
   defp query_option_source(source, path, occurrence) do
     locations =
       Enum.map(source.constraint_locations, fn {key, parents, line, column, end_column} ->
@@ -573,12 +586,16 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
     matching = Enum.filter(locations, &(elem(&1, 0) == path))
 
     with {^path, {line, column} = start, end_column} <- Enum.at(matching, occurrence) do
+      boundaries =
+        for {keys, position, _} <- locations,
+            keys == path or not List.starts_with?(keys, path),
+            do: position
+
+      outer_options = for {_, line, column, _} <- source.option_locations, do: {line, column}
+
       finish =
-        locations
-        |> Enum.reject(fn {keys, position, _} ->
-          position <= start or (keys != path and List.starts_with?(keys, path))
-        end)
-        |> Enum.map(&elem(&1, 1))
+        (boundaries ++ outer_options)
+        |> Enum.filter(&(&1 > start))
         |> Enum.min(fn -> nil end)
 
       scoped = %{source | line: line, column: column, end_column: end_column}
@@ -625,27 +642,27 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
     write_selections = change_targets(resource, Change.Select)
 
     selections =
-      Enum.filter(build_options(resource), fn {_, key, _} -> key in @selection_options end)
+      Enum.filter(build_options(resource), fn {_, key, _, _} -> key in @selection_options end)
 
     selections ++ write_selections
   end
 
   defp resource_loads(resource) do
     preparations =
-      for {annotation, key, load} <- build_options(resource),
+      for {_, key, _, _} = option <- build_options(resource),
           key in [:load, :strict_load],
-          do: {annotation, key, load}
+          do: option
 
     calculations =
       for %Calculation{calculation: {implementation, _}} = calculation <-
             Info.calculations(resource),
           implementation != Calculation.Expression do
-        {option_annotation(calculation, :load), :load, calculation.load}
+        {option_annotation(calculation, :load), :load, calculation.load, 0}
       end
 
     publications =
       for publication <- Ash.Notifier.PubSub.Info.publications(resource) do
-        {option_annotation(publication, :load), :load, publication.load}
+        {option_annotation(publication, :load), :load, publication.load, 0}
       end
 
     preparations ++ calculations ++ publications ++ change_targets(resource, Change.Load)
@@ -659,7 +676,7 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
           Change.Select -> if options[:ensure?], do: :ensure_selected, else: :select
         end
 
-      {option_annotation(change, :change), key, options[:target]}
+      {option_annotation(change, :change), key, options[:target], 0}
     end
   end
 
@@ -822,33 +839,39 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
     relationships =
       for relationship <- Info.relationships(resource), key <- [:sort, :default_sort] do
         {option_annotation(relationship, key), relationship.destination, key,
-         Map.get(relationship, key)}
+         Map.get(relationship, key), 0}
       end
 
     aggregates =
       for aggregate <- Info.aggregates(resource) do
         target = aggregate.resource || Info.related(resource, aggregate.relationship_path)
-        {option_annotation(aggregate, :sort), target, :sort, aggregate.sort}
+        {option_annotation(aggregate, :sort), target, :sort, aggregate.sort, 0}
       end
 
     pagination =
       for %Read{pagination: %Read.Pagination{} = pagination} <- Info.actions(resource) do
         {option_annotation(pagination, :stable_sort), resource, :stable_sort,
-         pagination.stable_sort}
+         pagination.stable_sort, 0}
       end
 
     preparations =
-      for {annotation, key, sort} <- build_options(resource),
+      for {annotation, key, sort, occurrence} <- build_options(resource),
           key in [:sort, :sort_input, :default_sort, :distinct_sort, :distinct],
-          do: {annotation, resource, key, sort}
+          do: {annotation, resource, key, sort, occurrence}
 
     relationships ++ aggregates ++ pagination ++ preparations
   end
 
   defp build_options(resource) do
     for %Preparation{preparation: {Build, options}} = preparation <- behavior_entities(resource),
-        {key, value} <- List.wrap(options[:options]),
-        do: {option_annotation(preparation, :preparation), key, value}
+        {{key, value}, occurrence} <- indexed_build_options(options),
+        do: {option_annotation(preparation, :preparation), key, value, occurrence}
+  end
+
+  defp indexed_build_options(options) do
+    # A pipeline preparation also appears on each action that uses it.
+    entries = for {_, _} = option <- List.wrap(options[:options]), do: option
+    with_occurrences(entries, &elem(&1, 0))
   end
 
   defp option_annotation(entity, key),
@@ -1009,8 +1032,9 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
 
   defp behavior_expressions(%Preparation{preparation: {Build, options}, where: where}, resource) do
     preparation =
-      for {expression, target, parents} <- query_expressions(options[:options], resource, []),
-          do: {:preparation, expression, target, parents}
+      for {{key, _} = option, occurrence} <- indexed_build_options(options),
+          {expression, target, parents} <- query_option_expressions(option, resource, []),
+          do: {{:build, key, occurrence}, expression, target, parents}
 
     preparation ++ Enum.map(expression_values(where), &{:where, &1, resource, []})
   end
@@ -1036,20 +1060,21 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
         do: {key, expression, resource, []}
   end
 
-  defp query_expressions(options, resource, parents) when is_list(options) do
-    Enum.flat_map(options, fn
-      {:aggregate, {_, _, target, options}} when is_list(options) ->
-        aggregate_query_expressions(target, options, resource)
-
-      {key, value} when key in [:filter, :filter_input] ->
-        [{filter_statement(value, key), resource, parents}]
-
-      option ->
-        Enum.map(expression_values(option), &{&1, resource, parents})
-    end)
-  end
+  defp query_expressions(options, resource, parents) when is_list(options),
+    do: Enum.flat_map(options, &query_option_expressions(&1, resource, parents))
 
   defp query_expressions(_options, _resource, _parents), do: []
+
+  defp query_option_expressions({:aggregate, {_, _, target, options}}, resource, _parents)
+       when is_list(options),
+       do: aggregate_query_expressions(target, options, resource)
+
+  defp query_option_expressions({key, value}, resource, parents)
+       when key in [:filter, :filter_input],
+       do: [{filter_statement(value, key), resource, parents}]
+
+  defp query_option_expressions(option, resource, parents),
+    do: Enum.map(expression_values(option), &{&1, resource, parents})
 
   defp aggregate_query_expressions(target, options, resource) do
     related =

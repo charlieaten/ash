@@ -71,6 +71,32 @@ exports.run = async () => {
     await until(() => !diagnostics().some(item => item.message === deselectWarning.message),
       "deselect warning to clear after correcting the field");
 
+    const queryFieldRanges = ["sort: [", "load: ["].map(option => {
+      const offset = document.getText().indexOf(option + ":title");
+      assert(offset >= 0);
+      const start = offset + option.length;
+      return new vscode.Range(document.positionAt(start), document.positionAt(start + ":title".length));
+    });
+    assert(await editor.edit(edit => {
+      for (const range of queryFieldRanges) edit.replace(range, ":titel");
+    }));
+    const queryFieldErrors = await until(() => {
+      const errors = diagnostics().filter(item =>
+        item.severity === vscode.DiagnosticSeverity.Error && item.message.includes("titel"));
+      return errors.length === 2 && errors;
+    }, "separate ranges for the same typo in sort and load");
+    for (const [index, message] of ["No such field titel", ":titel is not a valid load"].entries()) {
+      const error = queryFieldErrors.find(item => item.message.includes(message));
+      assert(error, "Expected a diagnostic containing " + message);
+      assert(error.range.isEqual(queryFieldRanges[index]));
+    }
+    outcome.queryOptionErrorTokens = queryFieldErrors.map(item => document.getText(item.range));
+    assert(await editor.edit(edit => {
+      for (const range of queryFieldRanges) edit.replace(range, ":title");
+    }));
+    await until(() => !diagnostics().some(item => item.message.includes("titel")),
+      "sort and load errors to clear after correcting both fields");
+
 
     const concatField = document.positionAt(document.getText().indexOf("concat([:title, :subtitle") +
       "concat([:title, :sub".length);

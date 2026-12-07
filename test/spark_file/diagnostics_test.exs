@@ -5321,6 +5321,96 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            |> Enum.sort() == ~w(:bad_load :bad_select :bad_sort bad_filter select)
   end
 
+  test "prepared query diagnostics isolate each option when field spellings repeat" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.PreparedQuery.Post do
+      domain SparkDiagnostics.PreparedQuery
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string, public?: true
+      end
+      actions do
+        defaults [:read]
+        read :summary do
+          prepare build(
+            filter: [titel: "one"],
+            sort: [:titel],
+            load: [:titel],
+            sort: [:titel],
+            filter: [titel: "two"],
+            strict_load: [:titel]
+          )
+        end
+      end
+    end
+    """
+
+    expected = [
+      {"filter", "titel"},
+      {"sort", ":titel"},
+      {"load", ":titel"},
+      {"sort", ":titel"},
+      {"filter", "titel"},
+      {"strict_load", ":titel"}
+    ]
+
+    lines = String.split(source, "\n")
+
+    actual =
+      for %{severity: :error, line: line, column: first, end_column: last} <-
+            Enum.sort_by(
+              Diagnostics.check([{"prepared_query.spark", source}]),
+              &{&1.line, &1.column}
+            ) do
+        text = Enum.at(lines, line - 1)
+        [option, _] = String.split(String.trim(text), ":", parts: 2)
+        {option, binary_part(text, first, last - first)}
+      end
+
+    assert actual == expected
+  end
+
+  test "a shared preparation keeps one source range per option after pipeline expansion" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.PreparedPipeline.Post do
+      domain SparkDiagnostics.PreparedPipeline
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string
+      end
+      pipelines do
+        pipeline :fields do
+          prepare build(sort: [:titel], load: [:titel])
+        end
+      end
+      actions do
+        defaults [:read]
+        read :first do pipe_through :fields end
+        read :second do pipe_through :fields end
+      end
+    end
+    """
+
+    line = Enum.at(String.split(source, "\n"), 10)
+
+    expected =
+      Enum.map(:binary.matches(line, ":titel"), fn {column, length} ->
+        {column, column + length}
+      end)
+
+    actual =
+      Enum.map(Diagnostics.check([{"prepared_pipeline.spark", source}]), fn diagnostic ->
+        assert %{severity: :error, line: 11, column: first, end_column: last} = diagnostic
+        {first, last}
+      end)
+
+    assert Enum.sort(actual) == expected
+  end
+
   test "deselect warns on each unknown attribute and preserves Ash's query behavior" do
     source = """
     spark 1
