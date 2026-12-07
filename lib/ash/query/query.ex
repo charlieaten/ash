@@ -3683,9 +3683,11 @@ defmodule Ash.Query do
 
     {module, opts} =
       case module_and_opts do
-        {module, opts} ->
-          if Ash.Expr.expr?({module, opts}) do
-            {Ash.Resource.Calculation.Expression, expr: {module, opts}}
+        {module, opts} = calculation ->
+          if Ash.Expr.expr?(calculation) and
+               not (is_atom(module) and Code.ensure_loaded?(module) and
+                      Spark.implements_behaviour?(module, Ash.Resource.Calculation)) do
+            {Ash.Resource.Calculation.Expression, expr: calculation}
           else
             {module, opts}
           end

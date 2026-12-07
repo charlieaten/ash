@@ -2435,9 +2435,12 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp query_implementation_cursor(value, kind, module) do
-    case schema_binding_cursor(value) do
-      {spelling, form, 0} -> {:typed_binding, [{:spark_behaviour, module}], spelling, form}
-      _ -> behavior_cursor(value, kind)
+    # Let the query cursor choose the resource for an expression inside a helper.
+    if is_nil(expression_completion(value)) do
+      case schema_binding_cursor(value) do
+        {spelling, form, 0} -> {:typed_binding, [{:spark_behaviour, module}], spelling, form}
+        _ -> behavior_cursor(value, kind)
+      end
     end
   end
 

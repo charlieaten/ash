@@ -1102,6 +1102,16 @@ defmodule Ash.SparkFile.BehaviorsTest do
         calculate :label, :string, provided_value(value: expr(title <> "!"))
       end
 
+      code_interface do
+        define :with_values do
+          action :read
+          default_options [query: [
+            calculate: {:heading, :string, expr(title <> "?")},
+            calculate: {:caption, :string, provided_value(value: expr(title <> "."))}
+          ]]
+        end
+      end
+
       policies do
         policy action_type(:create) do
           authorize_if always()
@@ -1145,6 +1155,36 @@ defmodule Ash.SparkFile.BehaviorsTest do
     assert [%{id: ^visible, label: "Visible!"}] =
              resource |> Ash.Query.load(:label) |> Ash.read!(authorize?: true)
 
+    require Ash.Expr
+
+    assert [%{id: ^visible, calculations: %{caption: "Visible.", tagged: {:label, "Visible"}}}] =
+             resource
+             |> Ash.Query.calculate(:caption, :string, {
+               ProvidedCalculation,
+               value: Ash.Expr.expr(title <> ".")
+             })
+             |> Ash.Query.calculate(:tagged, :term, Ash.Expr.expr({:label, title}))
+             |> Ash.read!(authorize?: true)
+
+    assert {:ok, [%{id: ^visible, calculations: %{heading: "Visible?", caption: "Visible."}}]} =
+             apply(resource, :with_values, [[authorize?: true]])
+
+    invalid_defaults =
+      source
+      |> String.replace(~s|expr(title <> "?")|, ~s|expr(titel <> "?")|)
+      |> String.replace(~s|expr(title <> ".")|, ~s|expr(titel <> ".")|)
+
+    diagnostics =
+      Diagnostics.check([{"query_expressions.spark", invalid_defaults}], behaviors: behaviors)
+
+    assert [
+             %{severity: :error, line: first, message: "No such field titel" <> _},
+             %{severity: :error, line: second, message: "No such field titel" <> _}
+           ] = Enum.sort_by(diagnostics, & &1.line)
+
+    assert second == first + 1
+    assert Enum.map(diagnostics, &highlighted_text(invalid_defaults, &1)) == ["titel", "titel"]
+
     for {from, to, token} <- [
           {~s|expr(title <> "!")|, "expr(missing_calculation(title))", "missing_calculation"},
           {~s|expr(title == "Visible")|, "expr(missing_check(title))", "missing_check"},
@@ -1161,7 +1201,12 @@ defmodule Ash.SparkFile.BehaviorsTest do
       assert highlighted_text(invalid, diagnostic) == token
     end
 
-    for marker <- ["provided_value(value: expr(", "matches_filter(expr("] do
+    for marker <- [
+          "provided_value(value: expr(",
+          "matches_filter(expr(",
+          "calculate: {:heading, :string, expr(",
+          "calculate: {:caption, :string, provided_value(value: expr("
+        ] do
       [prefix, _rest] = String.split(source, marker, parts: 2)
 
       items =
@@ -1175,8 +1220,8 @@ defmodule Ash.SparkFile.BehaviorsTest do
           behaviors
         )
 
-      assert Enum.any?(items, &(&1.label == "title"))
-      assert Enum.any?(items, &(&1.label == "contains"))
+      assert Enum.any?(items, &(&1.label == "title")), "missing title in #{marker}"
+      assert Enum.any?(items, &(&1.label == "contains")), "missing contains in #{marker}"
     end
   end
 

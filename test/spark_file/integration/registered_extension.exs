@@ -2,6 +2,13 @@
 #
 # SPDX-License-Identifier: MIT
 
+defmodule SparkExamples.Integration.IndexCaption do
+  use Ash.Resource.Calculation
+
+  @impl true
+  def expression(options, _context), do: Keyword.fetch!(options, :value)
+end
+
 defmodule SparkExamples.Integration.SearchIndex do
   @settings %Spark.Dsl.Section{
     name: :settings,
@@ -23,7 +30,15 @@ defmodule SparkExamples.Integration.SearchIndex do
   use Spark.Dsl.Extension, sections: [@index]
 
   def spark_file_behaviors do
-    [change: [write_index_status: status_change()]]
+    [
+      change: [write_index_status: status_change()],
+      calculation: [
+        index_caption: [
+          implementation: SparkExamples.Integration.IndexCaption,
+          arguments: [value: [type: :any, required: true]]
+        ]
+      ]
+    ]
   end
 
   def status_change do

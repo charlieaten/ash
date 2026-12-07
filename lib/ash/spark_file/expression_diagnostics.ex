@@ -1081,8 +1081,16 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
     List.wrap(expression_diagnostic(source, filter_statement(value, key), resource, [], true))
   end
 
-  defp query_option_diagnostics(resource, :calculate, value, source),
-    do: concat_field_errors(resource, query_calculation(value), source)
+  defp query_option_diagnostics(resource, :calculate, value, source) do
+    calculation = query_calculation(value)
+
+    expression_diagnostics =
+      calculation
+      |> expression_values()
+      |> Enum.flat_map(&check_authored_expression(source, &1, resource))
+
+    concat_field_errors(resource, calculation, source) ++ expression_diagnostics
+  end
 
   defp query_option_diagnostics(resource, key, value, source) do
     fallback = Map.take(source, [:line, :column, :end_column])
@@ -1120,9 +1128,6 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
     fields = if key == :deselect, do: List.wrap(fields), else: fields
     Enum.filter(Ash.Query.select(resource, fields).errors, &is_struct(&1, NoSuchAttribute))
   end
-
-  # Use all authored calls for repeated calculate keys in one query.
-  defp interface_query_source(source, [:query, :calculate], _occurrence), do: source
 
   defp interface_query_source(source, path, occurrence),
     do:
@@ -1166,6 +1171,7 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
           :expression_reference_tokens,
           :expression_call_tokens,
           :expression_input_tokens,
+          :concat_argument_tokens,
           :sort_input_string_tokens
         ],
         scoped,

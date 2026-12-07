@@ -239,6 +239,31 @@ async function check() {
   assert.match(sortErrors[0].message, /No such field pionts/);
   assert.equal(highlight(invalidSort, sortErrors[0]), "pionts");
 
+  const calculations = [
+    "spark 1", "resource SparkExamples.Integration.IndexWithCaption do", "  storage ets",
+    "  domain SparkExamples.Integration",
+    "  search_index do settings do visibility :shared end end",
+    "  attributes do", "    uuid_primary_key :id", "    attribute :title, :string", "  end",
+    "  actions do defaults [:read] end",
+    "  code_interface do", "    define :index do", "      action :read",
+    "      default_options [query: [",
+    '        calculate: {:heading, :string, expr(title <> "?")},',
+    '        calculate: {:caption, :string, index_caption(expr(title <> "."))}',
+    "      ]]", "    end", "  end", "end", ""
+  ].join("\n");
+  change(calculations, 14);
+  assert.deepEqual(await diagnostics(), []);
+  assert((await labels(calculations, "calculate: {:caption, :string, ")).includes("index_caption"));
+  assert((await labels(calculations, "index_caption(expr(")).includes("title"));
+
+  const invalidCalculations = calculations.replaceAll("expr(title", "expr(titel");
+  change(invalidCalculations, 15);
+  const calculationErrors = (await diagnostics()).filter(item => item.severity === 1);
+  assert.equal(calculationErrors.length, 2, JSON.stringify(calculationErrors));
+  assert(calculationErrors.every(item => /No such field titel/.test(item.message)));
+  assert.deepEqual(calculationErrors.map(item => highlight(invalidCalculations, item)), ["titel", "titel"]);
+  assert.equal(new Set(calculationErrors.map(item => item.range.start.line)).size, 2);
+
   await ask("shutdown");
   send({method: "exit"});
 }
@@ -250,7 +275,7 @@ const timer = setTimeout(() => {
 }, 60000);
 
 check().then(() => {
-  console.log("Packaged LSP verified active AshStateMachine helpers, arguments, expression completion, and precise diagnostics. Registered extension and Reactor middleware section hover, completion, diagnostics, registration conflicts, and interface aggregate filters and expression sorts passed.");
+  console.log("Packaged LSP verified active AshStateMachine helpers, arguments, expression completion, and precise diagnostics. Registered extension and Reactor middleware section hover, completion, diagnostics, registration conflicts, and interface aggregate filters, expression sorts, and calculations passed.");
 }).catch(error => {
   console.error(error);
   process.exitCode = 1;
