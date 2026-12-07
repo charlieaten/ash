@@ -230,7 +230,7 @@ defmodule Ash.SparkFile.Declarations do
         Enum.flat_map(top_level_schemas, & &1.schema),
         extensions,
         [],
-        config
+        config.check_declarations?
       )
 
     sections =
@@ -336,24 +336,24 @@ defmodule Ash.SparkFile.Declarations do
 
   defp normalize_resource(_scope, sections), do: sections
 
-  defp normalize_dsl_options(nodes, sections, entities, schema, extensions, path, config) do
+  defp normalize_dsl_options(nodes, sections, entities, schema, extensions, path, check?) do
     recursive = recursive_entities(entities)
 
     Enum.flat_map_reduce(nodes, [], fn node, diagnostics ->
       {nodes, errors} =
         case Enum.filter(sections, &(Atom.to_string(&1.name) == node.name)) do
           [] ->
-            normalize_entity(node, entities, recursive, config, schema, path, [schema])
+            normalize_entity(node, entities, recursive, check?, schema, path, [schema])
 
           matching ->
-            normalize_section(node, matching, extensions, path, config)
+            normalize_section(node, matching, extensions, path, check?)
         end
 
       {nodes, errors ++ diagnostics}
     end)
   end
 
-  defp normalize_section(node, matching, extensions, path, config) do
+  defp normalize_section(node, matching, extensions, path, check?) do
     Parser.validate_bare_declaration!(node)
 
     if !(node.arguments == [] and is_list(node.children)) do
@@ -378,13 +378,13 @@ defmodule Ash.SparkFile.Declarations do
         Enum.flat_map(matching, & &1.schema),
         extensions,
         section_path,
-        config
+        check?
       )
 
     {[%{node | children: children}], errors}
   rescue
     error in Parser.Error ->
-      if config.check_declarations? do
+      if check? do
         {[], [Ash.SparkFile.compile_error_diagnostic(error)]}
       else
         reraise error, __STACKTRACE__
@@ -395,7 +395,7 @@ defmodule Ash.SparkFile.Declarations do
          %Node{children: children} = node,
          entities,
          recursive,
-         config,
+         check?,
          schema,
          path,
          behavior_schemas
@@ -425,11 +425,7 @@ defmodule Ash.SparkFile.Declarations do
         _ -> Behaviors.entity_schema_types(matching)
       end
 
-    constraint_type =
-      if config.check_declarations? && Types.constraint_locations(node) != [],
-        do: Types.entity_constraint_type(node, matching, config.catalogs.range_types)
-
-    node = %{node | schema_types: schema_types, constraint_type: constraint_type}
+    node = %{node | schema_types: schema_types}
 
     if matching != [] and is_list(children) do
       {nested, recursive} = nested_entities(matching, recursive)
@@ -443,7 +439,7 @@ defmodule Ash.SparkFile.Declarations do
               child,
               nested,
               recursive,
-              config,
+              check?,
               setter_schema,
               [],
               behavior_schemas
@@ -458,7 +454,7 @@ defmodule Ash.SparkFile.Declarations do
     end
   rescue
     error in Parser.Error ->
-      if config.check_declarations? do
+      if check? do
         {[], [Ash.SparkFile.compile_error_diagnostic(error)]}
       else
         reraise error, __STACKTRACE__
@@ -1877,7 +1873,6 @@ defmodule Ash.SparkFile.Declarations do
       spark_constraint_value_ranges: if(check?, do: Types.constraint_value_ranges(node)),
       spark_constraint_values:
         if(check?, do: Types.authored_constraint_values(node, constraints)),
-      spark_range_constraint_error: range_constraint_error(node, constraints),
       spark_argument_tokens: node.argument_tokens,
       spark_interface_argument_tokens: node.interface_argument_tokens,
       spark_default_action_tokens: node.default_action_tokens,
@@ -1910,17 +1905,6 @@ defmodule Ash.SparkFile.Declarations do
         end
     end
   end
-
-  # The candidate is used only when Ash raises the same error while building
-  # this entity. Schema and type initialization still run normally in Ash.
-  defp range_constraint_error(%Node{constraint_type: {type, catalog}} = node, constraints)
-       when not is_nil(constraints) do
-    Types.range_constraint_diagnostic(node, type, constraints, catalog)
-  rescue
-    _ -> nil
-  end
-
-  defp range_constraint_error(_node, _constraints), do: nil
 
   defp publication_action_token(%Node{name: "publish"} = node) do
     tokens =

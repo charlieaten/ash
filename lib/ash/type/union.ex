@@ -93,7 +93,7 @@ defmodule Ash.Type.Union do
         constraints = config[:constraints] || []
 
         if Keyword.get(config, :init?, true) do
-          case Ash.Type.init(type, constraints) do
+          case Ash.Type.ConstraintDiagnostics.init(type, constraints, [:types, name, :constraints]) do
             {:ok, constraints} ->
               {:cont, {:ok, [{name, Keyword.put(config, :constraints, constraints)} | types]}}
 

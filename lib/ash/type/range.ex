@@ -205,29 +205,11 @@ defmodule Ash.Type.Range do
     constraints[:resolution] || precision(constraints)
   end
 
-  @doc false
-  def collect_constraint_errors(fun) do
-    key = {__MODULE__, :constraint_errors}
-    previous = Process.put(key, [])
-
-    try do
-      result = fun.()
-      {result, Process.get(key)}
-    after
-      if previous, do: Process.put(key, previous), else: Process.delete(key)
-    end
-  end
-
   @impl true
   def init(constraints) do
     case init_with_constraint_path(constraints) do
       {:error, path, message} ->
-        key = {__MODULE__, :constraint_errors}
-
-        if errors = Process.get(key) do
-          Process.put(key, [{path, get_in(constraints, path), message} | errors])
-        end
-
+        Ash.Type.ConstraintDiagnostics.report(path, constraints, message)
         {:error, message}
 
       result ->
@@ -240,9 +222,14 @@ defmodule Ash.Type.Range do
     type = Ash.Type.get_type(constraints[:inner_type])
 
     with {:ok, inner_constraints} <-
-           at_constraint(Ash.Type.init(type, constraints[:inner_constraints] || []), [
-             :inner_constraints
-           ]),
+           at_constraint(
+             Ash.Type.ConstraintDiagnostics.init(type, constraints[:inner_constraints] || [], [
+               :inner_constraints
+             ]),
+             [
+               :inner_constraints
+             ]
+           ),
          {:ok, lower} <-
            at_constraint(init_limit(:lower, constraints[:lower], type, inner_constraints), [
              :lower,

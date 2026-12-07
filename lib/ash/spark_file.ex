@@ -883,7 +883,6 @@ defmodule Ash.SparkFile do
           constraint_locations: original_meta[:spark_constraint_locations] || [],
           constraint_value_ranges: original_meta[:spark_constraint_value_ranges] || %{},
           constraint_values: original_meta[:spark_constraint_values] || %{},
-          range_constraint_error: original_meta[:spark_range_constraint_error],
           argument_tokens: original_meta[:spark_argument_tokens] || [],
           interface_argument_tokens: original_meta[:spark_interface_argument_tokens] || %{},
           default_action_tokens: original_meta[:spark_default_action_tokens] || %{},

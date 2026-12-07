@@ -98,7 +98,7 @@ defmodule Ash.SparkFile.Diagnostics do
     generated = Path.expand("ash_spark_diagnostics.ex")
 
     {{result, messages}, range_errors} =
-      Ash.Type.Range.collect_constraint_errors(fn ->
+      Ash.Type.ConstraintDiagnostics.collect(fn ->
         Code.with_diagnostics(fn ->
           try do
             {:ok, compile_with_annotations(source, generated)}
@@ -1448,13 +1448,6 @@ defmodule Ash.SparkFile.Diagnostics do
 
   defp native_range_error_range(
          %Spark.Error.DslError{message: message},
-         %{range_constraint_error: %{message: message} = range},
-         _range_errors
-       ),
-       do: range
-
-  defp native_range_error_range(
-         %Spark.Error.DslError{message: message},
          %{
            constraint_locations: locations,
            constraint_value_ranges: ranges,
@@ -1474,7 +1467,7 @@ defmodule Ash.SparkFile.Diagnostics do
           path = Enum.map(parents, &elem(&1, 0)) ++ [key],
           {:ok, value} <- [Map.fetch(values, {line, column})],
           Enum.any?(paths, fn {keys, actual} ->
-            value === actual and Enum.take(path, -length(keys)) == keys
+            value === actual and path == keys
           end),
           {range, _} <- List.wrap(ranges[{line, column}]),
           do: range

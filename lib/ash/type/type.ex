@@ -1000,7 +1000,7 @@ defmodule Ash.Type do
   def init({:array, type}, constraints) do
     item_constraints = item_constraints(constraints)
 
-    case init(type, item_constraints) do
+    case Ash.Type.ConstraintDiagnostics.init(type, item_constraints, [:items]) do
       {:ok, new_item_constraints} ->
         {:ok, Keyword.put(constraints, :items, new_item_constraints)}
 
@@ -1024,6 +1024,12 @@ defmodule Ash.Type do
       case validate_constraints(type, constraints) do
         {:ok, constraints} ->
           type.init(constraints)
+
+        {:error, %Spark.Options.ValidationError{key: key, keys_path: parents} = error}
+        when type == Ash.Type.Range and is_atom(key) ->
+          message = Exception.format(:error, error)
+          Ash.Type.ConstraintDiagnostics.report(parents ++ [key], constraints, message)
+          {:error, message}
 
         {:error, error} ->
           {:error, Exception.format(:error, error)}

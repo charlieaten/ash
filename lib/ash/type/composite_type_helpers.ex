@@ -189,7 +189,7 @@ defmodule Ash.Type.CompositeTypeHelpers do
   defp init_each_field(constraints, fields) do
     fields
     |> Enum.reduce_while({:ok, []}, fn {name, config}, {:ok, fields} ->
-      case init_field(config) do
+      case init_field(name, config) do
         {:ok, config} -> {:cont, {:ok, [{name, config} | fields]}}
         {:error, error} -> {:halt, {:error, error}}
       end
@@ -200,11 +200,15 @@ defmodule Ash.Type.CompositeTypeHelpers do
     end
   end
 
-  defp init_field(config) do
+  defp init_field(name, config) do
     type = Ash.Type.get_type(config[:type])
 
     if Keyword.get(config, :init?, true) do
-      case Ash.Type.init(type, config[:constraints] || []) do
+      case Ash.Type.ConstraintDiagnostics.init(type, config[:constraints] || [], [
+             :fields,
+             name,
+             :constraints
+           ]) do
         {:ok, constraints} -> {:ok, Keyword.merge(config, constraints: constraints, type: type)}
         {:error, error} -> {:error, error}
       end

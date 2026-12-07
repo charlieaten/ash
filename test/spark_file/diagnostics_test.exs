@@ -5776,6 +5776,47 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "native range diagnostics retain the failing union arm and composite field" do
+    host = inspect(HostRange)
+
+    for {type, options, failed} <- [
+          {":union",
+           """
+           types: [
+             earlier: [type: #{host}, constraints: [lower: [inclusive?: false]]],
+             later: [type: #{host}, constraints: [lower: [inclusive?: false]]]
+           ]
+           """, "later:"},
+          {":map",
+           """
+           fields: [
+             deferred: [type: #{host}, init?: false, constraints: [lower: [inclusive?: false]]],
+             selected: [type: {:array, #{host}}, constraints: [items: [lower: [inclusive?: false]]]]
+           ]
+           """, "selected:"}
+        ] do
+      source = """
+      spark 1
+      resource SparkDiagnostics.HostNestedType.Widget do
+        domain SparkDiagnostics.HostNestedType
+        storage ets
+        attributes do
+          uuid_primary_key :id
+          attribute :window, #{type}, constraints: [#{options}]
+        end
+      end
+      """
+
+      assert [%{severity: :error, line: line, column: first, end_column: last, message: message}] =
+               Diagnostics.check([{"duplicate_host_range_constraint.spark", source}])
+
+      text = source |> String.split("\n") |> Enum.at(line - 1)
+      assert binary_part(text, first, last - first) == "false"
+      assert text =~ failed
+      assert message =~ "its lower bound is inclusive"
+    end
+  end
+
   test "an unresolved lookup identity is reported on the code interface option" do
     source = """
     spark 1

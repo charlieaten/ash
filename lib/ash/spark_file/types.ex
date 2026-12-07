@@ -266,18 +266,6 @@ defmodule Ash.SparkFile.Types do
 
   @composite_types [Ash.Type.Map, Ash.Type.Keyword, Ash.Type.Struct, Ash.Type.Tuple]
 
-  def entity_constraint_type(node, entities, catalog) do
-    types =
-      for entity <- entities,
-          Keyword.has_key?(entity.schema, :constraints),
-          do: node |> declaration_type(entity) |> range_type_reference(catalog)
-
-    case Enum.uniq(types) do
-      [type] -> if range_type?(type, catalog), do: {type, catalog}
-      _ -> nil
-    end
-  end
-
   defp range_type_reference({:tuple, [array, type]}, catalog)
        when array in ["array", {:symbol, "array"}],
        do: {:array, range_type_reference(type, catalog)}
@@ -288,13 +276,6 @@ defmodule Ash.SparkFile.Types do
   end
 
   defp range_type_reference(reference, _catalog), do: resolve(reference, %{})
-
-  defp range_type?({:array, type}, catalog), do: range_type?(type, catalog)
-
-  defp range_type?(type, catalog),
-    do:
-      type in [Ash.Type.Range, Ash.Type.Union | @composite_types] or
-        Map.has_key?(catalog, range_type_name(type))
 
   defp declaration_option(node, name) do
     options =
@@ -476,7 +457,7 @@ defmodule Ash.SparkFile.Types do
     end
   end
 
-  def range_constraint_diagnostic(node, type, constraints, catalog) do
+  defp range_constraint_diagnostic(node, type, constraints, catalog) do
     case range_constraint_error(type, constraints, [], catalog) do
       {:error, path, message} ->
         {line, column, end_column} =
