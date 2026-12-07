@@ -800,6 +800,26 @@ async function check() {
   assert.equal(globalInputWarnings.length, 1, JSON.stringify(globalInputWarnings));
   assert.equal(highlight(globalInput, globalInputWarnings[0]), "arg(:scale)");
 
+  const softDestroy = [
+    "spark 1", "resource SparkExamples.Integration.SoftDestroy do",
+    "  domain SparkExamples.Integration", "  storage ets",
+    "  attributes do", "    uuid_primary_key :id", "    attribute :archived, :boolean", "  end",
+    "  validations do",
+    "    validate present(:reasno), on: :destroy",
+    "    validate present(:update_only), on: :update, where: action_is(:archive)",
+    "  end",
+    "  actions do", "    defaults [:read]", "    destroy :archive do",
+    "      soft? true", "      require_atomic? false", "      argument :reason, :string",
+    "      change set_attribute(:archived, true)", "    end", "  end", "end", ""
+  ].join("\n");
+  change(softDestroy, 75);
+  assert.deepEqual((await diagnostics()).map(item => [item.severity, highlight(softDestroy, item)]),
+    [[2, ":reasno"]]);
+  assert((await labels(softDestroy, "present(:")).includes(":reason"));
+  const correctedDestroy = softDestroy.replace(":reasno", ":reason");
+  change(correctedDestroy, 76);
+  assert.deepEqual(await diagnostics(), []);
+
   await ask("shutdown");
   send({method: "exit"});
 }

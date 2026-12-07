@@ -5239,7 +5239,8 @@ defmodule Ash.SparkFile.CompletionTest do
           {", on: :read, where: action_is(:search)", [":common", ":term"]},
           {"do\n      on [:read]\n      where negate(action_is(:browse))\n    end",
            [":common", ":term"]},
-          {", on: :update, where: action_is(:archive)", [":archival_reason", ":title"]},
+          {", on: :update, where: action_is(:archive)", [":title"]},
+          {", on: :destroy, where: action_is(:archive)", [":archival_reason", ":title"]},
           {", on: :action", []}
         ] do
       [prefix, suffix] = source |> String.replace("OPTIONS", options) |> String.split("CURSOR")

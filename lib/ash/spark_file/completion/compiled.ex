@@ -333,7 +333,6 @@ defmodule Ash.SparkFile.Completion.Compiled do
           argument_fields: Map.new(action.arguments, &{Atom.to_string(&1.name), &1}),
           array_arguments:
             for(%{name: name, type: {:array, _}} <- action.arguments, do: Atom.to_string(name)),
-          soft?: Map.get(action, :soft?, false),
           upsert?: Map.get(action, :upsert?, false),
           skip_global_validations?: Map.get(action, :skip_global_validations?, false),
           accept: listener_field_names(accept),

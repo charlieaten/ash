@@ -639,7 +639,7 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
       end
 
     behaviors
-    |> Kernel.++(global_field_validations(resource, action, action.type))
+    |> Kernel.++(global_action_validations(resource, action))
     |> Enum.filter(&ActionGuards.possible?(Map.get(&1, :where), action.name))
   end
 
@@ -828,18 +828,7 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
   end
 
   defp validation_field_entities(resource, action, entries, generated_file) do
-    type = if Map.get(action, :soft?), do: :update, else: action.type
-
-    global_behaviors =
-      if type in [:read, :action],
-        do: Info.preparations(resource, type),
-        else: Info.changes(resource, type)
-
-    global =
-      resource
-      |> global_field_validations(action, type)
-      |> Kernel.++(global_behaviors)
-      |> Enum.filter(&ActionGuards.possible?(&1.where, action.name))
+    global = global_action_behaviors(resource, action)
 
     invocations = guarded_pipeline_invocations(resource, action, entries, generated_file)
 
@@ -859,8 +848,8 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
     end
   end
 
-  defp global_field_validations(_resource, %{skip_global_validations?: true}, _type), do: []
-  defp global_field_validations(resource, _action, type), do: Info.validations(resource, type)
+  defp global_action_validations(_resource, %{skip_global_validations?: true}), do: []
+  defp global_action_validations(resource, action), do: Info.validations(resource, action.type)
 
   def validation_action_warnings(locations, generated_file) do
     entries = Map.new(Enum.flat_map(locations, & &1.entries), &{&1.first, &1})

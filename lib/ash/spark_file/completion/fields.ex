@@ -1283,7 +1283,7 @@ defmodule Ash.SparkFile.Completion.Fields do
                 {actions, _} = interface_action_candidates(module, modules, extensions, bindings),
                 action <- actions,
                 not action.skip_global_validations?,
-                global_validation_type(action) in types,
+                action.type in types,
                 ActionGuards.possible?(guard, action.name),
                 do: {consumer, action.type, action.arguments}
 
@@ -1321,9 +1321,6 @@ defmodule Ash.SparkFile.Completion.Fields do
       _ -> []
     end
   end
-
-  defp global_validation_type(%{type: "destroy", soft?: true}), do: "update"
-  defp global_validation_type(%{type: type}), do: type
 
   @action_attribute_options ~w(accept require_attributes allow_nil_input action_select upsert_fields)
   @write_actions ~w(create update destroy)
@@ -2440,7 +2437,6 @@ defmodule Ash.SparkFile.Completion.Fields do
           array_arguments: [],
           accept: accept,
           reject: [],
-          soft?: false,
           upsert?: false,
           skip_global_validations?: false
         }
@@ -2513,7 +2509,6 @@ defmodule Ash.SparkFile.Completion.Fields do
                   arguments: argument_names_for_type(fields, :untyped),
                   argument_fields: Map.new(fields),
                   array_arguments: array_argument_names(fields),
-                  soft?: option(action, "soft?", false) in [true, "true"],
                   upsert?: option(action, "upsert?", false) in [true, "true"],
                   skip_global_validations?:
                     option(action, "skip_global_validations?", false) in [true, "true"],

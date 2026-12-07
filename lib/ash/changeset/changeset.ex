@@ -4399,8 +4399,7 @@ defmodule Ash.Changeset do
       changeset
     else
       changeset.resource
-      # We use the `changeset.action_type` to support soft deletes
-      # Because a delete is an `update` with an action type of `update`
+      # Soft deletes update storage with a changeset that retains the destroy action type.
       |> Ash.Resource.Info.validations(changeset.action_type)
       |> then(fn validations ->
         if changeset.action.delay_global_validations? do

@@ -7295,6 +7295,58 @@ defmodule Ash.SparkFile.DiagnosticsTest do
              ])
   end
 
+  test "resource-wide validation warnings use the destroy scope of soft destroys" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.SoftDestroy.Post do
+      domain SparkDiagnostics.SoftDestroy
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :archived, :boolean
+      end
+      validations do
+        validate present(:archival_reason), on: :destroy
+        validate present(:archvial_reason), on: :destroy
+        validate present(:update_only), on: :update, where: action_is(:archive)
+      end
+      actions do
+        defaults [:read]
+        destroy :archive do
+          soft? true
+          require_atomic? false
+          argument :archival_reason, :string
+          change set_attribute(:archived, true)
+        end
+      end
+    end
+    """
+
+    assert [
+             %{
+               file: "soft_destroy.spark",
+               severity: :warning,
+               line: line,
+               column: first,
+               end_column: last,
+               message: "Unknown attribute or argument :archvial_reason in action :archive."
+             }
+           ] = Diagnostics.check([{"soft_destroy.spark", source}])
+
+    assert source |> String.split("\n") |> Enum.at(line - 1) |> binary_part(first, last - first) ==
+             ":archvial_reason"
+
+    corrected = String.replace(source, ":archvial_reason", ":archival_reason")
+    assert Diagnostics.check([{"soft_destroy.spark", corrected}]) == []
+    Ash.SparkFile.compile!([{"soft_destroy.spark", corrected}])
+
+    post = struct(SparkDiagnostics.SoftDestroy.Post, id: Ash.UUID.generate())
+    assert %{valid?: false} = Ash.Changeset.for_destroy(post, :archive)
+
+    assert %{valid?: true, action_type: :destroy} =
+             Ash.Changeset.for_destroy(post, :archive, %{archival_reason: "Expired"})
+  end
+
   test "nested presence checks and where guards use their source range and calling action" do
     source = """
     spark 1
