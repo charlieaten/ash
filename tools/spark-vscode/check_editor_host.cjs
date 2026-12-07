@@ -281,6 +281,22 @@ exports.run = async () => {
     assert(await pipelineEditor.edit(edit => edit.replace(unknownField.range, ":version")));
     await until(() => !presenceWarning(), "presence warning to clear after correcting the field");
 
+    const nestedGuard = "absent(:guard_field)";
+    const nestedOffset = pipelineDocument.getText().indexOf(nestedGuard);
+    assert(nestedOffset >= 0);
+    const guardFieldOffset = nestedOffset + "absent(".length;
+    const guardFieldRange = new vscode.Range(pipelineDocument.positionAt(guardFieldOffset),
+      pipelineDocument.positionAt(guardFieldOffset + ":guard_field".length));
+    assert(await pipelineEditor.edit(edit => edit.replace(guardFieldRange, ":gaurd_field")));
+    const nestedPresenceWarning = () => pipelineDiagnostics().find(item =>
+      item.severity === vscode.DiagnosticSeverity.Warning &&
+      item.message === "Unknown attribute or argument :gaurd_field in action :test.");
+    const unknownGuardField = await until(nestedPresenceWarning, "misspelled field in a nested guard");
+    assert.equal(pipelineDocument.getText(unknownGuardField.range), ":gaurd_field");
+    outcome.nestedPresenceWarningToken = pipelineDocument.getText(unknownGuardField.range);
+    assert(await pipelineEditor.edit(edit => edit.replace(unknownGuardField.range, ":guard_field")));
+    await until(() => !nestedPresenceWarning(), "nested guard warning to clear after correcting the field");
+
     const readValidation = "validate present(:search_term)";
     const readOffset = pipelineDocument.getText().indexOf(readValidation);
     assert(readOffset >= 0);

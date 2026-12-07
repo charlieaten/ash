@@ -425,7 +425,8 @@ it. When the resource's declarations are available,
 `increment(...)` underlines unknown attributes and attributes whose type
 cannot be incremented, even in an unused pipeline.
 Presence validations such as `present([:title, :reason])` warn on field names
-missing from their applicable actions. On read and generic actions, `present`
+missing from their applicable actions, including within nested validations and
+`where` guards. On read and generic actions, `present`
 and `absent` complete action arguments. In a pipeline, completion offers names
 every known caller can supply. Resource-wide validations use `on` and action
 guards such as `action_is(:search)` to select the applicable actions. The

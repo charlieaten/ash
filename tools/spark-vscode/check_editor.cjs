@@ -150,8 +150,10 @@ async function run() {
       "      change increment(:version)", "    end",
       '    pipeline :fragment, description: "The local declaration."', "  end",
       "  use_options fragments: [EditorSmoke.PipelineDefaults]",
-      "  actions do", "    create :test do", "      pipe_through [:test, :fragment]",
-      "      validate present([:version])", "    end",
+      "  actions do", "    create :test do", "      argument :guard_field, :string",
+      "      pipe_through [:test, :fragment]", "      validate present([:version])",
+      "      validate present(:version), where: all([present(:version), absent(:guard_field)])",
+      "    end",
       "    read :search do", "      argument :search_term, :string",
       "      validate present(:search_term)", "    end", "  end",
       "  validations do", "    validate absent(:search_term), on: :read", "  end", "end", ""

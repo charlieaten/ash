@@ -6448,6 +6448,72 @@ defmodule Ash.SparkFile.DiagnosticsTest do
              ])
   end
 
+  test "nested presence checks and where guards use their source range and calling action" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.NestedPresence.Post do
+      domain SparkDiagnostics.NestedPresence
+      storage ets
+      @unknown :unknown_title
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string
+      end
+      pipelines do
+        pipeline :review do
+          validate all([present(:title), negate(absent(:reasno))]) do
+            where attributes_present([:title, @unknown])
+          end
+        end
+      end
+      preparations do
+        prepare build(limit: 1), where: absent(:searhc)
+      end
+      actions do
+        create :publish do
+          argument :reason, :string
+          pipe_through :review, where: present(:approvla)
+          change set_attribute(:title, "Published"), where: present([:reason, :chang_typo])
+          validate absent(:title), where: any([absent(:reason), present(:guard_typo)])
+        end
+        create :draft do
+          argument :approvla, :string
+          argument :reasno, :string
+        end
+        read :search do
+          argument :search, :string
+        end
+      end
+    end
+    """
+
+    lines = String.split(source, "\n")
+
+    spans =
+      for diagnostic <- Diagnostics.check([{"nested_presence.spark", source}]) do
+        assert %{
+                 file: "nested_presence.spark",
+                 severity: :warning,
+                 line: line,
+                 column: first,
+                 end_column: last
+               } = diagnostic
+
+        token = lines |> Enum.at(line - 1) |> binary_part(first, last - first)
+        {token, diagnostic.message}
+      end
+
+    assert Enum.sort(spans) ==
+             Enum.sort([
+               {":reasno", "Unknown attribute or argument :reasno in action :publish."},
+               {"@unknown", "Unknown attribute :unknown_title in action :publish."},
+               {":searhc", "Unknown argument :searhc in action :search."},
+               {":approvla", "Unknown attribute or argument :approvla in action :publish."},
+               {":chang_typo", "Unknown attribute or argument :chang_typo in action :publish."},
+               {":guard_typo", "Unknown attribute or argument :guard_typo in action :publish."}
+             ])
+  end
+
   test "native pipeline argument validation follows each caller" do
     source = """
     spark 1
