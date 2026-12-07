@@ -97,6 +97,24 @@ exports.run = async () => {
     await until(() => !diagnostics().some(item => item.message.includes("titel")),
       "sort and load errors to clear after correcting both fields");
 
+    const sortInputPrefix = 'sort_input: "title,-';
+    const sortInputOffset = document.getText().indexOf(sortInputPrefix);
+    assert(sortInputOffset >= 0);
+    const sortInputStart = sortInputOffset + sortInputPrefix.length;
+    const sortInputField = new vscode.Range(document.positionAt(sortInputStart),
+      document.positionAt(sortInputStart + "subtitle".length));
+    assert(await editor.edit(edit => edit.replace(sortInputField, "subtitl")));
+    const sortInputError = await until(() => diagnostics().find(item =>
+      item.severity === vscode.DiagnosticSeverity.Error &&
+      item.message.includes("No such field subtitl")
+    ), "sort input diagnostic inside a string");
+    assert.equal(document.getText(sortInputError.range), "subtitl");
+    assert(sortInputError.range.start.isEqual(sortInputField.start));
+    outcome.sortInputErrorToken = document.getText(sortInputError.range);
+    assert(await editor.edit(edit => edit.replace(sortInputError.range, "subtitle")));
+    await until(() => !diagnostics().some(item => item.message === sortInputError.message),
+      "sort input error to clear after correcting the field");
+
 
     const concatField = document.positionAt(document.getText().indexOf("concat([:title, :subtitle") +
       "concat([:title, :sub".length);

@@ -5411,6 +5411,55 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert Enum.sort(actual) == expected
   end
 
+  test "sort input errors locate the field inside the authored string" do
+    source = ~S"""
+    spark 1
+    resource SparkDiagnostics.SortInputStrings.Post do
+      domain SparkDiagnostics.SortInputStrings
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string, public?: true
+        attribute :"🍕", :string, public?: true
+      end
+      relationships do
+        belongs_to :parent, __MODULE__, public?: true
+      end
+      actions do
+        defaults [:read]
+        read :summary do
+          prepare build(sort_input: "title,-titel")
+          prepare build(sort_input: "🍕,++titl")
+          prepare build(sort_input: ["title", "--parent.tite"])
+        end
+      end
+      code_interface do
+        define :index, action: :read,
+          default_options: [query: [sort_input: "title,-tit\u0065lx"]]
+      end
+    end
+    """
+
+    lines = String.split(source, "\n")
+    expected = ["titel", "titl", "tite", ~S(tit\u0065lx)]
+
+    diagnostics =
+      Diagnostics.check([{"sort_input_strings.spark", source}])
+      |> Enum.sort_by(&{&1.line, &1.column})
+
+    assert length(diagnostics) == length(expected)
+
+    for {%{severity: :error, line: line, column: first, end_column: last, message: message},
+         token} <-
+          Enum.zip(diagnostics, expected) do
+      text = Enum.at(lines, line - 1)
+      [{offset, length}] = :binary.matches(text, token)
+      assert first == Ash.SparkFile.Parser.utf16_length(binary_part(text, 0, offset))
+      assert last == Ash.SparkFile.Parser.utf16_length(binary_part(text, 0, offset + length))
+      assert message =~ "No such field"
+    end
+  end
+
   test "deselect warns on each unknown attribute and preserves Ash's query behavior" do
     source = """
     spark 1

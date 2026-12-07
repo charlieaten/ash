@@ -461,6 +461,7 @@ on an unknown attribute at its value. Ash ignores unknown names in
 `deselect:` when running the query.
 Diagnostics inside `prepare build(...)` point to the offending option's own
 field, including repeated `filter:`, `sort:`, and `load:` options.
+For `sort_input: "title,-titel"`, the editor underlines `titel` inside the string.
 
 ## Hover information
 

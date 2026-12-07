@@ -43,6 +43,7 @@ defmodule Ash.SparkFile.Parser do
       signal_mapping_tokens: %{},
       expression_call_tokens: [],
       expression_input_tokens: [],
+      sort_input_string_tokens: [],
       expression_reference_tokens: [],
       aggregate_pagination_errors: [],
       reactor_reference_tokens: [],
@@ -3801,7 +3802,7 @@ defmodule Ash.SparkFile.Parser do
         _ -> []
       end
 
-    {expression_calls, expression_references, expression_inputs} =
+    {expression_calls, expression_references, expression_inputs, sort_input_strings} =
       expression_tokens(located_arguments, tokens, children, rest, file)
 
     constraint_locations = constraint_locations(name, located_arguments, tokens, file)
@@ -3840,6 +3841,7 @@ defmodule Ash.SparkFile.Parser do
       signal_mapping_tokens: signal_mapping_tokens(name, located_arguments, tokens, children),
       expression_call_tokens: expression_calls,
       expression_input_tokens: expression_inputs,
+      sort_input_string_tokens: sort_input_strings,
       expression_reference_tokens: expression_references,
       aggregate_pagination_errors:
         aggregate_pagination_errors(name, expression_calls, tokens, file),
@@ -4235,7 +4237,7 @@ defmodule Ash.SparkFile.Parser do
 
   defp static_pagination_value([], _file), do: :error
 
-  defp expression_tokens([], _tokens, _children, _rest, _file), do: {[], [], []}
+  defp expression_tokens([], _tokens, _children, _rest, _file), do: {[], [], [], []}
 
   defp expression_tokens(_arguments, tokens, children, rest, file) do
     # Only scan the declaration header. Calls in nested DSL declarations belong
@@ -4275,8 +4277,17 @@ defmodule Ash.SparkFile.Parser do
         acc
     end)
     |> then(fn {calls, references} ->
-      {Enum.reverse(calls), Enum.reverse(references), expression_inputs(header, file)}
+      {Enum.reverse(calls), Enum.reverse(references), expression_inputs(header, file),
+       sort_input_strings(header)}
     end)
+  end
+
+  defp sort_input_strings(tokens) do
+    for [{key, position}, {":", _}] <- Enum.chunk_every(tokens, 2, 1, :discard),
+        key in ["sort_input", ~s("sort_input")],
+        [_, _ | value] <- [at_position(tokens, position)],
+        {~s(") <> _ = spelling, location} <- first_argument_tokens(skip_lines(value)),
+        do: {spelling, location}
   end
 
   defp expression_inputs(tokens, file) do

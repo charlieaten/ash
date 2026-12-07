@@ -127,10 +127,11 @@ async function run() {
     }));
     await fs.writeFile(path.join(workspace, "build.spark"), [
       "spark 1", "resource EditorSmoke.Prepared do", "  domain EditorSmoke", "  storage ets",
-      "  attributes do", "    uuid_primary_key :id", '    attribute :title, :string, description: "Title shown in the feed."',
-      "    attribute :subtitle, :string", "  end",
+      "  attributes do", "    uuid_primary_key :id", '    attribute :title, :string, public?: true, description: "Title shown in the feed."',
+      "    attribute :subtitle, :string, public?: true", "  end",
       "  actions do", "    read :list do", "      primary? true", "      argument :page, :integer",
       "      prepare build(limt: 1, select: [:title], deselect: [:subtitle], sort: [:title], load: [:title])",
+      '      prepare build(sort_input: "title,-subtitle")',
       '      prepare build(calculate: {:heading, :string, concat([:title, :subtitle], " - ")})',
       "    end", "  end", "end", ""
     ].join("\n"));

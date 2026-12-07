@@ -24,7 +24,7 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
   alias Ash.Resource.{Aggregate, Calculation, Change, Info, Preparation, Validation}
   alias Ash.Resource.Actions.{Action, Create, Destroy, Emit, PipeThrough, Read, Update}
   alias Ash.Resource.Preparation.Build
-  alias Ash.SparkFile.{ActionGuards, Aliases, Parser, Types}
+  alias Ash.SparkFile.{ActionGuards, Aliases, Literal, Parser, Types}
   alias Ash.SparkFile.Parser.Node
   alias Spark.Dsl.Entity
 
@@ -601,7 +601,12 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
       scoped = %{source | line: line, column: column, end_column: end_column}
 
       Enum.reduce(
-        [:expression_reference_tokens, :expression_call_tokens, :expression_input_tokens],
+        [
+          :expression_reference_tokens,
+          :expression_call_tokens,
+          :expression_input_tokens,
+          :sort_input_string_tokens
+        ],
         scoped,
         fn key, scoped ->
           selected =
@@ -908,6 +913,9 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
         unique_option_token(source, option_tokens, field) ||
           unique_option_token(source, option_tokens, name)
 
+      %type{field: field} when key == :sort_input and type in [NoSuchField, UnsortableField] ->
+        sort_input_field_range(source, option_tokens, field)
+
       %type{field: field} when type in [NoSuchField, UnsortableField] ->
         unique_option_token(source, option_tokens, field)
 
@@ -923,6 +931,47 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
       _ ->
         nil
     end
+  end
+
+  defp sort_input_field_range(source, option_tokens, field)
+       when is_atom(field) or is_binary(field) do
+    field = to_string(field)
+
+    strings =
+      for {spelling, {line, column} = position} <- tokens(source, :sort_input_string_tokens),
+          {decoded, offsets} <-
+            List.wrap(Literal.quoted_string_offsets(spelling, source.file, position)),
+          {left, right} <- sort_string_fields(decoded, field),
+          {:ok, first} <- [Map.fetch(offsets, left)],
+          {:ok, last} <- [Map.fetch(offsets, right)] do
+        %{line: line, column: column + first, end_column: column + last}
+      end
+
+    case {unique_option_token(source, option_tokens, field), Enum.uniq(strings)} do
+      {nil, [string]} -> string
+      {reference, []} -> reference
+      _ -> nil
+    end
+  end
+
+  defp sort_input_field_range(_source, _option_tokens, _field), do: nil
+
+  defp sort_string_fields(decoded, field) do
+    # A binary sort input is comma-separated. A string inside a list can itself
+    # be a field name containing a comma.
+    entries =
+      if String.contains?(field, ","),
+        do: [[{0, byte_size(decoded)}]],
+        else: Regex.scan(~r/[^,]+/u, decoded, return: :index)
+
+    for [{start, length}] <- entries,
+        entry = binary_part(decoded, start, length),
+        prefix = byte_size(Enum.at(Regex.run(~r/^(?:\+\+|--|[+-])/, entry) || [], 0, "")),
+        path = binary_part(entry, prefix, length - prefix),
+        [{offset, size}] <- Regex.scan(~r/[^.]+/u, path, return: :index),
+        binary_part(path, offset, size) == field,
+        first = start + prefix + offset,
+        do: {first, first + size}
   end
 
   defp unique_option_token(source, tokens, name) do

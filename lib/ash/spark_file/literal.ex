@@ -105,6 +105,35 @@ defmodule Ash.SparkFile.Literal do
   def quoted_text!(token, file, position),
     do: decode_quoted_text!(token, file, {token, position}, "string")
 
+  @string_units ~r/\\u[Dd][89AaBb][0-9A-Fa-f]{2}\\u[Dd][CcDdEeFf][0-9A-Fa-f]{2}|\\(?:[xu]\{[0-9A-Fa-f]+\}|u[0-9A-Fa-f]{4}|x[0-9A-Fa-f]{1,2}|.)|[^\\]/u
+
+  # Map decoded byte boundaries to the columns of the original quoted text.
+  def quoted_string_offsets("\"" <> body = token, file, position) do
+    if String.ends_with?(body, "\"") and not String.contains?(body, ["\r", "\n"]) do
+      decoded = quoted_text!(token, file, position)
+      body = binary_part(body, 0, byte_size(body) - 1)
+
+      {parts, offsets, _, _} =
+        Enum.reduce(Regex.scan(@string_units, body, capture: :first), {[], %{0 => 1}, 0, 1}, fn
+          [unit], {parts, offsets, offset, column} ->
+            part =
+              if String.starts_with?(unit, "\\"),
+                do: quoted_text!("\"" <> unit <> "\"", file, position),
+                else: unit
+
+            offset = offset + byte_size(part)
+            column = column + Parser.utf16_length(unit)
+            {[part | parts], Map.put(offsets, offset, column), offset, column}
+        end)
+
+      if IO.iodata_to_binary(Enum.reverse(parts)) == decoded and String.valid?(decoded) do
+        {decoded, offsets}
+      end
+    end
+  rescue
+    _error in Parser.Error -> nil
+  end
+
   defp decode_quoted_text!(<<?", body::binary>> = token, file, location, kind) do
     case Jason.decode(token) do
       {:ok, value} ->

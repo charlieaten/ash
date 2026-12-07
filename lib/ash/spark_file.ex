@@ -888,6 +888,7 @@ defmodule Ash.SparkFile do
           default_action_tokens: original_meta[:spark_default_action_tokens] || %{},
           expression_call_tokens: original_meta[:spark_expression_calls] || [],
           expression_input_tokens: original_meta[:spark_expression_inputs] || [],
+          sort_input_string_tokens: original_meta[:spark_sort_input_strings] || [],
           expression_reference_tokens: original_meta[:spark_expression_references] || [],
           validation_action_tokens: original_meta[:spark_validation_action_tokens] || [],
           concat_argument_tokens: original_meta[:spark_concat_argument_tokens] || [],
