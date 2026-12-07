@@ -33,6 +33,12 @@ if [ "$#" -eq 3 ]; then
   mix run -r test/spark_file/integration/graphql.exs -e 'SparkExamples.Integration.GraphqlCheck.run()'
 fi
 
+# The optional app can omit Algolia. Exercise it when its compiled provider is present.
+if [ -f "${SPARK_CHECK_APP_LIB:-}/algolia/ebin/Elixir.Ash.Algolia.beam" ]; then
+  export SPARK_CHECK_ALGOLIA=1
+  mix run -r test/spark_file/integration/algolia.exs -e 'SparkExamples.Integration.AlgoliaCheck.run()'
+fi
+
 # Mix prunes code paths outside the project during compilation. Append the
 # compiled extension after that step, before running each LSP backend task.
 mix_wrapper="$unpacked/mix-with-state-machine"
@@ -49,6 +55,11 @@ if System.get_env("SPARK_CHECK_APP_LIB") do
   Code.require_file("test/spark_file/integration/graphql.exs")
   Code.require_file("test/spark_file/integration/postgres.exs")
 end
+
+if System.get_env("SPARK_CHECK_ALGOLIA") do
+  Code.require_file("test/spark_file/integration/algolia.exs")
+end
+
 [task | args] = System.argv()
 Mix.Task.run(task, args)
 ' -- "$@"

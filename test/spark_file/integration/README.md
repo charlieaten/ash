@@ -61,6 +61,15 @@ also exercises completion, hover, and source ranges inside the registered DSL.
 It selects the PostgreSQL provider from the same registry and checks that
 switching a resource to ETS removes PostgreSQL-only expression functions.
 
+When the compiled dependency directory also contains `Ash.Algolia`, the same
+command registers it as a resource extension through
+`config :ash, :spark_file_extensions, resource: [Ash.Algolia]`.
+The [Algolia fixture](algolia.spark) compares index settings and the output of
+host-bound projection callbacks with an equivalent native resource. The
+packaged language server completes and documents installed index settings,
+suggests registered projection callbacks, and underlines a misspelled setting.
+The check builds objects locally and requires no Algolia credentials.
+
 ```sh
 sh test/spark_file/integration/check_state_machine.sh \
   /path/to/app/_build/test/lib/ash_state_machine/ebin \

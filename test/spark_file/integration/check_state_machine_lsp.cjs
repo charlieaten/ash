@@ -337,6 +337,26 @@ async function check() {
   assert.match(unreachableErrors[0].message, /state :archived is not a target of action :accept/);
   assert.equal(highlight(unreachable, unreachableErrors[0]), ":archived");
 
+  if (process.env.SPARK_CHECK_ALGOLIA) {
+    const algolia = readFileSync(path.join(__dirname, "algolia.spark"), "utf8");
+    change(algolia, 24);
+    assert.deepEqual(await diagnostics(), []);
+    assert((await labels(algolia, "        hits")).includes("hits_per_page"));
+    assert((await labels(algolia, "field :name, implementation(upper")).includes("uppercase_venue_name"));
+    const setting = await hover(algolia, "hits_per_page");
+    assert.equal(highlight(algolia, setting), "hits_per_page");
+    assert(setting.contents.some(item =>
+      (typeof item === "string" ? item : item.value).includes("Sets the Algolia")));
+
+    const typo = algolia.replace("hits_per_page 12", "hits_per_pgae 12");
+    change(typo, 25);
+    const errors = (await diagnostics()).filter(item => item.severity === 1);
+    assert.equal(errors.length, 1, JSON.stringify(errors));
+    assert.match(errors[0].message, /Unknown declaration 'hits_per_pgae'/);
+    assert.equal(highlight(typo, errors[0]), "hits_per_pgae");
+    console.log("Registered Ash.Algolia settings, hover, source ranges, and callback completion passed.");
+  }
+
   await ask("shutdown");
   send({method: "exit"});
 }

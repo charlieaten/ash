@@ -1,0 +1,25 @@
+spark 1
+
+resource SparkExamples.Integration.AlgoliaVenue do
+  storage embedded
+
+  attributes do
+    uuid_primary_key :id
+    attribute :name, :string
+    attribute :location, :string
+  end
+
+  algolia do
+    index :venues do
+      settings do
+        hits_per_page 12
+        attributes_for_faceting [:location]
+      end
+
+      projection do
+        field :name, implementation(uppercase_venue_name)
+        compute :location, implementation(venue_location)
+      end
+    end
+  end
+end
