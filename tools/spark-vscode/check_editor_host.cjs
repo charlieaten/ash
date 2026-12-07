@@ -73,6 +73,25 @@ exports.run = async () => {
     assert.equal(document.getText(titleHover.range), ":title");
     outcome.descriptionHover = true;
 
+    const pipelineDocument = await open("pipeline.spark");
+    const pipelineEditor = await vscode.window.showTextDocument(pipelineDocument);
+    const pipelineSectionEnd = pipelineDocument.lineAt(15).range.start;
+    assert(await pipelineEditor.edit(edit => edit.insert(pipelineSectionEnd,
+      "    pipeline :test do\n\n    end\n")));
+    const pipelineDiagnostics = () => vscode.languages.getDiagnostics(pipelineDocument.uri)
+      .filter(item => item.source === "Ash Spark");
+    const duplicate = await until(() => pipelineDiagnostics().find(
+      item => item.message.startsWith("Duplicate pipeline")
+    ), "warning for the unsaved duplicate pipeline");
+    assert(pipelineDocument.isDirty);
+    assert.equal(duplicate.severity, vscode.DiagnosticSeverity.Warning);
+    assert.equal(duplicate.range.start.line, pipelineSectionEnd.line);
+    assert.equal(pipelineDocument.getText(duplicate.range), ":test");
+    outcome.duplicatePipelineWarning = duplicate.message;
+    assert(await pipelineEditor.edit(edit => edit.replace(duplicate.range, ":other")));
+    await until(() => !pipelineDiagnostics().some(item => item.message.startsWith("Duplicate pipeline")),
+      "duplicate pipeline warning to clear after renaming");
+
     const block = await vscode.workspace.openTextDocument({language: "ash-spark", content: "spark 1\nresource EditorSmoke.Block do"});
     const blockEditor = await vscode.window.showTextDocument(block);
     blockEditor.options = {tabSize: 4, insertSpaces: true};

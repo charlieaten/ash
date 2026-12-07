@@ -131,6 +131,13 @@ async function run() {
       "  actions do", "    read :list do", "      primary? true", "      argument :page, :integer",
       "      prepare build(limt: 1, select: [:title])", "    end", "  end", "end", ""
     ].join("\n"));
+    await fs.writeFile(path.join(workspace, "pipeline.spark"), [
+      "spark 1", "resource EditorSmoke.Pipelines do", "  domain EditorSmoke", "  storage mnesia",
+      "  attributes do", "    uuid_primary_key :id", "    attribute :version, :integer", "  end",
+      "  pipelines do", "    pipeline :test do", "      change increment(:version)", "    end",
+      "    pipeline :foobar do", "      change increment(:version)", "    end", "  end",
+      "  actions do", "    create :test do", "      pipe_through :test", "    end", "  end", "end", ""
+    ].join("\n"));
     await fs.writeFile(path.join(workspace, "highlight.spark"), [
       "spark 1", "resource EditorSmoke.Highlight do", "  storage embedded", "  attributes do",
       '    attribute :title, :string, default: "Spark test string"', "  end", "end", ""
