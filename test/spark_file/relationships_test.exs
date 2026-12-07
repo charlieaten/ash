@@ -597,6 +597,148 @@ defmodule Ash.SparkFile.RelationshipsTest do
            } = opts[:expr]
   end
 
+  defmodule NativeThroughChild do
+    use Ash.Resource, domain: Ash.Test.Domain, data_layer: Ash.DataLayer.Ets
+
+    ets do
+      private? true
+    end
+
+    attributes do
+      uuid_primary_key :id
+      attribute :parent_id, :uuid
+      attribute :priority, :integer
+    end
+
+    actions do
+      defaults [:read, create: [:parent_id, :priority]]
+
+      read :at_least do
+        argument :minimum, :integer, allow_nil?: false
+        filter expr(priority >= ^arg(:minimum))
+      end
+
+      read :at_most do
+        argument :maximum, :integer, allow_nil?: false
+        filter expr(priority <= ^arg(:maximum))
+      end
+    end
+  end
+
+  defmodule NativeThroughParent do
+    use Ash.Resource, domain: Ash.Test.Domain, data_layer: Ash.DataLayer.Ets
+
+    ets do
+      private? true
+    end
+
+    attributes do
+      uuid_primary_key :id
+    end
+
+    actions do
+      defaults [:read, :create]
+    end
+
+    relationships do
+      has_many :children, NativeThroughChild do
+        destination_attribute :parent_id
+        read_action :at_least
+        read_action_arguments %{minimum: 3}
+      end
+
+      has_many :selected, NativeThroughChild, through: [:children]
+      has_many :nested, NativeThroughChild, through: [:selected]
+
+      has_many :overridden, NativeThroughChild do
+        through [:nested]
+        read_action :at_most
+        read_action_arguments %{maximum: 1}
+      end
+    end
+  end
+
+  test "nested through loads use the same terminal or overriding read action as native Ash" do
+    source = """
+    spark 1
+    resource SparkExamples.ThroughReads.Child do
+      domain SparkExamples.ThroughReads
+      storage ets
+      ets do private? true end
+      attributes do
+        uuid_primary_key :id
+        attribute :parent_id, :uuid
+        attribute :priority, :integer
+      end
+      actions do
+        defaults [:read, create: [:parent_id, :priority]]
+        read :at_least do
+          argument :minimum, :integer, allow_nil?: false
+          filter expr(priority >= ^arg(:minimum))
+        end
+        read :at_most do
+          argument :maximum, :integer, allow_nil?: false
+          filter expr(priority <= ^arg(:maximum))
+        end
+      end
+    end
+
+    resource SparkExamples.ThroughReads.Parent do
+      domain SparkExamples.ThroughReads
+      storage ets
+      ets do private? true end
+      attributes do uuid_primary_key :id end
+      actions do defaults [:read, :create] end
+      relationships do
+        has_many :children, SparkExamples.ThroughReads.Child do
+          read_action :at_least
+          read_action_arguments %{minimum: 3}
+        end
+        has_many :selected, SparkExamples.ThroughReads.Child, through: [:children]
+        has_many :nested, SparkExamples.ThroughReads.Child, through: [:selected]
+        has_many :overridden, SparkExamples.ThroughReads.Child do
+          through [:nested]
+          read_action :at_most
+          read_action_arguments %{maximum: 1}
+        end
+      end
+    end
+    """
+
+    modules =
+      [{"through_reads.spark", source}]
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string("generated_through_reads.ex")
+
+    on_exit(fn ->
+      for {module, _binary} <- modules do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    for {parent_resource, child_resource} <- [
+          {NativeThroughParent, NativeThroughChild},
+          {SparkExamples.ThroughReads.Parent, SparkExamples.ThroughReads.Child}
+        ] do
+      parent = Ash.create!(parent_resource)
+      other = Ash.create!(parent_resource)
+
+      for parent_id <- [parent.id, other.id], priority <- 1..3 do
+        Ash.create!(child_resource, %{parent_id: parent_id, priority: priority})
+      end
+
+      assert %{
+               children: [%{priority: 3, parent_id: id}],
+               selected: [%{priority: 3, parent_id: id}],
+               nested: [%{priority: 3, parent_id: id}],
+               overridden: [%{priority: 1, parent_id: id}]
+             } = Ash.load!(parent, [:children, :selected, :nested, :overridden])
+
+      assert id == parent.id
+    end
+  end
+
   test "manual relationships call named host modules with options and named callbacks" do
     post_resource = SparkExamples.OrderedTags.Post
     tag_resource = SparkExamples.OrderedTags.Tag
