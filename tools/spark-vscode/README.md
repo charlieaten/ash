@@ -65,6 +65,9 @@ Domain policies use the domain's explicit, inferred, and inherited resource
 registrations for action-name completion. A `resource(...)` condition narrows
 that scope. Unknown action names are underlined in the policy.
 
+Generated `belongs_to` foreign keys, such as `author_id`, appear in
+expression and `ref(...)` completion with their Ash field type.
+
 Temporal resources offer their period and recording timestamp in field
 completion, including when Ash generates the attributes. For example,
 `range_overlaps(...)` offers the period as a range argument.

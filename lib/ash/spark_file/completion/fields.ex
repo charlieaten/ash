@@ -3241,7 +3241,7 @@ defmodule Ash.SparkFile.Completion.Fields do
           case Compiled.fragment(module) do
             {:ok, config, attachments} ->
               inherited = fragment_fields(attachments, modules, schemas, visited, mode)
-              Map.merge(inherited, Compiled.fragment_fields(config, mode))
+              merge_fragment_fields(inherited, Compiled.fragment_fields(config, mode))
 
             :error ->
               %{}
@@ -3280,7 +3280,21 @@ defmodule Ash.SparkFile.Completion.Fields do
 
   defp fragment_fields(fragments, modules, schemas, visited, mode) do
     Enum.reduce(fragments, %{}, fn fragment, fields ->
-      Map.merge(fields, fields_for(fragment, modules, schemas, visited, mode, :fragment))
+      merge_fragment_fields(
+        fields,
+        fields_for(fragment, modules, schemas, visited, mode, :fragment)
+      )
+    end)
+  end
+
+  defp merge_fragment_fields(fields, inherited) do
+    Map.merge(fields, inherited, fn
+      _name, %{section: "attributes"} = declared, %{belongs_to_key?: true}
+      when not is_map_key(declared, :belongs_to_key?) ->
+        declared
+
+      _name, _previous, field ->
+        field
     end)
   end
 
@@ -3351,10 +3365,9 @@ defmodule Ash.SparkFile.Completion.Fields do
          module,
          options,
          mode
-       )
-       when mode != :expression do
+       ) do
     fields =
-      if mode in [:filter, :sort],
+      if mode in [:expression, :filter, :sort],
         do: Map.put(fields, name, field_info(node, "relationships", args, module, options)),
         else: fields
 
@@ -3374,7 +3387,10 @@ defmodule Ash.SparkFile.Completion.Fields do
         fields,
         source,
         attribute(writable not in ["false", false], true, public?, true)
-        |> Map.put(:type, option(node, "attribute_type", options[:attribute_type][:default]))
+        |> Map.merge(%{
+          type: option(node, "attribute_type", options[:attribute_type][:default]),
+          belongs_to_key?: true
+        })
       )
     else
       fields

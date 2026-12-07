@@ -461,6 +461,19 @@ exports.run = async () => {
       resourceArgumentPosition);
     assert(await pipelineEditor.edit(edit => edit.replace(partialArgumentRange, ":search_term")));
 
+    const foreignKeys = await open("foreign_keys.spark");
+    const foreignLookupStart = foreignKeys.getText().indexOf("arg(:owner_flag)");
+    assert(foreignLookupStart >= 0);
+    const foreignLookupPosition = foreignKeys.positionAt(foreignLookupStart + "arg(:".length);
+    const foreignLookupArguments = await until(async () => {
+      const results = await vscode.commands.executeCommand("vscode.executeCompletionItemProvider",
+        foreignKeys.uri, foreignLookupPosition);
+      return results?.items.some(item => item.label === "owner_flag") && results.items;
+    }, "typed lookup arguments for generated belongs_to foreign keys");
+    assert.deepEqual(foreignLookupArguments.map(item => item.label), ["owner_flag"]);
+    assert.equal(foreignLookupArguments[0].insertText, ":owner_flag");
+    outcome.foreignKeyCompletion = foreignLookupArguments[0].label;
+
     const temporalDocument = await open("temporal.spark");
     const temporalEditor = await vscode.window.showTextDocument(temporalDocument);
     const unknownTimestamp = () => vscode.languages.getDiagnostics(temporalDocument.uri).find(item =>

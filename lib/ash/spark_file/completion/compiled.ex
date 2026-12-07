@@ -141,28 +141,35 @@ defmodule Ash.SparkFile.Completion.Compiled do
   def fragment_fields(config, mode) do
     fields = configured_fields(config, mode)
 
-    if mode == :expression do
+    config
+    |> Ash.Resource.Info.relationships()
+    |> Enum.reduce(fields, fn
+      %Ash.Resource.Relationships.BelongsTo{
+        define_attribute?: true,
+        source_attribute: source,
+        attribute_type: type,
+        attribute_writable?: writable?,
+        attribute_public?: public?,
+        public?: relationship_public?
+      },
       fields
-    else
-      config
-      |> Ash.Resource.Info.relationships()
-      |> Enum.reduce(fields, fn
-        %Ash.Resource.Relationships.BelongsTo{
-          define_attribute?: true,
-          source_attribute: source,
-          attribute_writable?: writable?,
-          attribute_public?: public?,
-          public?: relationship_public?
-        },
-        fields
-        when is_atom(source) and not is_nil(source) ->
-          public? = if is_nil(public?), do: relationship_public?, else: public?
-          Map.put_new(fields, Atom.to_string(source), attribute(writable?, true, public?, true))
+      when is_atom(source) and not is_nil(source) ->
+        public? = if is_nil(public?), do: relationship_public?, else: public?
 
-        _, fields ->
-          fields
-      end)
-    end
+        type =
+          type || Ash.Resource.Relationships.BelongsTo.opt_schema()[:attribute_type][:default]
+
+        info =
+          Map.merge(attribute(writable?, true, public?, true), %{
+            type: type,
+            belongs_to_key?: true
+          })
+
+        Map.put_new(fields, Atom.to_string(source), info)
+
+      _, fields ->
+        fields
+    end)
   end
 
   defp configured_fields(config, mode) do

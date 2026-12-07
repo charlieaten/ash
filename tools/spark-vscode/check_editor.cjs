@@ -181,6 +181,23 @@ async function run() {
       "      validate present(:search_term)", "    end", "  end",
       "  validations do", "    validate absent(:search_term), on: :read", "  end", "end", ""
     ].join("\n"));
+    await fs.writeFile(path.join(workspace, "foreign_keys.spark"), [
+      "spark 1", "resource EditorSmoke.ForeignKeys do", "  domain EditorSmoke", "  storage ets",
+      "  attributes do",
+      "    uuid_primary_key :id", "    attribute :flag, :boolean",
+      "  end",
+      "  relationships do",
+      "    belongs_to :author, __MODULE__",
+      "    belongs_to :owner, __MODULE__, source_attribute: :owner_flag,",
+      "      destination_attribute: :flag, attribute_type: :boolean",
+      "  end",
+      "  actions do",
+      "    read :lookup do",
+      "      get_by [:owner_flag, :author_id]",
+      '      filter expr(string_split("label", " ", trim?: arg(:owner_flag)) != [])',
+      "    end",
+      "  end", "end", ""
+    ].join("\n"));
     await fs.writeFile(path.join(workspace, "temporal.spark"), [
       "spark 1", "resource EditorSmoke.Temporal do", "  domain EditorSmoke", "  storage ets",
       "  temporal do recorded_at :written_at end",
