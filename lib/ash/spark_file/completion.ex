@@ -1572,13 +1572,17 @@ defmodule Ash.SparkFile.Completion do
 
   defp behavior_name_items(registry, kind) do
     zero_arity = Behaviors.zero_arity_builtins(kind)
+    docs = builtin_hover_docs(Behaviors.builtins_module(kind))
 
     for name <- Behaviors.names(registry, kind) do
       case Behaviors.resolve(registry, kind, name) do
         nil ->
-          if MapSet.member?(zero_arity, name),
-            do: item(name, 3, name <> "()"),
-            else: call_snippet(name, "$0")
+          suggestion =
+            if MapSet.member?(zero_arity, name),
+              do: item(name, 3, name <> "()"),
+              else: call_snippet(name, "$0")
+
+          Map.merge(suggestion, Map.get(docs, name, %{}))
 
         %{arguments: arguments} ->
           required = Enum.filter(arguments, fn {_name, definition} -> definition[:required] end)
@@ -1592,8 +1596,40 @@ defmodule Ash.SparkFile.Completion do
               if named?, do: "#{argument}: #{placeholder}", else: placeholder
             end)
 
+          signature =
+            Enum.map_join(arguments, ", ", fn {argument, definition} ->
+              if definition[:required], do: to_string(argument), else: "[#{argument}]"
+            end)
+
           call_snippet(name, placeholders)
+          |> Map.put(:detail, "#{name}(#{signature})")
       end
+    end
+  end
+
+  defp builtin_hover_docs(nil), do: %{}
+
+  defp builtin_hover_docs(module) do
+    case Code.fetch_docs(module) do
+      {:docs_v1, _, _, _, _, _, docs} ->
+        for {{kind, name, _arity}, _, signatures, documentation, _} <- docs,
+            kind in [:function, :macro],
+            signatures != [],
+            documentation != :hidden,
+            reduce: %{} do
+          acc ->
+            entry = %{detail: Enum.join(signatures, "\n")}
+            doc = if is_map(documentation), do: documentation["en"]
+
+            Map.put_new(
+              acc,
+              Atom.to_string(name),
+              if(doc, do: Map.put(entry, :documentation, doc), else: entry)
+            )
+        end
+
+      _ ->
+        %{}
     end
   end
 
@@ -1953,18 +1989,23 @@ defmodule Ash.SparkFile.Completion do
 
     if mode == :body do
       sections =
-        for %{name: name} <- container.sections do
+        for %{name: name} = section <- container.sections do
           name = Atom.to_string(name)
-          item(name, 9, name <> " do\n\t$0\nend") |> Map.put(:insertTextFormat, 2)
+
+          item(name, 9, name <> " do\n\t$0\nend", Map.get(section, :describe))
+          |> Map.put(:insertTextFormat, 2)
         end
 
       entities =
         for entity <- container.entities do
           name = Atom.to_string(entity.name)
 
-          if Map.get(entity, :call?),
-            do: call_snippet(name, "$0", entity.describe),
-            else: item(name, 3, name <> " ", entity.describe)
+          if Map.get(entity, :call?) do
+            call_snippet(name, "$0", entity.describe)
+          else
+            detail = Enum.join([name | Spark.Dsl.Entity.arg_names(entity)], " ")
+            item(name, 3, name <> " ", entity.describe) |> Map.put(:detail, detail)
+          end
         end
 
       sections ++ entities ++ options
@@ -1995,9 +2036,11 @@ defmodule Ash.SparkFile.Completion do
 
     [
       item(prefix <> "array", @type_kind, array) |> Map.put(:insertTextFormat, 2)
-      | Enum.map(Ash.Type.Registry.short_names(), fn {name, _module} ->
+      | Enum.map(Ash.Type.Registry.short_names(), fn {name, module} ->
           text = type_alias_text(Atom.to_string(name), spelling)
+
           item(text, @type_kind, type_alias_text(Atom.to_string(name), :symbol))
+          |> Map.put(:detail, inspect(module))
         end)
     ]
   end

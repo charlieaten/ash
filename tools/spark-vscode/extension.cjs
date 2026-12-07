@@ -25,7 +25,7 @@ function activate(context) {
       env: {...process.env, ELECTRON_RUN_AS_NODE: "1"},
       stdio: ["pipe", "pipe", "pipe", "ipc"]
     });
-    const completions = new Map();
+    const requests = new Map();
     let nextRequest = 3;
     const send = connect(server.stdout, server.stdin, message => {
       if (message.id === 1) {
@@ -33,31 +33,28 @@ function activate(context) {
         context.subscriptions.push(
           vscode.languages.registerCompletionItemProvider({language: "ash-spark", scheme: "file"}, {
             provideCompletionItems(document, position, token, completionContext) {
-              return new Promise(resolve => {
-                if (!server.connected || token.isCancellationRequested) {
-                  resolve([]);
-                  return;
+              return request("textDocument/completion", document, position, token, {
+                context: {
+                  triggerKind: completionContext.triggerKind + 1,
+                  triggerCharacter: completionContext.triggerCharacter
                 }
-
-                const id = nextRequest++;
-                const cancelled = token.onCancellationRequested(() => {
-                  if (server.connected) send({method: "$/cancelRequest", params: {id}});
-                  completions.delete(id);
-                  cancelled.dispose();
-                  resolve([]);
-                });
-                completions.set(id, {resolve, cancelled});
-                send({id, method: "textDocument/completion", params: {
-                  textDocument: {uri: document.uri.toString()},
-                  position: {line: position.line, character: position.character},
-                  context: {
-                    triggerKind: completionContext.triggerKind + 1,
-                    triggerCharacter: completionContext.triggerCharacter
-                  }
-                }});
-              });
+              }).then(completionItems);
             }
           }, ",", ":", "(", ".", "[", "{"),
+          vscode.languages.registerHoverProvider({language: "ash-spark", scheme: "file"}, {
+            async provideHover(document, position, token) {
+              const result = await request("textDocument/hover", document, position, token);
+              if (!result) return;
+              const contents = Array.isArray(result.contents) ? result.contents : [result.contents];
+              const markdown = contents.map(content => {
+                if (typeof content === "string") return new vscode.MarkdownString(content);
+                if (content.language) return new vscode.MarkdownString().appendCodeblock(content.value, content.language);
+                if (content.kind === "plaintext") return new vscode.MarkdownString().appendText(content.value);
+                return new vscode.MarkdownString(content.value);
+              });
+              return new vscode.Hover(markdown, editorRange(result.range));
+            }
+          }),
           vscode.workspace.onDidOpenTextDocument(document => open(document)),
           vscode.workspace.onDidChangeTextDocument(({document, contentChanges}) => {
             if (contentChanges.length) {
@@ -72,32 +69,11 @@ function activate(context) {
         for (const document of vscode.workspace.textDocuments) open(document);
       } else if (message.id === 2) {
         send({method: "exit"});
-      } else if (completions.has(message.id)) {
-        const {resolve, cancelled} = completions.get(message.id);
-        completions.delete(message.id);
+      } else if (requests.has(message.id)) {
+        const {resolve, cancelled} = requests.get(message.id);
+        requests.delete(message.id);
         cancelled.dispose();
-        const result = message.result;
-        const items = (Array.isArray(result) ? result : result?.items ?? []).map(item => {
-          const completion = new vscode.CompletionItem(item.label, item.kind ? item.kind - 1 : undefined);
-          const edit = item.textEdit;
-          const range = edit?.range ?? edit?.replace;
-          if (range) {
-            const {start, end} = range;
-            completion.range = new vscode.Range(start.line, start.character, end.line, end.character);
-          }
-          const insertText = edit?.newText ?? item.insertText;
-          if (insertText !== undefined) {
-            completion.insertText = item.insertTextFormat === 2 ?
-              new vscode.SnippetString(insertText) : insertText;
-          }
-          completion.detail = item.detail;
-          completion.sortText = item.sortText;
-          completion.filterText = item.filterText;
-          completion.documentation = item.documentation?.kind === "markdown" ?
-            new vscode.MarkdownString(item.documentation.value) : item.documentation?.value ?? item.documentation;
-          return completion;
-        });
-        resolve(result?.isIncomplete ? new vscode.CompletionList(items, true) : items);
+        resolve(message.result);
       } else if (message.method === "textDocument/publishDiagnostics") {
         const {uri, diagnostics: items} = message.params;
         diagnostics.set(vscode.Uri.parse(uri), items.map(item => {
@@ -119,6 +95,26 @@ function activate(context) {
       }
     });
 
+    function request(method, document, position, token, params) {
+      if (!server.connected || token.isCancellationRequested) return Promise.resolve(undefined);
+
+      return new Promise(resolve => {
+        const id = nextRequest++;
+        const cancelled = token.onCancellationRequested(() => {
+          if (server.connected) send({method: "$/cancelRequest", params: {id}});
+          requests.delete(id);
+          cancelled.dispose();
+          resolve(undefined);
+        });
+        requests.set(id, {resolve, cancelled});
+        send({id, method, params: {
+          textDocument: {uri: document.uri.toString()},
+          position: {line: position.line, character: position.character},
+          ...params
+        }});
+      });
+    }
+
     function notify(method, document, fields = {}, params = {}) {
       if (document.languageId !== "ash-spark" || document.uri.scheme !== "file" || !server.connected) return;
       send({method: `textDocument/${method}`, params: {textDocument: {uri: document.uri.toString(), ...fields}, ...params}});
@@ -129,11 +125,11 @@ function activate(context) {
     }
 
     server.on("exit", () => {
-      for (const {resolve, cancelled} of completions.values()) {
+      for (const {resolve, cancelled} of requests.values()) {
         cancelled.dispose();
-        resolve([]);
+        resolve(undefined);
       }
-      completions.clear();
+      requests.clear();
     });
     server.on("error", error => output.appendLine(error.message));
     server.stderr.on("data", chunk => output.append(chunk.toString("utf8")));
@@ -153,6 +149,36 @@ function activate(context) {
 
   context.subscriptions.push(vscode.workspace.onDidGrantWorkspaceTrust(start));
   start();
+}
+
+function editorRange(range) {
+  if (!range) return;
+  const {start, end} = range;
+  return new vscode.Range(start.line, start.character, end.line, end.character);
+}
+
+function completionItems(result) {
+  const items = (Array.isArray(result) ? result : result?.items ?? []).map(item => {
+    const completion = new vscode.CompletionItem(item.label, item.kind ? item.kind - 1 : undefined);
+    const edit = item.textEdit;
+    const range = edit?.range ?? edit?.replace;
+    if (range) {
+      const {start, end} = range;
+      completion.range = new vscode.Range(start.line, start.character, end.line, end.character);
+    }
+    const insertText = edit?.newText ?? item.insertText;
+    if (insertText !== undefined) {
+      completion.insertText = item.insertTextFormat === 2 ?
+        new vscode.SnippetString(insertText) : insertText;
+    }
+    completion.detail = item.detail;
+    completion.sortText = item.sortText;
+    completion.filterText = item.filterText;
+    completion.documentation = item.documentation?.kind === "markdown" ?
+      new vscode.MarkdownString(item.documentation.value) : item.documentation?.value ?? item.documentation;
+    return completion;
+  });
+  return result?.isIncomplete ? new vscode.CompletionList(items, true) : items;
 }
 
 function blockEdit(editor) {

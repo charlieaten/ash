@@ -198,4 +198,18 @@ function leadingWhitespace(text) {
   return /^[ \t]*/.exec(text)[0];
 }
 
-module.exports = {blockEnd};
+function hoverToken(text, offset) {
+  const identifier = /[:@]?[\p{L}\p{Nl}_][\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}]*(?:\.[\p{L}\p{Nl}_][\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}]*)*[?!]?/u;
+  const scan = new RegExp([literalStart.source, character.source, comment.source,
+    "(" + identifier.source + ")"].join("|"), "gu");
+  let token;
+  while ((token = scan.exec(text)) && token.index <= offset) {
+    if (token[1]) {
+      if (offset < scan.lastIndex) return {name: token[1], start: token.index, end: scan.lastIndex};
+    } else if (!character.test(token[0]) && !token[0].startsWith("#")) {
+      scan.lastIndex = skipString(text, token[0], scan.lastIndex);
+    }
+  }
+}
+
+module.exports = {blockEnd, hoverToken};

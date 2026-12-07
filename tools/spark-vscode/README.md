@@ -449,6 +449,14 @@ type in `publish_all` exclusions. Native PubSub warnings underline the
 referenced action or calculation. On a typed publication, completion also
 suggests constraints for the declared `returns` type.
 
+## Hover information
+
+Hover over a recognized DSL declaration, option, type, or helper to see its
+signature or type. Where Ash exposes documentation for the item, the tooltip
+shows it too. Registered helpers show their declared arguments. Projects that
+delegate to a language server can display its hover results when it supports
+`textDocument/hover`.
+
 ## Autocomplete
 
 Calculation calls inside Ash expressions report unknown or invalid inputs at the

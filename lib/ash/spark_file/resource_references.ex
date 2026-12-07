@@ -57,6 +57,8 @@ defmodule Ash.SparkFile.ResourceReferences do
   ]
 
   def diagnostics(sections, fragments, known, extensions, types, data_layer) do
+    duplicate_pipelines = duplicate_pipeline_warnings(entries(sections, "pipelines"))
+
     # An extension transformer can add declarations that aren't visible in source.
     # In that case defer to the native compiler's view of the resource.
     with true <- Enum.all?(extensions, &source_inventory?/1),
@@ -96,9 +98,9 @@ defmodule Ash.SparkFile.ResourceReferences do
           &attribute_change_diagnostics(&1, attributes, types, complete_attributes?)
         )
 
-      Enum.uniq(action_diagnostics ++ change_diagnostics)
+      Enum.uniq(duplicate_pipelines ++ action_diagnostics ++ change_diagnostics)
     else
-      _ -> []
+      _ -> duplicate_pipelines
     end
   end
 
@@ -417,6 +419,30 @@ defmodule Ash.SparkFile.ResourceReferences do
           _ -> nil
         end)
     end
+  end
+
+  defp duplicate_pipeline_warnings(entries) do
+    {warnings, _seen} =
+      Enum.flat_map_reduce(entries, MapSet.new(), fn
+        %{name: "pipeline", arguments: [{:symbol, name}], argument_tokens: [token]} = node,
+        seen ->
+          warnings =
+            if MapSet.member?(seen, name) do
+              message =
+                "Duplicate pipeline `:#{name}`. `pipe_through :#{name}` uses the last declaration."
+
+              [%{diagnostic(node, token, message) | severity: :warning}]
+            else
+              []
+            end
+
+          {warnings, MapSet.put(seen, name)}
+
+        _node, seen ->
+          {[], seen}
+      end)
+
+    warnings
   end
 
   defp pipeline_diagnostics(node, action, names, known) do

@@ -57,6 +57,14 @@ exports.run = async () => {
     assert(warning.range.start.line >= 9 && warning.range.start.line <= 12);
     outcome.warning = warning.message.split("\n")[0];
 
+    const helper = document.positionAt(document.getText().indexOf("build(") + 1);
+    const hover = await until(async () => {
+      const results = await vscode.commands.executeCommand("vscode.executeHoverProvider", document.uri, helper);
+      return results?.find(item => item.range && document.getText(item.range) === "build");
+    }, "Spark helper hover");
+    assert(hover.contents.some(content => content.value.includes("build(")));
+    outcome.hover = document.getText(hover.range);
+
     const block = await vscode.workspace.openTextDocument({language: "ash-spark", content: "spark 1\nresource EditorSmoke.Block do"});
     const blockEditor = await vscode.window.showTextDocument(block);
     blockEditor.options = {tabSize: 4, insertSpaces: true};

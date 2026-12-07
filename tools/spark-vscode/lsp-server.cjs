@@ -6,6 +6,7 @@ const path = require("node:path");
 const {fileURLToPath} = require("node:url");
 const {promisify} = require("node:util");
 const {connect} = require("./lsp-transport.cjs");
+const {hoverToken} = require("./block-edit.cjs");
 const {manifestName, projectServer} = require("./project-lsp.cjs");
 
 const run = promisify(execFile);
@@ -156,7 +157,57 @@ async function check(root, project) {
   }
 }
 
-async function complete(id, params) {
+async function hover(id, params) {
+  const document = documents.get(params.textDocument.uri);
+  if (!document) return send({id, result: null});
+
+  if (document.backend) {
+    const controller = new AbortController();
+    completions.set(id, controller);
+    try {
+      const result = await document.backend.hover(params, controller.signal);
+      if (!shutdown && !controller.signal.aborted) send({id, result});
+    } catch (error) {
+      if (!shutdown && !controller.signal.aborted) {
+        send({method: "window/logMessage", params: {type: 1, message: error.message}});
+        send({id, result: null});
+      }
+    } finally {
+      completions.delete(id);
+    }
+    return;
+  }
+
+  const {line, character} = params.position;
+  const lines = document.text.split(/(\r\n|\n|\r)/);
+  const lineText = lines[line * 2];
+  if (lineText === undefined || character >= lineText.length) return send({id, result: null});
+
+  const offset = lines.slice(0, line * 2).join("").length;
+  const token = hoverToken(document.text, offset + character);
+  if (!token) return send({id, result: null});
+
+  const range = {
+    start: {line, character: token.start - offset},
+    end: {line, character: token.end - offset}
+  };
+  return complete(id, {...params, position: range.end, context: undefined}, {token, range});
+}
+
+function hoverResult(suggestions, {token, range}) {
+  const suggestion = suggestions.find(item => item.label === token.name);
+  if (!suggestion) return null;
+
+  const signature = suggestion.detail ||
+    (suggestion.kind === 3 && suggestion.insertText.startsWith(token.name + "(") ?
+      token.name + "(…)" : token.name);
+  const contents = [{language: "ash-spark", value: signature}];
+  const documentation = suggestion.documentation?.value ?? suggestion.documentation;
+  if (documentation) contents.push(documentation);
+  return {contents, range};
+}
+
+async function complete(id, params, hoverContext) {
   const document = documents.get(params.textDocument.uri);
   if (!document) {
     send({id, result: []});
@@ -228,6 +279,8 @@ async function complete(id, params) {
     }
     await runMix(document.root, args, controller.signal, completionEnv);
     const suggestions = JSON.parse(await fs.readFile(output, "utf8"));
+    if (controller.signal.aborted || shutdown) return;
+    if (hoverContext) return send({id, result: hoverResult(suggestions, hoverContext)});
     send({id, result: suggestions.map(item => {
       const {insertText} = item;
       if (item.kind === 3 && insertText.startsWith(item.label + "(") && /^[ \t]*\(/.test(following)) {
@@ -251,7 +304,7 @@ async function complete(id, params) {
     if (!controller.signal.aborted) {
       send({method: "window/logMessage", params: {type: 1, message: error.stderr?.trim() || error.message}});
     }
-    if (!shutdown) send({id, result: []});
+    if (!shutdown && !controller.signal.aborted) send({id, result: hoverContext ? null : []});
   } finally {
     completions.delete(id);
     if (directory) await fs.rm(directory, {recursive: true, force: true});
@@ -264,6 +317,7 @@ function receive({id, method, params}) {
       mix = params?.initializationOptions?.mixPath || "mix";
       send({id, result: {capabilities: {
         textDocumentSync: {openClose: true, change: 1, save: {includeText: true}},
+        hoverProvider: true,
         completionProvider: {triggerCharacters: [",", ":", "(", ".", "[", "{"]}
       }}});
       break;
@@ -303,6 +357,9 @@ function receive({id, method, params}) {
     }
     case "textDocument/completion":
       complete(id, params);
+      break;
+    case "textDocument/hover":
+      hover(id, params);
       break;
     case "$/cancelRequest":
       completions.get(params.id)?.abort();

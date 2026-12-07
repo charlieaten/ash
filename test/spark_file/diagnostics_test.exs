@@ -5950,6 +5950,33 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert message =~ "must be an integer"
   end
 
+  test "duplicate pipeline names warn at the later declaration without requiring an action" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.DuplicatePipeline.Post do
+      domain SparkDiagnostics.DuplicatePipeline
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :version, :integer
+      end
+      pipelines do
+        pipeline :test do change increment(:version) end
+        pipeline :foobar do change increment(:version) end
+        pipeline :test do end
+      end
+    end
+    """
+
+    assert [%{severity: :warning, line: 12, column: first, end_column: last, message: message}] =
+             Diagnostics.check([{"duplicate_pipeline.spark", source}])
+
+    assert source |> String.split("\n") |> Enum.at(11) |> binary_part(first, last - first) ==
+             ":test"
+
+    assert message =~ "`pipe_through :test` uses the last declaration"
+  end
+
   test "an unresolved lookup identity is reported on the code interface option" do
     source = """
     spark 1

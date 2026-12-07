@@ -20,7 +20,8 @@ function hostMain() {
         assert.deepEqual(params.capabilities.general.positionEncodings, ["utf-16"]);
         send({id, result: {capabilities: {
           textDocumentSync: {openClose: true, change: 2},
-          completionProvider: {}
+          completionProvider: {},
+          hoverProvider: true
         }}});
         break;
       case "textDocument/didOpen":
@@ -37,6 +38,10 @@ function hostMain() {
         assert.equal(params.textDocument.uri, opened.uri);
         assert.deepEqual(params.position, {line: 1, character: 2});
         send({id, result: {isIncomplete: false, items: [{label: "color", insertText: "color "}]}});
+        break;
+      case "textDocument/hover":
+        assert.equal(params.textDocument.uri, opened.uri);
+        send({id, result: {contents: {kind: "markdown", value: "**Widget option**"}}});
         break;
       case "textDocument/didChange":
         assert.equal(params.textDocument.version, 2);
@@ -111,6 +116,11 @@ test("a Spark project supplies its own standard LSP backend", {timeout: 10000}, 
   assert.equal(first.diagnostics[0].message, "Unknown widget option");
   assert.equal(first.diagnostics[0].source, "Widget");
   assert.deepEqual((await response(3)).result.items, [{label: "color", insertText: "color "}]);
+
+  send({id: 9, method: "textDocument/hover", params: {
+    textDocument: {uri}, position: {line: 1, character: 3}
+  }});
+  assert.deepEqual((await response(9)).result.contents, {kind: "markdown", value: "**Widget option**"});
 
   send({method: "textDocument/didChange", params: {
     textDocument: {uri, version: 2}, contentChanges: [{text: "widget 🧭\n  color blue"}]

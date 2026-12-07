@@ -120,7 +120,8 @@ function projectServer(root, publish) {
     const sync = capabilities.textDocumentSync;
     return {
       sync: typeof sync === "number" ? {openClose: true, change: sync} : sync ?? {},
-      completion: Boolean(capabilities.completionProvider)
+      completion: Boolean(capabilities.completionProvider),
+      hover: Boolean(capabilities.hoverProvider)
     };
   }).catch(error => {
     log(error.message);
@@ -164,6 +165,10 @@ function projectServer(root, publish) {
     async complete(params, signal) {
       if (!(await initialized)?.completion) return [];
       return await request("textDocument/completion", params, signal) ?? [];
+    },
+    async hover(params, signal) {
+      if (!(await initialized)?.hover) return null;
+      return await request("textDocument/hover", params, signal) ?? null;
     },
     stop
   };
