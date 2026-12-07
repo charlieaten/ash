@@ -2111,6 +2111,100 @@ defmodule Ash.SparkFile.CompletionTest do
     assert labels.("    has_many :tags, Example.ThroughTag, through: [:missing, :") == []
   end
 
+  test "quoted sort inputs complete public fields and preserve the surrounding string" do
+    source = fn options ->
+      """
+      spark 1
+      resource Example.QuotedSort.Post do
+        domain Example.QuotedSort
+        storage ets
+        attributes do
+          uuid_primary_key :id
+          attribute :title, :string, public?: true
+          attribute :subtitle, :string, public?: true
+          attribute :private_title, :string
+          attribute :unsortable, :string, public?: true, sortable?: false
+        end
+        relationships do
+          belongs_to :author, __MODULE__, public?: true
+          belongs_to :private_author, __MODULE__
+          has_many :comments, __MODULE__, public?: true, destination_attribute: :author_id
+        end
+        #{options}
+      end
+      """
+    end
+
+    complete = fn statement ->
+      contents = source.(statement)
+      {offset, width} = :binary.match(contents, "▏")
+      prefix = binary_part(contents, 0, offset)
+
+      contents =
+        prefix <> binary_part(contents, offset + width, byte_size(contents) - offset - width)
+
+      items = Completion.items(prefix, [], %{}, fn -> [contents] end, {contents, offset, offset})
+      {contents, items}
+    end
+
+    replacement = fn contents, item ->
+      %{range: %{start: first, end: last}, newText: text} = item.textEdit
+      assert first.line == last.line
+      line = Enum.at(String.split(contents, "\n"), first.line)
+      {String.slice(line, first.character, last.character - first.character), text}
+    end
+
+    {contents, items} =
+      complete.(
+        ~s|actions do read :list do prepare build(sort_input: "title,++sub▏title,id") end end|
+      )
+
+    assert {"subtitle", "subtitle"} =
+             replacement.(contents, Enum.find(items, &(&1.label == "subtitle")))
+
+    assert {"subtitle", "author."} =
+             replacement.(contents, Enum.find(items, &(&1.label == "author")))
+
+    names = Enum.map(items, & &1.label)
+    assert "title" in names
+    refute Enum.any?(~w(private_title unsortable comments private_author), &(&1 in names))
+
+    {contents, items} =
+      complete.(~s"""
+      actions do defaults [:read] end
+      code_interface do
+        define :index, action: :read, default_options: [query: [sort_input: ["title", "--author.sub▏title"]]]
+      end
+      """)
+
+    assert {"subtitle", "subtitle"} =
+             replacement.(contents, Enum.find(items, &(&1.label == "subtitle")))
+
+    refute Enum.any?(items, &(&1.label == "private_title"))
+
+    {contents, items} =
+      complete.(~s|actions do read :list do prepare build(sort_input: "au▏thor.title") end end|)
+
+    assert {"author", "author"} =
+             replacement.(contents, Enum.find(items, &(&1.label == "author")))
+
+    {contents, items} =
+      complete.(~s|actions do read :list do prepare build(sort_input: "--ti▏|)
+
+    assert {"ti", ~s(title")} =
+             replacement.(contents, Enum.find(items, &(&1.label == "title")))
+
+    {contents, items} =
+      complete.(
+        ~S|actions do read :list do prepare build(sort_input: "title,+s\u0075b▏title") end end|
+      )
+
+    assert %{filterText: ~S(s\u0075btitle)} =
+             escaped = Enum.find(items, &(&1.label == "subtitle"))
+
+    assert {~S(s\u0075btitle), "subtitle"} = replacement.(contents, escaped)
+  end
+
   test "sorts complete calculation inputs in nested and related resource scopes" do
     source = """
     spark 1

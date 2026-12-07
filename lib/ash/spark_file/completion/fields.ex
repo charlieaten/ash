@@ -88,6 +88,18 @@ defmodule Ash.SparkFile.Completion.Fields do
           sort_mode
         )
 
+      {{:quoted_sort_fields, relationships}, scope} ->
+        sort_items(
+          root,
+          path,
+          scope ++ relationships,
+          sources,
+          registered_extensions,
+          bindings,
+          :public_sort,
+          :quoted
+        )
+
       {{kind, relationships, spelling}, scope}
       when kind in [:aggregate_target, :relationship_target] ->
         aggregate_targets(
@@ -2456,21 +2468,59 @@ defmodule Ash.SparkFile.Completion.Fields do
         do: %{label: name, kind: 5, insertText: name}
   end
 
-  defp sort_items(root, path, scope, sources, registered_extensions, bindings, mode) do
+  defp sort_items(
+         root,
+         path,
+         scope,
+         sources,
+         registered_extensions,
+         bindings,
+         mode,
+         spelling \\ :symbol
+       ) do
     with {:ok, module} <- resource_name(root),
          {:ok, scope} <- expression_scope(path, scope) do
       {modules, schemas} = field_inventory(root, sources, registered_extensions, bindings)
       fields = fields_at([module], scope, modules, schemas, mode)
 
-      for {name, %{section: section, sortable?: true, public?: public?}} <- Enum.sort(fields),
-          section != "relationships",
-          mode == :sort or public? do
-        text = if Identifier.field?(name), do: name, else: ":" <> Jason.encode!(name)
-        %{label: name, kind: 5, insertText: text}
+      for {name, %{sortable?: true, public?: public?} = field} <- Enum.sort(fields),
+          mode == :sort or public?,
+          item = sort_item(name, field, spelling) do
+        item
       end
     else
       _ -> []
     end
+  end
+
+  defp sort_item(
+         name,
+         %{section: "relationships", cardinality: cardinality, destination: destination},
+         :quoted
+       )
+       when cardinality != :many and is_binary(destination) do
+    if quoted_sort_name?(name), do: %{label: name, kind: 10, insertText: quoted_sort_text(name)}
+  end
+
+  defp sort_item(_name, %{section: "relationships"}, _spelling), do: nil
+
+  defp sort_item(name, _field, :quoted) do
+    if quoted_sort_name?(name), do: %{label: name, kind: 5, insertText: quoted_sort_text(name)}
+  end
+
+  defp sort_item(name, _field, :symbol) do
+    text = if Identifier.field?(name), do: name, else: ":" <> Jason.encode!(name)
+    %{label: name, kind: 5, insertText: text}
+  end
+
+  defp quoted_sort_name?(name),
+    do:
+      name != "" and not String.contains?(name, [",", "."]) and
+        not String.starts_with?(name, ["+", "-"])
+
+  defp quoted_sort_text(name) do
+    encoded = Jason.encode!(name)
+    binary_part(encoded, 1, byte_size(encoded) - 2)
   end
 
   def filter_items(

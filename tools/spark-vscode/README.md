@@ -462,6 +462,9 @@ on an unknown attribute at its value. Ash ignores unknown names in
 Diagnostics inside `prepare build(...)` point to the offending option's own
 field, including repeated `filter:`, `sort:`, and `load:` options.
 For `sort_input: "title,-titel"`, the editor underlines `titel` inside the string.
+Completion inside quoted sort input offers public sortable fields and to-one
+relationship paths. It replaces the current field and preserves direction
+prefixes and the rest of the sort list.
 
 ## Hover information
 

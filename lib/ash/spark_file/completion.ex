@@ -42,21 +42,23 @@ defmodule Ash.SparkFile.Completion do
         compiled_names \\ fn -> %{} end,
         behavior_registrations \\ []
       ) do
-    {document, cursor_end} =
+    {document, cursor_end, cursor} =
       case document do
-        {contents, end_offset} -> {contents, end_offset}
-        contents -> {contents, nil}
+        {contents, end_offset, position} -> {contents, end_offset, position}
+        {contents, end_offset} -> {contents, end_offset, nil}
+        contents -> {contents, nil, nil}
       end
 
-    relative? = Regex.match?(@relative_module_suffix, prefix)
+    sort_edit = sort_input_edit(document, prefix, cursor)
+    relative? = is_nil(sort_edit) and Regex.match?(@relative_module_suffix, prefix)
 
     prefix =
       if relative?, do: String.replace_suffix(prefix, @relative_module_prefix, ""), else: prefix
 
     registry = behavior_registry(behavior_registrations)
 
-    context =
-      Parser.completion_context(prefix, fn path, position, value, fallback ->
+    select_behavior =
+      fn path, position, value, fallback ->
         schema_behavior_context(
           path,
           position,
@@ -68,7 +70,20 @@ defmodule Ash.SparkFile.Completion do
           document,
           registry
         )
-      end)
+      end
+
+    {context, sort_edit} =
+      case sort_edit do
+        %{prefix: quoted_prefix} ->
+          context = Parser.quoted_completion_context(quoted_prefix, select_behavior)
+
+          if quoted_sort_context?(context),
+            do: {context, sort_edit},
+            else: {Parser.completion_context(prefix, select_behavior), nil}
+
+        nil ->
+          {Parser.completion_context(prefix, select_behavior), nil}
+      end
 
     {constant_scope, constant_contexts} =
       constant_typed_contexts(context, prefix, document, cursor_end)
@@ -810,6 +825,52 @@ defmodule Ash.SparkFile.Completion do
     end
     |> relative_modules(scope, relative?)
     |> alias_modules(scope, relative?)
+    |> sort_input_edits(sort_edit)
+  end
+
+  defp sort_input_edit(document, _prefix, cursor) when is_binary(document) and is_integer(cursor),
+    do: Parser.sort_input_edit(document, cursor)
+
+  defp sort_input_edit(document, prefix, _cursor) do
+    text =
+      if is_binary(document) and String.starts_with?(document, prefix), do: document, else: prefix
+
+    Parser.sort_input_edit(text, byte_size(prefix))
+  end
+
+  defp quoted_sort_context?({{:expression, segments}, _}), do: quoted_sort_segments?(segments)
+
+  defp quoted_sort_context?({{:interface_defaults, _, _, {:resource_options, _, segments}}, _}),
+    do: quoted_sort_segments?(segments)
+
+  defp quoted_sort_context?(_context), do: false
+
+  defp quoted_sort_segments?(segments),
+    do: Enum.any?(segments, &match?({:quoted_sort_fields, _}, &1))
+
+  defp sort_input_edits(items, nil), do: items
+
+  defp sort_input_edits(items, edit) do
+    Enum.map(items, fn item ->
+      suffix =
+        case item.kind do
+          10 -> if(edit.followed_by_dot?, do: "", else: ".")
+          _ -> if(edit.closed?, do: "", else: ~s("))
+        end
+
+      item = Map.put(item, :textEdit, %{range: edit.range, newText: item.insertText <> suffix})
+
+      if edit.raw_prefix != edit.decoded_prefix and
+           String.starts_with?(item.label, edit.decoded_prefix) do
+        Map.put(
+          item,
+          :filterText,
+          edit.raw_prefix <> String.replace_prefix(item.label, edit.decoded_prefix, "")
+        )
+      else
+        item
+      end
+    end)
   end
 
   defp fragment_module_name(name) when is_binary(name),

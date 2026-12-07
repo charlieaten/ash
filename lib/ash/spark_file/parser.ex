@@ -233,6 +233,9 @@ defmodule Ash.SparkFile.Parser do
          completion_path(prefix <> @completion_marker <> ~s|"|, :cursor, select_behavior))
   end
 
+  def quoted_completion_context(prefix, select_behavior),
+    do: completion_path(prefix <> @completion_marker <> ~s("), :cursor, select_behavior)
+
   def whole_typed_context(prefix, suffix) do
     tokens = tokens(prefix <> @completion_marker <> suffix)
 
@@ -2582,11 +2585,31 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
-  defp sort_completion_segments(value, key) do
+  defp sort_completion_segments(value, "sort_input") do
+    if cursor = quoted_sort_cursor(value) || sort_cursor(value), do: [:public_sort, cursor]
+  end
+
+  defp sort_completion_segments(value, _key) do
     if cursor = sort_cursor(value) do
-      if key == "sort_input", do: [:public_sort, cursor], else: [cursor]
+      [cursor]
     end
   end
+
+  defp quoted_sort_cursor({:list, values}), do: quoted_sort_cursor(values)
+
+  defp quoted_sort_cursor(values) when is_list(values),
+    do: Enum.find_value(values, &quoted_sort_cursor/1)
+
+  defp quoted_sort_cursor({kind, value}) when kind in [:string, :literal] and is_binary(value) do
+    field = value |> String.split(",") |> List.last() |> String.replace(~r/^(?:\+\+|--|[+-])/, "")
+
+    case sort_field_cursor(String.split(field, ".", trim: true)) do
+      {:sort_fields, relationships} -> {:quoted_sort_fields, relationships}
+      nil -> nil
+    end
+  end
+
+  defp quoted_sort_cursor(_value), do: nil
 
   defp field_cursor({:reference, ["arg", @completion_marker]}),
     do: [{:argument, :dot}]
@@ -4289,6 +4312,90 @@ defmodule Ash.SparkFile.Parser do
         {~s(") <> _ = spelling, location} <- first_argument_tokens(skip_lines(value)),
         do: {spelling, location}
   end
+
+  @doc false
+  def sort_input_edit(source, cursor)
+      when is_integer(cursor) and cursor >= 0 and cursor <= byte_size(source) do
+    before = binary_part(source, 0, cursor)
+
+    if String.contains?(before, "sort_input"), do: sort_input_edit_at_cursor(source, before)
+  end
+
+  def sort_input_edit(_source, _cursor), do: nil
+
+  defp sort_input_edit_at_cursor(source, before) do
+    lines = String.split(before, @newline)
+    current_line = List.last(lines)
+    line = length(lines)
+    column = utf16_length(current_line)
+
+    with true <- String.contains?(current_line, ~s(")),
+         {spelling, start, closed?} <- sort_string_at_cursor(source, before, line, column),
+         {decoded, offsets} <-
+           Literal.quoted_string_offsets(spelling, "completion.spark", {line, start}),
+         {offset, _} <- Enum.find(offsets, fn {_offset, raw} -> raw == column - start end),
+         {left, right} <- sort_component(decoded, offset),
+         {:ok, first} <- Map.fetch(offsets, left),
+         {:ok, last} <- Map.fetch(offsets, right) do
+      first_byte =
+        byte_size(before) - byte_size(current_line) +
+          utf16_prefix_bytes(current_line, start + first, 0)
+
+      %{
+        prefix: binary_part(before, 0, first_byte),
+        raw_prefix: binary_part(before, first_byte, byte_size(before) - first_byte),
+        decoded_prefix: binary_part(decoded, left, offset - left),
+        range: %{
+          start: %{line: line - 1, character: start + first},
+          end: %{line: line - 1, character: start + last}
+        },
+        followed_by_dot?:
+          binary_part(decoded, right, byte_size(decoded) - right) |> String.starts_with?("."),
+        closed?: closed?
+      }
+    else
+      _ -> nil
+    end
+  end
+
+  defp sort_string_at_cursor(source, before, line, column) do
+    Enum.find_value([{source, true}, {before <> ~s("), false}], fn {text, closed?} ->
+      Enum.find_value(sort_input_strings(tokens(text)), fn
+        {spelling, {^line, start}} when start < column ->
+          if column < start + utf16_length(spelling), do: {spelling, start, closed?}
+
+        _ ->
+          nil
+      end)
+    end)
+  end
+
+  defp sort_component(decoded, offset) do
+    before = binary_part(decoded, 0, offset)
+    after_cursor = binary_part(decoded, offset, byte_size(decoded) - offset)
+    entry_prefix = before |> String.split(",") |> List.last()
+    entry_start = offset - byte_size(entry_prefix)
+    entry = binary_part(decoded, entry_start, byte_size(decoded) - entry_start)
+    direction = Regex.run(~r/^(?:\+\+|--|[+-])/, entry) || [""]
+    path_start = entry_start + byte_size(hd(direction))
+
+    if offset >= path_start do
+      path_prefix = binary_part(decoded, path_start, offset - path_start)
+      component = path_prefix |> String.split(".") |> List.last()
+      trailing = after_cursor |> String.split([",", "."], parts: 2) |> hd() |> byte_size()
+      {offset - byte_size(component), offset + trailing}
+    end
+  end
+
+  defp utf16_prefix_bytes(_text, 0, bytes), do: bytes
+
+  defp utf16_prefix_bytes(<<char::utf8, rest::binary>> = text, width, bytes),
+    do:
+      utf16_prefix_bytes(
+        rest,
+        width - if(char > 0xFFFF, do: 2, else: 1),
+        bytes + byte_size(text) - byte_size(rest)
+      )
 
   defp expression_inputs(tokens, file) do
     case tokens do

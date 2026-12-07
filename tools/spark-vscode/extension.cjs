@@ -40,7 +40,7 @@ function activate(context) {
                 }
               }).then(completionItems);
             }
-          }, ",", ":", "(", ".", "[", "{"),
+          }, ",", ":", "(", ".", "[", "{", '"'),
           vscode.languages.registerHoverProvider({language: "ash-spark", scheme: "file"}, {
             async provideHover(document, position, token) {
               const result = await request("textDocument/hover", document, position, token);

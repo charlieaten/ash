@@ -13,6 +13,9 @@ defmodule Ash.SparkFile.Hover do
 
   def item(document, label, sources \\ fn -> [] end)
 
+  def item({source, cursor_end, _cursor}, label, sources),
+    do: item({source, cursor_end}, label, sources)
+
   def item({source, cursor_end}, label, sources)
       when is_integer(cursor_end) and cursor_end > 0 and cursor_end <= byte_size(source) do
     lines = source |> binary_part(0, cursor_end) |> String.split(~r/\r\n|\n|\r/)

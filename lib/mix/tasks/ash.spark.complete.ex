@@ -53,10 +53,10 @@ defmodule Mix.Tasks.Ash.Spark.Complete do
 
   defp completion_document(buffers, prefix, cursor) do
     with cursor when is_binary(cursor) <- cursor,
-         {:ok, %{"file" => file, "end" => cursor_end}} when is_binary(file) <-
+         {:ok, %{"file" => file, "end" => cursor_end} = location} when is_binary(file) <-
            Jason.decode(cursor),
          contents when is_binary(contents) <- Map.get(buffers, Path.expand(file)) do
-      {contents, cursor_end}
+      {contents, cursor_end, location["position"]}
     else
       _ ->
         case Enum.filter(Map.values(buffers), &String.starts_with?(&1, prefix)) do

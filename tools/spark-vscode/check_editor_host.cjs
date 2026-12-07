@@ -103,6 +103,16 @@ exports.run = async () => {
     const sortInputStart = sortInputOffset + sortInputPrefix.length;
     const sortInputField = new vscode.Range(document.positionAt(sortInputStart),
       document.positionAt(sortInputStart + "subtitle".length));
+
+    const sortInputCompletion = await until(async () => {
+      const results = await vscode.commands.executeCommand("vscode.executeCompletionItemProvider",
+        document.uri, document.positionAt(sortInputStart + "sub".length));
+      return results?.items.find(item => item.label === "subtitle" && item.range instanceof vscode.Range);
+    }, "field completion inside a quoted sort input");
+    assert(sortInputCompletion.range.isEqual(sortInputField));
+    assert.equal(sortInputCompletion.insertText, "subtitle");
+    outcome.quotedSortCompletion = sortInputCompletion.label;
+
     assert(await editor.edit(edit => edit.replace(sortInputField, "subtitl")));
     const sortInputError = await until(() => diagnostics().find(item =>
       item.severity === vscode.DiagnosticSeverity.Error &&

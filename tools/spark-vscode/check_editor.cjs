@@ -131,7 +131,7 @@ async function run() {
       "    attribute :subtitle, :string, public?: true", "  end",
       "  actions do", "    read :list do", "      primary? true", "      argument :page, :integer",
       "      prepare build(limt: 1, select: [:title], deselect: [:subtitle], sort: [:title], load: [:title])",
-      '      prepare build(sort_input: "title,-subtitle")',
+      '      prepare build(sort_input: "title,-subtitle,title")',
       '      prepare build(calculate: {:heading, :string, concat([:title, :subtitle], " - ")})',
       "    end", "  end", "end", ""
     ].join("\n"));

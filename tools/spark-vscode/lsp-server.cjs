@@ -227,7 +227,7 @@ async function complete(id, params, hoverContext) {
   const trigger = params.context?.triggerCharacter;
   if ((trigger === "(" && !/[\p{L}\p{Nl}_][\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}]*[?!]?[ \t]*\($/u.test(before)) ||
       (trigger === "{" && !before.endsWith("%{")) ||
-      (trigger === "." && !/[A-Za-z_][A-Za-z_0-9]*[?!]?\.$/.test(before))) {
+      (trigger === "." && !before.includes('"') && !/[\p{L}\p{Nl}_][\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}]*[?!]?\.$/u.test(before))) {
     send({id, result: []});
     return;
   }
@@ -270,8 +270,9 @@ async function complete(id, params, hoverContext) {
     const args = ["ash.spark.complete", "--input", input, "--output", output, "--buffers", buffersFile];
     if (hoverContext) args.push("--hover", hoverContext.token.name);
     const catalog = projects.get(document.root)?.expressionCatalog;
+    const position = Buffer.byteLength(precedingLines + before);
     const completionEnv = {
-      ASH_SPARK_COMPLETION_CURSOR: JSON.stringify({file: document.file, end: cursorEnd})
+      ASH_SPARK_COMPLETION_CURSOR: JSON.stringify({file: document.file, end: cursorEnd, position})
     };
     if (catalog) {
       const catalogPath = path.join(directory, "expression-catalog.json");
@@ -283,6 +284,7 @@ async function complete(id, params, hoverContext) {
     if (controller.signal.aborted || shutdown) return;
     if (hoverContext) return send({id, result: hoverResult(suggestions, hoverContext)});
     send({id, result: suggestions.map(item => {
+      if (item.textEdit) return item;
       const {insertText} = item;
       if (item.kind === 3 && insertText.startsWith(item.label + "(") && /^[ \t]*\(/.test(following)) {
         return {...item, insertText: item.label, insertTextFormat: 1, textEdit: {range, newText: item.label}};
@@ -319,7 +321,7 @@ function receive({id, method, params}) {
       send({id, result: {capabilities: {
         textDocumentSync: {openClose: true, change: 1, save: {includeText: true}},
         hoverProvider: true,
-        completionProvider: {triggerCharacters: [",", ":", "(", ".", "[", "{"]}
+        completionProvider: {triggerCharacters: [",", ":", "(", ".", "[", "{", '"']}
       }}});
       break;
     case "textDocument/didOpen": {
