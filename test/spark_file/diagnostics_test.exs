@@ -5887,6 +5887,69 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert message =~ "expected one of"
   end
 
+  test "native constraint diagnostics underline the constant supplying the rejected option" do
+    for {attribute, token, explanation} <- [
+          {"attribute :count, :integer, constraints: @bounds", "@bounds", "must be an integer"},
+          {"attribute :count, :integer do\nconstraints @alias_bounds\nend", "@alias_bounds",
+           "must be an integer"},
+          {"attribute :counts, {:array, :integer}, constraints: [items: @bounds]", "@bounds",
+           "must be an integer"},
+          {"""
+           attribute :event, :union, constraints: [types: [
+             score: [type: :integer, constraints: @bounds],
+             label: [type: :string]
+           ]]
+           """, "@bounds", "must be an integer"},
+          {"attribute :elapsed, :duration, constraints: @sign_options", "@sign_options",
+           "expected one of"},
+          {"attribute :count, :integer, constraints: @unknown_options", "@unknown_options",
+           "Unknown constraint 'limit'"}
+        ] do
+      source = """
+      spark 1
+      resource SparkDiagnostics.ConstantConstraints.Post do
+        @minimum "ten"
+        @bounds [min: @minimum, max: 20]
+        @alias_bounds @bounds
+        @sign_options [signs: [:positive, :wrong]]
+        @unknown_options [limit: 3]
+        domain SparkDiagnostics.ConstantConstraints
+        storage ets
+        attributes do
+          uuid_primary_key :id
+          #{attribute}
+        end
+      end
+      """
+
+      assert [%{severity: :error, line: line, column: first, end_column: last, message: message}] =
+               Diagnostics.check([{"constant_constraint.spark", source}])
+
+      text = source |> String.split("\n") |> Enum.at(line - 1)
+      assert binary_part(text, first, last - first) == token
+      assert message =~ explanation
+    end
+  end
+
+  test "unused new types locate invalid constant-backed constraints" do
+    source = """
+    spark 1
+    new_type SparkDiagnostics.ConstantConstraints.Count do
+      @bounds [min: "ten", max: 20]
+      subtype_of :integer
+      constraints @bounds
+    end
+    """
+
+    assert [%{severity: :error, line: 5, column: first, end_column: last, message: message}] =
+             Diagnostics.check([{"constant_new_type_constraint.spark", source}])
+
+    assert source |> String.split("\n") |> Enum.at(4) |> binary_part(first, last - first) ==
+             "@bounds"
+
+    assert message =~ "must be an integer"
+  end
+
   test "an unresolved lookup identity is reported on the code interface option" do
     source = """
     spark 1

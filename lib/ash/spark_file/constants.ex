@@ -76,10 +76,19 @@ defmodule Ash.SparkFile.Constants do
       )
 
   defp expand(%Node{} = node, constants, file, mode) do
+    arguments = expand(node.arguments, constants, file, mode)
+    node = Parser.locate_constraint_constants(node, arguments)
+
+    locations =
+      Enum.map(node.constraint_locations, fn {key, path, line, column, end_column} ->
+        {key, expand(path, constants, file, mode), line, column, end_column}
+      end)
+
     %{
       node
-      | arguments: expand(node.arguments, constants, file, mode),
-        children: expand(node.children, constants, file, mode)
+      | arguments: arguments,
+        children: expand(node.children, constants, file, mode),
+        constraint_locations: locations
     }
   end
 

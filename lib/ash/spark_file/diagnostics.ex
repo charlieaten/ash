@@ -1463,9 +1463,9 @@ defmodule Ash.SparkFile.Diagnostics do
       |> Enum.uniq()
 
     matches =
-      for {key, parents, line, column, _} <- locations,
+      for {key, parents, line, column, _} = entry <- locations,
           path = Enum.map(parents, &elem(&1, 0)) ++ [key],
-          {:ok, value} <- [Map.fetch(values, {line, column})],
+          {:ok, value} <- [Map.fetch(values, entry)],
           Enum.any?(paths, fn {keys, actual} ->
             value === actual and path == keys
           end),

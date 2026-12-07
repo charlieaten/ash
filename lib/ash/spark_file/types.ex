@@ -489,12 +489,12 @@ defmodule Ash.SparkFile.Types do
   end
 
   def authored_constraint_values(node, constraints) do
-    for {key, path, line, column, _} <- constraint_locations(node),
+    for {key, path, _, _, _} = location <- constraint_locations(node),
         {:ok, _, quoted} <- [constraint_value(constraints, path, key)],
         Macro.quoted_literal?(quoted),
         {value, _} = Code.eval_quoted(quoted),
         into: %{} do
-      {{line, column}, value}
+      {location, value}
     end
   rescue
     _ -> %{}

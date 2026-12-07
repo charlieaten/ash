@@ -523,7 +523,8 @@ For example, after `signs: [:positive, :` on a duration attribute, the editor
 offers `:negative` and `:zero`. This also works in array item constraints and
 union branches. Native constraint errors underline the rejected value in
 resource declarations, including scalar constraints such as `min: "ten"`
-and invalid list members in the failing union arm.
+and invalid list members in the failing union arm. If a module attribute
+supplies a constraint list, the editor underlines its reference at the use site.
 In `new_type` declarations, invalid literal constraints such as
 `min: "ten"` on an integer subtype are underlined at the value, including
 when no resource uses the type yet. Range initialization errors also point to

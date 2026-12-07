@@ -3783,6 +3783,89 @@ defmodule Ash.SparkFile.Parser do
     end)
   end
 
+  @doc false
+  def locate_constraint_constants(%Node{name: name} = node, arguments) do
+    locations =
+      case {name, node.arguments, arguments} do
+        {name, [original], [expanded]}
+        when name in ["constraints", "default_options"] and
+               (is_list(original) or elem(original, 0) == :constant_reference) ->
+          constant_constraint_locations(original, expanded, nested_option_path(name), nil)
+
+        {name, original, expanded} when name in ["constraints", "default_options"] ->
+          constant_constraint_locations(original, expanded, nested_option_path(name), nil)
+
+        {_, original, expanded} ->
+          for {{:option, key, before}, {:option, _, after_expansion}} <-
+                paired_option_values(original, expanded),
+              key = option_key(key),
+              key in ["constraints", "default_options"],
+              location <-
+                constant_constraint_locations(
+                  before,
+                  after_expansion,
+                  nested_option_path(key),
+                  nil
+                ),
+              do: location
+      end
+
+    ranges =
+      Map.new(locations, fn {_, _, line, column, end_column} ->
+        {{line, column}, {{line, column, end_column}, []}}
+      end)
+
+    %{
+      node
+      | constraint_locations: node.constraint_locations ++ locations,
+        constraint_value_ranges: Map.merge(node.constraint_value_ranges, ranges)
+    }
+  end
+
+  defp paired_option_values(original, expanded) do
+    Enum.flat_map(Enum.zip(original, expanded), fn
+      {before, after_expansion} when is_list(before) and is_list(after_expansion) ->
+        Enum.zip(before, after_expansion)
+
+      pair ->
+        [pair]
+    end)
+  end
+
+  defp constant_constraint_locations(
+         {:constant_reference, _, {spelling, {line, column}}, _},
+         expanded,
+         path,
+         nil
+       ) do
+    range = {line, column, column + utf16_length(spelling)}
+    constant_constraint_locations(expanded, expanded, path, range)
+  end
+
+  defp constant_constraint_locations(original, expanded, path, range)
+       when is_list(original) and is_list(expanded) do
+    options = for {:option, key, value} <- expanded, do: {option_key(key), value}
+
+    for {{:option, _, original}, {:option, key, value}} <- Enum.zip(original, expanded),
+        key = option_key(key),
+        location <-
+          constant_constraint_location(key, path, range) ++
+            constant_constraint_locations(
+              original,
+              value,
+              [constraint_step(key, options) | path],
+              range
+            ),
+        do: location
+  end
+
+  defp constant_constraint_locations(_original, _expanded, _path, _range), do: []
+
+  defp constant_constraint_location(key, path, {line, column, end_column}),
+    do: [{key, Enum.reverse(path), line, column, end_column}]
+
+  defp constant_constraint_location(_key, _path, nil), do: []
+
   defp nested_option_path("constraints"), do: []
   defp nested_option_path("default_options"), do: [{"default_options", nil}]
 
