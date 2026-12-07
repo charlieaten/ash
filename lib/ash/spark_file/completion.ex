@@ -71,9 +71,9 @@ defmodule Ash.SparkFile.Completion do
       end)
 
     {constant_scope, constant_contexts} =
-      constant_constraint_contexts(context, prefix, document, cursor_end)
+      constant_typed_contexts(context, prefix, document, cursor_end)
 
-    context = complete_constraint_context(context, prefix, document, cursor_end)
+    context = complete_typed_context(context, prefix, document, cursor_end)
 
     {context, registry} =
       case context do
@@ -111,13 +111,13 @@ defmodule Ash.SparkFile.Completion do
       end
 
     completion =
-      if constant_contexts == [], do: context, else: {:constant_constraints, constant_contexts}
+      if constant_contexts == [], do: context, else: {:constant_typed_values, constant_contexts}
 
     scope = if constant_contexts == [], do: context, else: constant_scope
 
     case completion do
-      {:constant_constraints, contexts} ->
-        constant_constraint_items(
+      {:constant_typed_values, contexts} ->
+        constant_typed_items(
           contexts,
           prefix,
           extensions,
@@ -1304,25 +1304,26 @@ defmodule Ash.SparkFile.Completion do
     end
   end
 
-  defp constant_constraint_contexts({{:type_constraints, _}, _}, _prefix, _document, _cursor_end),
-    do: {nil, []}
+  defp constant_typed_contexts({mode, _}, _prefix, _document, _cursor_end)
+       when is_tuple(mode) and elem(mode, 0) in [:type_constraints, :typed_default],
+       do: {nil, []}
 
-  defp constant_constraint_contexts(_context, prefix, document, cursor_end)
+  defp constant_typed_contexts(_context, prefix, document, cursor_end)
        when is_binary(document) do
     cursor_end = cursor_end || if String.starts_with?(document, prefix), do: byte_size(prefix)
 
     if String.contains?(prefix, "@") and is_integer(cursor_end) and cursor_end >= 0 and
          cursor_end <= byte_size(document) do
       suffix = binary_part(document, cursor_end, byte_size(document) - cursor_end)
-      Parser.constant_constraint_contexts(prefix, suffix)
+      Parser.constant_typed_contexts(prefix, suffix)
     else
       {nil, []}
     end
   end
 
-  defp constant_constraint_contexts(_context, _prefix, _document, _cursor_end), do: {nil, []}
+  defp constant_typed_contexts(_context, _prefix, _document, _cursor_end), do: {nil, []}
 
-  defp constant_constraint_items(
+  defp constant_typed_items(
          contexts,
          prefix,
          extensions,
@@ -1350,24 +1351,56 @@ defmodule Ash.SparkFile.Completion do
     |> Enum.sort_by(& &1.label)
   end
 
-  defp complete_constraint_context(
-         {{:type_constraints, _}, _} = context,
+  defp complete_typed_context(
+         {mode, _} = context,
          prefix,
          document,
          cursor_end
        )
-       when is_binary(document) do
+       when is_binary(document) and is_tuple(mode) and
+              elem(mode, 0) in [:type_constraints, :typed_default] do
     cursor_end = cursor_end || if String.starts_with?(document, prefix), do: byte_size(prefix)
 
     if is_integer(cursor_end) and cursor_end >= 0 and cursor_end < byte_size(document) do
       suffix = binary_part(document, cursor_end, byte_size(document) - cursor_end)
-      Parser.whole_constraint_context(prefix, suffix) || context
+      Parser.whole_typed_context(prefix, suffix) || context
     else
       context
     end
   end
 
-  defp complete_constraint_context(context, _prefix, _document, _cursor_end), do: context
+  defp complete_typed_context(context, _prefix, _document, _cursor_end), do: context
+
+  defp scoped_items(
+         container,
+         _root,
+         path,
+         {:typed_default, key, {spelling, depth}, form},
+         sources
+       ) do
+    entity_path = if form == :block, do: Enum.drop(path, -1), else: path
+    catalog = sources.() |> Parser.project_declarations() |> Types.catalog()
+    node = List.last(entity_path)
+
+    values =
+      for %{entity: entity} <- containers(container, entity_path),
+          Keyword.has_key?(entity.schema, String.to_existing_atom(key)),
+          value <-
+            Types.finite_values(
+              Types.declaration_type(node, entity),
+              Types.declaration_constraints(node),
+              catalog,
+              depth
+            ),
+          do: value
+
+    if values == [] do
+      mode = if form == :block, do: {:block_value, key}, else: {:value, key}
+      path_items(container, path, mode)
+    else
+      Fields.literal_items(values, spelling, [])
+    end
+  end
 
   defp scoped_items(
          container,

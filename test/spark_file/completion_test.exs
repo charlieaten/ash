@@ -4668,6 +4668,102 @@ defmodule Ash.SparkFile.CompletionTest do
     end
   end
 
+  test "typed defaults offer enum values for attributes and action arguments" do
+    prefix = """
+    spark 1
+    enum Example.State values: [:draft, :"needs-review", :published]
+    resource Example.Article do
+      storage embedded
+    """
+
+    for declaration <- [
+          "attributes do\nattribute :state, Example.State, default: :",
+          "attributes do\nattribute :state, Example.State do\nupdate_default :",
+          "attributes do\nattribute :history, {:array, Example.State}, default: [:",
+          "actions do\nread :list do\nargument :state, Example.State, default: :"
+        ] do
+      assert Completion.items(prefix <> declaration) |> Enum.map(& &1.label) ==
+               [~s(:"needs-review"), ":draft", ":published"]
+    end
+  end
+
+  test "typed default completion uses later type declarations and named constraints" do
+    prefix =
+      """
+      spark 1
+      resource Example.Article do
+        storage embedded
+        attributes do
+          attribute :visible, :boolean do
+            default
+      """
+      |> String.trim_trailing("\n")
+      |> Kernel.<>(" ")
+
+    document =
+      prefix <>
+        """
+        true
+            end
+          end
+        end
+        """
+
+    items = Completion.items(prefix, [], %{}, fn -> [] end, {document, byte_size(prefix) + 4})
+    assert Enum.map(items, & &1.label) == ["false", "true"]
+
+    prefix =
+      "spark 1\nresource Example.Article do\n  storage embedded\n  attributes do\n" <>
+        "    attribute :state, Example.State, default: :"
+
+    document = prefix <> "draft\n  end\nend\nenum Example.State values: [:draft, :published]"
+    items = Completion.items(prefix, [], %{}, fn -> [] end, {document, byte_size(prefix) + 5})
+    assert Enum.map(items, & &1.label) == [":draft", ":published"]
+
+    prefix =
+      """
+      spark 1
+      new_type Example.Visibility subtype_of: :atom, constraints: [one_of: [:private, :public]]
+      resource Example.Article do
+        storage embedded
+        attributes do
+          attribute :visibility, Example.Visibility, default: :
+      """
+      |> String.trim_trailing("\n")
+
+    assert Enum.map(Completion.items(prefix), & &1.label) == [":private", ":public"]
+  end
+
+  test "constants used as defaults suggest only values shared by their declared types" do
+    prefix =
+      """
+      spark 1
+      enum Example.ArticleState values: [:draft, :published]
+      enum Example.NoteState values: [:draft, :review]
+      resource Example.Document do
+        @initial :
+      """
+      |> String.trim_trailing("\n")
+
+    document =
+      prefix <>
+        """
+        draft
+          storage embedded
+          attributes do
+            attribute :article_state, Example.ArticleState, default: @initial
+            attribute :note_state, Example.NoteState do
+              update_default @initial
+            end
+          end
+        end
+        """
+
+    cursor_end = byte_size(prefix) + byte_size("draft")
+    items = Completion.items(prefix, [], %{}, fn -> [] end, {document, cursor_end})
+    assert Enum.map(items, & &1.label) == [":draft"]
+  end
+
   test "constraint suggestions follow composite fields, union arms, and range bounds" do
     prefix = "spark 1\nresource Example.Post do\n  attributes do\n    "
     sources = fn -> ["spark 1\nnew_type Example.Caption subtype_of: :string\n"] end

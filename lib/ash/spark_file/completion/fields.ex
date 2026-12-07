@@ -2319,7 +2319,7 @@ defmodule Ash.SparkFile.Completion.Fields do
 
   defp expression_argument_literals(_types, _path), do: []
 
-  defp literal_items(values, spelling, selected) do
+  def literal_items(values, spelling, selected) do
     selected = MapSet.new(selected, &Literal.text/1)
 
     for value <- values,

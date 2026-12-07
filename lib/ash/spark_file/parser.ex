@@ -231,15 +231,15 @@ defmodule Ash.SparkFile.Parser do
          completion_path(prefix <> @completion_marker <> ~s|"|, :cursor, select_behavior))
   end
 
-  def whole_constraint_context(prefix, suffix) do
+  def whole_typed_context(prefix, suffix) do
     tokens = tokens(prefix <> @completion_marker <> suffix)
 
     case completion_from(tokens, :cursor) do
       {:ok, {{:schema_behavior, _, _, fallback}, _path}} ->
-        constraint_context(fallback)
+        typed_context(fallback)
 
       {:ok, context} ->
-        constraint_context(context)
+        typed_context(context)
 
       :invalid ->
         {nodes, _errors} = recover_declarations(tokens, "completion.spark", [], [])
@@ -247,12 +247,12 @@ defmodule Ash.SparkFile.Parser do
         nodes
         |> resolve_declarations(tokens, :editor)
         |> find_completion(:cursor, [])
-        |> constraint_context()
+        |> typed_context()
     end
   end
 
   @doc false
-  def constant_constraint_contexts(prefix, suffix) do
+  def constant_typed_contexts(prefix, suffix) do
     tokens = tokens(prefix <> @completion_marker <> suffix)
     {nodes, _errors} = recover_declarations(tokens, "completion.spark", [], [])
 
@@ -264,7 +264,7 @@ defmodule Ash.SparkFile.Parser do
         nodes
         |> resolve_local_modules()
         |> Constants.resolve(:editor)
-        |> collect_constraint_contexts([])
+        |> collect_typed_contexts([])
 
       {scope, contexts}
     else
@@ -294,7 +294,7 @@ defmodule Ash.SparkFile.Parser do
 
   defp completion_marker?(_value), do: false
 
-  defp collect_constraint_contexts(nodes, parents) do
+  defp collect_typed_contexts(nodes, parents) do
     Enum.flat_map(nodes, fn node ->
       path = Enum.reverse([node | parents])
 
@@ -317,12 +317,31 @@ defmodule Ash.SparkFile.Parser do
           contexts
         end
 
-      contexts ++ collect_constraint_contexts(List.wrap(node.children), [node | parents])
+      defaults =
+        for {:option, key, value} <- Enum.flat_map(node.arguments, &List.wrap/1),
+            key = option_key(key),
+            key in ["default", "update_default"],
+            cursor = default_value_cursor(value, 0),
+            do: {{:typed_default, key, cursor, :inline}, path}
+
+      defaults =
+        case node do
+          %Node{name: name, arguments: [value]} when name in ["default", "update_default"] ->
+            if cursor = default_value_cursor(value, 0),
+              do: [{{:typed_default, name, cursor, :block}, path}],
+              else: defaults
+
+          _ ->
+            defaults
+        end
+
+      contexts ++ defaults ++ collect_typed_contexts(List.wrap(node.children), [node | parents])
     end)
   end
 
-  defp constraint_context({{:type_constraints, _}, _} = context), do: context
-  defp constraint_context(_context), do: nil
+  defp typed_context({{:type_constraints, _}, _} = context), do: context
+  defp typed_context({{:typed_default, _, _, _}, _} = context), do: context
+  defp typed_context(_context), do: nil
 
   defp completion_path(source, mode, select_behavior) do
     tokens = tokens(source)
@@ -484,6 +503,15 @@ defmodule Ash.SparkFile.Parser do
        )
        when name in @sort_options,
        do: {{:expression, [{:sort_fields, []}]}, Enum.reverse([node | parents])}
+
+  defp completion_at(%Node{name: name, arguments: [value]} = node, :cursor, [_ | _] = parents)
+       when name in ["default", "update_default"] do
+    if cursor = default_value_cursor(value, 0) do
+      {{:typed_default, name, cursor, :block}, Enum.reverse([node | parents])}
+    else
+      find_value_completion(node, parents)
+    end
+  end
 
   defp completion_at(
          %Node{name: "constraints", arguments: [first | _] = arguments} = node,
@@ -669,6 +697,17 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
+  defp option_completion(key, value, path)
+       when key in ["default", "update_default"] do
+    if cursor = default_value_cursor(value, 0),
+      do: {{:typed_default, key, cursor, :inline}, path},
+      else: argument_completion(value, {:option, key}, path)
+  end
+
+  defp option_completion({kind, key}, value, path)
+       when kind in [:symbol, :string] and key in ["default", "update_default"],
+       do: option_completion(key, value, path)
+
   defp option_completion(key, @completion_marker, path) when key in @sort_options,
     do: {{:expression, [{:sort_fields, []}]}, path}
 
@@ -693,6 +732,15 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp option_completion(key, value, path), do: argument_completion(value, {:option, key}, path)
+
+  defp default_value_cursor(@completion_marker, depth), do: {:bare, depth}
+  defp default_value_cursor({:symbol, @completion_marker}, depth), do: {:symbol, depth}
+  defp default_value_cursor({:list, entries}, depth), do: default_value_cursor(entries, depth)
+
+  defp default_value_cursor(entries, depth) when is_list(entries),
+    do: Enum.find_value(entries, &default_value_cursor(&1, depth + 1))
+
+  defp default_value_cursor(_value, _depth), do: nil
 
   defp declaration_option_completion(key, path),
     do:

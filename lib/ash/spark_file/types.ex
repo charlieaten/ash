@@ -164,13 +164,26 @@ defmodule Ash.SparkFile.Types do
   end
 
   def finite_values(reference, constraints, catalog \\ %{}) do
-    finite_values(reference, load_options(constraints), catalog, MapSet.new())
+    finite_values(reference, constraints, catalog, 0)
   end
 
-  defp finite_values({:symbol, name}, constraints, catalog, seen),
-    do: finite_values(name, constraints, catalog, seen)
+  def finite_values(reference, constraints, catalog, depth) do
+    finite_values(reference, load_options(constraints), catalog, depth, MapSet.new())
+  end
 
-  defp finite_values(reference, constraints, catalog, seen) do
+  defp finite_values({:symbol, name}, constraints, catalog, depth, seen),
+    do: finite_values(name, constraints, catalog, depth, seen)
+
+  defp finite_values({:tuple, [array, item]}, constraints, catalog, depth, seen)
+       when array in ["array", {:symbol, "array"}],
+       do: finite_values({:array, item}, constraints, catalog, depth, seen)
+
+  defp finite_values({:array, item}, constraints, catalog, depth, seen) when depth > 0,
+    do: finite_values(item, load_options(constraints["items"]), catalog, depth - 1, seen)
+
+  defp finite_values({:array, _}, _constraints, _catalog, _depth, _seen), do: []
+
+  defp finite_values(reference, constraints, catalog, depth, seen) do
     name = canonical_name(reference)
 
     if MapSet.member?(seen, name) do
@@ -179,11 +192,17 @@ defmodule Ash.SparkFile.Types do
       seen = MapSet.put(seen, name)
 
       case Map.fetch(catalog, name) do
-        {:ok, {:source_enum, values}} when is_list(values) ->
+        {:ok, {:source_enum, values}} when depth == 0 and is_list(values) ->
           Enum.flat_map(values, &source_enum_values/1)
 
         {:ok, {:new_type, subtype, defaults}} ->
-          finite_values(subtype, Map.merge(constraints, load_options(defaults)), catalog, seen)
+          finite_values(
+            subtype,
+            Map.merge(constraints, load_options(defaults)),
+            catalog,
+            depth,
+            seen
+          )
 
         {:ok, _other} ->
           []
@@ -195,22 +214,35 @@ defmodule Ash.SparkFile.Types do
             is_nil(module) ->
               []
 
-            module == Ash.Type.Boolean ->
+            match?({:array, _}, module) ->
+              finite_values(module, constraints, catalog, depth, seen)
+
+            depth == 0 and module == Ash.Type.Boolean ->
               [true, false]
 
-            Ash.Helpers.implements_behaviour?(module, Ash.Type.Enum) ->
+            depth == 0 and Ash.Helpers.implements_behaviour?(module, Ash.Type.Enum) ->
               module.values()
 
             Ash.Type.NewType.new_type?(module) ->
               defaults = load_options(module.subtype_constraints())
-              finite_values(module.subtype_of(), Map.merge(constraints, defaults), catalog, seen)
 
-            true ->
+              finite_values(
+                module.subtype_of(),
+                Map.merge(constraints, defaults),
+                catalog,
+                depth,
+                seen
+              )
+
+            depth == 0 ->
               case constraints["one_of"] do
                 {:list, values} -> values
                 values when is_list(values) -> values
                 _ -> []
               end
+
+            true ->
+              []
           end
       end
     end
@@ -276,6 +308,8 @@ defmodule Ash.SparkFile.Types do
   end
 
   defp range_type_reference(reference, _catalog), do: resolve(reference, %{})
+
+  def declaration_constraints(node), do: declaration_option(node, "constraints")
 
   defp declaration_option(node, name) do
     options =
