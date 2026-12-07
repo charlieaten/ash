@@ -582,7 +582,8 @@ maps, tuples, and references to fields with known types. The editor also checks
 declared `arg(...)` values and the return types of helpers whose Ash signatures
 determine the result. Value completion includes compatible fields and finite
 literals. Inside `arg(...)` and `arg.name`, it uses the expected option type
-to filter arguments declared on the action or calculation. `ref(...)` and
+to filter arguments declared on the action or calculation, including those
+Ash generates from `get_by` fields. `ref(...)` and
 `atomic_ref(...)` also use the expected type to filter field suggestions
 when you select the final field. The same checks use the signatures of registered Ash custom
 expressions and functions from the active data layer. Inside a relationship

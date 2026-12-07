@@ -1531,6 +1531,87 @@ defmodule Ash.SparkFile.CompletionTest do
            |> Enum.map(& &1.label) == ["{:valid_at, :contract_period}"]
   end
 
+  test "generated get_by arguments complete using the types of their lookup fields" do
+    source = """
+    spark 1
+    fragment Example.LookupFields for resource do
+      attributes do
+        attribute :flag, :boolean
+      end
+    end
+
+    resource Example.LookupTypes do
+      use_options fragments: [Example.LookupFields]
+      attributes do
+        uuid_primary_key :id
+        attribute :slug, :string
+      end
+      calculations do
+        calculate :enabled, :boolean, expr(flag)
+      end
+      actions do
+        read :lookup do
+          get_by [:slug, :flag, :enabled]
+          filter expr(string_split(slug, " ", trim?: arg(:flag)) != [])
+        end
+      end
+    end
+    """
+
+    [prefix, _] = String.split(source, "arg(:flag)", parts: 2)
+
+    assert Enum.map(
+             Completion.items(prefix <> "arg(:", [], %{}, fn -> [source] end, source),
+             & &1.label
+           ) ==
+             ["enabled", "flag"]
+  end
+
+  test "pipeline argument completion checks generated lookup types for every consumer" do
+    source = """
+    spark 1
+    fragment Example.LookupPipeline for resource do
+      pipelines do
+        pipeline :lookup do
+          prepare build(filter: expr(string_split(slug, " ", trim?: arg(:mixed)) != []))
+        end
+      end
+      actions do
+        read :lookup do
+          get_by [:slug, :shared, :mixed]
+          pipe_through :lookup
+        end
+      end
+    end
+
+    resource Example.LookupFirst do
+      use_options fragments: [Example.LookupPipeline]
+      attributes do
+        attribute :slug, :string
+        attribute :shared, :boolean
+        attribute :mixed, :boolean
+      end
+    end
+
+    resource Example.LookupSecond do
+      use_options fragments: [Example.LookupPipeline]
+      attributes do
+        attribute :slug, :string
+        attribute :shared, :boolean
+        attribute :mixed, :string
+      end
+    end
+    """
+
+    [prefix, _] = String.split(source, "arg(:mixed)", parts: 2)
+
+    assert Enum.map(
+             Completion.items(prefix <> "arg(:", [], %{}, fn -> [source] end, source),
+             & &1.label
+           ) ==
+             ["shared"]
+  end
+
   test "read lookup fields and generated arguments complete in their native scopes" do
     prefix = """
     spark 1

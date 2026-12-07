@@ -278,6 +278,19 @@ exports.run = async () => {
     assert(!referenceItems.some(item => item.label === ":title"));
     outcome.typedExpressionReference = referenceField.label;
 
+    const lookupCall = "arg(:trim_blanks)";
+    const lookupStart = document.getText().indexOf(lookupCall);
+    assert(lookupStart >= 0);
+    const lookupCursor = document.positionAt(lookupStart + "arg(:".length);
+    const lookupItems = await until(async () => {
+      const result = await vscode.commands.executeCommand("vscode.executeCompletionItemProvider",
+        document.uri, lookupCursor);
+      return result?.items.some(item => item.label === "trim_blanks") && result.items;
+    }, "typed generated get_by argument");
+    assert.deepEqual(lookupItems.map(item => item.label), ["trim_blanks"]);
+    assert.equal(lookupItems[0].insertText, ":trim_blanks");
+    outcome.typedLookupArgument = lookupItems[0].label;
+
     const pipelineDocument = await open("pipeline.spark");
     const pipelineEditor = await vscode.window.showTextDocument(pipelineDocument);
     const sectionEnd = pipelineDocument.getText().indexOf("  end\n  use_options");

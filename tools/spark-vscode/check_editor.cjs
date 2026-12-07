@@ -133,6 +133,10 @@ async function run() {
       "      prepare build(limt: 1, select: [:title], deselect: [:subtitle], sort: [:title], load: [:title])",
       '      prepare build(sort_input: "title,-subtitle,title")',
       '      prepare build(calculate: {:heading, :string, concat([:title, :subtitle], " - ")})',
+      "    end",
+      "    read :lookup do",
+      "      get_by [:title, :trim_blanks]",
+      '      filter expr(string_split(title, " ", trim?: arg(:trim_blanks)) != [])',
       "    end", "  end",
       "  calculations do",
       '    calculate :words, {:array, :string}, expr(string_split(title, " ", trim?: true))',
@@ -203,7 +207,7 @@ async function run() {
         if (child.exitCode !== null) throw new Error("Editor exited before reporting its results");
         return null;
       }
-    }, "extension host results", 60000);
+    }, "extension host results", 120000);
     assert(!data.error, data.error);
     const {extensionPath, ...outcome} = data;
     if (mode) {
