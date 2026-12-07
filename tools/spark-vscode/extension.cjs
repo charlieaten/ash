@@ -26,6 +26,9 @@ function activate(context) {
       stdio: ["pipe", "pipe", "pipe", "ipc"]
     });
     const requests = new Map();
+    const documentVersions = new Map();
+    // Keep versions distinct when the same URI is closed and reopened.
+    let nextDocumentVersion = 1;
     let nextRequest = 3;
     const send = connect(server.stdout, server.stdin, message => {
       if (message.id === 1) {
@@ -58,7 +61,7 @@ function activate(context) {
           vscode.workspace.onDidOpenTextDocument(document => open(document)),
           vscode.workspace.onDidChangeTextDocument(({document, contentChanges}) => {
             if (contentChanges.length) {
-              notify("didChange", document, {version: document.version}, {
+              notify("didChange", document, {}, {
                 contentChanges: [{text: document.getText()}]
               });
             }
@@ -75,7 +78,9 @@ function activate(context) {
         cancelled.dispose();
         resolve(message.result);
       } else if (message.method === "textDocument/publishDiagnostics") {
-        const {uri, diagnostics: items} = message.params;
+        const {uri, version, diagnostics: items} = message.params;
+        const currentVersion = documentVersions.get(uri);
+        if (currentVersion === undefined || (version != null && version !== currentVersion)) return;
         diagnostics.set(vscode.Uri.parse(uri), items.map(item => {
           const {start, end} = item.range;
           const diagnostic = new vscode.Diagnostic(
@@ -117,11 +122,20 @@ function activate(context) {
 
     function notify(method, document, fields = {}, params = {}) {
       if (document.languageId !== "ash-spark" || document.uri.scheme !== "file" || !server.connected) return;
-      send({method: `textDocument/${method}`, params: {textDocument: {uri: document.uri.toString(), ...fields}, ...params}});
+      const uri = document.uri.toString();
+      if (method === "didOpen" || method === "didChange") {
+        fields = {...fields, version: nextDocumentVersion++};
+        documentVersions.set(uri, fields.version);
+        diagnostics.delete(document.uri);
+      } else if (method === "didClose") {
+        documentVersions.delete(uri);
+        diagnostics.delete(document.uri);
+      }
+      send({method: `textDocument/${method}`, params: {textDocument: {uri, ...fields}, ...params}});
     }
 
     function open(document) {
-      notify("didOpen", document, {languageId: document.languageId, version: document.version, text: document.getText()}, {
+      notify("didOpen", document, {languageId: document.languageId, text: document.getText()}, {
         ashSparkMixPath: vscode.workspace.getConfiguration("ashSpark", document.uri).get("mixPath")
       });
     }
@@ -144,7 +158,7 @@ function activate(context) {
 
     send({id: 1, method: "initialize", params: {
       processId: process.pid,
-      capabilities: {},
+      capabilities: {textDocument: {publishDiagnostics: {versionSupport: true}}},
       initializationOptions: {mixPath: vscode.workspace.getConfiguration("ashSpark").get("mixPath")}
     }});
   }

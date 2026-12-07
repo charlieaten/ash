@@ -47,6 +47,7 @@ exports.run = async () => {
     outcome.completion = completion.label;
 
     assert(await editor.edit(edit => edit.replace(error.range, "limit")));
+    assert(!diagnostics().some(item => item.message.includes("unknown option :limt")));
     const warning = await until(() => {
       const items = diagnostics();
       if (items.some(item => item.severity === vscode.DiagnosticSeverity.Error)) return null;

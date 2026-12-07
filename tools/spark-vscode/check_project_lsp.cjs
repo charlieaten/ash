@@ -4,6 +4,7 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const {test} = require("node:test");
+const {setTimeout: delay} = require("node:timers/promises");
 const {pathToFileURL} = require("node:url");
 const {connect} = require("./lsp-transport.cjs");
 
@@ -18,6 +19,7 @@ function hostMain() {
       case "initialize":
         assert.equal(params.rootUri, rootUri);
         assert.deepEqual(params.capabilities.general.positionEncodings, ["utf-16"]);
+        assert.equal(params.capabilities.textDocument.publishDiagnostics.versionSupport, true);
         send({id, result: {capabilities: {
           textDocumentSync: {openClose: true, change: 2},
           completionProvider: {},
@@ -49,25 +51,18 @@ function hostMain() {
           range: {start: {line: 0, character: 0}, end: {line: 1, character: 7}},
           text: "widget 🧭\n  color blue"
         }]);
-        send({method: "textDocument/publishDiagnostics", params: {uri: opened.uri, diagnostics: []}});
+        send({method: "textDocument/publishDiagnostics", params: {
+          uri: opened.uri, version: 1, diagnostics: [{message: "Stale widget warning"}]
+        }});
+        send({method: "textDocument/publishDiagnostics", params: {
+          uri: opened.uri, version: 2, diagnostics: []
+        }});
         break;
     }
   });
 }
 
-test("a Spark project supplies its own standard LSP backend", {timeout: 10000}, async t => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "spark-project-lsp-"));
-  const project = path.join(await fs.realpath(directory), "widget");
-  await fs.mkdir(project);
-  await fs.writeFile(path.join(directory, "mix.exs"), "");
-  await fs.writeFile(path.join(project, "host.cjs"), "(" + hostMain.toString() + ")();\n");
-  await fs.writeFile(path.join(project, "spark-lsp.json"), JSON.stringify({
-    command: process.execPath,
-    args: ["host.cjs", require.resolve("./lsp-transport.cjs")],
-    languageId: "widget-spark"
-  }));
-
-  const uri = pathToFileURL(path.join(project, "example.spark")).href;
+function sparkClient(t) {
   const server = spawn(process.execPath, [require.resolve("./lsp-server.cjs")], {stdio: ["pipe", "pipe", "pipe"]});
   const exited = new Promise(resolve => server.on("exit", resolve));
   const stderr = [];
@@ -95,11 +90,29 @@ test("a Spark project supplies its own standard LSP backend", {timeout: 10000}, 
   t.after(async () => {
     server.kill();
     await exited;
-    await fs.rm(directory, {recursive: true, force: true});
   });
 
   const response = id => receive(message => message.id === id);
   const diagnostics = () => receive(message => message.method === "textDocument/publishDiagnostics");
+
+  return {send, response, diagnostics, exited, inbox};
+}
+
+test("a Spark project supplies its own standard LSP backend", {timeout: 10000}, async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "spark-project-lsp-"));
+  const project = path.join(await fs.realpath(directory), "widget");
+  await fs.mkdir(project);
+  await fs.writeFile(path.join(directory, "mix.exs"), "");
+  await fs.writeFile(path.join(project, "host.cjs"), "(" + hostMain.toString() + ")();\n");
+  await fs.writeFile(path.join(project, "spark-lsp.json"), JSON.stringify({
+    command: process.execPath,
+    args: ["host.cjs", require.resolve("./lsp-transport.cjs")],
+    languageId: "widget-spark"
+  }));
+
+  const uri = pathToFileURL(path.join(project, "example.spark")).href;
+  t.after(() => fs.rm(directory, {recursive: true, force: true}));
+  const {send, response, diagnostics, exited, inbox} = sparkClient(t);
 
   send({id: 1, method: "initialize", params: {capabilities: {}}});
   assert((await response(1)).result.capabilities.completionProvider);
@@ -113,6 +126,7 @@ test("a Spark project supplies its own standard LSP backend", {timeout: 10000}, 
 
   const first = (await diagnostics()).params;
   assert.equal(first.uri, uri);
+  assert.equal(first.version, undefined);
   assert.equal(first.diagnostics[0].message, "Unknown widget option");
   assert.equal(first.diagnostics[0].source, "Widget");
   assert.deepEqual((await response(3)).result.items, [{label: "color", insertText: "color "}]);
@@ -125,7 +139,7 @@ test("a Spark project supplies its own standard LSP backend", {timeout: 10000}, 
   send({method: "textDocument/didChange", params: {
     textDocument: {uri, version: 2}, contentChanges: [{text: "widget 🧭\n  color blue"}]
   }});
-  assert.deepEqual((await diagnostics()).params.diagnostics, []);
+  assert.deepEqual((await diagnostics()).params, {uri, version: 2, diagnostics: []});
 
   send({id: 2, method: "shutdown"});
   await response(2);
@@ -133,3 +147,73 @@ test("a Spark project supplies its own standard LSP backend", {timeout: 10000}, 
   assert.equal(await exited, 0);
   assert(!inbox.some(message => message.method === "window/logMessage"), JSON.stringify(inbox));
 });
+
+test("Ash reports diagnostics only for the version it checked", {timeout: 10000}, async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "ash-spark-versions-"));
+  const project = await fs.realpath(directory);
+  t.after(() => fs.rm(directory, {recursive: true, force: true}));
+
+  await fs.writeFile(path.join(project, "mix.exs"), "");
+  await fs.writeFile(path.join(project, "ash.spark.diagnostics"), "(" + fakeMix.toString() + ")();");
+  const uri = pathToFileURL(path.join(project, "example.spark")).href;
+  const {send, response, diagnostics, exited, inbox} = sparkClient(t);
+  const open = (version, text) => send({method: "textDocument/didOpen", params: {
+    textDocument: {uri, languageId: "ash-spark", version, text},
+    ashSparkMixPath: process.execPath
+  }});
+  const change = (version, text) => send({method: "textDocument/didChange", params: {
+    textDocument: {uri, version}, contentChanges: [{text}]
+  }});
+
+  send({id: 1, method: "initialize", params: {capabilities: {}}});
+  await response(1);
+  open(1, "first");
+  const first = (await diagnostics()).params;
+  assert.equal(first.version, 1);
+  assert.equal(first.diagnostics[0].message, "first");
+
+  change(2, "slow");
+  const deadline = Date.now() + 3000;
+  while (!(await fs.stat(path.join(project, "started")).catch(() => null))) {
+    assert(Date.now() < deadline, "the slow check should start");
+    await delay(40);
+  }
+
+  change(3, "latest");
+  send({id: 10, method: "test/barrier"});
+  assert.equal((await response(10)).error.code, -32601);
+  await fs.writeFile(path.join(project, "release"), "");
+  const latest = (await diagnostics()).params;
+  assert.equal(latest.version, 3);
+  assert.equal(latest.diagnostics[0].message, "latest");
+
+  send({method: "textDocument/didClose", params: {textDocument: {uri}}});
+  assert.deepEqual((await diagnostics()).params, {uri, version: 3, diagnostics: []});
+  open(4, "reopened");
+  const reopened = (await diagnostics()).params;
+  assert.equal(reopened.version, 4);
+  assert.equal(reopened.diagnostics[0].message, "reopened");
+
+  send({id: 2, method: "shutdown"});
+  await response(2);
+  send({method: "exit"});
+  assert.equal(await exited, 0);
+  assert(!inbox.some(message => message.method === "window/logMessage"), JSON.stringify(inbox));
+});
+
+async function fakeMix() {
+  const fs = require("node:fs/promises");
+  const {setTimeout: delay} = require("node:timers/promises");
+  const input = process.argv[process.argv.indexOf("--input") + 1];
+  const output = process.argv[process.argv.indexOf("--output") + 1];
+  const [[file, text]] = Object.entries(JSON.parse(await fs.readFile(input, "utf8")));
+  if (text === "slow") {
+    await fs.writeFile("started", "");
+    const deadline = Date.now() + 4000;
+    while (!(await fs.stat("release").catch(() => null))) {
+      if (Date.now() >= deadline) throw new Error("The test did not release the slow check");
+      await delay(10);
+    }
+  }
+  await fs.writeFile(output, JSON.stringify([{file, message: text, severity: "warning", line: 1}]));
+}

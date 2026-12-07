@@ -34,8 +34,11 @@ function backendFor(root) {
   try {
     const backend = projectServer(root, message => {
       if (shutdown) return;
-      if (message.method === "textDocument/publishDiagnostics" &&
-          documents.get(message.params.uri)?.backend !== backend) return;
+      if (message.method === "textDocument/publishDiagnostics") {
+        const {uri, version} = message.params;
+        const document = documents.get(uri);
+        if (document?.backend !== backend || (version != null && version !== document.version)) return;
+      }
       send(message);
     });
     backends.set(root, backend);
@@ -62,8 +65,8 @@ async function completeFromBackend(id, backend, params) {
   }
 }
 
-function publish(uri, diagnostics) {
-  send({method: "textDocument/publishDiagnostics", params: {uri, diagnostics}});
+function publish(uri, diagnostics, version) {
+  send({method: "textDocument/publishDiagnostics", params: {uri, diagnostics, version}});
 }
 
 function schedule(root) {
@@ -122,7 +125,7 @@ async function check(root, project) {
       // Incomplete edits can temporarily prevent Ash from building the catalog.
       // The completion task checks the buffer's layer before using this snapshot.
       if (catalog !== null) project.expressionCatalog = catalog;
-      for (const [uri, {file, text}] of open) {
+      for (const [uri, {file, text, version}] of open) {
         if (!documents.has(uri)) continue;
         const lines = text.split(/\r\n|\n|\r/);
         publish(uri, diagnostics.filter(item => item.file === file).map(item => {
@@ -136,13 +139,13 @@ async function check(root, project) {
             source: "Ash Spark",
             message: item.message
           };
-        }));
+        }), version);
       }
     }
   } catch (error) {
     if (revision === project.revision && !shutdown) {
-      for (const [uri] of open) {
-        if (documents.has(uri)) publish(uri, []);
+      for (const [uri, {version}] of open) {
+        if (documents.has(uri)) publish(uri, [], version);
       }
       const detail = error.stderr?.trim() || error.message;
       send({method: "window/logMessage", params: {type: 1, message: detail}});
@@ -328,7 +331,7 @@ function receive({id, method, params}) {
       }}});
       break;
     case "textDocument/didOpen": {
-      const {uri, text} = params.textDocument;
+      const {uri, text, version} = params.textDocument;
       if (!uri.startsWith("file:")) break;
       const file = fileURLToPath(uri);
       if (path.extname(file) !== ".spark") break;
@@ -337,7 +340,7 @@ function receive({id, method, params}) {
       const backend = backendFor(root);
       if (backend === null) break;
       const mixPath = params.ashSparkMixPath || defaultMixPath;
-      documents.set(uri, {file, root, text, backend, mixPath});
+      documents.set(uri, {file, root, text, version, backend, mixPath});
       if (backend) backend.notify(method, {textDocument: params.textDocument});
       else schedule(root);
       break;
@@ -348,7 +351,10 @@ function receive({id, method, params}) {
       const document = documents.get(uri);
       if (!document) break;
       const text = method === "textDocument/didChange" ? params.contentChanges.at(-1)?.text : params.text;
-      if (typeof text === "string") documents.set(uri, {...document, text});
+      if (typeof text === "string") {
+        const version = params.textDocument.version ?? document.version;
+        documents.set(uri, {...document, text, version});
+      }
       if (document.backend) document.backend.notify(method, params, document.text);
       else schedule(document.root);
       break;
@@ -357,7 +363,7 @@ function receive({id, method, params}) {
       const {uri} = params.textDocument;
       const document = documents.get(uri);
       documents.delete(uri);
-      publish(uri, []);
+      if (document) publish(uri, [], document.version);
       if (document?.backend) document.backend.notify(method, params);
       else if (document) schedule(document.root);
       break;

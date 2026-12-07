@@ -108,7 +108,10 @@ function projectServer(root, publish) {
     capabilities: {
       general: {positionEncodings: ["utf-16"]},
       workspace: {workspaceFolders: true},
-      textDocument: {completion: {completionItem: {snippetSupport: true}}}
+      textDocument: {
+        completion: {completionItem: {snippetSupport: true}},
+        publishDiagnostics: {versionSupport: true}
+      }
     }
   }).then(result => {
     if (stopped || !result) return null;
