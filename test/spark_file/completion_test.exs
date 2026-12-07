@@ -1869,6 +1869,133 @@ defmodule Ash.SparkFile.CompletionTest do
     assert "children" in unrestricted
   end
 
+  test "atomic_set pipeline completion follows its effective callers" do
+    fragment = """
+    spark 1
+    fragment Example.InsertSteps for resource do
+      attributes do
+        attribute :points, :integer
+      end
+
+      relationships do
+        belongs_to :parent, Example.Parent
+      end
+
+      aggregates do
+        first :parent_points, :parent, :points
+      end
+
+      pipelines do
+        pipeline :set_points do
+          change atomic_set(:points, expr(CURSORpoints + 1))
+        end
+      end
+    end
+    """
+
+    consumers = """
+    spark 1
+    resource Example.Parent do
+      attributes do attribute :points, :integer end
+    end
+
+    fragment Example.Replacement for resource do
+      pipelines do
+        pipeline :set_points do
+          change set_attribute(:points, 1)
+        end
+      end
+    end
+
+    resource Example.Writer do
+      use_options fragments: [Example.InsertSteps]
+      actions do
+        create :insert do pipe_through :set_points end
+        read :lookup do pipe_through :set_points end
+      end
+    end
+
+    resource Example.Editor do
+      use_options fragments: [Example.InsertSteps, Example.Replacement]
+      actions do
+        update :edit do pipe_through :set_points end
+      end
+    end
+    """
+
+    labels = fn source, project ->
+      [prefix, suffix] = String.split(source, "CURSOR")
+      document = prefix <> suffix
+
+      Completion.items(prefix, [], %{}, fn -> [project] end, document)
+      |> Enum.map(& &1.label)
+    end
+
+    create_only = labels.(fragment, consumers)
+    assert "points" in create_only
+    assert "parent_id" in create_only
+    refute "parent" in create_only
+    refute "parent_points" in create_only
+
+    [prefix, _suffix] = String.split(fragment, "CURSOR")
+
+    partial =
+      Completion.items(prefix, [], %{}, fn -> [consumers] end)
+      |> Enum.map(& &1.label)
+
+    assert "points" in partial
+    refute "parent" in partial
+
+    uncertain =
+      String.replace(
+        consumers,
+        "[Example.InsertSteps]",
+        "[Example.InsertSteps, Example.MissingFragment]"
+      )
+
+    assert "parent" in labels.(fragment, uncertain)
+
+    shared =
+      String.replace(
+        consumers,
+        "[Example.InsertSteps, Example.Replacement]",
+        "[Example.InsertSteps]"
+      )
+
+    assert "parent" in labels.(fragment, shared)
+    assert "parent_points" in labels.(fragment, shared)
+
+    guarded =
+      String.replace(
+        fragment,
+        "expr(CURSORpoints + 1))",
+        "expr(CURSORpoints + 1)) do where [action_is(:insert)] end"
+      )
+
+    refute "parent" in labels.(guarded, shared)
+
+    unchecked = String.replace(fragment, "+ 1))", "+ 1), cast_atomic?: false)")
+    assert "parent" in labels.(unchecked, consumers)
+
+    local =
+      String.replace(
+        fragment,
+        "fragment Example.InsertSteps for resource",
+        "resource Example.Local"
+      )
+
+    local =
+      String.replace_suffix(local, "end\n", """
+        actions do
+          create :insert do pipe_through :set_points end
+        end
+      end
+      """)
+
+    refute "parent" in labels.(local, consumers)
+    assert "parent" in labels.(fragment, "")
+  end
+
   test "aggregate completion uses the built-in and related result types" do
     resource = """
     spark 1

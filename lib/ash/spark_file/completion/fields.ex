@@ -14,6 +14,7 @@ defmodule Ash.SparkFile.Completion.Fields do
     Literal,
     Parser,
     Parser.Node,
+    Pipelines,
     ResourceReferences,
     ResourceSyntax,
     Types
@@ -364,7 +365,9 @@ defmodule Ash.SparkFile.Completion.Fields do
 
       related =
         for {name, %{section: "relationships"}} <-
-              Enum.sort(fields_at([module], scope, modules, schemas, expression_mode(path))),
+              Enum.sort(
+                fields_at([module], scope, modules, schemas, expression_mode(root, path, sources))
+              ),
             relationships == [] or spelling == :list or Identifier.field?(name),
             do: relationship_target(name, spelling)
 
@@ -407,7 +410,7 @@ defmodule Ash.SparkFile.Completion.Fields do
             {:expression, ["calculations"]}
 
           purpose when purpose in [:reference_field, :atomic_reference_field] ->
-            {expression_mode(path), reference_field_sections(purpose)}
+            {expression_mode(root, path, sources), reference_field_sections(purpose)}
 
           :attribute_field ->
             {:attributes, ["attributes"]}
@@ -2746,7 +2749,7 @@ defmodule Ash.SparkFile.Completion.Fields do
     with {:ok, module} <- resource_name(root),
          {:ok, segments} <- expression_scope(path, segments) do
       {modules, schemas} = field_inventory(root, sources, registered_extensions, bindings)
-      mode = expression_mode(path)
+      mode = expression_mode(root, path, sources)
       target = resource_at([module], segments, modules, schemas, mode)
 
       if target do
@@ -2780,7 +2783,16 @@ defmodule Ash.SparkFile.Completion.Fields do
     project = Parser.project_declarations(sources.())
 
     with {:ok, [target | _], modules, _schemas} <-
-           expression_call_scope(root, path, scope, relationships, project, extensions, bindings) do
+           expression_call_scope(
+             root,
+             path,
+             scope,
+             relationships,
+             project,
+             extensions,
+             bindings,
+             expression_mode(root, path, project)
+           ) do
       layer_functions =
         data_layer_functions(target, modules, extensions, bindings, compiled_names)
 
@@ -2802,11 +2814,20 @@ defmodule Ash.SparkFile.Completion.Fields do
          compiled_names
        ) do
     project = Parser.project_declarations(sources.())
+    mode = expression_mode(root, path, project)
 
     with {:ok, stack, modules, schemas} <-
-           expression_call_scope(root, path, scope, relationships, project, extensions, bindings) do
+           expression_call_scope(
+             root,
+             path,
+             scope,
+             relationships,
+             project,
+             extensions,
+             bindings,
+             mode
+           ) do
       target = List.first(stack)
-      mode = expression_mode(path)
 
       layer_functions =
         if target,
@@ -2904,7 +2925,16 @@ defmodule Ash.SparkFile.Completion.Fields do
     end
   end
 
-  defp expression_call_scope(root, path, scope, relationships, project, extensions, bindings) do
+  defp expression_call_scope(
+         root,
+         path,
+         scope,
+         relationships,
+         project,
+         extensions,
+         bindings,
+         mode
+       ) do
     with {:ok, module} <- resource_name(root),
          {:ok, expression_scope} <- expression_scope(path, scope) do
       {modules, schemas} = field_inventory(root, project, extensions, bindings)
@@ -2916,7 +2946,7 @@ defmodule Ash.SparkFile.Completion.Fields do
           expression_scope ++ relationships,
           modules,
           schemas,
-          expression_mode(path)
+          mode
         )
 
       {:ok, stack, modules, schemas}
@@ -3517,7 +3547,39 @@ defmodule Ash.SparkFile.Completion.Fields do
   defp canonical_module_name("Elixir." <> name), do: name
   defp canonical_module_name(name), do: name
 
-  defp expression_mode(path) do
+  defp expression_mode(root, [%Node{name: "dsl"} | path], sources),
+    do: expression_mode(root, path, sources)
+
+  defp expression_mode(
+         root,
+         [
+           %Node{name: "pipelines"},
+           %Node{name: "pipeline", arguments: [{:symbol, pipeline}]} = definition,
+           step
+         ],
+         sources
+       ) do
+    if Parser.checked_atomic_set_expression?(step) do
+      project =
+        if is_function(sources), do: Parser.project_declarations(sources.()), else: sources
+
+      project = Enum.uniq_by(project ++ [root], &{&1.name, &1.arguments})
+      hosts = Pipelines.definition_hosts(root, definition, project)
+
+      caller_types =
+        for {consumer, type, _} <- pipeline_callers(root, pipeline, step, project),
+            {:ok, host} <- [resource_name(consumer)],
+            host in hosts,
+            uniq: true,
+            do: type
+
+      if caller_types == ["create"], do: :atomic_insert, else: :expression
+    else
+      :expression
+    end
+  end
+
+  defp expression_mode(_root, path, _sources) do
     if Parser.atomic_insert_expression?(path), do: :atomic_insert, else: :expression
   end
 

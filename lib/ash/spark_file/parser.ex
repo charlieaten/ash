@@ -266,8 +266,16 @@ defmodule Ash.SparkFile.Parser do
   def atomic_insert_expression?([
         %Node{name: "actions"},
         %Node{name: "create"},
-        %Node{name: "change", arguments: [{:call, name, [_attribute, expression | options]} | _]}
-      ])
+        %Node{name: "change"} = step
+      ]),
+      do: checked_atomic_set_expression?(step)
+
+  def atomic_insert_expression?(_path), do: false
+
+  def checked_atomic_set_expression?(%Node{
+        name: "change",
+        arguments: [{:call, name, [_attribute, expression | options]} | _]
+      })
       when name in [
              "atomic_set",
              "Ash.Resource.Change.Builtins.atomic_set",
@@ -289,10 +297,10 @@ defmodule Ash.SparkFile.Parser do
       end)
   end
 
-  def atomic_insert_expression?(_path), do: false
+  def checked_atomic_set_expression?(_step), do: false
 
   def atomic_insert_path(path, document) when is_binary(document) do
-    with true <- atomic_insert_expression?(path),
+    with true <- checked_atomic_set_expression?(List.last(path)),
          %Node{
            line: line,
            column: column,

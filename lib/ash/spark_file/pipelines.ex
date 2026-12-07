@@ -41,11 +41,36 @@ defmodule Ash.SparkFile.Pipelines do
 
   def references(%Node{arguments: [_ | _]} = root, name, project) do
     for {host, pipelines} <- scopes(root, project) do
-      {host, Enum.find(Enum.reverse(pipelines), &(&1 == :unknown or pipeline_name(&1) == name))}
+      case effective_definition(pipelines, name) do
+        {_owner, pipeline} -> {host, pipeline}
+        other -> {host, other}
+      end
     end
   end
 
   def references(_root, _name, _project), do: []
+
+  def definition_hosts(
+        %Node{arguments: [module | _]} = root,
+        %Node{arguments: [{:symbol, name}], line: line, column: column},
+        project
+      ) do
+    owner = module_name(module)
+    scopes = scopes(root, project)
+
+    if Enum.any?(scopes, fn {_host, pipelines} -> :unknown in pipelines end) do
+      []
+    else
+      for {host, pipelines} <- scopes,
+          {^owner, %Node{line: ^line, column: ^column}} <- [effective_definition(pipelines, name)],
+          do: host
+    end
+  end
+
+  def definition_hosts(_root, _definition, _project), do: []
+
+  defp effective_definition(pipelines, name),
+    do: Enum.find(Enum.reverse(pipelines), &(&1 == :unknown or pipeline_name(&1) == name))
 
   defp scopes(%Node{arguments: [module | _]} = root, project) do
     fragments =
@@ -85,12 +110,12 @@ defmodule Ash.SparkFile.Pipelines do
       inherited =
         Enum.flat_map(attachments, fn fragment ->
           case fragment_inventory(fragment, fragments) do
-            {:ok, pipelines, _attachments} -> pipelines
+            {:ok, pipelines, _attachments} -> Enum.map(pipelines, &{fragment, &1})
             :error -> [:unknown]
           end
         end)
 
-      {host, pipeline_nodes(declaration.children) ++ inherited}
+      {host, Enum.map(pipeline_nodes(declaration.children), &{host, &1}) ++ inherited}
     end
   end
 
@@ -139,6 +164,7 @@ defmodule Ash.SparkFile.Pipelines do
     end)
   end
 
+  defp pipeline_name({_owner, pipeline}), do: pipeline_name(pipeline)
   defp pipeline_name(%Node{arguments: [{:symbol, name} | _]}), do: name
   defp pipeline_name(%Pipeline{name: name}), do: Atom.to_string(name)
   defp pipeline_name(_pipeline), do: nil

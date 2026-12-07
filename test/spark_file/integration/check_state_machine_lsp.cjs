@@ -538,6 +538,33 @@ async function check() {
   const uncheckedFields = await labels(uncheckedAtomic, "atomic_set(:points, expr(");
   assert(uncheckedFields.includes("parent"));
 
+  const atomicStep = atomicInsert.split("\n").find(line => line.includes("change atomic_set("));
+  assert(atomicStep, "Missing atomic_set change");
+  const createPipeline = atomicInsert
+    .replace(atomicStep, "      pipe_through :assign")
+    .replace("  actions do", [
+      "  pipelines do", "    pipeline :assign do", atomicStep, "    end", "  end", "  actions do"
+    ].join("\n"));
+  change(createPipeline, 51);
+  assert.deepEqual(await diagnostics(), []);
+  const pipelineFields = await labels(createPipeline, "atomic_set(:points, expr(");
+  assert(pipelineFields.includes("points"));
+  assert(pipelineFields.includes("parent_id"));
+  assert(!pipelineFields.includes("parent"));
+
+  const sharedPipeline = createPipeline.replace("    create :insert do", [
+    "    update :edit do", "      pipe_through :assign", "    end", "    create :insert do"
+  ].join("\n"));
+  change(sharedPipeline, 52);
+  assert.deepEqual(await diagnostics(), []);
+  assert((await labels(sharedPipeline, "atomic_set(:points, expr(")).includes("parent"));
+
+  const uncheckedPipeline = createPipeline.replace("+ 1))", "+ 1), cast_atomic?: false)");
+  assert.notEqual(uncheckedPipeline, createPipeline);
+  change(uncheckedPipeline, 53);
+  assert.deepEqual(await diagnostics(), []);
+  assert((await labels(uncheckedPipeline, "atomic_set(:points, expr(")).includes("parent"));
+
   await ask("shutdown");
   send({method: "exit"});
 }
