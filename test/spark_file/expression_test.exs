@@ -577,6 +577,59 @@ defmodule Ash.SparkFile.ExpressionTest do
     assert %{similarity: ^expected} = Ash.load!(record, :similarity)
   end
 
+  test "dotted Ash functions load local references and preserve parent scope" do
+    source = """
+    spark 1
+    resource SparkExamples.Expression.DottedPost do
+      domain SparkExamples.Expression.DottedDomain
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string, public?: true
+      end
+      relationships do
+        belongs_to :ancestor, __MODULE__, attribute_public?: true
+      end
+      actions do
+        defaults [:read, create: [:title, :ancestor_id]]
+        read :matching do
+          filter expr(exists(ancestor, ancestor.contains(parent(ref(:title)), ref(:title))))
+        end
+        read :folded do
+          filter expr(ancestor.case_fold(title, enabled?: true) == "ada")
+        end
+      end
+    end
+    """
+
+    modules = Code.compile_string(Ash.SparkFile.compile!([{"dotted_functions.spark", source}]))
+
+    on_exit(fn ->
+      for {module, _} <- modules do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    resource = SparkExamples.Expression.DottedPost
+    grandparent = Ash.create!(resource, %{title: "Ada"})
+    parent = Ash.create!(resource, %{title: "Different", ancestor_id: grandparent.id})
+    matching = Ash.create!(resource, %{title: "Ada’s post", ancestor_id: parent.id})
+    Ash.create!(resource, %{title: "Unrelated title", ancestor_id: parent.id})
+
+    assert [%{id: id}] = resource |> Ash.Query.for_read(:matching) |> Ash.read!()
+    assert id == matching.id
+
+    assert [%{id: id}] = resource |> Ash.Query.for_read(:folded) |> Ash.read!()
+    assert id == parent.id
+
+    matching_id = matching.id
+    native = expr(exists(ancestor, ancestor.contains(parent(title), title)))
+
+    assert [%{id: ^matching_id}] =
+             resource |> Ash.Query.do_filter(native) |> Ash.read!()
+  end
+
   test "a read action sorts by a calculation on a related record" do
     load_score!()
 

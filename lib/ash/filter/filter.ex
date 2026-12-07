@@ -4501,13 +4501,18 @@ defmodule Ash.Filter do
     )
   end
 
-  defp resolve_call(%Call{name: name, args: args} = call, context) do
-    could_be_calculation? = Enum.count_until(args, 2) == 1 && Keyword.keyword?(Enum.at(args, 0))
+  defp resolve_call(%Call{relationship_path: path} = call, context) do
+    resource = related(context, path)
 
-    resource =
-      if context.resource do
-        Ash.Resource.Info.related(context.resource, call.relationship_path)
-      end
+    if is_nil(resource) and path != [] do
+      invalid_reference_path(context, path, "Invalid relationship path in #{inspect(call)}")
+    else
+      resolve_call_on_resource(call, context, resource)
+    end
+  end
+
+  defp resolve_call_on_resource(%Call{name: name, args: args} = call, context, resource) do
+    could_be_calculation? = Enum.count_until(args, 2) == 1 && Keyword.keyword?(Enum.at(args, 0))
 
     context =
       Map.merge(context, %{
@@ -4520,41 +4525,47 @@ defmodule Ash.Filter do
         calculation(%{context | resource: resource}, name)
       end
 
-    cond do
-      resource_calculation ->
-        with {:ok, calculation} <-
-               Calculation.from_resource_calculation(context.resource, resource_calculation,
-                 args: Map.new(Enum.at(args, 0) || [])
-               ) do
-          {:ok,
-           %Ref{
-             attribute: %{calculation | load: resource_calculation.name},
-             relationship_path:
-               Map.get(context, :relationship_path, []) ++ call.relationship_path,
-             resource: resource
-           }}
+    if resource_calculation do
+      with {:ok, calculation} <-
+             Calculation.from_resource_calculation(context.resource, resource_calculation,
+               args: Map.new(Enum.at(args, 0) || [])
+             ) do
+        {:ok,
+         %Ref{
+           attribute: %{calculation | load: resource_calculation.name},
+           relationship_path: call.relationship_path,
+           resource: resource
+         }}
+      end
+    else
+      with {:ok, expression} <- resolve_named_function(call, context) do
+        # Restore the call's path on local references and leave parent references scoped
+        # to the enclosing query.
+        {:ok, move_to_relationship_path(expression, call.relationship_path)}
+      end
+    end
+  end
+
+  defp resolve_named_function(%Call{name: name, args: args} = call, context) do
+    if module = custom_expression_module(name) do
+      with {:ok, typed_args} <- hydrate_refs(args, context) do
+        case cast_custom_arguments(module, typed_args) do
+          nil ->
+            resolve_function_call(call, context, module, {:ok, typed_args})
+
+          casted ->
+            # Callbacks still receive authored expressions. Hydrated types
+            # only determine which signatures match.
+            callback_args =
+              Enum.zip_with(args, casted, fn original, cast ->
+                if Ash.Expr.expr?(original), do: original, else: cast
+              end)
+
+            resolve_custom_call(module, call, callback_args, casted, context)
         end
-
-      module = custom_expression_module(name) ->
-        with {:ok, typed_args} <- hydrate_refs(args, context) do
-          case cast_custom_arguments(module, typed_args) do
-            nil ->
-              resolve_function_call(call, context, module, {:ok, typed_args})
-
-            casted ->
-              # Callbacks still receive authored expressions. Hydrated types
-              # only determine which signatures match.
-              callback_args =
-                Enum.zip_with(args, casted, fn original, cast ->
-                  if Ash.Expr.expr?(original), do: original, else: cast
-                end)
-
-              resolve_custom_call(module, call, callback_args, casted, context)
-          end
-        end
-
-      true ->
-        resolve_function_call(call, context, nil)
+      end
+    else
+      resolve_function_call(call, context, nil)
     end
   end
 
@@ -4610,7 +4621,7 @@ defmodule Ash.Filter do
        ) do
     with :ok <- validate_datalayer_supports_nested_expressions(args, context.resource),
          {:ok, args} <- hydrated || hydrate_refs(args, context),
-         refs <- list_refs(args),
+         refs <- move_exprs_to_relationship_path(list_refs(args), call.relationship_path),
          :ok <- validate_refs(refs, context.root_resource, call),
          {:func, function_module} when not is_nil(function_module) <-
            {:func, get_function(name, context.resource, context.public?)},
@@ -5663,6 +5674,15 @@ defmodule Ash.Filter do
 
       %{__function__?: true, arguments: args} = func ->
         %{func | arguments: Enum.map(args, &move_to_relationship_path(&1, relationship_path))}
+
+      %Ash.CustomExpression{} = custom ->
+        %{
+          custom
+          | arguments: move_to_relationship_path(custom.arguments, relationship_path),
+            expression: move_to_relationship_path(custom.expression, relationship_path),
+            simple_expression:
+              move_to_relationship_path(custom.simple_expression, relationship_path)
+        }
 
       %Ash.Query.Exists{} = exists ->
         %{exists | at_path: relationship_path ++ exists.at_path}
