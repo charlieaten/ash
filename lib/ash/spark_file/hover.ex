@@ -5,7 +5,7 @@
 defmodule Ash.SparkFile.Hover do
   @moduledoc false
 
-  alias Ash.SparkFile.{Completion, Literal, Parser, Pipelines}
+  alias Ash.SparkFile.{Completion, Literal, Parser, Pipelines, Signals}
 
   @modules ~w(resource domain enum new_type typed_struct signals reactor fragment)
 
@@ -32,6 +32,7 @@ defmodule Ash.SparkFile.Hover do
   defp find(node, root, path, position, label, {project, _, _} = context) do
     module_declaration(node, position, label) ||
       pipeline_reference(node, root, position, label, project) ||
+      signal_reference(path, position, label, project) ||
       entity_declaration(node, root, path, position, label, context) ||
       Enum.find_value(List.wrap(node.children), fn child ->
         find(child, root, [child | path], position, label, context)
@@ -139,6 +140,71 @@ defmodule Ash.SparkFile.Hover do
 
   defp schema_description(_entity), do: nil
 
+  defp signal_reference(
+         [
+           %{name: "emit", arguments: [module, signal | _], argument_tokens: [_, token | _]},
+           %{name: action},
+           %{name: "actions"} | _
+         ],
+         position,
+         label,
+         project
+       )
+       when action in ["create", "update", "destroy", "action"] do
+    signal_hover(module, signal, token, position, label, project)
+  end
+
+  defp signal_reference(
+         [
+           %{name: "on", arguments: [signal | _], argument_tokens: [token | _]},
+           %{name: "from", arguments: [module | _]},
+           %{name: "signals_in"} | _
+         ],
+         position,
+         label,
+         project
+       ) do
+    signal_hover(module, signal, token, position, label, project)
+  end
+
+  defp signal_reference(_path, _position, _label, _project), do: nil
+
+  defp signal_hover(module, {:symbol, _} = signal, token, position, label, project)
+       when is_binary(module) do
+    with true <- at_token?(token, position, label),
+         %{phase: phase} = reference <-
+           Signals.reference(module, signal, Signals.catalog(project.())) do
+      detail = "signal #{String.replace_prefix(module, "Elixir.", "")}, #{Literal.text(signal)}"
+      {description, arguments} = signal_hover_details(reference)
+      phase_doc = if phase, do: "Phase `:" <> phase <> "`"
+      payload = if arguments != [], do: Enum.map_join(arguments, "\n", &("- `" <> &1 <> "`"))
+      doc = Enum.reject([description, phase_doc, payload], &is_nil/1) |> Enum.join("\n\n")
+      hover_item(label, detail, doc)
+    else
+      _ -> nil
+    end
+  end
+
+  defp signal_hover(_module, _signal, _token, _position, _label, _project), do: nil
+
+  defp signal_hover_details(%{node: node}) do
+    arguments =
+      for %{name: "argument", arguments: [{:symbol, _} = name, type | _]} <- node.children || [] do
+        "argument #{Literal.text(name)}#{type_suffix(type)}"
+      end
+
+    {description(node), arguments}
+  end
+
+  defp signal_hover_details(%{compiled: signal}) do
+    arguments =
+      for argument <- signal.arguments do
+        "argument #{Literal.text(argument.name)}#{type_suffix(argument.type)}"
+      end
+
+    {signal.description, arguments}
+  end
+
   defp pipeline_reference(
          %{name: "pipe_through"} = node,
          root,
@@ -222,6 +288,7 @@ defmodule Ash.SparkFile.Hover do
     if Parser.module_name?(type), do: ", #{type}", else: ""
   end
 
+  defp type_suffix({:array, item}), do: ", {:array#{type_suffix(item)}}"
   defp type_suffix({:symbol, _} = type), do: ", #{Literal.text(type)}"
   defp type_suffix(type) when is_atom(type) and not is_nil(type), do: ", #{inspect(type)}"
   defp type_suffix(_type), do: ""

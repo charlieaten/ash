@@ -517,7 +517,8 @@ shows it too. Hover over a resource or declaration name to read its authored
 `description`, including descriptions supplied by a module attribute.
 Named declarations also show the documentation from the active Ash or
 extension schema when they have no authored description. Positional arguments
-with their own schema documentation show it on hover. A
+with their own schema documentation show it on hover. Signal names in `emit`
+and `on` show the selected signal’s description, phase, and payload arguments. A
 `pipe_through` reference shows the description of the pipeline Ash uses,
 including pipelines supplied by nested Spark and compiled Ash fragments. If an
 action in a resource fragment uses different declarations in different resources,

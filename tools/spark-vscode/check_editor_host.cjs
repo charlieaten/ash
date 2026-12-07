@@ -474,6 +474,18 @@ exports.run = async () => {
 
     const mappingDocument = await open("signal_mappings.spark");
     const mappingEditor = await vscode.window.showTextDocument(mappingDocument);
+    const emit = "emit EditorSmoke.MappingEvents, :renamed";
+    const emitOffset = mappingDocument.getText().indexOf(emit);
+    assert(emitOffset >= 0);
+    const signalHover = await until(async () => {
+      const position = mappingDocument.positionAt(emitOffset + emit.length - 1);
+      const results = await vscode.commands.executeCommand("vscode.executeHoverProvider", mappingDocument.uri, position);
+      return results?.find(item => item.contents.some(content => content.value.includes("Published when a title changes.")));
+    }, "signal declaration hover at an emit reference");
+    assert.equal(mappingDocument.getText(signalHover.range), ":renamed");
+    assert(signalHover.contents.some(content => content.value.includes("argument :old_title, :string")));
+    outcome.signalReferenceHover = true;
+
     const previousWarning = () => vscode.languages.getDiagnostics(mappingDocument.uri).find(item =>
       item.severity === vscode.DiagnosticSeverity.Warning && item.message.includes("previous(:titl)"));
     const previousDiagnostic = await until(previousWarning, "warning on the previous field in a signal mapping");

@@ -18,6 +18,17 @@ defmodule Ash.SparkFile.HoverTest do
     end
   end
 
+  defmodule NativeEvents do
+    use Ash.Signals
+
+    signals do
+      signal :published do
+        description "Published by a native resource."
+        argument :tags, {:array, :string}
+      end
+    end
+  end
+
   defmodule Badge do
     defstruct [:category, :name, :description, __spark_metadata__: nil]
   end
@@ -121,8 +132,93 @@ defmodule Ash.SparkFile.HoverTest do
       assert documentation =~ excerpt
     end
 
-    assert %{detail: "on signal: :published", documentation: "The name of the signal."} =
+    assert %{
+             detail: "signal HoverExample.Events, :published",
+             documentation: "Phase `:after_action`"
+           } =
              hover(source, "on :published, :record_publication", ":published", [])
+  end
+
+  test "signal references use the selected module’s declarations across files and fragments" do
+    source = """
+    spark 1
+    resource HoverExample.Publisher do
+      alias HoverExample.Events, as: Events
+      storage embedded
+      actions do
+        create :publish do
+          emit Events, :published
+        end
+      end
+      signals_in do
+        from Events do
+          on :published, :record
+          on :missing, :record_missing
+        end
+      end
+    end
+    """
+
+    group = """
+    spark 1
+    signals HoverExample.Events do
+      use_options fragments: [HoverExample.EventFields]
+    end
+    signals HoverExample.UnrelatedEvents do
+      signals do
+        signal :published, description: "This belongs to a different group."
+      end
+    end
+    """
+
+    fragment = """
+    spark 1
+    fragment HoverExample.EventFields for signals do
+      signals do
+        signal :published do
+          phase :after_transaction
+          description "Published to subscribers."
+          argument :tags, {:array, :string}
+        end
+      end
+    end
+    """
+
+    for context <- ["emit Events, :published", "on :published, :record"] do
+      assert %{detail: "signal HoverExample.Events, :published", documentation: doc} =
+               hover(source, context, ":published", [group, fragment])
+
+      assert doc =~ "Published to subscribers."
+      assert doc =~ "Phase `:after_transaction`"
+      assert doc =~ "argument :tags, {:array, :string}"
+      refute doc =~ "different group"
+    end
+
+    assert %{detail: "on signal: :missing", documentation: "The name of the signal."} =
+             hover(source, "on :missing, :record_missing", ":missing", [group, fragment])
+  end
+
+  test "signal references show metadata from compiled native Ash modules" do
+    source = """
+    spark 1
+    resource HoverExample.NativeEmitter do
+      storage embedded
+      actions do
+        create :publish do
+          emit #{inspect(NativeEvents)}, :published
+        end
+      end
+    end
+    """
+
+    signature = "signal #{inspect(NativeEvents)}, :published"
+
+    assert %{detail: ^signature, documentation: doc} =
+             hover(source, ":published", ":published", [])
+
+    assert doc =~ "Published by a native resource."
+    assert doc =~ "Phase `:after_action`"
+    assert doc =~ "argument :tags, {:array, Ash.Type.String}"
   end
 
   test "named extension entities hover when active and prefer authored descriptions" do

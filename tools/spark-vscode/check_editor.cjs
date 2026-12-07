@@ -184,6 +184,7 @@ async function run() {
     await fs.writeFile(path.join(workspace, "signal_mappings.spark"), [
       "spark 1", "signals EditorSmoke.MappingEvents do",
       "  signals do", "    signal :renamed do",
+      '      description "Published when a title changes."',
       "      argument :title, :string", "      argument :old_title, :string",
       "    end", "  end", "end",
       "resource EditorSmoke.MappingSource do", "  domain EditorSmoke", "  storage ets",

@@ -36,6 +36,11 @@ defmodule Ash.SparkFile.Signals do
     signals |> Map.keys() |> Enum.sort()
   end
 
+  def reference(reference, signal, catalog) do
+    {signals, _complete?} = lookup(reference, catalog)
+    Map.get(signals, reference_name(signal))
+  end
+
   def argument_names(reference, signal, catalog) do
     {signals, _complete?} = lookup(reference, catalog)
     signals |> get_in([reference_name(signal), :arguments]) |> List.wrap() |> Enum.sort()
@@ -368,7 +373,8 @@ defmodule Ash.SparkFile.Signals do
       {Atom.to_string(signal.name),
        %{
          arguments: Enum.map(signal.arguments, &Atom.to_string(&1.name)),
-         phase: Atom.to_string(signal.phase)
+         phase: Atom.to_string(signal.phase),
+         compiled: signal
        }}
     end
   end
