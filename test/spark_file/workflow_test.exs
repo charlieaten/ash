@@ -10,7 +10,9 @@ defmodule Ash.SparkFile.WorkflowTest do
   def acknowledge(_input, _context), do: :ok
 
   def return_signal_title(input, _context),
-    do: {:ok, %{title: input.arguments.proposed_title}}
+    do:
+      {:ok,
+       apply(SparkExamples.SignalResult.Report, :new!, [%{title: input.arguments.proposed_title}])}
 
   defmodule CollectSignalBatch do
     use Ash.Resource.Actions.Implementation
@@ -74,8 +76,10 @@ defmodule Ash.SparkFile.WorkflowTest do
       end
     end)
 
+    report = SparkExamples.SignalResult.Report
+
     assert_emits_signal(events, :published, %{headline: "Ash"}, fn ->
-      assert %{title: "Ash"} =
+      assert %{__struct__: ^report, title: "Ash"} =
                SparkExamples.SignalResult.Publisher
                |> Ash.ActionInput.for_action(:publish, %{proposed_title: "Ash"})
                |> Ash.run_action!()

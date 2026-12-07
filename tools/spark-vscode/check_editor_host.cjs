@@ -758,6 +758,21 @@ exports.run = async () => {
     assert(resultHover.contents.some(content => content.value.includes("result field :headline, :string")));
     outcome.signalResultField = ":headline";
 
+    const undeclaredResultField = () => vscode.languages.getDiagnostics(mappingDocument.uri)
+      .find(item => item.severity === vscode.DiagnosticSeverity.Warning &&
+        item.message.includes("is not declared on the return type of action :preview"));
+    const editResultField = (range, text) => {
+      const edit = new vscode.WorkspaceEdit();
+      edit.replace(mappingDocument.uri, range, text);
+      return vscode.workspace.applyEdit(edit);
+    };
+    assert(await editResultField(resultHover.range, ":headlien"));
+    const resultWarning = await until(undeclaredResultField, "warning for a misspelled typed return field");
+    assert.equal(mappingDocument.getText(resultWarning.range), ":headlien");
+    assert(await editResultField(resultWarning.range, ":headline"));
+    await until(() => !undeclaredResultField(), "the typed return field warning to clear");
+    outcome.signalResultFieldWarning = ":headlien";
+
     const listenerWarning = message => vscode.languages.getDiagnostics(listenerDocument.uri).find(item =>
       item.severity === vscode.DiagnosticSeverity.Warning && item.message.includes(message));
     const configuredArgument = "argument: :events";

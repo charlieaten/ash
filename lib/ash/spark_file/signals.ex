@@ -112,17 +112,48 @@ defmodule Ash.SparkFile.Signals do
 
     for %{expression_scope: {:resource, resource, _, _}} <- locations,
         action <- Ash.Resource.Info.actions(resource),
-        %{dynamic?: false, values: [_ | _]} = emit <- Map.get(action, :emits, []),
+        %{dynamic?: false} = emit <- Map.get(action, :emits, []),
+        emit.fields != [] || emit.values != [],
         source =
           ExpressionDiagnostics.expression_source(Entity.anno(emit), entries, generated_file),
         Code.ensure_loaded?(emit.signal_module) && Spark.Dsl.is?(emit.signal_module, Ash.Signals),
         signal = Ash.Signals.Info.signal(emit.signal_module, emit.signal),
-        {{key, value}, index} <- effective_values(emit.values),
+        warning <-
+          result_field_warnings(action, emit, source) ++
+            literal_payload_warnings(signal, emit, source),
+        uniq: true,
+        do: warning
+  end
+
+  defp result_field_warnings(
+         %{type: :action, returns: returns} = action,
+         %{fields: [_ | _]} = emit,
+         source
+       ) do
+    case Types.declared_result_fields(returns, action.constraints, []) do
+      nil ->
+        []
+
+      fields ->
+        for {{_key, field}, index} <- Enum.with_index(emit.fields),
+            not Map.has_key?(fields, Atom.to_string(field)),
+            token = get_in(source.signal_mapping_tokens, ["fields", index, :value]) do
+          message =
+            "#{inspect(field)} is not declared on the return type of action #{inspect(action.name)}."
+
+          %{diagnostic(source, token, message) | severity: :warning}
+        end
+    end
+  end
+
+  defp result_field_warnings(_action, _emit, _source), do: []
+
+  defp literal_payload_warnings(signal, emit, source) do
+    for {{key, value}, index} <- effective_values(emit.values),
         token = get_in(source.signal_mapping_tokens, ["values", index, :value]),
         not runtime_value?(value),
         field = Ash.TypedStruct.Info.field(signal.struct, key),
-        reason <- invalid_value_reasons(field, value),
-        uniq: true do
+        reason <- invalid_value_reasons(field, value) do
       message =
         "Invalid value for signal #{inspect(emit.signal)} payload field #{inspect(key)}. #{reason}"
 

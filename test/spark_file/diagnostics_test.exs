@@ -3185,6 +3185,75 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "generic signal mappings warn on undeclared typed result fields in a fragment" do
+    source = """
+    spark 1
+    typed_struct SparkDiagnostics.SignalResult.Report do
+      typed_struct do field :title, :string end
+    end
+    signals SparkDiagnostics.SignalResult.Events do
+      signals do signal :published do argument :headline, :string end end
+    end
+    resource SparkDiagnostics.SignalResult.Post do
+      storage embedded
+      use_options fragments: [SparkDiagnostics.SignalResult.Emitters]
+    end
+    """
+
+    fragment = """
+    spark 1
+    fragment SparkDiagnostics.SignalResult.Emitters for resource do
+      actions do
+        action :publish, SparkDiagnostics.SignalResult.Report do
+          emit SparkDiagnostics.SignalResult.Events, :published, fields: [headline: :titel]
+        end
+        action :preview, :map do
+          constraints [fields: [title: [type: :string]]]
+          emit SparkDiagnostics.SignalResult.Events, :published do
+            fields [{:headline, :tilte}]
+          end
+        end
+        action :dynamic, :map do
+          emit SparkDiagnostics.SignalResult.Events, :published, fields: [headline: :from_host]
+        end
+        action :valid, SparkDiagnostics.SignalResult.Report do
+          emit SparkDiagnostics.SignalResult.Events, :published, fields: [headline: :title]
+        end
+      end
+    end
+    """
+
+    on_exit(fn ->
+      for module <- [
+            SparkDiagnostics.SignalResult.Report,
+            SparkDiagnostics.SignalResult.Events,
+            SparkDiagnostics.SignalResult.Events.Published,
+            Ash.Signals.Registry.index_module(SparkDiagnostics.SignalResult.Events),
+            SparkDiagnostics.SignalResult.Emitters,
+            SparkDiagnostics.SignalResult.Post
+          ] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    diagnostics = Diagnostics.check([{"post.spark", source}, {"emitters.spark", fragment}])
+
+    assert [
+             %{file: "emitters.spark", line: 5, severity: :warning} = typed,
+             %{file: "emitters.spark", line: 10, severity: :warning} = constrained
+           ] = Enum.sort_by(diagnostics, & &1.line)
+
+    for {warning, token, action} <- [
+          {typed, ":titel", ":publish"},
+          {constrained, ":tilte", ":preview"}
+        ] do
+      line = fragment |> String.split("\n") |> Enum.at(warning.line - 1)
+      assert binary_part(line, warning.column, warning.end_column - warning.column) == token
+      assert warning.message =~ "return type of action #{action}"
+    end
+  end
+
   test "native emit mapping warnings distinguish payload keys from resource fields" do
     source = """
     spark 1

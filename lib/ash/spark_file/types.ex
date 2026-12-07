@@ -163,7 +163,10 @@ defmodule Ash.SparkFile.Types do
     end
   end
 
-  def result_fields(type, constraints, project) do
+  def result_fields(type, constraints, project),
+    do: declared_result_fields(type, constraints, project) || %{}
+
+  def declared_result_fields(type, constraints, project) do
     declarations =
       for %{name: kind, arguments: [name | _]} = node <- project,
           kind in ["new_type", "typed_struct"] ||
@@ -181,7 +184,7 @@ defmodule Ash.SparkFile.Types do
     name = canonical_name(type)
 
     if MapSet.member?(seen, name) do
-      %{}
+      nil
     else
       seen = MapSet.put(seen, name)
 
@@ -189,7 +192,7 @@ defmodule Ash.SparkFile.Types do
         %{name: kind, children: children} = node when kind in ["typed_struct", "fragment"] ->
           inherited =
             Enum.reduce(Parser.resource_fragments(node), %{}, fn fragment, fields ->
-              Map.merge(fields, result_fields(fragment, %{}, declarations, seen))
+              Map.merge(fields, result_fields(fragment, %{}, declarations, seen) || %{})
             end)
 
           Map.merge(inherited, result_struct_fields(children))
@@ -234,20 +237,25 @@ defmodule Ash.SparkFile.Types do
   defp compiled_result_fields(type, constraints, declarations, seen)
        when type in [Ash.Type.Map, Ash.Type.Struct] do
     fields =
-      for {name, metadata} <- load_options(constraints["fields"]),
-          %{"type" => type} = options <- [load_options(metadata)],
-          into: %{} do
-        {name, %{type: type, description: result_description(options["description"])}}
+      if Map.has_key?(constraints, "fields") do
+        for {name, metadata} <- load_options(constraints["fields"]),
+            %{"type" => type} = options <- [load_options(metadata)],
+            into: %{} do
+          {name, %{type: type, description: result_description(options["description"])}}
+        end
       end
 
     if type == Ash.Type.Struct and constraints["instance_of"] do
-      Map.merge(result_fields(constraints["instance_of"], %{}, declarations, seen), fields)
+      case result_fields(constraints["instance_of"], %{}, declarations, seen) do
+        nil -> fields
+        inherited -> Map.merge(inherited, fields || %{})
+      end
     else
       fields
     end
   end
 
-  defp compiled_result_fields(nil, _constraints, _declarations, _seen), do: %{}
+  defp compiled_result_fields(nil, _constraints, _declarations, _seen), do: nil
 
   defp compiled_result_fields(type, constraints, declarations, seen) do
     cond do
@@ -262,7 +270,7 @@ defmodule Ash.SparkFile.Types do
         result_fields(type.subtype_of(), Map.merge(constraints, defaults), declarations, seen)
 
       true ->
-        %{}
+        nil
     end
   end
 
