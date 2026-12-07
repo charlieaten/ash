@@ -51,6 +51,17 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  defmodule RejectingSignalDelivery do
+    @behaviour Ash.Signals.Delivery
+
+    @impl true
+    def deliver(_signals, _listeners, _opts, _context), do: :ok
+
+    @impl true
+    def verify_listener(_listener, _signal, _opts, _dsl_state),
+      do: {:error, "Unsupported delivery configuration"}
+  end
+
   defmodule PrivateDataLayerPredicate do
     use Ash.Query.Function, name: :private_match, predicate?: true
 
@@ -3092,7 +3103,7 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert message =~ ":unknown_field"
   end
 
-  test "native listener action warnings locate the explicit option or implicit target" do
+  test "native listener warnings locate action options, duplicate names, and deliveries" do
     for {{declaration, token, expected}, index} <-
           Enum.with_index([
             {"on :edited, :handler, action: :missing", ":missing", "No action named"},
@@ -3108,7 +3119,14 @@ defmodule Ash.SparkFile.DiagnosticsTest do
             {"on :edited, :notify do\n        argument :missing\n      end", ":missing",
              "must accept an argument"},
             {"on :edited, :notify", ":notify", "must accept an argument"},
-            {"on :edited, :notify, argument: :event, batch?: true", "batch?", "must be an array"}
+            {"on :edited, :notify, argument: :event, batch?: true", "batch?", "must be an array"},
+            {"on :edited, :record, delivery: String.Chars", "String.Chars", "does not implement"},
+            {"on :edited, :record do\n        delivery String.Chars\n      end", "String.Chars",
+             "does not implement"},
+            {"on :edited, :record, delivery: #{inspect(RejectingSignalDelivery)}", "delivery",
+             "Unsupported delivery configuration"},
+            {"on :edited, :record\n      on :edited, :record", ":record",
+             "Listener names must be unique"}
           ]) do
       namespace = "SparkDiagnostics.ListenerActions#{index}"
       signals = Module.concat([namespace, "Events"])
@@ -3157,6 +3175,11 @@ defmodule Ash.SparkFile.DiagnosticsTest do
                Diagnostics.check([{"resource.spark", source}, {"handlers.spark", handlers}])
 
       assert warning.message =~ expected
+
+      if expected == "Listener names must be unique" do
+        assert warning.line == 6
+      end
+
       line = handlers |> String.split("\n") |> Enum.at(warning.line - 1)
       assert binary_part(line, warning.column, warning.end_column - warning.column) == token
     end

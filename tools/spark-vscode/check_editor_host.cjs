@@ -707,6 +707,26 @@ exports.run = async () => {
     assert.deepEqual([...inheritedFields].sort(), [":title", "id", "title"]);
     outcome.signalFragmentMappings = {inputs: inheritedInputs, args: inheritedArgs, getBy: inheritedFields};
 
+    const listenerWarning = message => vscode.languages.getDiagnostics(listenerDocument.uri).find(item =>
+      item.severity === vscode.DiagnosticSeverity.Warning && item.message.includes(message));
+    const configuredArgument = "argument: :events";
+    const listenerEndOffset = listenerDocument.getText().indexOf(configuredArgument);
+    assert(listenerEndOffset >= 0);
+    const listenerEnd = listenerDocument.positionAt(listenerEndOffset + configuredArgument.length);
+    assert(await listenerEditor.edit(edit => edit.insert(listenerEnd, ", delivery: String.Chars")));
+    const deliveryWarning = await until(() => listenerWarning("does not implement"), "invalid delivery module warning");
+    assert.equal(listenerDocument.getText(deliveryWarning.range), "String.Chars");
+    assert(await listenerEditor.edit(edit => edit.delete(new vscode.Range(listenerEnd, deliveryWarning.range.end))));
+
+    const duplicateListener = "\n      on :renamed, :collect";
+    assert(await listenerEditor.edit(edit => edit.insert(listenerEnd, duplicateListener)));
+    const duplicateWarning = await until(() => listenerWarning("Listener names must be unique"), "duplicate listener warning");
+    assert.equal(listenerDocument.getText(duplicateWarning.range), ":collect");
+    assert.equal(duplicateWarning.range.start.line, listenerEnd.line + 1);
+    assert(await listenerEditor.edit(edit => edit.delete(new vscode.Range(
+      listenerEnd, listenerDocument.positionAt(listenerDocument.offsetAt(listenerEnd) + duplicateListener.length)))));
+    outcome.signalListenerWarningTokens = ["String.Chars", ":collect"];
+
     const dottedScopeDocument = await open("dotted_scope.spark");
     for (const [prefix, expected] of [
       ["parent(ref(:", ":title"], [")), ref(:", ":name"], ["author.if(ref(:", ":active?"]

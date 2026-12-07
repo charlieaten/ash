@@ -28,7 +28,8 @@ defmodule Ash.Resource.Verifiers.VerifySignalListeners do
         raise_error(
           List.last(duplicates),
           module,
-          "There is already a listener named `#{inspect(name)}`. Listener names must be unique within a resource."
+          "There is already a listener named `#{inspect(name)}`. Listener names must be unique within a resource.",
+          [:name, :value]
         )
     end)
 
@@ -89,14 +90,15 @@ defmodule Ash.Resource.Verifiers.VerifySignalListeners do
       raise_error(
         listener,
         module,
-        "`#{inspect(delivery)}` does not implement `Ash.Signals.Delivery`."
+        "`#{inspect(delivery)}` does not implement `Ash.Signals.Delivery`.",
+        [:delivery, :value]
       )
     end
 
     if function_exported?(delivery, :verify_listener, 4) do
       case delivery.verify_listener(listener, signal, opts, dsl_state) do
         :ok -> :ok
-        {:error, message} -> raise_error(listener, module, message)
+        {:error, message} -> raise_error(listener, module, message, [:delivery])
       end
     end
   end
