@@ -25,8 +25,16 @@ defmodule Ash.SparkFile.ExpressionTest do
               attribute :metadata, :map
               attribute :settled_on, :date, default: date(implementation("scores:settled_on"))
           end
+          changes do
+              change atomic_set(:points, expr(arg(:delta) + 5)), on: [:create],
+                where: [action_is(:insert_global)]
+          end
           actions do
               defaults [read]
+              create :insert_global do
+                  accept [:id]
+                  argument :delta, :integer
+              end
               read :by_parent do
                   filter expr do
                       not is_nil(parent_score_id)
@@ -174,8 +182,19 @@ defmodule Ash.SparkFile.ExpressionTest do
       attribute :points, :integer
     end
 
+    changes do
+      change atomic_set(:points, Ash.Expr.expr(^Ash.Expr.arg(:delta) + 5)),
+        on: [:create],
+        where: [action_is(:insert_global)]
+    end
+
     actions do
       defaults [:read, create: [:points]]
+
+      create :insert_global do
+        accept []
+        argument :delta, :integer
+      end
 
       create :insert_with_offset do
         accept [:points]
@@ -656,6 +675,18 @@ defmodule Ash.SparkFile.ExpressionTest do
                  action: :insert_with_offset
                )
     end
+  end
+
+  test "a guarded resource-wide change reads action arguments like native Ash" do
+    load_score!()
+
+    assert %{points: 15} =
+             Ash.create!(NativeInterfaceSort, %{delta: 10}, action: :insert_global)
+
+    assert %{points: 15} =
+             Ash.create!(SparkExamples.Expression.Score, %{id: 17, delta: 10},
+               action: :insert_global
+             )
   end
 
   test "a declarative atomic update uses the action argument and the preceding atomic value" do

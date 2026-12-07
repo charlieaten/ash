@@ -1996,6 +1996,74 @@ defmodule Ash.SparkFile.CompletionTest do
     assert "parent" in labels.(fragment, "")
   end
 
+  test "resource-wide change expressions follow on options and action guards" do
+    source = """
+    spark 1
+    resource Example.Post do
+      attributes do
+        attribute :points, :integer
+      end
+
+      relationships do
+        belongs_to :parent, Example.Post
+      end
+
+      aggregates do
+        first :parent_points, :parent, :points
+      end
+
+      changes do
+        change atomic_set(:points, expr(CURSORpoints + 1)), on: [:create]
+      end
+
+      actions do
+        create :insert do
+          argument :delta, :integer
+          argument :insert_only, :integer
+        end
+        create :publish do
+          argument :delta, :integer
+        end
+        update :edit do
+          argument :revision, :integer
+        end
+      end
+    end
+    """
+
+    labels = fn source, head ->
+      [prefix, suffix] = String.split(source, "CURSOR")
+
+      suffix =
+        if head == "arg(:", do: String.replace_prefix(suffix, "points", "delta)"), else: suffix
+
+      prefix = prefix <> head
+      document = prefix <> suffix
+
+      Completion.items(prefix, [], %{}, fn -> [] end, {document, byte_size(prefix)})
+      |> Enum.map(& &1.label)
+    end
+
+    assert "points" in labels.(source, "")
+    refute "parent" in labels.(source, "")
+    refute "parent_points" in labels.(source, "")
+    assert "delta" in labels.(source, "arg(:")
+    refute "insert_only" in labels.(source, "arg(:")
+    refute "revision" in labels.(source, "arg(:")
+
+    mixed = String.replace(source, ", on: [:create]", "")
+    assert "parent" in labels.(mixed, "")
+    assert labels.(mixed, "arg(:") == []
+
+    guarded = String.replace(source, "on: [:create]", "where: [action_is(:insert)]")
+    refute "parent" in labels.(guarded, "")
+    assert labels.(guarded, "arg(:") == ["delta", "insert_only"]
+
+    unchecked = String.replace(source, "+ 1))", "+ 1), cast_atomic?: false)")
+    assert "parent" in labels.(unchecked, "")
+    assert "delta" in labels.(unchecked, "arg(:")
+  end
+
   test "aggregate completion uses the built-in and related result types" do
     resource = """
     spark 1

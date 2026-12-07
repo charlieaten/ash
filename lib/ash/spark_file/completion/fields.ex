@@ -45,7 +45,7 @@ defmodule Ash.SparkFile.Completion.Fields do
 
     case List.pop_at(segments, -1) do
       {{:argument, spelling}, _scope} ->
-        argument_items(root, path, sources, spelling)
+        expression_input_items(root, path, sources, spelling, registered_extensions, bindings)
 
       {{:behavior_fields, groups, selected}, _scope} ->
         behavior_field_items(
@@ -366,7 +366,13 @@ defmodule Ash.SparkFile.Completion.Fields do
       related =
         for {name, %{section: "relationships"}} <-
               Enum.sort(
-                fields_at([module], scope, modules, schemas, expression_mode(root, path, sources))
+                fields_at(
+                  [module],
+                  scope,
+                  modules,
+                  schemas,
+                  expression_mode(root, path, sources, extensions, bindings)
+                )
               ),
             relationships == [] or spelling == :list or Identifier.field?(name),
             do: relationship_target(name, spelling)
@@ -410,7 +416,8 @@ defmodule Ash.SparkFile.Completion.Fields do
             {:expression, ["calculations"]}
 
           purpose when purpose in [:reference_field, :atomic_reference_field] ->
-            {expression_mode(root, path, sources), reference_field_sections(purpose)}
+            {expression_mode(root, path, sources, extensions, bindings),
+             reference_field_sections(purpose)}
 
           :attribute_field ->
             {:attributes, ["attributes"]}
@@ -733,6 +740,58 @@ defmodule Ash.SparkFile.Completion.Fields do
         do: %{label: name, kind: 10, insertText: name <> ": "}
   end
 
+  defp expression_input_items(
+         root,
+         path,
+         sources,
+         spelling,
+         extensions,
+         bindings,
+         type_context \\ :untyped
+       )
+
+  defp expression_input_items(
+         root,
+         [%Node{name: "dsl"} | path],
+         sources,
+         spelling,
+         extensions,
+         bindings,
+         type_context
+       ),
+       do:
+         expression_input_items(root, path, sources, spelling, extensions, bindings, type_context)
+
+  defp expression_input_items(
+         root,
+         [%Node{name: "changes"}, %Node{name: "change"} = step | _],
+         sources,
+         spelling,
+         extensions,
+         bindings,
+         type_context
+       ) do
+    {_types, callers} = global_change_context(root, step, sources, extensions, bindings)
+
+    callers
+    |> Enum.map(fn {consumer, action} ->
+      argument_names_for_resource(action.argument_fields, type_context, consumer)
+    end)
+    |> common_names()
+    |> Enum.flat_map(&argument_item(&1, spelling))
+  end
+
+  defp expression_input_items(
+         root,
+         path,
+         sources,
+         spelling,
+         _extensions,
+         _bindings,
+         type_context
+       ),
+       do: argument_items(root, path, sources, spelling, type_context)
+
   defp argument_items(root, path, sources, spelling, type_context \\ :untyped)
 
   defp argument_items(root, [%Node{name: "dsl"} | path], sources, spelling, type_context),
@@ -874,6 +933,48 @@ defmodule Ash.SparkFile.Completion.Fields do
       |> Enum.reject(&(&1 in selected))
       |> Enum.map(&symbol_item/1)
     end
+  end
+
+  @default_change_types Enum.map(Ash.Resource.Change.schema()[:on][:default], &Atom.to_string/1)
+
+  defp global_change_context(root, step, sources, extensions, bindings) do
+    project = if is_function(sources), do: Parser.project_declarations(sources.()), else: sources
+    project = Enum.uniq_by(project ++ [root], &{&1.name, &1.arguments})
+    change = complete_declaration(root, step, project)
+    types = change |> option("on", @default_change_types) |> reference_names()
+    guard = option(change, "where", nil)
+    {modules, _schemas} = field_inventory(root, project, extensions, bindings)
+    consumers = resource_consumers(root, project)
+
+    callers =
+      if Enum.all?(consumers, &known_action_fragments?(&1, modules)) do
+        for consumer <- consumers,
+            {:ok, module} <- [resource_name(consumer)],
+            {actions, _} = interface_action_candidates(module, modules, extensions, bindings),
+            action <- actions,
+            action.type in types,
+            ActionGuards.possible?(guard, action.name),
+            do: {consumer, action}
+      else
+        []
+      end
+
+    {types, callers}
+  end
+
+  defp known_action_fragments?(resource, modules) do
+    resource
+    |> Parser.resource_fragments()
+    |> Enum.map(&canonical_module_name/1)
+    |> Declarations.fragment_order(fn fragment ->
+      fragment
+      |> fragment_attachments(modules)
+      |> Enum.map(&canonical_module_name/1)
+    end)
+    |> Enum.all?(fn fragment ->
+      match?(%Node{name: "fragment"}, Map.get(modules, fragment)) ||
+        match?({:ok, _, _}, Compiled.fragment(fragment))
+    end)
   end
 
   defp private_policy_fields?(host, project) do
@@ -2749,7 +2850,7 @@ defmodule Ash.SparkFile.Completion.Fields do
     with {:ok, module} <- resource_name(root),
          {:ok, segments} <- expression_scope(path, segments) do
       {modules, schemas} = field_inventory(root, sources, registered_extensions, bindings)
-      mode = expression_mode(root, path, sources)
+      mode = expression_mode(root, path, sources, registered_extensions, bindings)
       target = resource_at([module], segments, modules, schemas, mode)
 
       if target do
@@ -2791,7 +2892,7 @@ defmodule Ash.SparkFile.Completion.Fields do
              project,
              extensions,
              bindings,
-             expression_mode(root, path, project)
+             expression_mode(root, path, project, extensions, bindings)
            ) do
       layer_functions =
         data_layer_functions(target, modules, extensions, bindings, compiled_names)
@@ -2814,7 +2915,7 @@ defmodule Ash.SparkFile.Completion.Fields do
          compiled_names
        ) do
     project = Parser.project_declarations(sources.())
-    mode = expression_mode(root, path, project)
+    mode = expression_mode(root, path, project, extensions, bindings)
 
     with {:ok, stack, modules, schemas} <-
            expression_call_scope(
@@ -2852,7 +2953,15 @@ defmodule Ash.SparkFile.Completion.Fields do
               items
 
             {:value, {:argument, spelling}, types, _literals} ->
-              argument_items(root, path, sources, spelling, {types, catalog, modules, schemas})
+              expression_input_items(
+                root,
+                path,
+                sources,
+                spelling,
+                extensions,
+                bindings,
+                {types, catalog, modules, schemas}
+              )
 
             {:value, {:field_reference, purpose, relative_path}, types, _literals} ->
               stack
@@ -2879,7 +2988,16 @@ defmodule Ash.SparkFile.Completion.Fields do
 
             :positional when is_tuple(field_path) and elem(field_path, 0) == :argument ->
               {:argument, spelling} = field_path
-              argument_items(root, path, sources, spelling, {types, catalog, modules, schemas})
+
+              expression_input_items(
+                root,
+                path,
+                sources,
+                spelling,
+                extensions,
+                bindings,
+                {types, catalog, modules, schemas}
+              )
 
             :positional when is_tuple(field_path) and elem(field_path, 0) == :field_reference ->
               {:field_reference, purpose, relative_path} = field_path
@@ -3547,8 +3665,8 @@ defmodule Ash.SparkFile.Completion.Fields do
   defp canonical_module_name("Elixir." <> name), do: name
   defp canonical_module_name(name), do: name
 
-  defp expression_mode(root, [%Node{name: "dsl"} | path], sources),
-    do: expression_mode(root, path, sources)
+  defp expression_mode(root, [%Node{name: "dsl"} | path], sources, extensions, bindings),
+    do: expression_mode(root, path, sources, extensions, bindings)
 
   defp expression_mode(
          root,
@@ -3557,7 +3675,9 @@ defmodule Ash.SparkFile.Completion.Fields do
            %Node{name: "pipeline", arguments: [{:symbol, pipeline}]} = definition,
            step
          ],
-         sources
+         sources,
+         _extensions,
+         _bindings
        ) do
     if Parser.checked_atomic_set_expression?(step) do
       project =
@@ -3579,7 +3699,22 @@ defmodule Ash.SparkFile.Completion.Fields do
     end
   end
 
-  defp expression_mode(_root, path, _sources) do
+  defp expression_mode(root, [%Node{name: "changes"}, step], sources, extensions, bindings) do
+    if Parser.checked_atomic_set_expression?(step) do
+      {types, callers} = global_change_context(root, step, sources, extensions, bindings)
+
+      if types == ["create"] or
+           (callers != [] and Enum.all?(callers, fn {_, action} -> action.type == "create" end)) do
+        :atomic_insert
+      else
+        :expression
+      end
+    else
+      :expression
+    end
+  end
+
+  defp expression_mode(_root, path, _sources, _extensions, _bindings) do
     if Parser.atomic_insert_expression?(path), do: :atomic_insert, else: :expression
   end
 

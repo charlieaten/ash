@@ -6996,6 +6996,47 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert [] = Diagnostics.check([{"resource.spark", repaired}, {"wrapper.spark", wrapper}])
   end
 
+  test "global changes locate undefined arguments in the actions that can run them" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.GlobalChangeArguments.Post do
+      domain SparkDiagnostics.GlobalChangeArguments
+      storage ets
+
+      attributes do
+        uuid_primary_key :id
+        attribute :points, :integer
+      end
+
+      changes do
+        change atomic_set(:points, expr(arg(:delta))), where: [action_is(:insert)]
+      end
+
+      actions do
+        create :insert do
+          argument :delta, :integer
+        end
+        create :other do
+          argument :other, :integer
+        end
+        update :edit do
+          argument :typo, :integer
+        end
+      end
+    end
+    """
+
+    assert [] = Diagnostics.check([{"global_change.spark", source}])
+    invalid = String.replace(source, "arg(:delta)", "arg(:typo)")
+
+    assert [%{file: "global_change.spark", severity: :warning} = warning] =
+             Diagnostics.check([{"global_change.spark", invalid}])
+
+    assert warning.message == "Undefined argument `typo` in action :insert."
+    line = invalid |> String.split("\n") |> Enum.at(warning.line - 1)
+    assert binary_part(line, warning.column, warning.end_column - warning.column) == ":typo"
+  end
+
   test "atomic_set diagnoses related data only on the checked create path" do
     source = """
     spark 1

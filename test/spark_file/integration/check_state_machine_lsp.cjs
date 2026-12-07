@@ -565,6 +565,28 @@ async function check() {
   assert.deepEqual(await diagnostics(), []);
   assert((await labels(uncheckedPipeline, "atomic_set(:points, expr(")).includes("parent"));
 
+  const globalAtomic = atomicInsert
+    .replace(atomicStep, "      argument :delta, :integer")
+    .replace("  actions do", [
+      "  changes do",
+      "    change atomic_set(:points, expr(arg(:delta) + 1)), on: [:create]",
+      "  end", "  actions do"
+    ].join("\n"));
+  change(globalAtomic, 54);
+  assert.deepEqual(await diagnostics(), []);
+  const globalFields = await labels(globalAtomic, "atomic_set(:points, expr(");
+  assert(globalFields.includes("points"));
+  assert(!globalFields.includes("parent"));
+  assert.deepEqual(await labels(globalAtomic, "expr(arg(:"), ["delta"]);
+
+  const badGlobalArgument = globalAtomic.replace("arg(:delta)", "arg(:delat)");
+  change(badGlobalArgument, 55);
+  const argumentErrors = await diagnostics();
+  assert.equal(argumentErrors.length, 1, JSON.stringify(argumentErrors));
+  assert.equal(argumentErrors[0].severity, 2);
+  assert.match(argumentErrors[0].message, /Undefined argument `delat` in action :insert/);
+  assert.equal(highlight(badGlobalArgument, argumentErrors[0]), ":delat");
+
   await ask("shutdown");
   send({method: "exit"});
 }

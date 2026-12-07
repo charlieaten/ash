@@ -568,7 +568,11 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
       for %{expression_scope: {:resource, resource, _, _}} <- locations,
           action <- Info.actions(resource),
           arguments = MapSet.new(action.arguments, &Atom.to_string(&1.name)),
-          entities = action_behavior_entities(action),
+          entities =
+            action_behavior_entities(action) ++
+              Enum.filter(Info.changes(resource, action.type), fn change ->
+                ActionGuards.possible?(change.where, action.name)
+              end),
           templates = action_templates(action, entities),
           source <-
             argument_reference_sources([action | entities], by_line, children, generated_file),
