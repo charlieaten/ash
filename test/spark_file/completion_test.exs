@@ -81,6 +81,15 @@ defmodule Ash.SparkFile.CompletionTest do
     end
   end
 
+  defmodule CompiledAggregateTypes do
+    use Spark.Dsl.Fragment, of: Ash.Resource
+
+    aggregates do
+      first :fragment_visible, :comments, :visible
+      count :fragment_count, :comments
+    end
+  end
+
   defmodule CompiledForeignKey do
     use Spark.Dsl.Fragment, of: Ash.Resource
 
@@ -1543,6 +1552,61 @@ defmodule Ash.SparkFile.CompletionTest do
 
     assert Completion.items(prefix_without_period, [], %{}, fn -> [project] end, document)
            |> Enum.map(& &1.label) == ["{:valid_at, :contract_period}"]
+  end
+
+  test "aggregate completion uses the built-in and related result types" do
+    resource = """
+    spark 1
+    resource Example.Post do
+      use_options fragments: [#{inspect(CompiledAggregateTypes)}]
+      relationships do has_many :comments, Example.Comment end
+      aggregates do
+        count :tally, :comments
+        exists :published, :comments
+        first :visible, :comments, :visible
+        first :headline, :comments, :headline
+        first :global, Example.Comment, :visible
+        first :reviewed, :comments, :has_editor
+        list :headlines, :comments, :headline
+        list :flags, :comments, :visible
+      end
+    """
+
+    project = """
+    spark 1
+    resource Example.Comment do
+      attributes do
+        attribute :visible, :boolean
+        attribute :headline, :string
+      end
+      relationships do belongs_to :editor, Example.Editor end
+      aggregates do exists :has_editor, :editor end
+    end
+    """
+
+    options = ~s|string_split("text", " ", trim?: |
+    expr = "  calculations do\n    calculate :value, :term, expr("
+
+    label = fn suffix ->
+      for %{kind: 5, label: label} <-
+            Completion.items(resource <> suffix, [], %{}, fn -> [project] end),
+          do: label
+    end
+
+    assert label.(expr <> options <> "ref(:") ==
+             [":fragment_visible", ":global", ":published", ":reviewed", ":visible"]
+
+    assert label.(expr <> "string_join(ref(:") == [":headlines"]
+
+    lookup = """
+      actions do
+        read :lookup do
+          get_by [:tally, :visible, :headline]
+          filter expr(#{options}arg(:
+    """
+
+    prefix = resource <> String.trim_trailing(lookup)
+    assert [%{label: "visible"}] = Completion.items(prefix, [], %{}, fn -> [project] end)
   end
 
   test "expression completion includes generated belongs_to fields and their types" do

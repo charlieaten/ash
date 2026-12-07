@@ -181,6 +181,20 @@ async function run() {
       "      validate present(:search_term)", "    end", "  end",
       "  validations do", "    validate absent(:search_term), on: :read", "  end", "end", ""
     ].join("\n"));
+    await fs.writeFile(path.join(workspace, "aggregate_types.spark"), [
+      "spark 1", "resource EditorSmoke.AggregateTypes do", "  domain EditorSmoke", "  storage ets",
+      "  attributes do",
+      "    uuid_primary_key :id", "    attribute :owner_id, :uuid", "    attribute :visible, :boolean",
+      "    attribute :headline, :string", "  end",
+      "  relationships do has_many :children, __MODULE__, destination_attribute: :owner_id end",
+      "  aggregates do",
+      "    count :tally, :children", "    exists :any_children, :children",
+      "    first :first_visible, :children, :visible", "    first :first_headline, :children, :headline",
+      "  end",
+      "  calculations do",
+      '    calculate :words, {:array, :string}, expr(string_split("note", " ", trim?: ref(:any_children)))',
+      "  end", "end", ""
+    ].join("\n"));
     await fs.writeFile(path.join(workspace, "foreign_keys.spark"), [
       "spark 1", "resource EditorSmoke.ForeignKeys do", "  domain EditorSmoke", "  storage ets",
       "  attributes do",

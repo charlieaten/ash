@@ -65,6 +65,10 @@ Domain policies use the domain's explicit, inferred, and inherited resource
 registrations for action-name completion. A `resource(...)` condition narrows
 that scope. Unknown action names are underlined in the policy.
 
+Aggregate result types drive suggestions in expressions and typed
+`get_by` arguments. For example, a boolean option offers an `exists` aggregate
+or a `first` aggregate over a boolean field.
+
 Generated `belongs_to` foreign keys, such as `author_id`, appear in
 expression and `ref(...)` completion with their Ash field type.
 

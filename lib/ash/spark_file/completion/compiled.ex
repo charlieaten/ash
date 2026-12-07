@@ -195,31 +195,32 @@ defmodule Ash.SparkFile.Completion.Compiled do
         ]
 
       for {section, items} <- fields, field <- items, into: attributes do
-        {Atom.to_string(field.name),
-         %{
-           section: section,
-           type: Map.get(field, :type),
-           constraints: Map.get(field, :constraints),
-           sortable?: field.sortable?,
-           destination: destination(field),
-           relationship_kind:
-             if(section == "relationships" and not is_list(Map.get(field, :through)),
-               do: Atom.to_string(field.type)
-             ),
-           join_resource:
-             if(section == "relationships" and field.type == :many_to_many,
-               do: if(field.through, do: inspect(field.through))
-             ),
-           cardinality: Map.get(field, :cardinality),
-           belongs_to?: match?(%Ash.Resource.Relationships.BelongsTo{}, field),
-           arguments:
-             if(section == "calculations",
-               do: Enum.map(field.arguments, &Atom.to_string(&1.name)),
-               else: []
-             ),
-           public?: field.public?,
-           filterable?: Map.get(field, :filterable?, true)
-         }}
+        info = %{
+          section: section,
+          type: Map.get(field, :type),
+          constraints: Map.get(field, :constraints),
+          sortable?: field.sortable?,
+          destination: destination(field),
+          relationship_kind:
+            if(section == "relationships" and not is_list(Map.get(field, :through)),
+              do: Atom.to_string(field.type)
+            ),
+          join_resource:
+            if(section == "relationships" and field.type == :many_to_many,
+              do: if(field.through, do: inspect(field.through))
+            ),
+          cardinality: Map.get(field, :cardinality),
+          belongs_to?: match?(%Ash.Resource.Relationships.BelongsTo{}, field),
+          arguments:
+            if(section == "calculations",
+              do: Enum.map(field.arguments, &Atom.to_string(&1.name)),
+              else: []
+            ),
+          public?: field.public?,
+          filterable?: Map.get(field, :filterable?, true)
+        }
+
+        {Atom.to_string(field.name), aggregate_type_source(info, field)}
       end
     else
       attributes
@@ -234,6 +235,22 @@ defmodule Ash.SparkFile.Completion.Compiled do
       public?: public?,
       filterable?: filterable?
     }
+
+  defp aggregate_type_source(info, %Ash.Resource.Aggregate{kind: {:custom, type}}),
+    do: %{info | type: type}
+
+  defp aggregate_type_source(info, %Ash.Resource.Aggregate{kind: kind} = aggregate)
+       when kind in [:count, :exists, :first, :sum, :max, :min, :avg, :list] do
+    target =
+      if aggregate.related?,
+        do: {:path, Enum.map(aggregate.relationship_path, &Atom.to_string/1)},
+        else: {:module, inspect(aggregate.resource)}
+
+    input = aggregate.field && Atom.to_string(aggregate.field)
+    Map.put(info, :aggregate_type_source, {kind, target, input})
+  end
+
+  defp aggregate_type_source(info, _), do: info
 
   def identities(name) do
     case resource(name) do

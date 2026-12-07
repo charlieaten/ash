@@ -22,6 +22,10 @@ defmodule Ash.SparkFile.Completion.Fields do
   alias Ash.SparkFile.Completion.Compiled
 
   @field_sections ["attributes", "relationships", "calculations", "aggregates"]
+  @aggregate_kinds Map.new(
+                     ~w(count exists first sum max min avg list)a,
+                     &{Atom.to_string(&1), &1}
+                   )
   @reserved ~w(actor arg context true false nil if cond not in and or do else end)
 
   @actions ~w(read create update destroy action)
@@ -910,7 +914,7 @@ defmodule Ash.SparkFile.Completion.Fields do
     fields =
       with true <- Enum.any?(arguments, &match?({_, :lookup_field}, &1)),
            {:ok, module} <- resource_name(resource) do
-        fields_for(module, modules, schemas, MapSet.new(), :expression)
+        typed_fields_at([module], [], modules, schemas)
       else
         _ -> %{}
       end
@@ -2400,7 +2404,7 @@ defmodule Ash.SparkFile.Completion.Fields do
 
             {:value, {:field_reference, purpose, relative_path}, types, _literals} ->
               [module]
-              |> fields_at(call_scope ++ relative_path, modules, schemas)
+              |> typed_fields_at(call_scope ++ relative_path, modules, schemas)
               |> typed_reference_items(purpose, types, catalog)
 
             {:value, :symbol, _types, literals} ->
@@ -2409,7 +2413,7 @@ defmodule Ash.SparkFile.Completion.Fields do
             {:value, relative_path, types, literals} ->
               fields =
                 [module]
-                |> fields_at(call_scope ++ relative_path, modules, schemas)
+                |> typed_fields_at(call_scope ++ relative_path, modules, schemas)
                 |> filter_argument_fields(types, catalog)
                 |> expression_field_items()
 
@@ -2429,7 +2433,7 @@ defmodule Ash.SparkFile.Completion.Fields do
               {:field_reference, purpose, relative_path} = field_path
 
               [module]
-              |> fields_at(call_scope ++ relative_path, modules, schemas)
+              |> typed_fields_at(call_scope ++ relative_path, modules, schemas)
               |> typed_reference_items(purpose, types, catalog)
 
             :positional ->
@@ -2440,7 +2444,7 @@ defmodule Ash.SparkFile.Completion.Fields do
               else
                 fields =
                   [module]
-                  |> fields_at(call_scope ++ field_path, modules, schemas)
+                  |> typed_fields_at(call_scope ++ field_path, modules, schemas)
                   |> filter_argument_fields(types, catalog)
                   |> expression_field_items()
 
@@ -2660,7 +2664,7 @@ defmodule Ash.SparkFile.Completion.Fields do
   defp known_expression_argument({:reference, parts}, target, {modules, schemas, catalog}) do
     {name, path} = List.pop_at(parts, -1)
 
-    case Map.fetch(fields_at([target], path, modules, schemas), name) do
+    case Map.fetch(typed_fields_at([target], path, modules, schemas), name) do
       {:ok, field} -> {:ok, typed_field_reference(field, catalog)}
       :error -> :unknown
     end
@@ -3068,6 +3072,60 @@ defmodule Ash.SparkFile.Completion.Fields do
     end
   end
 
+  defp typed_fields_at(stack, path, modules, schemas) do
+    case resource_at(stack, path, modules, schemas, :expression) do
+      nil ->
+        %{}
+
+      module ->
+        Map.new(fields_for(module, modules, schemas, MapSet.new(), :expression), fn {name, field} ->
+          {name, resolve_aggregate_type(field, module, name, modules, schemas, MapSet.new())}
+        end)
+    end
+  end
+
+  defp resolve_aggregate_type(
+         %{aggregate_type_source: {kind, target, input}} = field,
+         module,
+         name,
+         modules,
+         schemas,
+         seen
+       ) do
+    key = {module, name}
+
+    if MapSet.member?(seen, key) do
+      field
+    else
+      input =
+        aggregate_input_type(kind, target, input, module, modules, schemas, MapSet.put(seen, key))
+
+      case Ash.Query.Aggregate.kind_to_type(
+             kind,
+             Map.get(input, :type),
+             Map.get(input, :constraints)
+           ) do
+        {:ok, type, constraints} -> %{field | type: type, constraints: constraints}
+        {:error, _} -> field
+      end
+    end
+  end
+
+  defp resolve_aggregate_type(field, _module, _name, _modules, _schemas, _seen), do: field
+
+  defp aggregate_input_type(kind, target, input, module, modules, schemas, seen) do
+    with true <- kind not in [:count, :exists],
+         true <- is_binary(input),
+         target when is_binary(target) <-
+           resource_at([module], [{:enter, target}], modules, schemas, :expression),
+         {:ok, field} <-
+           Map.fetch(fields_for(target, modules, schemas, MapSet.new(), :expression), input) do
+      resolve_aggregate_type(field, target, input, modules, schemas, seen)
+    else
+      _ -> %{}
+    end
+  end
+
   defp resource_at([_current, parent | ancestors], [:parent | rest], modules, schemas, mode),
     do: resource_at([parent | ancestors], rest, modules, schemas, mode)
 
@@ -3411,6 +3469,32 @@ defmodule Ash.SparkFile.Completion.Fields do
       public?: public?,
       filterable?: filterable?
     }
+
+  defp field_info(node, "aggregates", [target | args], _module, options) do
+    base = %{
+      section: "aggregates",
+      type: nil,
+      constraints: nil,
+      sortable?: sortable?(node, options),
+      public?: public?(node, options),
+      filterable?: filterable?(node, options)
+    }
+
+    case node.name do
+      "custom" ->
+        %{base | type: List.first(args)}
+
+      name when is_map_key(@aggregate_kinds, name) ->
+        target =
+          if target == "__MODULE__", do: {:module, :self}, else: Parser.expression_target(target)
+
+        input = List.first(args) || option(node, "field", nil)
+        Map.put(base, :aggregate_type_source, {@aggregate_kinds[name], target, field_name(input)})
+
+      _ ->
+        base
+    end
+  end
 
   defp field_info(node, section, args, module, options) do
     %{

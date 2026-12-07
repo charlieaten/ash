@@ -461,6 +461,19 @@ exports.run = async () => {
       resourceArgumentPosition);
     assert(await pipelineEditor.edit(edit => edit.replace(partialArgumentRange, ":search_term")));
 
+    const aggregateDocument = await open("aggregate_types.spark");
+    const aggregateOffset = aggregateDocument.getText().indexOf("ref(:any_children)");
+    assert(aggregateOffset >= 0);
+    const aggregatePosition = aggregateDocument.positionAt(aggregateOffset + "ref(:".length);
+    const aggregateFields = await until(async () => {
+      const results = await vscode.commands.executeCommand("vscode.executeCompletionItemProvider",
+        aggregateDocument.uri, aggregatePosition);
+      return results?.items.some(item => item.label === ":any_children") && results.items;
+    }, "aggregate result types in reference completion");
+    const aggregateLabels = aggregateFields.map(item => item.label);
+    assert.deepEqual(aggregateLabels, [":any_children", ":first_visible", ":visible"]);
+    outcome.typedAggregateFields = aggregateLabels;
+
     const foreignKeys = await open("foreign_keys.spark");
     const foreignLookupStart = foreignKeys.getText().indexOf("arg(:owner_flag)");
     assert(foreignLookupStart >= 0);
