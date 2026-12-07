@@ -524,7 +524,8 @@ offers `:negative` and `:zero`. This also works in array item constraints and
 union branches. Invalid duration list atoms are underlined in attributes.
 In `new_type` declarations, invalid literal constraints such as
 `min: "ten"` on an integer subtype are underlined at the value, including
-when no resource uses the type yet.
+when no resource uses the type yet. Range initialization errors also point to
+the bound, resolution, or anchor when the range uses a built-in inner type.
 Lists with schema-defined choices suggest the values that have yet to be
 entered. This includes interface `functions`, nested bulk strategies, and
 registered behavior arguments.

@@ -431,7 +431,37 @@ defmodule Ash.SparkFile.Types do
         Map.merge(ranges, child.constraint_value_ranges)
       end)
 
-    for {key, path, line, column, end_column} <- constraint_locations(node),
+    locations = constraint_locations(node)
+
+    case literal_constraint_diagnostics(node, reference, constraints, catalog, locations, ranges) do
+      [] ->
+        case range_constraint_error(resolve(reference, catalog), constraints || [], []) do
+          {:error, path, message} ->
+            {line, column, end_column} =
+              constraint_diagnostic_range(node, locations, ranges, path)
+
+            [
+              %{
+                file: node.file,
+                line: line,
+                column: column,
+                end_column: end_column,
+                severity: :error,
+                message: message
+              }
+            ]
+
+          nil ->
+            []
+        end
+
+      diagnostics ->
+        diagnostics
+    end
+  end
+
+  defp literal_constraint_diagnostics(node, reference, constraints, catalog, locations, ranges) do
+    for {key, path, line, column, end_column} <- locations,
         schema when not is_nil(schema) <- [constraint_schema(reference, path, catalog)],
         config when not is_nil(config) <- [definition(schema, key)],
         type = config[:type],
@@ -456,6 +486,56 @@ defmodule Ash.SparkFile.Types do
         message: Exception.message(error)
       }
     end
+  end
+
+  defp range_constraint_error({:array, type}, constraints, path) when is_list(constraints) do
+    if Keyword.keyword?(constraints) do
+      range_constraint_error(type, Keyword.get(constraints, :items, []), path ++ [:items])
+    end
+  end
+
+  defp range_constraint_error(Ash.Type.Range, quoted, path) do
+    if Macro.quoted_literal?(quoted) do
+      {constraints, _} = Code.eval_quoted(quoted)
+
+      if Keyword.keyword?(constraints) and builtin_range_inner_type?(constraints[:inner_type]) do
+        case Spark.Options.validate(constraints, Ash.Type.Range.constraints()) do
+          {:ok, constraints} ->
+            case Ash.Type.Range.init_with_constraint_path(constraints) do
+              {:ok, _} -> nil
+              {:error, keys, message} -> {:error, path ++ keys, message}
+            end
+
+          {:error, %Spark.Options.ValidationError{key: key, keys_path: keys} = error} ->
+            {:error, path ++ keys ++ List.wrap(key), Exception.message(error)}
+        end
+      end
+    end
+  end
+
+  defp range_constraint_error(_type, _constraints, _path), do: nil
+
+  # Range initialization invokes constraints and casts on the inner type.
+  # Only initialize it here when that type is provided by core Ash.
+  defp builtin_range_inner_type?(nil), do: true
+
+  defp builtin_range_inner_type?(type) do
+    Ash.Type.get_type(type) in Ash.Type.Registry.builtin_types()
+  end
+
+  defp constraint_diagnostic_range(node, locations, ranges, path) do
+    keys = Enum.map(path, &to_string/1)
+
+    Enum.find_value(locations, fn {key, parents, line, column, last} ->
+      if Enum.map(parents, &elem(&1, 0)) ++ [key] == keys do
+        {range, _members} = Map.get(ranges, {line, column}, {{line, column, last}, []})
+        range
+      end
+    end) ||
+      case Enum.find(List.wrap(node.children), &(&1.name == "constraints")) do
+        nil -> {node.line, node.column, node.end_column}
+        option -> {option.line, option.column, option.end_column}
+      end
   end
 
   # These schema validators operate on literals without running application

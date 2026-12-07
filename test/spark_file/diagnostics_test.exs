@@ -5468,6 +5468,57 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert [] == Diagnostics.check([{"new_type_decimal.spark", source}])
   end
 
+  test "new type range initialization errors identify the authored bound or grid option" do
+    for {subtype, constraints, value, explanation} <- [
+          {":range", "[inner_type: :integer, lower: [inclusive?: false]]", "false",
+           "its lower bound is inclusive"},
+          {"{:array, :range}", "[items: [inner_type: :date, upper: [inclusive?: true]]]", "true",
+           "its upper bound is exclusive"},
+          {":range", "[inner_type: :integer, resolution: 0]", "0", "a positive integer"},
+          {":range", "[inner_type: :integer, resolution: 2, upper: [limit: 3]]", "3",
+           "not on the resolution's grid"},
+          {":range", ~s([inner_type: :integer, lower: [limit: "low"]]), ~s("low"),
+           "not a value of the inner type"},
+          {":range", "[inner_type: :date, resolution: duration(month: 1)]", "duration(month: 1)",
+           "needs an anchor"},
+          {":range", "[inner_type: :date, anchor: ~D[2026-02-01]]", "~D[2026-02-01]",
+           "an anchor needs a resolution"}
+        ] do
+      source = """
+      spark 1
+      new_type SparkDiagnostics.RangeConstraint.Invalid do
+        subtype_of #{subtype}
+        constraints #{constraints}
+      end
+      """
+
+      assert [%{severity: :error, line: 4, column: first, end_column: last, message: message}] =
+               Diagnostics.check([{"invalid_range_constraint.spark", source}])
+
+      assert message =~ explanation
+
+      assert source |> String.split("\n") |> Enum.at(3) |> binary_part(first, last - first) ==
+               value
+    end
+  end
+
+  test "new type range diagnostics preserve native constraints that initialize successfully" do
+    source = """
+    spark 1
+    new_type SparkDiagnostics.RangeConstraint.IntegerInterval do
+      subtype_of :range
+      constraints [inner_type: :integer, lower: [inclusive?: true], upper: [inclusive?: false]]
+    end
+
+    new_type SparkDiagnostics.RangeConstraint.DateTimeInterval do
+      subtype_of :range
+      constraints [inner_type: :utc_datetime_usec, lower: [inclusive?: false]]
+    end
+    """
+
+    assert [] == Diagnostics.check([{"valid_range_constraints.spark", source}])
+  end
+
   test "an unresolved lookup identity is reported on the code interface option" do
     source = """
     spark 1

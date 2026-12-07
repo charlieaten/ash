@@ -207,11 +207,30 @@ defmodule Ash.Type.Range do
 
   @impl true
   def init(constraints) do
+    case init_with_constraint_path(constraints) do
+      {:error, _path, message} -> {:error, message}
+      result -> result
+    end
+  end
+
+  @doc false
+  def init_with_constraint_path(constraints) do
     type = Ash.Type.get_type(constraints[:inner_type])
 
-    with {:ok, inner_constraints} <- Ash.Type.init(type, constraints[:inner_constraints] || []),
-         {:ok, lower} <- init_limit(:lower, constraints[:lower], type, inner_constraints),
-         {:ok, upper} <- init_limit(:upper, constraints[:upper], type, inner_constraints),
+    with {:ok, inner_constraints} <-
+           at_constraint(Ash.Type.init(type, constraints[:inner_constraints] || []), [
+             :inner_constraints
+           ]),
+         {:ok, lower} <-
+           at_constraint(init_limit(:lower, constraints[:lower], type, inner_constraints), [
+             :lower,
+             :limit
+           ]),
+         {:ok, upper} <-
+           at_constraint(init_limit(:upper, constraints[:upper], type, inner_constraints), [
+             :upper,
+             :limit
+           ]),
          constraints =
            constraints
            |> Keyword.put(:inner_type, type)
@@ -225,6 +244,9 @@ defmodule Ash.Type.Range do
     end
   end
 
+  defp at_constraint({:error, error}, path), do: {:error, path, error}
+  defp at_constraint(result, _path), do: result
+
   # A discrete range is cast to `[)` before its bounds are checked, so a bounded lower is
   # always inclusive and a bounded upper always exclusive.
   defp inclusivity_possible(constraints) do
@@ -233,11 +255,11 @@ defmodule Ash.Type.Range do
         :ok
 
       constraints[:lower][:inclusive?] == false ->
-        {:error,
+        {:error, [:lower, :inclusive?],
          "`lower: [inclusive?: false]` would refuse every range with a lower bound: a range of integers or dates, or with a resolution, is cast to `[)`, so its lower bound is inclusive"}
 
       constraints[:upper][:inclusive?] == true ->
-        {:error,
+        {:error, [:upper, :inclusive?],
          "`upper: [inclusive?: true]` would refuse every range with an upper bound: a range of integers or dates, or with a resolution, is cast to `[)`, so its upper bound is exclusive"}
 
       true ->
@@ -251,14 +273,17 @@ defmodule Ash.Type.Range do
         {:ok, constraints}
 
       {nil, _anchor} ->
-        {:error, "an anchor needs a resolution"}
+        {:error, [:anchor], "an anchor needs a resolution"}
 
       {resolution, anchor} ->
         base = base_type(constraints[:inner_type])
 
-        with {:ok, resolution} <- cast_resolution(base, resolution),
-             :ok <- whole_precision(resolution, constraints),
-             {:ok, anchor} <- cast_anchor(anchor, resolution, constraints) do
+        with {:ok, resolution} <- at_constraint(cast_resolution(base, resolution), [:resolution]),
+             :ok <- at_constraint(whole_precision(resolution, constraints), [:resolution]),
+             {:ok, anchor} <-
+               at_constraint(cast_anchor(anchor, resolution, constraints), [
+                 if(is_nil(anchor), do: :resolution, else: :anchor)
+               ]) do
           {:ok,
            constraints
            |> Keyword.put(:resolution, resolution)
@@ -387,7 +412,9 @@ defmodule Ash.Type.Range do
       limit = constraints[end_name][:limit]
 
       if limit && not on_grid?(limit, constraints),
-        do: {:error, "the #{end_name} limit #{inspect(limit)} is not on the resolution's grid"}
+        do:
+          {:error, [end_name, :limit],
+           "the #{end_name} limit #{inspect(limit)} is not on the resolution's grid"}
     end)
   end
 

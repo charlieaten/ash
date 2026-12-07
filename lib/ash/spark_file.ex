@@ -1674,8 +1674,10 @@ defmodule Ash.SparkFile do
       catalog = config.catalogs.types
 
       diagnostics =
-        Types.diagnostics(node, [:new_type], catalog) ++
-          Types.new_type_constraint_diagnostics(node, options[:constraints], catalog)
+        case Types.diagnostics(node, [:new_type], catalog) do
+          [] -> Types.new_type_constraint_diagnostics(node, options[:constraints], catalog)
+          diagnostics -> diagnostics
+        end
 
       {name, Keyword.put(meta, :spark_diagnostics, diagnostics), arguments}
     else
