@@ -4,7 +4,7 @@ The Ash checkout provides a Syntect grammar for `.spark` and `ash-spark`
 fences. Grok Build compiles its syntax definitions into the binary, so use
 a Grok source build with the patch in this directory to enable highlighting.
 The released binary can use the checkout's language server through
-`.grok/lsp.json`.
+`.grok/lsp.json` when Grok's LSP tools are enabled.
 
 The patch targets [Grok Build's open source checkout](https://github.com/xai-org/grok-build).
 It was checked against the snapshot whose `SOURCE_REV` is
@@ -29,6 +29,22 @@ declarations, block keywords, comments, strings, sigils, options, symbols,
 types, and literals. The TextMate grammar in `tools/spark-vscode` provides
 the more detailed VS Code and Cursor scopes.
 
+## Use compiler feedback
+
+Start the built CLI from the trusted Ash checkout with Node.js and Mix on
+`PATH`. Enable Grok's LSP tools for the session.
+
+```sh
+GROK_LSP_TOOLS=1 "$grok_checkout/target/debug/xai-grok-pager"
+```
+
+On the tested Grok snapshot, ask Grok to hover over a named `.spark`
+declaration before the first edit. Opening the file through LSP first
+lets the server finish starting so Grok can report diagnostics for the
+first edit. Compiler errors and warnings then appear with their line numbers in Grok's tool
+results. If Mix is still compiling, feedback can arrive with the next
+tool result.
+
 ## Verify the local build
 
 From the Ash checkout, run the built CLI with `inspect --json` and check that
@@ -47,4 +63,16 @@ cd "$grok_checkout"
 PAGER_BINARY="$grok_checkout/target/debug/xai-grok-pager" \
   cargo test --locked -p xai-grok-pager-pty-harness --test spark_highlighting \
   highlights_spark_file_diffs_and_markdown_fences -- --nocapture
+```
+
+
+With Mix dependencies available in the Ash checkout, run the diagnostic test
+to verify hover and the compiler's line-numbered warning and error after an
+edit. The fixture enables LSP in its isolated Grok profile.
+
+```sh
+ASH_SPARK_CHECKOUT="$ash_checkout" \
+PAGER_BINARY="$grok_checkout/target/debug/xai-grok-pager" \
+  cargo test --locked -p xai-grok-pager-pty-harness --test spark_highlighting \
+  reports_spark_diagnostics_after_edit -- --ignored --nocapture
 ```

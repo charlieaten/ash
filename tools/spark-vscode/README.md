@@ -159,7 +159,8 @@ to exercise the bridge with a non-Ash language server.
 
 The checkout registers the same language server in `.grok/lsp.json`.
 Start Grok Build at the root of a trusted Ash checkout with Node.js and Mix on
-PATH to get compiler errors and warnings after Grok edits a Spark file.
+PATH and `GROK_LSP_TOOLS=1`. On the tested Grok snapshot, ask Grok to hover over
+a Spark declaration before its first edit to open the file through LSP.
 Grok Build compiles its grammar bundle into the binary. To add Spark
 highlighting to a local source build, see `tools/spark-grok/README.md` in the
 Ash checkout. The VS Code and Cursor extension supplies syntax highlighting, completion,
