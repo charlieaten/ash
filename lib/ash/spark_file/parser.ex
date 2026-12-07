@@ -41,6 +41,7 @@ defmodule Ash.SparkFile.Parser do
       concat_argument_tokens: [],
       argument_reference_tokens: [],
       managed_relationship_tokens: %{},
+      relationship_read_inputs: %{},
       signal_mapping_tokens: %{},
       publication_tokens: %{},
       expression_call_tokens: [],
@@ -3995,6 +3996,7 @@ defmodule Ash.SparkFile.Parser do
         |> List.flatten(),
       argument_reference_tokens: argument_reference_tokens(expression_calls, tokens, file),
       managed_relationship_tokens: managed_relationship_tokens(name, located_arguments, tokens),
+      relationship_read_inputs: relationship_read_inputs(name, located_arguments, tokens, file),
       signal_mapping_tokens: signal_mapping_tokens(name, located_arguments, tokens, children),
       publication_tokens: publication_tokens(name, located_arguments, tokens, file),
       expression_call_tokens: expression_calls,
@@ -5207,6 +5209,45 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp publication_value_locations(tokens, _file), do: helper_argument_token(tokens)
+
+  defp relationship_read_inputs("read_action_arguments", [{_, _, position}], tokens, file) do
+    read_input_tokens(at_position(tokens, position), file)
+  end
+
+  defp relationship_read_inputs(name, arguments, tokens, file)
+       when name in ~w(belongs_to has_one has_many many_to_many) do
+    Enum.find_value(arguments, %{}, fn
+      {{:option, key, _}, _, position} ->
+        if option_key(key) == "read_action_arguments" do
+          [_, {":", _} | value] = at_position(tokens, position)
+          read_input_tokens(skip_lines(value), file)
+        end
+
+      _ ->
+        nil
+    end)
+  end
+
+  defp relationship_read_inputs(_name, _arguments, _tokens, _file), do: %{}
+
+  defp read_input_tokens([{"%", opening}, {"{", _} | tokens], file) do
+    {entries, _rest} = located_values(tokens, "}", file, opening, [], nil)
+
+    Map.new(
+      for {entry, spelling, position} <- entries, key = read_input_key(entry) do
+        {key, {spelling, position}}
+      end
+    )
+  end
+
+  defp read_input_tokens([{"@", _} | _] = tokens, _file),
+    do: %{constant: helper_argument_token(tokens)}
+
+  defp read_input_tokens(_tokens, _file), do: %{}
+
+  defp read_input_key({:option, key, _}), do: option_key(key)
+  defp read_input_key({:map_entry, {:symbol, name}, _}), do: name
+  defp read_input_key(_), do: nil
 
   @signal_mapping_options ~w(fields values inputs args get_by)
 

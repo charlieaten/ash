@@ -4104,6 +4104,89 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            ]
   end
 
+  test "relationship read arguments warn on the authored key using the native action schema" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.ReadInputs.Comment do
+      domain SparkDiagnostics.ReadInputs
+      storage ets
+      attributes do uuid_primary_key :id end
+      relationships do belongs_to :post, SparkDiagnostics.ReadInputs.Post end
+      actions do
+        read :all do
+          primary? true
+        end
+        read :filtered do
+          argument :minimum, :integer, allow_nil?: false
+          argument :internal, :integer, public?: false
+          skip_unknown_inputs [:legacy]
+        end
+        read :permissive, skip_unknown_inputs: [:*]
+      end
+    end
+
+    resource SparkDiagnostics.ReadInputs.Post do
+      domain SparkDiagnostics.ReadInputs
+      storage ets
+      @input %{misspelled: 1}
+      attributes do uuid_primary_key :id end
+      relationships do
+        has_many :comments, SparkDiagnostics.ReadInputs.Comment,
+          read_action: :filtered,
+          read_action_arguments: %{minimum: 1, legacy: 2, minimun: 4}
+
+        has_many :filtered, SparkDiagnostics.ReadInputs.Comment do
+          read_action :filtered
+          read_action_arguments %{"absent": 1, :internal => 2}
+        end
+
+        has_many :all, SparkDiagnostics.ReadInputs.Comment, read_action_arguments: @input
+        has_many :permissive, SparkDiagnostics.ReadInputs.Comment,
+          read_action: :permissive, read_action_arguments: %{ignored: true}
+
+        has_many :delegated, SparkDiagnostics.ReadInputs.Comment,
+          through: [:comments], read_action_arguments: %{unused: true}
+
+        has_many :invalid, SparkDiagnostics.ReadInputs.Comment,
+          read_action: :typo, read_action_arguments: %{unreachable: true}
+      end
+    end
+    """
+
+    on_exit(fn ->
+      for module <- [
+            SparkDiagnostics.ReadInputs,
+            SparkDiagnostics.ReadInputs.Comment,
+            SparkDiagnostics.ReadInputs.Post
+          ] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    diagnostics =
+      Diagnostics.check([{"relationship_read_inputs.spark", source}])
+      |> Enum.sort_by(&{&1.line, &1.column})
+
+    assert Enum.all?(diagnostics, &(&1.severity == :warning))
+
+    assert Enum.map(diagnostics, fn item ->
+             line = source |> String.split("\n") |> Enum.at(item.line - 1)
+             {binary_part(line, item.column, item.end_column - item.column), item.message}
+           end) == [
+             {"minimun",
+              "Unknown argument :minimun for read action :filtered on SparkDiagnostics.ReadInputs.Comment."},
+             {~s("absent"),
+              "Unknown argument :absent for read action :filtered on SparkDiagnostics.ReadInputs.Comment."},
+             {":internal",
+              "Unknown argument :internal for read action :filtered on SparkDiagnostics.ReadInputs.Comment."},
+             {"@input",
+              "Unknown argument :misspelled for read action :all on SparkDiagnostics.ReadInputs.Comment."},
+             {":typo",
+              "Relationship :invalid has no read action :typo on SparkDiagnostics.ReadInputs.Comment."}
+           ]
+  end
+
   test "a missing relationship source rejected by Ecto points to the source field" do
     source = """
     spark 1

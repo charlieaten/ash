@@ -897,6 +897,7 @@ defmodule Ash.SparkFile do
           concat_argument_tokens: original_meta[:spark_concat_argument_tokens] || [],
           argument_reference_tokens: original_meta[:spark_argument_references] || [],
           managed_relationship_tokens: original_meta[:spark_managed_relationship] || %{},
+          relationship_read_inputs: original_meta[:spark_relationship_read_inputs] || %{},
           change_target: original_meta[:spark_change_target],
           signal_mapping_tokens: original_meta[:spark_signal_mappings] || %{},
           publication_action_token: original_meta[:spark_publication_action],

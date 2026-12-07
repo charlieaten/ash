@@ -1958,6 +1958,7 @@ defmodule Ash.SparkFile.Declarations do
       spark_argument_references: node.argument_reference_tokens,
       spark_reactor_reference_tokens: node.reactor_reference_tokens,
       spark_managed_relationship: node.managed_relationship_tokens,
+      spark_relationship_read_inputs: node.relationship_read_inputs,
       spark_change_target: ResourceReferences.change_target(node),
       spark_signal_mappings: node.signal_mapping_tokens,
       spark_publication_action: publication_action_token(node),

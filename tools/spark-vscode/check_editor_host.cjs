@@ -487,6 +487,12 @@ exports.run = async () => {
     assert.deepEqual(readItems.map(item => item.label), [":read", ":recent"]);
     assert(await relationshipEditor.edit(edit => edit.replace(readWarning.range, ":recent")));
     await until(() => !unknownRelationshipRead(), "relationship warning to clear after choosing the action");
+    const unknownRelationshipInput = () => vscode.languages.getDiagnostics(relationshipDocument.uri)
+      .find(item => item.source === "Ash Spark" && item.message.includes("Unknown argument :minimun"));
+    const inputWarning = await until(unknownRelationshipInput, "relationship read argument warning");
+    assert.equal(inputWarning.severity, vscode.DiagnosticSeverity.Warning);
+    assert.equal(relationshipDocument.getText(inputWarning.range), "minimun");
+
     const argumentMap = "read_action_arguments %{";
     const argumentMapOffset = relationshipDocument.getText().indexOf(argumentMap);
     assert(argumentMapOffset >= 0);
@@ -496,7 +502,10 @@ exports.run = async () => {
       return result?.items.some(item => item.label === "minimum") && result.items;
     }, "destination read action argument completion");
     assert.deepEqual(readInputs.map(item => item.label), ["minimum"]);
+    assert(await relationshipEditor.edit(edit => edit.replace(inputWarning.range, "minimum")));
+    await until(() => !unknownRelationshipInput(), "relationship warning to clear after correcting the argument");
     outcome.relationshipReadCompletion = [":recent", "minimum"];
+    outcome.relationshipReadArgumentWarning = "minimun";
 
     const mappingDocument = await open("signal_mappings.spark");
     const mappingEditor = await vscode.window.showTextDocument(mappingDocument);

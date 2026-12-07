@@ -719,21 +719,82 @@ defmodule Ash.SparkFile.Diagnostics do
     entries = Map.new(Enum.flat_map(locations, & &1.entries), &{&1.first, &1})
 
     for %{expression_scope: {:resource, resource, _, _}} <- locations,
-        %{name: name, read_action: action, destination: destination} = relationship <-
-          Ash.Resource.Info.relationships(resource),
-        not is_nil(action),
-        Ash.Resource.Info.resource?(destination),
-        not match?(%{type: :read}, Ash.Resource.Info.action(destination, action)),
-        annotation = Entity.property_anno(relationship, :read_action) || Entity.anno(relationship),
+        relationship <- Ash.Resource.Info.relationships(resource),
+        relationship.read_action != nil or
+          Map.get(relationship, :read_action_arguments, %{}) != %{},
+        Ash.Resource.Info.resource?(relationship.destination),
+        diagnostic <- relationship_read_warnings(relationship, entries, generated),
+        uniq: true,
+        do: diagnostic
+  end
+
+  defp relationship_read_warnings(%{read_action: nil, through: [_ | _]}, _entries, _generated) do
+    # Ash takes the action and arguments from the last hop unless the outer
+    # relationship overrides the action.
+    []
+  end
+
+  defp relationship_read_warnings(relationship, entries, generated) do
+    %{name: name, read_action: action, destination: destination} = relationship
+
+    read =
+      if action do
+        Ash.Resource.Info.action(destination, action)
+      else
+        Ash.Resource.Info.primary_action(destination, :read)
+      end
+
+    case read do
+      %{type: :read} = read ->
+        relationship_read_input_warnings(relationship, read, entries, generated)
+
+      _ when not is_nil(action) ->
+        annotation = Entity.property_anno(relationship, :read_action) || Entity.anno(relationship)
+
         source =
-          Ash.SparkFile.ExpressionDiagnostics.expression_source(annotation, entries, generated),
-        range = option_reference_range(source, "read_action", [Atom.to_string(action)]),
-        uniq: true do
-      diagnostic(
-        range,
-        :warning,
-        "Relationship #{inspect(name)} has no read action #{inspect(action)} on #{inspect(destination)}."
-      )
+          Ash.SparkFile.ExpressionDiagnostics.expression_source(annotation, entries, generated)
+
+        if range = option_reference_range(source, "read_action", [Atom.to_string(action)]) do
+          [
+            diagnostic(
+              range,
+              :warning,
+              "Relationship #{inspect(name)} has no read action #{inspect(action)} on #{inspect(destination)}."
+            )
+          ]
+        else
+          []
+        end
+
+      _ ->
+        []
+    end
+  end
+
+  defp relationship_read_input_warnings(relationship, read, entries, generated) do
+    annotation =
+      Entity.property_anno(relationship, :read_action_arguments) || Entity.anno(relationship)
+
+    source = Ash.SparkFile.ExpressionDiagnostics.expression_source(annotation, entries, generated)
+    skip = List.wrap(read.skip_unknown_inputs)
+    accepted = MapSet.new(for argument <- read.arguments, argument.public?, do: argument.name)
+
+    with %{relationship_read_inputs: locations} when map_size(locations) > 0 <- source,
+         false <- :* in skip do
+      for {key, _} <- Map.get(relationship, :read_action_arguments, %{}),
+          is_atom(key),
+          key not in skip,
+          not MapSet.member?(accepted, key),
+          token = Map.get(locations, Atom.to_string(key), locations[:constant]),
+          token != nil do
+        diagnostic(
+          token_range(source, token),
+          :warning,
+          "Unknown argument #{inspect(key)} for read action #{inspect(read.name)} on #{inspect(relationship.destination)}."
+        )
+      end
+    else
+      _ -> []
     end
   end
 
