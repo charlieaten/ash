@@ -1295,8 +1295,21 @@ defmodule Ash.SparkFile.Completion do
 
       case kind do
         :keys ->
-          container_items(%{schema: Keyword.delete(schema, :*)}, :options, nil)
-          |> Enum.reject(&(&1.label in selector))
+          constraint_key_items(schema, selector)
+
+        :list_or_keys ->
+          case List.pop_at(constraint_path, -1) do
+            {{key, _}, parents} ->
+              parent_schema = Types.constraint_schema(reference, parents, catalog) || []
+
+              case nested_list_items(parent_schema, key, selector) do
+                [] -> constraint_key_items(schema, [])
+                items -> items
+              end
+
+            {nil, []} ->
+              constraint_key_items(schema, [])
+          end
 
         kind when kind in [:value, :array_element] ->
           {key, spelling} = selector
@@ -1311,6 +1324,11 @@ defmodule Ash.SparkFile.Completion do
   end
 
   defp scoped_items(container, _root, path, mode, _sources), do: path_items(container, path, mode)
+
+  defp constraint_key_items(schema, used) do
+    container_items(%{schema: Keyword.delete(schema, :*)}, :options, nil)
+    |> Enum.reject(&(&1.label in used))
+  end
 
   defp declaration_types(_container, %{name: "new_type"} = root, []),
     do: [Types.declaration_type(root, :new_type)]
@@ -1647,6 +1665,7 @@ defmodule Ash.SparkFile.Completion do
 
   defp value_items_for(:ash_type), do: type_items()
   defp value_items_for({:or, types}), do: value_items(types)
+  defp value_items_for({:wrap_list, type}), do: value_items_for(type)
 
   defp value_items_for(type) do
     case module_group(type) do

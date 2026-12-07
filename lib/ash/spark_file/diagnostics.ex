@@ -1446,7 +1446,7 @@ defmodule Ash.SparkFile.Diagnostics do
   defp native_list_error_range(%Spark.Error.DslError{message: message}, location, owner) do
     with [key, ":" <> _ = spelling] <-
            Regex.run(
-             ~r/invalid list in :([\w!?]+) option: invalid value for list element at position \d+: expected one of .*?, got: (:[^\r\n]+)\s*\z/,
+             ~r/invalid list in :([\w!?]+) option: invalid value for list element at position \d+: expected one of .*?, got: (:[^\r\n]+)/,
              message,
              capture: :all_but_first
            ),
@@ -1454,13 +1454,46 @@ defmodule Ash.SparkFile.Diagnostics do
            Parser.symbol!(spelling, location.file, {location.line, location.column}) do
       entries = if owner, do: owner.entries, else: []
       setter = Enum.find(entries, &(&1.name == key and &1.parent == location.scope))
-      option_reference_range(setter || location, key, [name])
+
+      constrained =
+        Enum.find(entries, location, &(&1.name == "constraints" and &1.parent == location.scope))
+
+      constraint_list_error_range(constrained, key, name) ||
+        option_reference_range(setter || location, key, [name])
     end
   rescue
     Ash.SparkFile.Parser.Error -> nil
   end
 
   defp native_list_error_range(_error, _location, _owner), do: nil
+
+  defp constraint_list_error_range(location, key, name) do
+    options = location.constraint_locations
+
+    options
+    |> Enum.sort_by(fn {_, _, line, column, _} -> {line, column} end)
+    |> Enum.find_value(fn
+      {^key, path, line, column, end_column} ->
+        boundary =
+          options
+          |> Enum.filter(fn {_, parents, next_line, next_column, _} ->
+            {next_line, next_column} > {line, column} and length(parents) <= length(path)
+          end)
+          |> Enum.map(fn {_, _, next_line, next_column, _} -> {next_line, next_column} end)
+          |> Enum.min(fn -> nil end)
+
+        value_tokens =
+          positions_between(location.expression_reference_tokens, {line, end_column}, boundary)
+
+        case reference_token_range(value_tokens, [name], location) do
+          ^location -> nil
+          range -> range
+        end
+
+      _ ->
+        nil
+    end)
+  end
 
   defp exception_range(
          %Spark.Error.DslError{path: [:actions, _, _, :pipe_through, name]},

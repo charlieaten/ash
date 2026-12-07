@@ -848,7 +848,7 @@ defmodule Ash.SparkFile.Parser do
 
         "default_options" when kind == :actions ->
           case interface_default_query_cursor(value, []) ||
-                 constraint_entries(value, [], :defaults) do
+                 constraint_entries(value, []) do
             nil -> nil
             context -> {{:interface_defaults, target, definition, context}, cursor}
           end
@@ -1738,12 +1738,10 @@ defmodule Ash.SparkFile.Parser do
 
   defp constraint_cursor(_value, _position, _path), do: nil
 
-  defp constraint_entries(value, path, mode \\ :constraints)
-
-  defp constraint_entries(values, path, mode) when is_list(values) do
+  defp constraint_entries(values, path) when is_list(values) do
     entries = for {:option, key, value} <- values, do: {option_key(key), value}
 
-    list = if mode == :defaults and entries == [], do: literal_list_cursor(values)
+    list = if entries == [], do: literal_list_cursor(values)
 
     cond do
       list ->
@@ -1758,14 +1756,14 @@ defmodule Ash.SparkFile.Parser do
           case {value, array_element_cursor(value)} do
             {@completion_marker, _} -> {:value, Enum.reverse(path), {key, :bare}}
             {{:symbol, @completion_marker}, _} -> {:value, Enum.reverse(path), {key, :symbol}}
-            {_, nil} -> constraint_entries(value, [constraint_step(key, entries) | path], mode)
+            {_, nil} -> constraint_entries(value, [constraint_step(key, entries) | path])
             {_, spelling} -> {:array_element, Enum.reverse(path), {key, spelling}}
           end
         end)
     end
   end
 
-  defp constraint_entries(_value, _path, _mode), do: nil
+  defp constraint_entries(_value, _path), do: nil
 
   defp constraint_step("constraints" = key, entries), do: {key, List.keyfind(entries, "type", 0)}
 

@@ -5326,6 +5326,38 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "native constrained list failures underline the exact member in inline and nested options" do
+    for {attribute, value} <- [
+          {"attribute :elapsed, :duration, constraints: [signs: [:positive, :unknown]]",
+           ":unknown"},
+          {"attribute :elapsed, :duration do\nconstraints [signs: [:positive, :unknown]]\nend",
+           ":unknown"},
+          {"attribute :elapsed, {:array, :duration}, constraints: [items: [signs: [:positive, :unknown]]]",
+           ":unknown"},
+          {"attribute :elapsed, :duration, constraints: [units: [:day, :fortnight]]",
+           ":fortnight"}
+        ] do
+      source = """
+      spark 1
+      resource SparkDiagnostics.DurationOptions.Post do
+        domain SparkDiagnostics.DurationOptions
+        storage ets
+        attributes do
+          uuid_primary_key :id
+          #{attribute}
+        end
+      end
+      """
+
+      assert [%{severity: :error, line: line, column: first, end_column: last, message: message}] =
+               Diagnostics.check([{"duration_options.spark", source}])
+
+      assert message =~ "expected one of"
+      text = source |> String.split("\n") |> Enum.at(line - 1)
+      assert binary_part(text, first, last - first) == value
+    end
+  end
+
   test "an unresolved lookup identity is reported on the code interface option" do
     source = """
     spark 1

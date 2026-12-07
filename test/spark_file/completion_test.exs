@@ -4545,6 +4545,53 @@ defmodule Ash.SparkFile.CompletionTest do
     assert "max_length" in labels(array <> "items: [")
   end
 
+  test "finite type constraints complete scalar and list choices in nested type schemas" do
+    prefix = """
+    spark 1
+    resource Example.DurationOptions do
+      storage embedded
+      attributes do
+    """
+
+    labels = fn suffix ->
+      Completion.items(prefix <> suffix) |> Enum.map(& &1.label) |> Enum.sort()
+    end
+
+    assert labels.("attribute :elapsed, :duration, constraints: [signs: :") ==
+             ~w(:negative :positive :zero)
+
+    assert labels.("attribute :elapsed, :duration do\nconstraints [signs: [:positive, :") ==
+             ~w(:negative :zero)
+
+    assert labels.(
+             "attribute :elapsed, {:array, :duration}, constraints: [items: [units: [:hour, :"
+           ) ==
+             ~w(:day :microsecond :minute :month :second :week :year)
+
+    new_type = """
+    spark 1
+    new_type Example.Elapsed do
+      subtype_of :duration
+      constraints [units: [:day,
+    """
+
+    assert Enum.map(Completion.items(new_type), & &1.label) |> Enum.sort() ==
+             ~w(:hour :microsecond :minute :month :second :week :year)
+
+    prefix =
+      prefix <>
+        "attribute :value, :union, constraints: [types: [elapsed: [constraints: [signs: [:positive, :"
+
+    document = prefix <> "zero]], type: :duration]]]\nend\nend"
+    cursor_end = byte_size(prefix) + byte_size("zero")
+
+    assert Enum.map(
+             Completion.items(prefix, [], %{}, fn -> [] end, {document, cursor_end}),
+             & &1.label
+           )
+           |> Enum.sort() == ~w(:negative :zero)
+  end
+
   test "constraint suggestions follow composite fields, union arms, and range bounds" do
     prefix = "spark 1\nresource Example.Post do\n  attributes do\n    "
     sources = fn -> ["spark 1\nnew_type Example.Caption subtype_of: :string\n"] end

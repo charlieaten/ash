@@ -59,6 +59,50 @@ defmodule Ash.SparkFile.TypesTest do
     assert {:ok, %{status: ^enum}} = cast.(%{title: "Hello", status: Atom.to_string(enum)})
   end
 
+  test "duration lists use Ash's native constraints during record creation" do
+    source = """
+    spark 1
+    resource SparkExamples.Types.Durations.Record do
+      domain SparkExamples.Types.Durations
+      storage ets
+      ets do private? true end
+      attributes do
+        uuid_primary_key :id
+        attribute :elapsed, :duration do
+          constraints [signs: [:positive, :zero], units: [:hour, :minute]]
+        end
+      end
+      actions do defaults [create: [:elapsed]] end
+    end
+    """
+
+    modules =
+      [{"duration_lists.spark", source}]
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string()
+
+    on_exit(fn ->
+      for {module, _binary} <- modules do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    resource = SparkExamples.Types.Durations.Record
+
+    {:ok, constraints} =
+      Ash.Type.init(Ash.Type.Duration, signs: [:positive, :zero], units: [:hour, :minute])
+
+    elapsed = %Duration{hour: 1, minute: 65}
+    assert {:ok, expected} = Ash.Type.apply_constraints(Ash.Type.Duration, elapsed, constraints)
+    assert expected == %Duration{hour: 2, minute: 5}
+    assert {:ok, %{elapsed: ^expected}} = Ash.create(resource, %{elapsed: elapsed})
+
+    negative = %Duration{minute: -5}
+    assert {:error, _} = Ash.Type.apply_constraints(Ash.Type.Duration, negative, constraints)
+    assert {:error, %Ash.Error.Invalid{}} = Ash.create(resource, %{elapsed: negative})
+  end
+
   test "types declared later can be used in typed structs and new type constraints" do
     source = """
     spark 1
