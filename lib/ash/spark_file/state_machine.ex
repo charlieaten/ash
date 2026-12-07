@@ -3,14 +3,44 @@
 # SPDX-License-Identifier: MIT
 
 defmodule Ash.SparkFile.StateMachine do
-  @moduledoc false
+  @moduledoc """
+  An opt-in Spark extension for AshStateMachine releases that lack Spark helper metadata.
+
+  With AshStateMachine installed, register this module as a Spark resource extension.
+  A state_machine block selects the adapter and the native AshStateMachine provider.
+  """
+
+  use Spark.Dsl.Extension, sections: [], add_extensions: [AshStateMachine]
+
+  @doc false
+  def spark_file_behaviors do
+    [
+      change: [
+        transition_state: [
+          implementation: AshStateMachine.BuiltinChanges.TransitionState,
+          qualifier: AshStateMachine.BuiltinChanges,
+          editor: __MODULE__,
+          arguments: [
+            target: [type: :atom, required: true],
+            recheck?: [type: :boolean, default: false]
+          ]
+        ],
+        next_state: [
+          implementation: AshStateMachine.BuiltinChanges.NextState,
+          qualifier: AshStateMachine.BuiltinChanges,
+          arguments: [recheck?: [type: :boolean, default: false]]
+        ]
+      ]
+    ]
+  end
 
   alias Ash.Resource.Info
   alias Ash.SparkFile.{ExpressionDiagnostics, Parser}
   alias Ash.SparkFile.Completion.Compiled
   alias Ash.SparkFile.Parser.Node
 
-  def targets(root, path, project) do
+  @doc false
+  def spark_file_argument_values(:target, %{root: root, path: path, project: project}) do
     fragments =
       for %Node{name: "fragment", arguments: [name, "for", "resource"]} = node <- project,
           into: %{},
@@ -47,7 +77,10 @@ defmodule Ash.SparkFile.StateMachine do
     end
     |> Enum.uniq()
     |> Enum.sort()
+    |> Enum.map(&{:symbol, &1})
   end
+
+  def spark_file_argument_values(_key, _context), do: []
 
   defp update_targets(%Node{arguments: [{:symbol, name} | _]}, transitions, states) do
     for {action, _from, to} <- transitions, action in [name, "*"], value <- to, reduce: [] do
@@ -139,45 +172,39 @@ defmodule Ash.SparkFile.StateMachine do
   defp canonical_name(name) when is_atom(name), do: name |> Atom.to_string() |> canonical_name()
   defp canonical_name(name), do: String.replace_prefix(name, "Elixir.", "")
 
-  def diagnostics(locations, generated_file) do
+  @doc false
+  def spark_file_diagnostics(resource, entries, generated_file) do
     info = AshStateMachine.Info
 
-    if Code.ensure_loaded?(info) && function_exported?(info, :state_machine_all_states, 1) do
-      entries = Map.new(Enum.flat_map(locations, & &1.entries), &{&1.first, &1})
+    for {action, changes} <- change_groups(resource),
+        %Ash.Resource.Change{change: {AshStateMachine.BuiltinChanges.TransitionState, opts}} =
+          change <- changes,
+        target when is_atom(target) and not is_nil(target) <- [opts[:target]],
+        annotation =
+          Spark.Dsl.Entity.property_anno(change, :change) || Spark.Dsl.Entity.anno(change),
+        source = ExpressionDiagnostics.expression_source(annotation, entries, generated_file),
+        not is_nil(source),
+        error = target_error(info, resource, action, target),
+        uniq: true do
+      token =
+        Enum.find(source.expression_reference_tokens, fn {spelling, _position} ->
+          spelling == inspect(target)
+        end)
 
-      for %{expression_scope: {:resource, resource, _, _}} <- locations,
-          {action, changes} <- change_groups(resource),
-          %Ash.Resource.Change{change: {AshStateMachine.BuiltinChanges.TransitionState, opts}} =
-            change <- changes,
-          target when is_atom(target) and not is_nil(target) <- [opts[:target]],
-          annotation =
-            Spark.Dsl.Entity.property_anno(change, :change) || Spark.Dsl.Entity.anno(change),
-          source = ExpressionDiagnostics.expression_source(annotation, entries, generated_file),
-          not is_nil(source),
-          error = target_error(info, resource, action, target),
-          uniq: true do
-        token =
-          Enum.find(source.expression_reference_tokens, fn {spelling, _position} ->
-            spelling == inspect(target)
-          end)
+      location =
+        case token do
+          {spelling, {line, column}} ->
+            %{line: line, column: column, end_column: column + Parser.utf16_length(spelling)}
 
-        location =
-          case token do
-            {spelling, {line, column}} ->
-              %{line: line, column: column, end_column: column + Parser.utf16_length(spelling)}
+          nil ->
+            Map.take(source, [:line, :column, :end_column])
+        end
 
-            nil ->
-              Map.take(source, [:line, :column, :end_column])
-          end
-
-        Map.merge(location, %{
-          file: source.file,
-          severity: :error,
-          message: "transition_state: #{error} on #{inspect(resource)}"
-        })
-      end
-    else
-      []
+      Map.merge(location, %{
+        file: source.file,
+        severity: :error,
+        message: "transition_state: #{error} on #{inspect(resource)}"
+      })
     end
   end
 

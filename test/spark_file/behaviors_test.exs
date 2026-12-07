@@ -696,7 +696,7 @@ defmodule Ash.SparkFile.BehaviorsTest do
     assert %{title: "Spark"} = Ash.create!(resource, %{title: " Spark "}, action: :publish)
   end
 
-  test "the state_machine section enables the installed extension and its helpers" do
+  test "a registered state machine adapter supplies transition helpers" do
     resource = SparkExamples.ImplicitStateMachine.Ticket
 
     section = """
@@ -726,8 +726,10 @@ defmodule Ash.SparkFile.BehaviorsTest do
     #{section}end
     """
 
+    extensions = [resource: [Ash.SparkFile.StateMachine]]
+
     diagnostics = fn source ->
-      Diagnostics.check([{"state_machine.spark", source}])
+      Diagnostics.check([{"state_machine.spark", source}], extensions: extensions)
       |> Enum.filter(&(&1.severity == :error))
       |> Enum.map(& &1.message)
     end
@@ -735,15 +737,21 @@ defmodule Ash.SparkFile.BehaviorsTest do
     labels = fn source ->
       [prefix, _] = String.split(source, "transition_state", parts: 2)
 
-      Completion.items(prefix, [], %{}, fn -> [source] end, source)
+      Completion.items(prefix, extensions, %{}, fn -> [source] end, source)
       |> Enum.map(& &1.label)
     end
 
     inactive = String.replace(source, section, "")
-    assert diagnostics.(inactive) == ["unknown change 'transition_state'"]
-    refute "transition_state" in labels.(inactive)
+
+    assert Enum.any?(Diagnostics.check([{"unregistered_state_machine.spark", source}]), fn
+             %{message: "unknown resource section 'state_machine'"} -> true
+             _ -> false
+           end)
 
     if Code.ensure_loaded?(AshStateMachine) do
+      assert diagnostics.(inactive) == ["unknown change 'transition_state'"]
+      refute "transition_state" in labels.(inactive)
+
       fragment = SparkExamples.ImplicitStateMachine.Machine
 
       on_exit(fn ->
@@ -772,7 +780,7 @@ defmodule Ash.SparkFile.BehaviorsTest do
       for input <- [source, inherited],
           suffix <- ["transition_state(", "transition_state(target: :"] do
         [prefix, _rest] = String.split(input, "transition_state", parts: 2)
-        items = Completion.items(prefix <> suffix, [], %{}, fn -> [input] end, input)
+        items = Completion.items(prefix <> suffix, extensions, %{}, fn -> [input] end, input)
 
         assert Enum.map(items, & &1.label) |> Enum.filter(&String.starts_with?(&1, ":")) == [
                  ":accepted"
@@ -784,7 +792,7 @@ defmodule Ash.SparkFile.BehaviorsTest do
 
       assert [%{line: line, column: column, end_column: last, message: message}] =
                Enum.filter(
-                 Diagnostics.check([{"state_machine.spark", unknown}]),
+                 Diagnostics.check([{"state_machine.spark", unknown}], extensions: extensions),
                  &(&1.severity == :error)
                )
 
@@ -802,13 +810,6 @@ defmodule Ash.SparkFile.BehaviorsTest do
       assert [] = diagnostics.(inherited)
       assert %{state: :pending} = ticket = Ash.create!(resource, %{})
       assert %{state: :accepted} = Ash.update!(ticket, %{}, action: :accept)
-    else
-      assert diagnostics.(source) == [
-               "unknown change 'transition_state'",
-               "unknown resource section 'state_machine'; add the ash_state_machine dependency to enable it"
-             ]
-
-      refute "transition_state" in labels.(source)
     end
   end
 

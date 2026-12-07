@@ -152,9 +152,9 @@ defmodule Ash.SparkFile.Completion do
       {:behavior_list_argument, kind, name, position, list} ->
         registered_behavior_list_items(registry, kind, name, position, list)
 
-      {:state_machine_targets, name, position, targets} ->
-        registered_behavior_argument_items(registry, :change, name, position) ++
-          Enum.map(targets, &state_target_item/1)
+      {:behavior_argument_values, kind, name, position, values} ->
+        items = registered_behavior_argument_items(registry, kind, name, position)
+        Enum.uniq_by(items ++ value_items(Enum.map(values, &{:literal, &1})), & &1.label)
 
       {:builtin_options, schema, {:keys, used}} ->
         builtin_option_items(schema, used)
@@ -1142,22 +1142,23 @@ defmodule Ash.SparkFile.Completion do
             {:behavior_scope, segments} ->
               {{:expression, segments}, [root | path]}
 
-            {:behavior_argument, :change, name, position} = context
-            when position in [{:remaining, 0, []}, {:option, "target"}, {:argument, 0}] ->
-              case Behaviors.resolve(registry, :change, name) do
-                %{implementation: AshStateMachine.BuiltinChanges.TransitionState} ->
-                  project = Parser.project_declarations(sources.())
-
-                  nodes =
-                    if document,
-                      do: Parser.project_declarations([document]) ++ project,
-                      else: project
-
-                  targets = Ash.SparkFile.StateMachine.targets(root, path, nodes)
-                  {:scoped_behavior, {:state_machine_targets, name, position, targets}, registry}
-
-                _ ->
+            {:behavior_argument, kind, name, position} = context ->
+              case editor_argument_values(
+                     registry,
+                     kind,
+                     name,
+                     position,
+                     root,
+                     path,
+                     sources,
+                     document
+                   ) do
+                [] ->
                   {:scoped_behavior, context, registry}
+
+                values ->
+                  {:scoped_behavior, {:behavior_argument_values, kind, name, position, values},
+                   registry}
               end
 
             nil when kind == :policy_check ->
@@ -1874,11 +1875,16 @@ defmodule Ash.SparkFile.Completion do
     end
   end
 
-  defp state_target_item(name) do
-    symbol =
-      if Ash.SparkFile.Identifier.field?(name), do: ":" <> name, else: ":" <> Jason.encode!(name)
-
-    item(symbol, 12, symbol)
+  defp editor_argument_values(registry, kind, name, position, root, path, sources, document) do
+    with %{editor: editor} when not is_nil(editor) <- Behaviors.resolve(registry, kind, name),
+         Code.ensure_loaded?(editor) and
+           function_exported?(editor, :spark_file_argument_values, 2),
+         {key, _} <- behavior_argument_definition(registry, kind, name, position) do
+      project = Parser.project_declarations(List.wrap(document) ++ sources.())
+      editor.spark_file_argument_values(key, %{root: root, path: path, project: project})
+    else
+      _ -> []
+    end
   end
 
   defp signal_value_helpers(:bare, depth, action) do
@@ -1985,6 +1991,9 @@ defmodule Ash.SparkFile.Completion do
   defp behavior_argument_definition(registry, kind, name, position) do
     if registration = Behaviors.resolve(registry, kind, name) do
       case position do
+        {:remaining, index, []} ->
+          Enum.at(registration.arguments, index)
+
         {:argument, index} ->
           Enum.at(registration.arguments, index)
 

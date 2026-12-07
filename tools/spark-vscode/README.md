@@ -328,11 +328,22 @@ registration's `qualifier` to the module that provides its qualified spelling.
 If active providers register the same helper name for the same behavior, the
 editor flags the resource or fragment that activated them. Unrelated helpers
 and their arguments remain available in completion.
-With AshStateMachine installed, a `state_machine do` block activates the
-extension and enables its `transition_state(...)` and `next_state(...)`
-helpers. The block can live in the resource or an attached resource fragment.
+For AshStateMachine, register the opt-in `Ash.SparkFile.StateMachine`
+adapter under `:resource` in `:spark_file_extensions`. A `state_machine do`
+block selects the provider and enables `transition_state(...)` and
+`next_state(...)`. The block can live in the resource or an attached resource fragment.
 Completion offers the declared targets for the current action. The editor
 underlines an unknown state or a state that the action cannot target.
+
+A helper registration can name an `editor` module that exports
+`spark_file_argument_values/2`. It receives the argument key and a map with
+the current resource declaration, the declaration path to the cursor, and
+project declarations. It returns a list of literal values, including
+`{:symbol, name}` for atoms from source buffers. An active resource extension can
+also export `spark_file_diagnostics/3` to report diagnostics from compiled
+resource metadata. It receives the resource module, generated-line source
+entries, and the generated file name. The StateMachine adapter uses both
+hooks.
 
 A registered helper can also take an explicit host callback. For example, a
 change registered as `format_title` with a `formatter` argument of type

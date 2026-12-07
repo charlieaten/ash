@@ -334,34 +334,10 @@ defmodule Ash.SparkFile.Behaviors do
   end
 
   defp extension_registrations(extension) do
-    if function_exported?(extension, :spark_file_behaviors, 0) do
-      extension.spark_file_behaviors()
-    else
-      legacy_extension_registrations(extension)
-    end
+    if function_exported?(extension, :spark_file_behaviors, 0),
+      do: extension.spark_file_behaviors(),
+      else: []
   end
-
-  defp legacy_extension_registrations(AshStateMachine) do
-    [
-      change: [
-        transition_state: [
-          implementation: AshStateMachine.BuiltinChanges.TransitionState,
-          qualifier: AshStateMachine.BuiltinChanges,
-          arguments: [
-            target: [type: :atom, required: true],
-            recheck?: [type: :boolean, default: false]
-          ]
-        ],
-        next_state: [
-          implementation: AshStateMachine.BuiltinChanges.NextState,
-          qualifier: AshStateMachine.BuiltinChanges,
-          arguments: [recheck?: [type: :boolean, default: false]]
-        ]
-      ]
-    ]
-  end
-
-  defp legacy_extension_registrations(_extension), do: []
 
   defp registration_kind(kind) when is_map_key(@kinds, kind), do: kind
 
@@ -406,6 +382,7 @@ defmodule Ash.SparkFile.Behaviors do
     implementation = options[:implementation]
     arguments = Keyword.get(options, :arguments, [])
     qualifier = options[:qualifier]
+    editor = options[:editor]
 
     cond do
       !Identifier.name?(name) or name == "implementation" ->
@@ -419,6 +396,9 @@ defmodule Ash.SparkFile.Behaviors do
 
       not is_nil(qualifier) and not is_atom(qualifier) ->
         {:error, "invalid qualifier for Spark #{label(kind)} '#{name}'"}
+
+      not is_nil(editor) and not is_atom(editor) ->
+        {:error, "invalid editor module for Spark #{label(kind)} '#{name}'"}
 
       is_nil(implementation) or !is_atom(implementation) or
           (Code.ensure_loaded?(implementation) and
@@ -435,7 +415,8 @@ defmodule Ash.SparkFile.Behaviors do
            implementation: implementation,
            arguments: arguments,
            schema: schema,
-           qualifier: qualifier
+           qualifier: qualifier,
+           editor: editor
          }}
     end
   rescue

@@ -146,7 +146,7 @@ defmodule Ash.SparkFile.Diagnostics do
             Ash.SparkFile.ResourceReferences.publication_diagnostics(locations, generated) ++
             relationship_read_warnings(locations, generated) ++
             Ash.SparkFile.Signals.payload_diagnostics(locations, generated) ++
-            Ash.SparkFile.StateMachine.diagnostics(locations, generated) ++
+            extension_diagnostics(locations, generated) ++
             Ash.SparkFile.ExpressionDiagnostics.interface_query_errors(locations, generated) ++
             Ash.SparkFile.ExpressionDiagnostics.concat_errors(locations, generated) ++
             Ash.SparkFile.ExpressionDiagnostics.sort_errors(locations, generated) ++
@@ -1228,6 +1228,17 @@ defmodule Ash.SparkFile.Diagnostics do
 
       %{reactor | entries: reactor.entries ++ inherited}
     end
+  end
+
+  defp extension_diagnostics(locations, generated_file) do
+    entries = Map.new(Enum.flat_map(locations, & &1.entries), &{&1.first, &1})
+
+    for %{expression_scope: {:resource, resource, _, _}} <- locations,
+        extension <- Spark.Dsl.Extension.get_persisted(resource, :spark_extensions, []),
+        function_exported?(extension, :spark_file_diagnostics, 3),
+        diagnostic <- extension.spark_file_diagnostics(resource, entries, generated_file),
+        uniq: true,
+        do: diagnostic
   end
 
   defp reactor_scope_diagnostics(modules, locations) do

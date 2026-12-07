@@ -41,6 +41,10 @@ cat > "$mix_wrapper" <<'SCRIPT'
 exec mix run --no-start --no-compile -e '
 Code.append_path(System.fetch_env!("SPARK_CHECK_EXTENSION_EBIN"))
 Code.require_file("test/spark_file/integration/registered_extension.exs")
+providers = Application.get_env(:ash, :spark_file_extensions, [])
+Application.put_env(:ash, :spark_file_extensions,
+  Keyword.update(providers, :resource, [Ash.SparkFile.StateMachine], &[Ash.SparkFile.StateMachine | &1]))
+
 if System.get_env("SPARK_CHECK_APP_LIB") do
   Code.require_file("test/spark_file/integration/graphql.exs")
   Code.require_file("test/spark_file/integration/postgres.exs")

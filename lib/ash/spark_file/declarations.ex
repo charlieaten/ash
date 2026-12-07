@@ -81,8 +81,7 @@ defmodule Ash.SparkFile.Declarations do
       {Ash.Policy.Authorizer, :authorizers},
       {Ash.Notifier.PubSub, :notifiers},
       {Ash.DataLayer.Ets, :data_layer},
-      {Ash.DataLayer.Mnesia, :data_layer},
-      {AshStateMachine, :extensions}
+      {Ash.DataLayer.Mnesia, :data_layer}
     ],
     domain: [{Ash.Policy.Authorizer, :authorizers}]
   }
@@ -1503,10 +1502,6 @@ defmodule Ash.SparkFile.Declarations do
 
   defp activate_provider(_host, node, kind, candidates, {options, pending}),
     do: {options, [{node, kind, candidates} | pending]}
-
-  defp unresolved_extension_message(%Node{name: "state_machine"}, :resource, "section", []),
-    do:
-      "unknown resource section 'state_machine'; add the ash_state_machine dependency to enable it"
 
   defp unresolved_extension_message(_node, _scope, {:activation_error, message}, []),
     do: message

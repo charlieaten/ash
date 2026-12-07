@@ -59,7 +59,10 @@ defmodule SparkIntegration.NativeTicket do
 end
 
 path = Path.join(__DIR__, "state_machine.spark")
-[{path, File.read!(path)}] |> Ash.SparkFile.compile!() |> Code.compile_string()
+
+[{path, File.read!(path)}]
+|> Ash.SparkFile.compile!(extensions: [resource: [Ash.SparkFile.StateMachine]])
+|> Code.compile_string()
 
 native = SparkIntegration.NativeTicket
 spark = SparkIntegration.StateMachine.Ticket

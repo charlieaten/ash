@@ -321,6 +321,22 @@ async function check() {
     console.log("Registered AshPostgres changes expression completion and diagnostics by resource.");
   }
 
+  const wildcard = source
+    .replace("default_initial_state :pending", "default_initial_state :pending\n    deprecated_states [:retired]")
+    .replace("transition :accept, from: :pending, to: :accepted", "transition :*, from: :pending, to: :*")
+    .replace("transition_state(:accepted)", "transition_state(target: :accepted)");
+  change(wildcard, 22);
+  assert.deepEqual((await diagnostics()).filter(item => item.severity === 1), []);
+  const wildcardTargets = await labels(wildcard, "transition_state(target: :");
+  assert.deepEqual(wildcardTargets.filter(label => label.startsWith(":")), [":accepted", ":archived", ":pending"]);
+
+  const unreachable = source.replace("transition_state(:accepted)", "transition_state(target: :archived)");
+  change(unreachable, 23);
+  const unreachableErrors = (await diagnostics()).filter(item => item.severity === 1);
+  assert.equal(unreachableErrors.length, 1, JSON.stringify(unreachableErrors));
+  assert.match(unreachableErrors[0].message, /state :archived is not a target of action :accept/);
+  assert.equal(highlight(unreachable, unreachableErrors[0]), ":archived");
+
   await ask("shutdown");
   send({method: "exit"});
 }
