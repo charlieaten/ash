@@ -2370,12 +2370,16 @@ defmodule Ash.SparkFile.Completion.Fields do
       project = Parser.project_declarations(sources.())
       {modules, schemas} = field_inventory(root, project, extensions, bindings)
 
-      call_scope =
-        if relationships == [],
-          do: expression_scope,
-          else: expression_scope ++ [{:enter, {:path, relationships}}]
+      # Dotted calls rebase the current resource without adding a query parent.
+      stack =
+        resource_stack_at(
+          [module],
+          expression_scope ++ relationships,
+          modules,
+          schemas,
+          :expression
+        )
 
-      stack = resource_stack_at([module], call_scope, modules, schemas, :expression)
       target = List.first(stack)
 
       layer_functions =
@@ -2404,8 +2408,8 @@ defmodule Ash.SparkFile.Completion.Fields do
               argument_items(root, path, sources, spelling, {types, catalog, modules, schemas})
 
             {:value, {:field_reference, purpose, relative_path}, types, _literals} ->
-              [module]
-              |> typed_fields_at(call_scope ++ relative_path, modules, schemas)
+              stack
+              |> typed_fields_at(relative_path, modules, schemas)
               |> typed_reference_items(purpose, types, catalog)
 
             {:value, :symbol, _types, literals} ->
@@ -2413,8 +2417,8 @@ defmodule Ash.SparkFile.Completion.Fields do
 
             {:value, relative_path, types, literals} ->
               fields =
-                [module]
-                |> typed_fields_at(call_scope ++ relative_path, modules, schemas)
+                stack
+                |> typed_fields_at(relative_path, modules, schemas)
                 |> filter_argument_fields(types, catalog)
                 |> expression_field_items()
 
@@ -2433,8 +2437,8 @@ defmodule Ash.SparkFile.Completion.Fields do
             :positional when is_tuple(field_path) and elem(field_path, 0) == :field_reference ->
               {:field_reference, purpose, relative_path} = field_path
 
-              [module]
-              |> typed_fields_at(call_scope ++ relative_path, modules, schemas)
+              stack
+              |> typed_fields_at(relative_path, modules, schemas)
               |> typed_reference_items(purpose, types, catalog)
 
             :positional ->
@@ -2444,8 +2448,8 @@ defmodule Ash.SparkFile.Completion.Fields do
                 literals
               else
                 fields =
-                  [module]
-                  |> typed_fields_at(call_scope ++ field_path, modules, schemas)
+                  stack
+                  |> typed_fields_at(field_path, modules, schemas)
                   |> filter_argument_fields(types, catalog)
                   |> expression_field_items()
 
@@ -3190,7 +3194,7 @@ defmodule Ash.SparkFile.Completion.Fields do
          _schemas,
          _mode
        ),
-       do: nil
+       do: []
 
   defp resource_stack_at([current | ancestors], path, modules, schemas, mode) do
     case related_module(current, path, modules, schemas, mode) do

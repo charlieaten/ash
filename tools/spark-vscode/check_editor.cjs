@@ -181,6 +181,23 @@ async function run() {
       "      validate present(:search_term)", "    end", "  end",
       "  validations do", "    validate absent(:search_term), on: :read", "  end", "end", ""
     ].join("\n"));
+    await fs.writeFile(path.join(workspace, "dotted_scope.spark"), [
+      "spark 1", "resource EditorSmoke.DottedScopePost do", "  domain EditorSmoke", "  storage ets",
+      "  attributes do", "    uuid_primary_key :id", "    attribute :title, :string", "  end",
+      "  relationships do belongs_to :author, EditorSmoke.DottedScopeAuthor end",
+      "  actions do",
+      "    read :matching do",
+      "      filter expr(exists(author, profile.contains(parent(ref(:title)), ref(:name))))",
+      "    end", "  end", "end",
+      "resource EditorSmoke.DottedScopeAuthor do", "  domain EditorSmoke", "  storage ets",
+      "  attributes do", "    uuid_primary_key :id", "    attribute :nickname, :string",
+      "    attribute :title, :integer", "  end",
+      "  relationships do belongs_to :profile, EditorSmoke.DottedScopeProfile end",
+      "  actions do defaults [:read] end", "end",
+      "resource EditorSmoke.DottedScopeProfile do", "  domain EditorSmoke", "  storage ets",
+      "  attributes do", "    uuid_primary_key :id", "    attribute :name, :string", "  end",
+      "  actions do defaults [:read] end", "end", ""
+    ].join("\n"));
     await fs.writeFile(path.join(workspace, "aggregate_types.spark"), [
       "spark 1", "resource EditorSmoke.AggregateTypes do", "  domain EditorSmoke", "  storage ets",
       "  attributes do",

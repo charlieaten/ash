@@ -66,7 +66,8 @@ registrations for action-name completion. A `resource(...)` condition narrows
 that scope. Unknown action names are underlined in the policy.
 
 Expression completion uses the types of preceding arguments, including
-explicit `ref(...)` and `atomic_ref(...)` calls and parent fields.
+explicit `ref(...)` and `atomic_ref(...)` calls and parent fields. Dotted function calls use the related
+resource for local fields and the surrounding query for `parent(...)`.
 
 Aggregate result types drive suggestions in expressions and typed
 `get_by` arguments. For example, a boolean option offers an `exists` aggregate

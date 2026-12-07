@@ -461,6 +461,20 @@ exports.run = async () => {
       resourceArgumentPosition);
     assert(await pipelineEditor.edit(edit => edit.replace(partialArgumentRange, ":search_term")));
 
+    const dottedScopeDocument = await open("dotted_scope.spark");
+    for (const [prefix, expected] of [["parent(ref(:", ":title"], [")), ref(:", ":name"]]) {
+      const offset = dottedScopeDocument.getText().indexOf(prefix);
+      assert(offset >= 0);
+      const labels = await until(async () => {
+        const response = await vscode.commands.executeCommand("vscode.executeCompletionItemProvider",
+          dottedScopeDocument.uri, dottedScopeDocument.positionAt(offset + prefix.length));
+        const fields = response?.items.filter(item => item.kind === vscode.CompletionItemKind.Field);
+        return fields?.length && fields.map(item => item.label);
+      }, "dotted expression scope completion for " + expected);
+      assert.deepEqual(labels, [expected]);
+    }
+    outcome.dottedScopeCompletion = true;
+
     const aggregateDocument = await open("aggregate_types.spark");
     const aggregateOffset = aggregateDocument.getText().indexOf("ref(:any_children)");
     assert(aggregateOffset >= 0);

@@ -1554,6 +1554,49 @@ defmodule Ash.SparkFile.CompletionTest do
            |> Enum.map(& &1.label) == ["{:valid_at, :contract_period}"]
   end
 
+  test "dotted expression calls preserve the enclosing query parent" do
+    prefix = """
+    spark 1
+    resource Example.Post do
+      attributes do
+        attribute :title, :string
+        attribute :compact?, :boolean
+      end
+      relationships do belongs_to :author, Example.Author end
+      actions do
+        read :list do
+          filter expr(
+    """
+
+    project = """
+    spark 1
+    resource Example.Author do
+      attributes do
+        attribute :title, :integer
+        attribute :nickname, :string
+        attribute :active?, :boolean
+      end
+      relationships do belongs_to :profile, Example.Profile end
+    end
+    resource Example.Profile do
+      attributes do attribute :name, :string end
+    end
+    """
+
+    fields = fn expression ->
+      items = Completion.items(prefix <> expression, [], %{}, fn -> [project] end)
+      for %{kind: 5, label: label} <- items, do: label
+    end
+
+    assert fields.("author.profile.contains(parent(ref(:") == []
+    assert fields.("exists(author, profile.contains(parent(ref(:") == [":title"]
+    assert fields.("exists(author, profile.contains(parent(ref(:title)), ref(:") == [":name"]
+    assert fields.("exists(author, profile.contains(ref(:") == [":name"]
+
+    split = ~s|exists(author, profile.string_split("text", " ", trim?: parent(ref(:|
+    assert fields.(split) == [":compact?"]
+  end
+
   test "an earlier field reference narrows later expression argument completion" do
     prefix = """
     spark 1
