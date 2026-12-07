@@ -62,6 +62,8 @@ defmodule SparkExamples.NativeAggregateParity.Group do
     domain: SparkExamples.NativeAggregateParity,
     data_layer: AshPostgres.DataLayer
 
+  require Ash.Expr
+
   postgres do
     table "parity_group"
     repo(SparkExamples.ParityRepo)
@@ -86,8 +88,10 @@ defmodule SparkExamples.NativeAggregateParity.Group do
                           {:default_labels, :custom, :memberships,
                            [
                              type: :string,
+                             query: [filter: Ash.Expr.expr(contains(label, "Ant"))],
                              implementation:
-                               {SparkExamples.JoinMembershipLabels, delimiter: " + "}
+                               {SparkExamples.JoinMembershipLabels,
+                                delimiter: " + ", select: Ash.Expr.expr(label)}
                            ]}
                       ]
     end
@@ -223,7 +227,8 @@ resource SparkExamples.SparkAggregateParity.Group do
       action :read
       default_options [query: [aggregate: {:default_labels, :custom, :memberships, [
         type: :string,
-        implementation: join_membership_labels(" + ")
+        query: [filter: expr(contains(label, "Ant"))],
+        implementation: join_membership_labels(" + ", select: expr(label))
       ]}]]
     end
   end
@@ -427,7 +432,7 @@ for resource <- [
   assert {:ok, defaults} = apply(resource, :with_default_labels, [[authorize?: false]])
 
   assert Map.new(defaults, &{&1.id, &1.aggregates[:default_labels]}) == %{
-           group.id => "Ant + Zebra",
+           group.id => "Ant",
            empty_group.id => nil
          }
 end

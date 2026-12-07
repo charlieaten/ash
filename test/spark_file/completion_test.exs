@@ -5486,6 +5486,15 @@ defmodule Ash.SparkFile.CompletionTest do
       assert labels.("define :read, default_options: [query: [filter: expr(status == :") ==
                [":draft", ":published"]
 
+      aggregate =
+        labels.(
+          "define :read, default_options: [query: [aggregate: {:matches, :count, :author, " <>
+            "[query: [filter: expr(contains("
+        )
+
+      assert "display_name" in aggregate
+      refute "title" in aggregate
+
       assert "title" in labels.("define :read, default_options: [query: [filter_input: [")
       refute "secret" in labels.("define :read, default_options: [query: [filter_input: [")
       assert labels.("define :create, default_options: [query: [sort: [") == []

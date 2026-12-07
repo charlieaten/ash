@@ -2487,6 +2487,7 @@ defmodule Ash.SparkFile.Parser do
   defp reference_operand_cursor?(value), do: cursor_placeholder?(value)
 
   defp builtin_option_entries([{:list, entries}]), do: entries
+  defp builtin_option_entries([entries]) when is_list(entries), do: entries
   defp builtin_option_entries(entries), do: entries
 
   # manage_relationship can take a relationship name before its keyword options.
@@ -2972,7 +2973,10 @@ defmodule Ash.SparkFile.Parser do
 
   defp aggregate_option_cursor({:option, "filter_input", value}), do: filter_input_cursor(value)
 
-  defp aggregate_option_cursor({:option, "query", {:list, options}}) do
+  defp aggregate_option_cursor({:option, "query", {:list, options}}),
+    do: aggregate_option_cursor({:option, "query", options})
+
+  defp aggregate_option_cursor({:option, "query", options}) when is_list(options) do
     if Enum.any?(options, &cursor_placeholder?/1),
       do: [{:query_build_options, named_option_keys(options)}],
       else: Enum.find_value(options, &aggregate_option_cursor/1)

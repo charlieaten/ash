@@ -983,6 +983,7 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
             entries,
             generated_file
           ),
+        not is_nil(source),
         {{path, value}, occurrence} <-
           defaults
           |> Keyword.take(Keyword.keys(schema))
@@ -1042,12 +1043,20 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
         :strict_load,
         :filter,
         :filter_input,
-        :calculate
+        :calculate,
+        :aggregate
       ]
   end
 
   defp interface_query_option?(:page, option), do: option == :filter
   defp interface_query_option?(_group, option), do: option == :load
+
+  defp query_option_diagnostics(resource, :aggregate, value, source) do
+    for {expression, target, parents} <-
+          query_option_expressions({:aggregate, value}, resource, []),
+        diagnostic <- check_authored_expression(source, expression, target, parents),
+        do: diagnostic
+  end
 
   defp query_option_diagnostics(resource, key, value, source)
        when key in [:filter, :filter_input] do
@@ -1145,18 +1154,32 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
         fn key, scoped ->
           selected =
             Enum.filter(tokens(source, key), fn token ->
-              position = option_token_position(token, key)
-              position > start and (is_nil(finish) or position < finish)
+              option_position?(option_token_position(token, key), start, finish)
             end)
 
           Map.put(scoped, key, selected)
         end
       )
+      |> Map.put(:expression_keyword_calls, option_keyword_calls(source, start, finish))
       |> Map.put(:children, [])
     else
       _ -> source
     end
   end
+
+  defp option_keyword_calls(source, start, finish) do
+    for {_scope, {_target, _arity, slots}} = call <-
+          Map.get(source, :expression_keyword_calls, []),
+        Enum.any?(slots, fn {_index, options} ->
+          Enum.any?(options, fn {_key, {line, column, _}, _value, _range} ->
+            option_position?({line, column}, start, finish)
+          end)
+        end),
+        do: call
+  end
+
+  defp option_position?(position, start, finish),
+    do: position > start and (is_nil(finish) or position < finish)
 
   defp with_occurrences(entries, key) do
     {indexed, _counts} =

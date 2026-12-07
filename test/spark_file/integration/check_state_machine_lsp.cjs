@@ -191,6 +191,34 @@ async function check() {
   change(auditOnly, 9);
   assert.deepEqual(await diagnostics(), []);
 
+  const aggregate = [
+    "spark 1", "resource SparkExamples.Integration.DefaultsParent do", "  storage ets",
+    "  domain SparkExamples.Integration",
+    "  attributes do uuid_primary_key :id end",
+    "  relationships do",
+    "    has_many :children, SparkExamples.Integration.DefaultsChild, destination_attribute: :parent_id",
+    "  end",
+    "  actions do defaults [:read] end",
+    "  code_interface do", "    define :index do", "      action :read",
+    "      default_options [query: [aggregate: {:matches, :count, :children, [",
+    '        query: [filter: expr(contains(label, "match"))]',
+    "      ]}]]", "    end", "  end", "end",
+    "resource SparkExamples.Integration.DefaultsChild do", "  storage ets",
+    "  domain SparkExamples.Integration",
+    "  attributes do", "    uuid_primary_key :id", "    attribute :label, :string", "  end",
+    "  relationships do belongs_to :parent, SparkExamples.Integration.DefaultsParent end",
+    "  actions do defaults [:read] end", "end", ""
+  ].join("\n");
+  change(aggregate, 10);
+  assert.deepEqual(await diagnostics(), []);
+  assert((await labels(aggregate, "expr(contains(")).includes("label"));
+  const invalidAggregate = aggregate.replace("contains(label", "contains(lable");
+  change(invalidAggregate, 11);
+  const aggregateErrors = (await diagnostics()).filter(item => item.severity === 1);
+  assert.equal(aggregateErrors.length, 1, JSON.stringify(aggregateErrors));
+  assert.match(aggregateErrors[0].message, /No such field lable/);
+  assert.equal(highlight(invalidAggregate, aggregateErrors[0]), "lable");
+
   await ask("shutdown");
   send({method: "exit"});
 }
@@ -202,7 +230,7 @@ const timer = setTimeout(() => {
 }, 60000);
 
 check().then(() => {
-  console.log("Packaged LSP verified active AshStateMachine helpers, arguments, expression completion, and precise diagnostics. Registered extension and Reactor middleware section hover, completion, diagnostics, and extension registration conflicts passed.");
+  console.log("Packaged LSP verified active AshStateMachine helpers, arguments, expression completion, and precise diagnostics. Registered extension and Reactor middleware section hover, completion, diagnostics, registration conflicts, and interface aggregate filters passed.");
 }).catch(error => {
   console.error(error);
   process.exitCode = 1;

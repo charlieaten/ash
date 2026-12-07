@@ -5828,6 +5828,67 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            |> Enum.sort() == ~w(:bad_load :bad_select :bad_sort bad_filter select)
   end
 
+  test "default query aggregates validate each expression in the related resource" do
+    source =
+      __DIR__
+      |> Path.join("fixtures/prepared_aggregate.spark")
+      |> File.read!()
+      |> String.replace("SparkExamples.PreparedAggregate", "SparkDiagnostics.DefaultAggregate")
+      |> String.replace(
+        "  actions do",
+        """
+          code_interface do
+            define :index do
+              action :read
+              default_options [query: [
+                aggregate: {:matches, :count, :children, [
+                  query: [filter: expr(label == parent(title))]
+                ]},
+                aggregate: {:other_matches, :count, SparkDiagnostics.DefaultAggregate.Child, [
+                  query: [filter: expr(contains(label, "other"))]
+                ]}
+              ]]
+            end
+          end
+
+          actions do
+        """
+        |> String.trim_trailing(),
+        global: false
+      )
+
+    assert [] = Diagnostics.check([{"default_aggregate.spark", source}])
+
+    invalid =
+      source
+      |> String.replace("label == parent(title)", "lable == parent(title)", global: false)
+      |> String.replace("contains(label", "contians(label", global: false)
+
+    diagnostics = Diagnostics.check([{"default_aggregate.spark", invalid}])
+
+    assert for(
+             %{severity: :error, line: line, column: first, end_column: last} <- diagnostics,
+             do: binary_part(Enum.at(String.split(invalid, "\n"), line - 1), first, last - first)
+           ) == ~w(lable contians)
+
+    assert length(diagnostics) == 2
+
+    invalid_option =
+      String.replace(
+        source,
+        ~s/contains(label, "other")/,
+        ~s/not is_nil(string_split(label, " ", trm?: true))/
+      )
+
+    assert [%{severity: :warning, line: line, column: first, end_column: last, message: message}] =
+             Diagnostics.check([{"default_aggregate.spark", invalid_option}])
+
+    assert message =~ "Unknown option `trm?` for expression function `string_split`"
+
+    assert binary_part(Enum.at(String.split(invalid_option, "\n"), line - 1), first, last - first) ==
+             "trm?"
+  end
+
   test "prepared query diagnostics isolate each option when field spellings repeat" do
     source = """
     spark 1

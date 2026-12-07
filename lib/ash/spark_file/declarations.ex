@@ -2838,6 +2838,16 @@ defmodule Ash.SparkFile.Declarations do
 
   defp value!({:option, _, _} = entry, node, bindings), do: pair!(entry, node, bindings)
 
+  defp value!({:call, "expr", [expression]}, %Node{name: name} = node, bindings)
+       when name in ["define", "default_options"] do
+    expression = Expression.emit(expression, node, bindings)
+
+    quote do
+      require Ash.Expr, warn: false
+      Ash.Expr.expr(unquote(expression))
+    end
+  end
+
   defp value!({:call, "expr", [expression]}, node, bindings),
     do: call(:expr, [Expression.emit(expression, node, bindings)])
 
