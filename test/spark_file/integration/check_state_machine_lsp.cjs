@@ -483,6 +483,21 @@ async function check() {
   assert(directHelpers.includes("index_caption"));
   assert(!directHelpers.includes("write_index_status"));
 
+  const strictHook = tagged.replace("    hook ", "    strict_hook ");
+  change(strictHook, 43);
+  assert.deepEqual(await diagnostics(), []);
+  assert.deepEqual((await labels(strictHook, "strict_hook {:")).sort(), [":caption", ":write"]);
+
+  const badTag = strictHook.replace("{:caption,", "{:catpion,");
+  change(badTag, 44);
+  const tagErrors = (await diagnostics()).filter(item => item.severity === 1);
+  assert.equal(tagErrors.length, 1, JSON.stringify(tagErrors));
+  assert.match(tagErrors[0].message, /unknown tuple tag :catpion, expected :write or :caption/);
+  assert.equal(highlight(badTag, tagErrors[0]), ":catpion");
+
+  change(strictHook, 45);
+  assert.deepEqual(await diagnostics(), []);
+
   await ask("shutdown");
   send({method: "exit"});
 }

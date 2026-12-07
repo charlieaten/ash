@@ -143,6 +143,9 @@ defmodule Ash.SparkFile.Completion do
           compiled_names
         )
 
+      {:tuple_tags, tags} ->
+        tags |> Enum.map(&{:literal, &1}) |> value_items()
+
       {:behavior_names, kind} ->
         behavior_name_items(registry, kind)
 
@@ -1112,8 +1115,11 @@ defmodule Ash.SparkFile.Completion do
       {value, types} = structured_behavior_slot(value, types)
       kind = types |> Behaviors.slot_kind(registry) |> cursor_behavior_kind(value, registry)
 
-      case {Parser.schema_binding_cursor(value), types} do
-        {{spelling, form, depth}, [_ | _] = types} ->
+      case {tuple_tag_context(value, types), Parser.schema_binding_cursor(value), types} do
+        {{:tuple_tags, _} = context, _, _} ->
+          context
+
+        {_, {spelling, form, depth}, [_ | _] = types} ->
           {:typed_binding, binding_types_at_depth(types, depth), spelling, form}
 
         _ ->
@@ -1191,6 +1197,15 @@ defmodule Ash.SparkFile.Completion do
   end
 
   defp schema_behavior_context([], _, _, _, _, _, _, _, _), do: nil
+
+  defp tuple_tag_context(value, types) do
+    if Parser.cursor_placeholder?(value) do
+      case for {:tuple_tag, tag} <- types, uniq: true, do: tag do
+        [] -> nil
+        tags -> {:tuple_tags, tags}
+      end
+    end
+  end
 
   defp structured_behavior_slot(value, types) do
     case Parser.structured_behavior_cursor(value) do
@@ -1291,11 +1306,17 @@ defmodule Ash.SparkFile.Completion do
   end
 
   defp resolve_nested_behavior({:nested_behavior, kind, name, position, value, path}, registry) do
-    with {_key, definition} <- behavior_argument_definition(registry, kind, name, position),
-         types = Behaviors.structured_binding_types(Behaviors.definition_type(definition), path),
-         nested_kind when not is_nil(nested_kind) <-
-           types |> Behaviors.slot_kind(registry) |> cursor_behavior_kind(value, registry) do
-      behavior_completion(nested_kind, value, nil, nil, registry)
+    with {_key, definition} <- behavior_argument_definition(registry, kind, name, position) do
+      types = Behaviors.structured_binding_types(Behaviors.definition_type(definition), path)
+
+      tuple_tag_context(value, types) ||
+        behavior_completion(
+          types |> Behaviors.slot_kind(registry) |> cursor_behavior_kind(value, registry),
+          value,
+          nil,
+          nil,
+          registry
+        )
     else
       _ -> nil
     end

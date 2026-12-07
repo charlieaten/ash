@@ -145,6 +145,19 @@ defmodule Ash.SparkFile.Behaviors do
 
   defp tuple_type(_type, _arity, _role), do: []
 
+  def required_tuple_tags(types) do
+    requirements = Enum.flat_map(types, &tuple_tag_requirement/1)
+
+    if :unrestricted in requirements,
+      do: [],
+      else: requirements |> Enum.map(&elem(&1, 1)) |> Enum.uniq()
+  end
+
+  defp tuple_tag_requirement({:or, types}), do: Enum.flat_map(types, &tuple_tag_requirement/1)
+  defp tuple_tag_requirement({:wrap_list, type}), do: tuple_tag_requirement(type)
+  defp tuple_tag_requirement({:tagged_tuple, tag, _type}), do: [{:tag, tag}]
+  defp tuple_tag_requirement(_type), do: [:unrestricted]
+
   def structured_binding_types(type, path) do
     Enum.reduce(path, [type], fn step, types ->
       Enum.flat_map(types, &structured_binding_type(&1, step))
@@ -158,6 +171,9 @@ defmodule Ash.SparkFile.Behaviors do
 
   defp structured_binding_type({:wrap_list, type}, role),
     do: structured_binding_type(type, role)
+
+  defp structured_binding_type({:tagged_tuple, tag, _type}, {:tuple, 0}),
+    do: [{:tuple_tag, tag}]
 
   defp structured_binding_type({:tagged_tuple, tag, type}, {:tagged_tuple_payload, spelling}) do
     if Atom.to_string(tag) == spelling, do: [type], else: []

@@ -2039,12 +2039,28 @@ defmodule Ash.SparkFile.Declarations do
        when types != [] do
     role = Parser.structured_tuple_role(values, 1)
 
-    case Behaviors.tuple_types(types, length(values), role) do
-      [] when not is_nil(kind) ->
+    matching_types = Behaviors.tuple_types(types, length(values), role)
+    unknown_tag = unknown_tuple_tag(role, matching_types, types)
+
+    cond do
+      unknown_tag ->
+        {tag, expected} = unknown_tag
+        tag_path = [{:argument, 0} | path]
+        tag_node = behavior_call_node(node, tag_path)
+
+        diagnostic_value(tag_node, fn ->
+          behavior_error!(
+            node,
+            tag_path,
+            "unknown tuple tag #{Literal.text({:symbol, tag})}, expected #{expected}"
+          )
+        end)
+
+      matching_types == [] and not is_nil(kind) ->
         emit_schema_leaf!(value, node, path, bindings, types, kind)
 
-      tuple_types ->
-        types = if tuple_types == [], do: types, else: tuple_types
+      true ->
+        types = if matching_types == [], do: types, else: matching_types
 
         values =
           values
@@ -2114,6 +2130,15 @@ defmodule Ash.SparkFile.Declarations do
         else: value!(value, call_node, bindings)
     end)
   end
+
+  defp unknown_tuple_tag({:tagged_tuple_payload, tag}, [], types) do
+    case Behaviors.required_tuple_tags(types) do
+      [] -> nil
+      tags -> {tag, Enum.map_join(tags, " or ", &Literal.text/1)}
+    end
+  end
+
+  defp unknown_tuple_tag(_role, _matching_types, _types), do: nil
 
   defp child_types(types, role),
     do: Enum.flat_map(types, &Behaviors.structured_binding_types(&1, [role]))

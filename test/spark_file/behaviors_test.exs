@@ -241,6 +241,9 @@ defmodule Ash.SparkFile.BehaviorsTest do
         hooks: [type: {:map, :atom, {:or, [@change, {:tuple, [@validation, @change]}]}}],
         tagged_hooks: [type: {:list, @tagged_hook}],
         wrapped_hooks: [type: {:wrap_list, @tagged_hook}],
+        strict_hook: [
+          type: {:or, [{:tagged_tuple, :check, @validation}, {:tagged_tuple, :then, @change}]}
+        ],
         review_options: [
           type: :keyword_list,
           keys: [
@@ -1999,6 +2002,7 @@ defmodule Ash.SparkFile.BehaviorsTest do
       review_rules do
         tagged_hooks [valid_tax_id(:tax_id), {:check, valid_tax_id(:tax_id)}, {:then, normalize_title(:title)}]
         wrapped_hooks {:then, normalize_title(:title)}
+        strict_hook {:then, normalize_title(:title)}
       end
     end
     """
@@ -2069,6 +2073,39 @@ defmodule Ash.SparkFile.BehaviorsTest do
       refute hidden in labels.("")
       assert argument in labels.(visible <> "(")
     end
+
+    for {marker, expected} <- [
+          {"tagged_hooks [valid_tax_id(:tax_id), {", [":check", ":then"]},
+          {"strict_hook {:", [":check", ":then"]},
+          {"run_hook({", [":then"]}
+        ] do
+      [prefix, _] = String.split(source, marker, parts: 2)
+
+      labels =
+        Completion.items(
+          prefix <> marker,
+          [],
+          %{},
+          fn -> [source] end,
+          source,
+          fn -> %{} end,
+          behaviors
+        )
+        |> Enum.map(& &1.label)
+
+      assert Enum.sort(labels) == expected
+    end
+
+    bad_tag = String.replace(source, "strict_hook {:then", "strict_hook {:thne")
+
+    assert [%{file: ^file, severity: :error} = tag_error] =
+             Diagnostics.check([{file, bad_tag}], behaviors: behaviors)
+
+    assert tag_error.message == "unknown tuple tag :thne, expected :check or :then"
+    tag_line = bad_tag |> String.split("\n") |> Enum.at(tag_error.line - 1)
+
+    assert binary_part(tag_line, tag_error.column, tag_error.end_column - tag_error.column) ==
+             ":thne"
 
     invalid = String.replace(source, "}, {:then, normalize_title", "}, {:then, valid_tax_id")
 

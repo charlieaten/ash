@@ -21,19 +21,17 @@ defmodule SparkExamples.Integration.SearchIndex do
     ]
   }
 
+  @hook_tags [
+    {:tagged_tuple, :write, {:spark_behaviour, Ash.Resource.Change}},
+    {:tagged_tuple, :caption, {:spark_behaviour, Ash.Resource.Calculation}}
+  ]
+
   @index %Spark.Dsl.Section{
     name: :search_index,
     describe: "Configure the search index for this resource.",
     schema: [
-      hook: [
-        type:
-          {:or,
-           [
-             {:spark_behaviour, Ash.Resource.Calculation},
-             {:tagged_tuple, :write, {:spark_behaviour, Ash.Resource.Change}},
-             {:tagged_tuple, :caption, {:spark_behaviour, Ash.Resource.Calculation}}
-           ]}
-      ]
+      hook: [type: {:or, [{:spark_behaviour, Ash.Resource.Calculation} | @hook_tags]}],
+      strict_hook: [type: {:or, @hook_tags}]
     ],
     sections: [@settings]
   }
