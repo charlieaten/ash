@@ -130,7 +130,7 @@ async function run() {
       "  attributes do", "    uuid_primary_key :id", '    attribute :title, :string, description: "Title shown in the feed."',
       "    attribute :subtitle, :string", "  end",
       "  actions do", "    read :list do", "      primary? true", "      argument :page, :integer",
-      "      prepare build(limt: 1, select: [:title])",
+      "      prepare build(limt: 1, select: [:title], deselect: [:subtitle])",
       '      prepare build(calculate: {:heading, :string, concat([:title, :subtitle], " - ")})',
       "    end", "  end", "end", ""
     ].join("\n"));

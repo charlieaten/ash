@@ -5321,6 +5321,122 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            |> Enum.sort() == ~w(:bad_load :bad_select :bad_sort bad_filter select)
   end
 
+  test "deselect warns on each unknown attribute and preserves Ash's query behavior" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.Deselect.Post do
+      domain SparkDiagnostics.Deselect
+      storage ets
+      ets do private? true end
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string
+        attribute :body, :string
+      end
+      actions do
+        defaults [:read, create: [:title, :body]]
+        read :summary do
+          prepare build(deselect: [:title, :id], deselect: [:body])
+        end
+      end
+      code_interface do
+        define :summarize, action: :read, default_options: [query: [deselect: [:title, :id], deselect: [:body]]]
+      end
+    end
+    """
+
+    invalid =
+      source
+      |> String.replace("SparkDiagnostics.Deselect", "SparkDiagnostics.DeselectInvalid")
+      |> String.replace("deselect: [:title, :id]", "deselect: [:titel]")
+      |> String.replace("deselect: [:body]", "deselect: [:bodu]")
+
+    diagnostics = Diagnostics.check([{"deselect.spark", invalid}])
+    lines = String.split(invalid, "\n")
+
+    assert Enum.map(Enum.sort_by(diagnostics, &{&1.line, &1.column}), fn diagnostic ->
+             assert %{severity: :warning, line: line, column: first, end_column: last} =
+                      diagnostic
+
+             token = binary_part(Enum.at(lines, line - 1), first, last - first)
+             assert diagnostic.message == "Unknown attribute #{token} in deselect."
+             token
+           end) == [":titel", ":bodu", ":titel", ":bodu"]
+
+    assert [] = Diagnostics.check([{"deselect.spark", source}])
+    resource = SparkDiagnostics.Deselect.Post
+
+    native_resource = SparkDiagnostics.DeselectNative.Post
+
+    native_modules =
+      Code.compile_string("""
+      defmodule SparkDiagnostics.DeselectNative.Post do
+        use Ash.Resource, domain: SparkDiagnostics.DeselectNative, data_layer: Ash.DataLayer.Ets
+
+        ets do
+          private? true
+        end
+
+        attributes do
+          uuid_primary_key :id
+          attribute :title, :string
+          attribute :body, :string
+        end
+
+        actions do
+          defaults [:read, create: [:title, :body]]
+        end
+
+        code_interface do
+          define :summarize, action: :read,
+            default_options: [query: [deselect: [:title, :id], deselect: [:body]]]
+        end
+      end
+
+      defmodule SparkDiagnostics.DeselectNative do
+        use Ash.Domain, validate_config_inclusion?: false
+
+        resources do
+          resource SparkDiagnostics.DeselectNative.Post
+        end
+      end
+      """)
+
+    on_exit(fn ->
+      generated = [
+        resource,
+        SparkDiagnostics.Deselect,
+        SparkDiagnostics.DeselectInvalid.Post,
+        SparkDiagnostics.DeselectInvalid
+      ]
+
+      for module <- generated ++ Enum.map(native_modules, &elem(&1, 0)) do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    record = Ash.create!(resource, %{title: "Spark", body: "Ash"})
+
+    assert [native] =
+             resource
+             |> Ash.Query.deselect([:title, :id])
+             |> Ash.Query.deselect([:body])
+             |> Ash.read!()
+
+    assert %{id: id, title: %Ash.NotLoaded{}, body: %Ash.NotLoaded{}} = native
+    assert id == record.id
+
+    assert [prepared] = Ash.read!(resource, action: :summary)
+    assert {:ok, [defaults]} = apply(resource, :summarize, [])
+    assert Map.take(prepared, [:id, :title, :body]) == Map.take(native, [:id, :title, :body])
+    Ash.create!(native_resource, %{title: "Spark", body: "Ash"})
+    assert {:ok, [native_defaults]} = apply(native_resource, :summarize, [])
+
+    assert %{id: ^id, title: %Ash.NotLoaded{}, body: %Ash.NotLoaded{}} = defaults
+    assert %{title: %Ash.NotLoaded{}, body: %Ash.NotLoaded{}} = native_defaults
+  end
+
   test "native enum list errors underline the invalid atom in either option form" do
     for define <- [
           "define :index, action: :read, functions: [:action, :typo]",

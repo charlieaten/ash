@@ -28,6 +28,8 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
   alias Ash.SparkFile.Parser.Node
   alias Spark.Dsl.Entity
 
+  @selection_options [:select, :deselect, :ensure_selected]
+
   def scope(%Node{name: "resource", children: nodes}, module, fragments),
     do: {:resource, module, fragments, expression_nodes(nodes)}
 
@@ -409,21 +411,20 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
 
   defp concat_field_errors(_resource, _calculation, _source), do: []
 
-  def selection_errors(locations, generated_file) do
+  def selection_diagnostics(locations, generated_file) do
     entries = Map.new(Enum.flat_map(locations, & &1.entries), &{&1.first, &1})
 
     for %{expression_scope: {:resource, resource, _, _}} <- locations,
-        {annotation, key, fields} <- resource_selections(resource),
+        {{annotation, key, fields}, occurrence} <-
+          with_occurrences(resource_selections(resource), fn {annotation, key, _} ->
+            {annotation, key}
+          end),
         not runtime_template?(fields),
         source = expression_source(annotation, entries, generated_file),
-        %NoSuchAttribute{} = error <- Ash.Query.select(resource, fields).errors,
-        uniq: true do
-      range =
-        query_option_error_range(source, key, error) ||
-          Map.take(source, [:line, :column, :end_column])
-
-      Map.merge(range, %{file: source.file, severity: :error, message: Exception.message(error)})
-    end
+        scoped = query_option_source(source, ["build", Atom.to_string(key)], occurrence),
+        diagnostic <- query_option_diagnostics(resource, key, fields, scoped),
+        uniq: true,
+        do: diagnostic
   end
 
   def interface_query_errors(locations, generated_file) do
@@ -441,10 +442,14 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
             entries,
             generated_file
           ),
-        {path, value} <- interface_query_values(Keyword.take(defaults, Keyword.keys(schema))),
+        {{path, value}, occurrence} <-
+          defaults
+          |> Keyword.take(Keyword.keys(schema))
+          |> interface_query_values()
+          |> with_occurrences(&elem(&1, 0)),
         not runtime_template?(value),
-        scoped = interface_query_source(source, path),
-        diagnostic <- interface_option_diagnostics(resource, List.last(path), value, scoped),
+        scoped = interface_query_source(source, path, occurrence),
+        diagnostic <- query_option_diagnostics(resource, List.last(path), value, scoped),
         uniq: true,
         do: diagnostic
   end
@@ -485,79 +490,93 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
   end
 
   defp interface_query_option?(:query, option) do
-    option in [
-      :sort,
-      :sort_input,
-      :default_sort,
-      :distinct_sort,
-      :distinct,
-      :load,
-      :strict_load,
-      :select,
-      :ensure_selected,
-      :filter,
-      :filter_input,
-      :calculate
-    ]
+    option in @selection_options or
+      option in [
+        :sort,
+        :sort_input,
+        :default_sort,
+        :distinct_sort,
+        :distinct,
+        :load,
+        :strict_load,
+        :filter,
+        :filter_input,
+        :calculate
+      ]
   end
 
   defp interface_query_option?(:page, option), do: option == :filter
   defp interface_query_option?(_group, option), do: option == :load
 
-  defp interface_option_diagnostics(resource, key, value, source)
+  defp query_option_diagnostics(resource, key, value, source)
        when key in [:filter, :filter_input] do
     List.wrap(expression_diagnostic(source, filter_statement(value, key), resource, [], true))
   end
 
-  defp interface_option_diagnostics(resource, :calculate, value, source),
+  defp query_option_diagnostics(resource, :calculate, value, source),
     do: concat_field_errors(resource, query_calculation(value), source)
 
-  defp interface_option_diagnostics(resource, key, value, source) do
+  defp query_option_diagnostics(resource, key, value, source) do
     fallback = Map.take(source, [:line, :column, :end_column])
 
-    for error <- interface_option_errors(resource, key, value) do
+    for error <- query_option_errors(resource, key, value) do
       {range, message} =
         case error do
           %NoSuchAttribute{attribute: field} when not (is_atom(field) or is_binary(field)) ->
             {fallback, "Expected an attribute name in #{key}, got: #{inspect(field)}."}
 
+          %NoSuchAttribute{attribute: field} when key == :deselect ->
+            {query_option_error_range(source, key, error) || fallback,
+             "Unknown attribute #{inspect(field)} in deselect."}
+
           _ ->
             {query_option_error_range(source, key, error) || fallback, Exception.message(error)}
         end
 
-      Map.merge(range, %{file: source.file, severity: :error, message: message})
+      severity = if key == :deselect, do: :warning, else: :error
+      Map.merge(range, %{file: source.file, severity: severity, message: message})
     end
   end
 
-  defp interface_option_errors(resource, key, value)
+  defp query_option_errors(resource, key, value)
        when key in [:sort, :sort_input, :default_sort, :distinct_sort, :distinct] do
     for {:error, error} <- [validate_sort(resource, key, value)],
         sort_error?(error),
         do: error
   end
 
-  defp interface_option_errors(resource, key, value) when key in [:load, :strict_load],
+  defp query_option_errors(resource, key, value) when key in [:load, :strict_load],
     do: load_statement_errors(resource, value)
 
-  defp interface_option_errors(resource, _key, fields),
-    do: Enum.filter(Ash.Query.select(resource, fields).errors, &is_struct(&1, NoSuchAttribute))
+  defp query_option_errors(resource, key, fields) do
+    fields = if key == :deselect, do: List.wrap(fields), else: fields
+    Enum.filter(Ash.Query.select(resource, fields).errors, &is_struct(&1, NoSuchAttribute))
+  end
 
   # Use all authored calls for repeated calculate keys in one query.
-  defp interface_query_source(source, [:query, :calculate]), do: source
+  defp interface_query_source(source, [:query, :calculate], _occurrence), do: source
 
-  defp interface_query_source(source, path) do
-    path = ["default_options" | Enum.map(path, &Atom.to_string/1)]
+  defp interface_query_source(source, path, occurrence),
+    do:
+      query_option_source(
+        source,
+        ["default_options" | Enum.map(path, &Atom.to_string/1)],
+        occurrence
+      )
 
+  defp query_option_source(source, path, occurrence) do
     locations =
       Enum.map(source.constraint_locations, fn {key, parents, line, column, end_column} ->
         {Enum.map(parents, &elem(&1, 0)) ++ [key], {line, column}, end_column}
       end)
 
-    with {^path, {line, column} = start, end_column} <- List.keyfind(locations, path, 0) do
+    matching = Enum.filter(locations, &(elem(&1, 0) == path))
+
+    with {^path, {line, column} = start, end_column} <- Enum.at(matching, occurrence) do
       finish =
         locations
         |> Enum.reject(fn {keys, position, _} ->
-          position <= start or List.starts_with?(keys, path)
+          position <= start or (keys != path and List.starts_with?(keys, path))
         end)
         |> Enum.map(&elem(&1, 1))
         |> Enum.min(fn -> nil end)
@@ -583,15 +602,32 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
     end
   end
 
+  defp with_occurrences(entries, key) do
+    {indexed, _counts} =
+      Enum.map_reduce(entries, %{}, fn entry, counts ->
+        {occurrence, counts} =
+          Map.get_and_update(counts, key.(entry), fn count ->
+            count = count || 0
+            {count, count + 1}
+          end)
+
+        {{entry, occurrence}, counts}
+      end)
+
+    indexed
+  end
+
   defp option_token_position({_, {_, position}, _}, :expression_input_tokens), do: position
   defp option_token_position({_, {_, position, _}, _}, :expression_input_tokens), do: position
   defp option_token_position(token, _key), do: elem(token, 1)
 
   defp resource_selections(resource) do
-    keys = [:select, :ensure_selected]
     write_selections = change_targets(resource, Change.Select)
 
-    Enum.filter(build_options(resource), fn {_, key, _} -> key in keys end) ++ write_selections
+    selections =
+      Enum.filter(build_options(resource), fn {_, key, _} -> key in @selection_options end)
+
+    selections ++ write_selections
   end
 
   defp resource_loads(resource) do

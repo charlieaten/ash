@@ -3899,6 +3899,17 @@ defmodule Ash.SparkFile.Parser do
        when name in ["constraints", "default_options"],
        do: constraint_entry_locations(arguments, tokens, file, nested_option_path(name))
 
+  defp constraint_locations("prepare", [{{:call, name, _}, _, position} | _], tokens, file) do
+    with true <- name == "build" or String.ends_with?(name, ".build"),
+         [_, {"(", _} | arguments] <- at_position(tokens, position) do
+      for {key, {spelling, {line, column}}, _value} <- aggregate_keyword_entries(arguments, file) do
+        {key, [{"build", nil}], line, column, column + utf16_length(spelling)}
+      end
+    else
+      _ -> []
+    end
+  end
+
   defp constraint_locations(_name, arguments, tokens, file) do
     arguments
     |> Enum.flat_map(fn

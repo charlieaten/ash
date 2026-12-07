@@ -57,6 +57,21 @@ exports.run = async () => {
     assert(warning.range.start.line >= 9 && warning.range.start.line <= 12);
     outcome.warning = warning.message.split("\n")[0];
 
+    const deselectField = document.getText().indexOf("deselect: [:subtitle]") + "deselect: [".length;
+    const deselectRange = new vscode.Range(document.positionAt(deselectField),
+      document.positionAt(deselectField + ":subtitle".length));
+    assert(await editor.edit(edit => edit.replace(deselectRange, ":subtitl")));
+    const deselectWarning = await until(() => diagnostics().find(item =>
+      item.severity === vscode.DiagnosticSeverity.Warning &&
+      item.message === "Unknown attribute :subtitl in deselect."
+    ), "deselect field warning");
+    assert.equal(document.getText(deselectWarning.range), ":subtitl");
+    outcome.deselectWarningToken = document.getText(deselectWarning.range);
+    assert(await editor.edit(edit => edit.replace(deselectWarning.range, ":subtitle")));
+    await until(() => !diagnostics().some(item => item.message === deselectWarning.message),
+      "deselect warning to clear after correcting the field");
+
+
     const concatField = document.positionAt(document.getText().indexOf("concat([:title, :subtitle") +
       "concat([:title, :sub".length);
     const concatCompletion = await until(async () => {

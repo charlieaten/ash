@@ -456,6 +456,10 @@ names. It underlines an unknown or invalid field at its value, underlines a
 single value where a field list is required, and reports a wrong argument
 count on the helper name.
 
+In query preparations and code-interface default queries, `deselect:` warns
+on an unknown attribute at its value. Ash ignores unknown names in
+`deselect:` when running the query.
+
 ## Hover information
 
 Hover over a recognized DSL declaration, option, type, or helper to see its

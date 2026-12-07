@@ -146,7 +146,7 @@ defmodule Ash.SparkFile.Diagnostics do
             Ash.SparkFile.ExpressionDiagnostics.interface_query_errors(locations, generated) ++
             Ash.SparkFile.ExpressionDiagnostics.concat_errors(locations, generated) ++
             Ash.SparkFile.ExpressionDiagnostics.sort_errors(locations, generated) ++
-            Ash.SparkFile.ExpressionDiagnostics.selection_errors(locations, generated) ++
+            Ash.SparkFile.ExpressionDiagnostics.selection_diagnostics(locations, generated) ++
             Ash.SparkFile.ExpressionDiagnostics.load_errors(locations, generated) ++
             reactor_diagnostics
 
