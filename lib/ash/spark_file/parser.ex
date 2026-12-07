@@ -260,18 +260,6 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
-  def atomic_insert_expression?([%Node{name: "dsl"} | path]),
-    do: atomic_insert_expression?(path)
-
-  def atomic_insert_expression?([
-        %Node{name: "actions"},
-        %Node{name: "create"},
-        %Node{name: "change"} = step
-      ]),
-      do: checked_atomic_set_expression?(step)
-
-  def atomic_insert_expression?(_path), do: false
-
   def checked_atomic_set_expression?(%Node{
         name: "change",
         arguments: [{:call, name, [_attribute, expression | options]} | _]
@@ -304,12 +292,11 @@ defmodule Ash.SparkFile.Parser do
          %Node{
            line: line,
            column: column,
-           arguments: [{:call, name, [field, expression | _]} | rest]
-         } =
-           change <- List.last(path),
-         %Node{arguments: [{:call, ^name, [_, _ | options]} | _]} <-
+           arguments: [{:call, name, [field, expression | _]} | _]
+         } <- List.last(path),
+         %Node{arguments: [{:call, ^name, [_, _ | options]} | rest]} = change <-
            change_at(project_declarations([document]), line, column) do
-      # Preserve the cursor expression from the prefix while reading options after it.
+      # Preserve the cursor expression while loading the rest of the change.
       arguments = [{:call, name, [field, expression | options]} | rest]
       List.replace_at(path, -1, %{change | arguments: arguments})
     else

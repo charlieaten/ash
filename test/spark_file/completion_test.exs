@@ -1867,6 +1867,24 @@ defmodule Ash.SparkFile.CompletionTest do
       |> Enum.map(& &1.label)
 
     assert "children" in unrestricted
+
+    for {guarded, allows_related?} <- [
+          {"), where: [action_is(:edit)]", true},
+          {") do\n        where [action_is(:edit)]\n      end", true},
+          {"), where: [action_is(:save)]", false},
+          {"), where: [any([action_is(:edit), present(:points)])]", false},
+          {"), where: [all([action_is(:edit), present(:points)])]", true}
+        ] do
+      document =
+        partial <>
+          "points)" <> guarded <> "\n    end\n    update :edit\n  end\nend\n"
+
+      suggestions =
+        Completion.items(partial, [], %{}, fn -> [project] end, {document, byte_size(partial)})
+        |> Enum.map(& &1.label)
+
+      assert "children" in suggestions == allows_related?
+    end
   end
 
   test "atomic_set pipeline completion follows its effective callers" do

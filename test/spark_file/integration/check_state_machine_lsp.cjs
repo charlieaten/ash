@@ -587,6 +587,22 @@ async function check() {
   assert.match(argumentErrors[0].message, /Undefined argument `delat` in action :insert/);
   assert.equal(highlight(badGlobalArgument, argumentErrors[0]), ":delat");
 
+  const guardedAtomic = invalidAtomic
+    .replace("    create :insert do", "    update :edit\n    create :insert do")
+    .replace("expr(parent.points + 1))", "expr(parent.points + 1)), where: [action_is(:edit)]");
+  assert(guardedAtomic.includes("where: [action_is(:edit)]"));
+  change(guardedAtomic, 56);
+  assert.deepEqual(await diagnostics(), []);
+  assert((await labels(guardedAtomic, "atomic_set(:points, expr(")).includes("parent"));
+
+  const reachableAtomic = guardedAtomic.replace("action_is(:edit)", "action_is(:insert)");
+  change(reachableAtomic, 57);
+  const reachableErrors = await diagnostics();
+  assert.equal(reachableErrors.length, 1, JSON.stringify(reachableErrors));
+  assert.equal(reachableErrors[0].message, "atomic_set cannot reference related fields");
+  assert.equal(highlight(reachableAtomic, reachableErrors[0]), "parent");
+  assert(!(await labels(reachableAtomic, "atomic_set(:points, expr(")).includes("parent"));
+
   await ask("shutdown");
   send({method: "exit"});
 }

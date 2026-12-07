@@ -7057,6 +7057,10 @@ defmodule Ash.SparkFile.DiagnosticsTest do
         count :child_count, :children
       end
 
+      changes do
+        change atomic_set(:points, expr(child_count)), where: [action_is(:update_existing)]
+      end
+
       pipelines do
         pipeline :related do
           change atomic_set(:points, expr(children.score))
@@ -7073,6 +7077,11 @@ defmodule Ash.SparkFile.DiagnosticsTest do
         end
         create :from_aggregate do
           change atomic_set(:points, expr(child_count))
+        end
+        create :guarded do
+          change atomic_set(:points, expr(child_count)) do
+            where [action_is(:update_existing)]
+          end
         end
         create :from_pending_attribute do
           accept [:points]

@@ -3714,9 +3714,22 @@ defmodule Ash.SparkFile.Completion.Fields do
     end
   end
 
-  defp expression_mode(_root, path, _sources, _extensions, _bindings) do
-    if Parser.atomic_insert_expression?(path), do: :atomic_insert, else: :expression
+  defp expression_mode(
+         _root,
+         [%Node{name: "actions"}, %Node{name: "create", arguments: [name | _]}, step],
+         _sources,
+         _extensions,
+         _bindings
+       ) do
+    if Parser.checked_atomic_set_expression?(step) and
+         ActionGuards.possible?(option(step, "where", nil), field_name(name)) do
+      :atomic_insert
+    else
+      :expression
+    end
   end
+
+  defp expression_mode(_root, _path, _sources, _extensions, _bindings), do: :expression
 
   defp expression_scope([%Node{name: "dsl"} | rest], segments),
     do: expression_scope(rest, segments)

@@ -77,9 +77,10 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
 
   defp atomic_set_errors(locations, entries, generated_file) do
     for %{expression_scope: {:resource, resource, _, _}} <- locations,
-        %Create{changes: changes} <- Info.actions(resource),
+        %Create{name: action, changes: changes} <- Info.actions(resource),
         %Change{change: {Change.AtomicSet, options}} = change <-
           changes ++ Info.changes(resource, :create),
+        ActionGuards.possible?(change.where, action),
         options[:cast_atomic?],
         source = behavior_expression_source(change, :change, entries, generated_file),
         {:error, message, expression} <-
