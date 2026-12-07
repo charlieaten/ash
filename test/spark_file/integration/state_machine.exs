@@ -39,6 +39,7 @@ defmodule SparkIntegration.NativeTicket do
     update :accept do
       require_atomic? false
       change transition_state(:accepted)
+      change transition_state(:archived), where: [action_is(:archive)]
     end
 
     update :archive do

@@ -290,12 +290,10 @@ defmodule Ash.SparkFile.Parser do
   def atomic_insert_path(path, document) when is_binary(document) do
     with true <- checked_atomic_set_expression?(List.last(path)),
          %Node{
-           line: line,
-           column: column,
            arguments: [{:call, name, [field, expression | _]} | _]
-         } <- List.last(path),
+         } = partial <- List.last(path),
          %Node{arguments: [{:call, ^name, [_, _ | options]} | rest]} = change <-
-           change_at(project_declarations([document]), line, column) do
+           declaration_at(project_declarations([document]), partial) do
       # Preserve the cursor expression while loading the rest of the change.
       arguments = [{:call, name, [field, expression | options]} | rest]
       List.replace_at(path, -1, %{change | arguments: arguments})
@@ -305,13 +303,6 @@ defmodule Ash.SparkFile.Parser do
   end
 
   def atomic_insert_path(path, _document), do: path
-
-  defp change_at(nodes, line, column) do
-    Enum.find_value(nodes, fn
-      %Node{name: "change", line: ^line, column: ^column} = change -> change
-      %Node{children: children} -> change_at(List.wrap(children), line, column)
-    end)
-  end
 
   @doc false
   def constant_typed_contexts(prefix, suffix) do
@@ -3374,6 +3365,13 @@ defmodule Ash.SparkFile.Parser do
 
   def project_declarations(sources),
     do: Enum.flat_map(sources, fn source -> source |> tokens() |> type_inventory() end)
+
+  def declaration_at(nodes, %Node{name: name, line: line, column: column} = position) do
+    Enum.find_value(List.wrap(nodes), fn
+      %Node{name: ^name, line: ^line, column: ^column} = declaration -> declaration
+      %Node{children: children} -> declaration_at(children, position)
+    end)
+  end
 
   def diagnostic_module_names(source) do
     tokens = tokens(source)

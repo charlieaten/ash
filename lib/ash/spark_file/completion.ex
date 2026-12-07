@@ -1172,7 +1172,8 @@ defmodule Ash.SparkFile.Completion do
                      root,
                      path,
                      sources,
-                     document
+                     document,
+                     {extensions, bindings}
                    ) do
                 [] ->
                   {:scoped_behavior, context, registry}
@@ -1917,13 +1918,31 @@ defmodule Ash.SparkFile.Completion do
     end
   end
 
-  defp editor_argument_values(registry, kind, name, position, root, path, sources, document) do
+  defp editor_argument_values(
+         registry,
+         kind,
+         name,
+         position,
+         root,
+         path,
+         sources,
+         document,
+         {extensions, bindings}
+       ) do
     with %{editor: editor} when not is_nil(editor) <- Behaviors.resolve(registry, kind, name),
          Code.ensure_loaded?(editor) and
            function_exported?(editor, :spark_file_argument_values, 2),
          {key, _} <- behavior_argument_definition(registry, kind, name, position) do
       project = Parser.project_declarations(List.wrap(document) ++ sources.())
-      editor.spark_file_argument_values(key, %{root: root, path: path, project: project})
+
+      editor.spark_file_argument_values(key, %{
+        root: root,
+        path: path,
+        project: project,
+        shared_change_callers: fn ->
+          Fields.shared_change_callers(root, path, project, extensions, bindings)
+        end
+      })
     else
       _ -> []
     end

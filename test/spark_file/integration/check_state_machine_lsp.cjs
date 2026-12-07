@@ -19,6 +19,7 @@ const server = spawn(process.execPath, [path.join(extension, "lsp-server.cjs")],
 const queue = [];
 let wake;
 let request = 0;
+let lastBufferVersion = 1;
 const send = connect(server.stdout, server.stdin, message => {
   queue.push(message);
   wake?.();
@@ -67,6 +68,7 @@ async function hover(text, segment) {
 }
 
 function change(text, version) {
+  lastBufferVersion = version;
   send({method: "textDocument/didChange", params: {
     textDocument: {uri, version}, contentChanges: [{text}]
   }});
@@ -603,15 +605,66 @@ async function check() {
   assert.equal(highlight(reachableAtomic, reachableErrors[0]), "parent");
   assert(!(await labels(reachableAtomic, "atomic_set(:points, expr(")).includes("parent"));
 
+  const guardedState = source
+    .replace("transition_state(:accepted)", "transition_state(:archived)")
+    .replace("transition_state(:archived), where:", "transition_state(target: :archived), where:");
+  change(guardedState, 58);
+  const guardedStateErrors = (await diagnostics()).filter(item => item.severity === 1);
+  assert.equal(guardedStateErrors.length, 1, JSON.stringify(guardedStateErrors));
+  assert.match(guardedStateErrors[0].message, /state :archived is not a target of action :accept/);
+  const guardedValues = await labels(guardedState, "transition_state(target: :");
+  assert(guardedValues.includes(":archived"), JSON.stringify(guardedValues));
+
+  const stateChange = "change transition_state(target: :archived), where: [action_is(:accept)]";
+  const globalState = source.replace("  actions do", [
+    "  changes do", "    " + stateChange + ", on: [:update]", "  end", "  actions do"
+  ].join("\n"));
+  change(globalState, 59);
+  const globalStateErrors = (await diagnostics()).filter(item => item.severity === 1);
+  assert.equal(globalStateErrors.length, 1, JSON.stringify(globalStateErrors));
+  assert.match(globalStateErrors[0].message, /state :archived is not a target of action :accept/);
+  assert.equal(highlight(globalState, globalStateErrors[0]), ":archived");
+  assert.deepEqual(await labels(globalState, "transition_state(target: :"), [":accepted"]);
+
+  const pipelineState = source
+    .replace("  actions do", [
+      "  pipelines do", "    pipeline :close do", "      change transition_state(target: :accepted)",
+      "    end", "  end", "  actions do"
+    ].join("\n"))
+    .replace("change transition_state(:accepted)", "pipe_through :close")
+    .replace("change next_state()", "pipe_through :close, where: [action_is(:accept)]");
+  change(pipelineState, 60);
+  assert.deepEqual((await diagnostics()).filter(item => item.severity === 1), []);
+  assert.deepEqual(await labels(pipelineState, "transition_state(target: :"), [":accepted"]);
+
+  const incompatibleCallers = pipelineState.replace("pipe_through :close, where: [action_is(:accept)]",
+    "pipe_through :close");
+  change(incompatibleCallers, 61);
+  const pipelineStateErrors = (await diagnostics()).filter(item => item.severity === 1);
+  assert.equal(pipelineStateErrors.length, 1, JSON.stringify(pipelineStateErrors));
+  assert.match(pipelineStateErrors[0].message, /state :accepted is not a target of action :archive/);
+  assert.equal(highlight(incompatibleCallers, pipelineStateErrors[0]), ":accepted");
+  assert.deepEqual((await labels(incompatibleCallers, "transition_state(target: :"))
+    .filter(label => label.startsWith(":")), []);
+
+  const unknownGuardedState = source.replace("transition_state(:archived), where:",
+    "transition_state(:archvied), where:");
+  change(unknownGuardedState, 62);
+  const unknownGuardedErrors = (await diagnostics()).filter(item => item.severity === 1);
+  assert.equal(unknownGuardedErrors.length, 1, JSON.stringify(unknownGuardedErrors));
+  assert.match(unknownGuardedErrors[0].message, /unknown state :archvied/);
+  assert.equal(highlight(unknownGuardedState, unknownGuardedErrors[0]), ":archvied");
+
   await ask("shutdown");
   send({method: "exit"});
 }
 
 const timer = setTimeout(() => {
-  console.error("Timed out waiting for the packaged language server", queue);
+  console.error("Timed out waiting for the packaged language server at buffer version",
+    lastBufferVersion, queue);
   server.kill();
   process.exitCode = 1;
-}, 120000);
+}, 180000);
 
 check().then(() => {
   console.log("Packaged LSP verified active AshStateMachine helpers, arguments, expression completion, and precise diagnostics. Registered extension and Reactor middleware section hover, completion, diagnostics, registration conflicts, and interface aggregate filters, pagination, expression sorts, and calculations passed.");

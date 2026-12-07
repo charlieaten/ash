@@ -822,7 +822,7 @@ defmodule Ash.SparkFile.Completion.Fields do
       matching =
         Enum.find_value(declarations, fn node ->
           with {:ok, ^module} <- resource_name(node) do
-            argument_owner_at(node.children, owner)
+            Parser.declaration_at(node.children, owner)
           else
             _ -> nil
           end
@@ -842,8 +842,8 @@ defmodule Ash.SparkFile.Completion.Fields do
   defp pipeline_argument_names(root, pipeline, step, project, type_context) do
     root
     |> pipeline_callers(pipeline, step, project)
-    |> Enum.map(fn {consumer, _, arguments} ->
-      argument_names_for_resource(arguments, type_context, consumer)
+    |> Enum.map(fn {consumer, action} ->
+      argument_names_for_resource(action.argument_fields, type_context, consumer)
     end)
     |> common_names()
   end
@@ -861,17 +861,46 @@ defmodule Ash.SparkFile.Completion.Fields do
     for consumer <- resource_consumers(root, project),
         action <-
           resource_declarations(consumer, project, "actions", :all, &Ash.Resource.Info.actions/1),
-        {name, type, names, arguments} <- [pipeline_action(action)],
+        {names, info} <- [pipeline_action(action)],
         pipeline in names,
-        pipeline_step_runs?(step.name, type),
-        ActionGuards.possible?(step_guard, name),
-        do: {consumer, type, arguments}
+        pipeline_step_runs?(step.name, info.type),
+        ActionGuards.possible?(step_guard, info.name),
+        do: {consumer, info}
+  end
+
+  @doc false
+  def shared_change_callers(root, path, project, extensions, bindings) do
+    case path do
+      [%Node{name: "changes"}, %Node{name: "change"} = step] ->
+        {_types, callers} = global_change_context(root, step, project, extensions, bindings)
+        callers
+
+      [
+        %Node{name: "pipelines"},
+        %Node{name: "pipeline", arguments: [{:symbol, name}]} = definition,
+        %Node{name: "change"} = step
+      ] ->
+        effective_pipeline_callers(root, name, definition, step, project)
+
+      _ ->
+        []
+    end
+  end
+
+  defp effective_pipeline_callers(root, name, definition, step, project) do
+    project = Enum.uniq_by(project ++ [root], &{&1.name, &1.arguments})
+    hosts = Pipelines.definition_hosts(root, definition, project)
+
+    for {consumer, info} <- pipeline_callers(root, name, step, project),
+        {:ok, host} <- [resource_name(consumer)],
+        host in hosts,
+        do: {consumer, info}
   end
 
   defp complete_declaration(root, partial, project) do
     Enum.find_value(project, partial, fn node ->
       if node.name == root.name && node.arguments == root.arguments,
-        do: argument_owner_at(node.children, partial)
+        do: Parser.declaration_at(node.children, partial)
     end)
   end
 
@@ -999,7 +1028,13 @@ defmodule Ash.SparkFile.Completion.Fields do
           name <- reference_names(names),
           do: name
 
-    {action_name, type, names, argument_fields(action)}
+    {names,
+     %{
+       name: action_name,
+       type: type,
+       argument_fields: argument_fields(action),
+       upsert?: option(action, "upsert?", false) in [true, "true"]
+     }}
   end
 
   defp pipeline_action(%{type: type, arguments: arguments} = action) do
@@ -1011,8 +1046,13 @@ defmodule Ash.SparkFile.Completion.Fields do
           name <- names,
           do: Atom.to_string(name)
 
-    {action.name, Atom.to_string(type), names,
-     Enum.map(arguments, &{Atom.to_string(&1.name), &1})}
+    {names,
+     %{
+       name: Atom.to_string(action.name),
+       type: Atom.to_string(type),
+       argument_fields: Enum.map(arguments, &{Atom.to_string(&1.name), &1}),
+       upsert?: Map.get(action, :upsert?, false)
+     }}
   end
 
   defp reference_names({:list, values}), do: reference_names(values)
@@ -1031,19 +1071,6 @@ defmodule Ash.SparkFile.Completion.Fields do
     do: owner
 
   defp argument_owner(_), do: nil
-
-  defp argument_owner_at(children, owner) when is_list(children) do
-    Enum.find_value(children, fn
-      %Node{name: name, line: line, column: column} = found
-      when name == owner.name and line == owner.line and column == owner.column ->
-        found
-
-      node ->
-        argument_owner_at(node.children, owner)
-    end)
-  end
-
-  defp argument_owner_at(_, _owner), do: nil
 
   defp argument_names(owner), do: argument_names_for_type(argument_fields(owner), :untyped)
 
@@ -1233,8 +1260,10 @@ defmodule Ash.SparkFile.Completion.Fields do
       case scope do
         {:pipeline, name, step} ->
           callers =
-            for {consumer, type, fields} <- pipeline_callers(root, name, step, project),
-                do: {consumer, type, argument_names_for_type(fields, :untyped)}
+            for {consumer, action} <- pipeline_callers(root, name, step, project),
+                do:
+                  {consumer, action.type,
+                   argument_names_for_type(action.argument_fields, :untyped)}
 
           {callers, true}
 
@@ -1771,7 +1800,7 @@ defmodule Ash.SparkFile.Completion.Fields do
     {modules, _schemas} = field_inventory(target, sources, extensions, bindings)
 
     definition =
-      Enum.find_value(declarations, &argument_owner_at(&1.children, definition)) || definition
+      Enum.find_value(declarations, &Parser.declaration_at(&1.children, definition)) || definition
 
     hosts = resource_contexts(target, modules)
     name = field_name(option(definition, "action", List.first(definition.arguments)))
@@ -1812,7 +1841,7 @@ defmodule Ash.SparkFile.Completion.Fields do
     {modules, schemas} = field_inventory(target, sources, extensions, bindings)
 
     definition =
-      Enum.find_value(declarations, &argument_owner_at(&1.children, definition)) || definition
+      Enum.find_value(declarations, &Parser.declaration_at(&1.children, definition)) || definition
 
     selected = Enum.map(selected, &field_name/1)
     name = field_name(option(definition, "action", List.first(definition.arguments)))
@@ -1855,7 +1884,7 @@ defmodule Ash.SparkFile.Completion.Fields do
     {modules, schemas} = field_inventory(target, sources, extensions, bindings)
 
     definition =
-      Enum.find_value(declarations, &argument_owner_at(&1.children, definition)) || definition
+      Enum.find_value(declarations, &Parser.declaration_at(&1.children, definition)) || definition
 
     excluded = interface_excluded_inputs(definition, selected, role)
 
@@ -2051,7 +2080,7 @@ defmodule Ash.SparkFile.Completion.Fields do
   defp listener_context(root, listener, sources, extensions, bindings) do
     with {:ok, module} <- resource_name(root) do
       {modules, schemas} = field_inventory(root, sources, extensions, bindings)
-      listener = argument_owner_at(Map.fetch!(modules, module).children, listener) || listener
+      listener = Parser.declaration_at(Map.fetch!(modules, module).children, listener) || listener
       target = listener |> option("action", Enum.at(listener.arguments, 1)) |> field_name()
 
       resources =
@@ -2407,6 +2436,7 @@ defmodule Ash.SparkFile.Completion.Fields do
           accept: accept,
           reject: [],
           soft?: false,
+          upsert?: false,
           skip_global_validations?: false
         }
       end
@@ -2479,6 +2509,7 @@ defmodule Ash.SparkFile.Completion.Fields do
                   argument_fields: Map.new(fields),
                   array_arguments: array_argument_names(fields),
                   soft?: option(action, "soft?", false) in [true, "true"],
+                  upsert?: option(action, "upsert?", false) in [true, "true"],
                   skip_global_validations?:
                     option(action, "skip_global_validations?", false) in [true, "true"],
                   accept: listener_accept(action),
@@ -3683,15 +3714,10 @@ defmodule Ash.SparkFile.Completion.Fields do
       project =
         if is_function(sources), do: Parser.project_declarations(sources.()), else: sources
 
-      project = Enum.uniq_by(project ++ [root], &{&1.name, &1.arguments})
-      hosts = Pipelines.definition_hosts(root, definition, project)
-
       caller_types =
-        for {consumer, type, _} <- pipeline_callers(root, pipeline, step, project),
-            {:ok, host} <- [resource_name(consumer)],
-            host in hosts,
+        for {_, action} <- effective_pipeline_callers(root, pipeline, definition, step, project),
             uniq: true,
-            do: type
+            do: action.type
 
       if caller_types == ["create"], do: :atomic_insert, else: :expression
     else

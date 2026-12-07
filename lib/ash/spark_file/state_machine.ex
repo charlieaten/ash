@@ -35,22 +35,50 @@ defmodule Ash.SparkFile.StateMachine do
   end
 
   alias Ash.Resource.Info
-  alias Ash.SparkFile.{ExpressionDiagnostics, Parser}
+  alias Ash.SparkFile.{ActionGuards, ExpressionDiagnostics, Parser}
   alias Ash.SparkFile.Completion.Compiled
   alias Ash.SparkFile.Parser.Node
 
   @doc false
-  def spark_file_argument_values(:target, %{root: root, path: path, project: project}) do
+  def spark_file_argument_values(:target, %{root: root, path: path, project: project} = context) do
     fragments =
       for %Node{name: "fragment", arguments: [name, "for", "resource"]} = node <- project,
           into: %{},
           do: {canonical_name(name), node}
 
-    roots = [
-      root | Enum.filter(project, &(&1.name == root.name and &1.arguments == root.arguments))
-    ]
+    authored = Enum.find(project, &(&1.name == root.name and &1.arguments == root.arguments))
+    callers = Map.get(context, :shared_change_callers, fn -> [] end).()
 
-    machines = Enum.flat_map(roots, &machines(&1, fragments, MapSet.new()))
+    targets =
+      case callers do
+        [] ->
+          machine =
+            [root, authored]
+            |> Enum.reject(&is_nil/1)
+            |> machine_context(fragments)
+
+          direct_action_targets(path, authored, machine)
+
+        callers ->
+          callers
+          |> Enum.map(fn {resource, action} ->
+            machine = machine_context([resource], fragments)
+            MapSet.new(action_targets(action, machine))
+          end)
+          |> Enum.reduce(&MapSet.intersection/2)
+          |> MapSet.to_list()
+      end
+
+    targets
+    |> Enum.uniq()
+    |> Enum.sort()
+    |> Enum.map(&{:symbol, &1})
+  end
+
+  def spark_file_argument_values(_key, _context), do: []
+
+  defp machine_context(declarations, fragments) do
+    machines = Enum.flat_map(declarations, &machines(&1, fragments, MapSet.new()))
     initial = Enum.flat_map(machines, & &1.initial)
     transitions = Enum.flat_map(machines, & &1.transitions)
 
@@ -59,36 +87,44 @@ defmodule Ash.SparkFile.StateMachine do
         Enum.flat_map(machines, & &1.extra) ++
         Enum.flat_map(transitions, fn {_name, from, to} -> from ++ to end)
 
-    states = Enum.reject(states, &(&1 == "*"))
-
-    case Enum.reject(path, &(&1.name == "dsl")) do
-      [%Node{name: "actions"}, %Node{name: "create"} = action | _] ->
-        if values(action, "upsert?") in ["true", true] do
-          Enum.filter(initial, &(&1 in update_targets(action, transitions, states)))
-        else
-          initial
-        end
-
-      [%Node{name: "actions"}, %Node{name: "update"} = action | _] ->
-        update_targets(action, transitions, states)
-
-      _ ->
-        states
-    end
-    |> Enum.uniq()
-    |> Enum.sort()
-    |> Enum.map(&{:symbol, &1})
+    %{initial: initial, transitions: transitions, states: Enum.reject(states, &(&1 == "*"))}
   end
 
-  def spark_file_argument_values(_key, _context), do: []
+  defp direct_action_targets(path, root, machine) do
+    case Enum.reject(path, &(&1.name == "dsl")) do
+      [%Node{name: "actions"}, %Node{arguments: [{:symbol, name} | _]} = action, step | _] ->
+        action = Parser.declaration_at(root && root.children, action) || action
+        step = Parser.declaration_at(action.children, step) || step
 
-  defp update_targets(%Node{arguments: [{:symbol, name} | _]}, transitions, states) do
+        if ActionGuards.possible?(values(step, "where"), name) do
+          info = %{
+            name: name,
+            type: action.name,
+            upsert?: values(action, "upsert?") in ["true", true]
+          }
+
+          action_targets(info, machine)
+        else
+          machine.states
+        end
+
+      _ ->
+        machine.states
+    end
+  end
+
+  defp action_targets(%{type: "create", upsert?: true} = action, machine),
+    do: Enum.filter(machine.initial, &(&1 in update_targets(action, machine)))
+
+  defp action_targets(%{type: "create"}, machine), do: machine.initial
+  defp action_targets(%{type: "update"} = action, machine), do: update_targets(action, machine)
+  defp action_targets(_action, machine), do: machine.states
+
+  defp update_targets(%{name: name}, %{transitions: transitions, states: states}) do
     for {action, _from, to} <- transitions, action in [name, "*"], value <- to, reduce: [] do
       result -> if value == "*", do: states ++ result, else: [value | result]
     end
   end
-
-  defp update_targets(_action, _transitions, _states), do: []
 
   defp machines(node, fragments, seen) do
     own =
@@ -184,7 +220,7 @@ defmodule Ash.SparkFile.StateMachine do
           Spark.Dsl.Entity.property_anno(change, :change) || Spark.Dsl.Entity.anno(change),
         source = ExpressionDiagnostics.expression_source(annotation, entries, generated_file),
         not is_nil(source),
-        error = target_error(info, resource, action, target),
+        error = target_error(info, resource, action, change.where, target),
         uniq: true do
       token =
         Enum.find(source.expression_reference_tokens, fn {spelling, _position} ->
@@ -212,16 +248,17 @@ defmodule Ash.SparkFile.StateMachine do
     [
       {nil, Info.changes(resource)}
       | Enum.map(Info.pipelines(resource), &{nil, &1.changes}) ++
-          Enum.map(Info.actions(resource), &{&1, Map.get(&1, :changes, [])})
+          Enum.map(Info.actions(resource), &{&1, Info.action_changes(resource, &1)})
     ]
   end
 
-  defp target_error(info, resource, action, target) do
+  defp target_error(info, resource, action, guard, target) do
     cond do
       target not in apply(info, :state_machine_all_states, [resource]) ->
         "unknown state #{inspect(target)}"
 
-      not allowed_target?(info, resource, action, target) ->
+      action && ActionGuards.possible?(guard, action.name) &&
+          not allowed_target?(info, resource, action, target) ->
         "state #{inspect(target)} is not a target of action #{inspect(action.name)}"
 
       true ->

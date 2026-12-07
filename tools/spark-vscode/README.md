@@ -332,13 +332,18 @@ For AshStateMachine, register the opt-in `Ash.SparkFile.StateMachine`
 adapter under `:resource` in `:spark_file_extensions`. A `state_machine do`
 block selects the provider and enables `transition_state(...)` and
 `next_state(...)`. The block can live in the resource or an attached resource fragment.
-Completion offers the declared targets for the current action. The editor
-underlines an unknown state or a state that the action cannot target.
+Completion offers the declared targets for the current action. For a resource-wide
+change or a pipeline step, it offers targets shared by all effective callers.
+Action selectors in `where` guards can rule out a caller. The editor underlines an
+unknown state or a state that an applicable action cannot target.
 
 A helper registration can name an `editor` module that exports
 `spark_file_argument_values/2`. It receives the argument key and a map with
 the current resource declaration, the declaration path to the cursor, and
-project declarations. It returns a list of literal values, including
+project declarations. The map also provides a `shared_change_callers` function.
+It returns the resource declaration and action metadata for each action that
+can run a resource-wide change or pipeline step at that cursor. The editor
+callback returns a list of literal values, including
 `{:symbol, name}` for atoms from source buffers. An active resource extension can
 also export `spark_file_diagnostics/3` to report diagnostics from compiled
 resource metadata. It receives the resource module, generated-line source
