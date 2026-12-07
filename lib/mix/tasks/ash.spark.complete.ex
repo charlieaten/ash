@@ -5,14 +5,16 @@
 defmodule Mix.Tasks.Ash.Spark.Complete do
   use Mix.Task
 
-  alias Ash.SparkFile.Completion.Compiled
+  alias Ash.SparkFile.{Completion.Compiled, Hover}
 
   @shortdoc "Writes Spark DSL completion suggestions as JSON"
 
   @impl Mix.Task
   def run(args) do
     {opts, []} =
-      OptionParser.parse!(args, strict: [input: :string, output: :string, buffers: :string])
+      OptionParser.parse!(args,
+        strict: [input: :string, output: :string, buffers: :string, hover: :string]
+      )
 
     Mix.Task.run("loadpaths")
     Mix.Task.run("loadconfig")
@@ -29,17 +31,24 @@ defmodule Mix.Tasks.Ash.Spark.Complete do
     end
 
     suggestions =
-      Ash.SparkFile.Completion.items(
-        prefix,
-        config[:extensions],
-        config[:bindings],
-        project_sources,
-        document,
-        &compiled_names/0,
-        config[:behaviors]
-      )
+      case opts[:hover] && Hover.item(document, opts[:hover]) do
+        nil -> completion_items(prefix, config, project_sources, document)
+        item -> [item]
+      end
 
     File.write!(Keyword.fetch!(opts, :output), Jason.encode!(suggestions))
+  end
+
+  defp completion_items(prefix, config, project_sources, document) do
+    Ash.SparkFile.Completion.items(
+      prefix,
+      config[:extensions],
+      config[:bindings],
+      project_sources,
+      document,
+      &compiled_names/0,
+      config[:behaviors]
+    )
   end
 
   defp completion_document(buffers, prefix, cursor) do

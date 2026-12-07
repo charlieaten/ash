@@ -268,6 +268,7 @@ async function complete(id, params, hoverContext) {
     await Promise.all([fs.writeFile(input, prefix), fs.writeFile(buffersFile, JSON.stringify(buffers))]);
     const cursorEnd = Buffer.byteLength(precedingLines + before + suffix);
     const args = ["ash.spark.complete", "--input", input, "--output", output, "--buffers", buffersFile];
+    if (hoverContext) args.push("--hover", hoverContext.token.name);
     const catalog = projects.get(document.root)?.expressionCatalog;
     const completionEnv = {
       ASH_SPARK_COMPLETION_CURSOR: JSON.stringify({file: document.file, end: cursorEnd})

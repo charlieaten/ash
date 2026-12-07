@@ -65,6 +65,14 @@ exports.run = async () => {
     assert(hover.contents.some(content => content.value.includes("build(")));
     outcome.hover = document.getText(hover.range);
 
+    const title = document.positionAt(document.getText().indexOf(":title") + 2);
+    const titleHover = await until(async () => {
+      const results = await vscode.commands.executeCommand("vscode.executeHoverProvider", document.uri, title);
+      return results?.find(item => item.contents.some(content => content.value.includes("Title shown in the feed.")));
+    }, "authored attribute description hover");
+    assert.equal(document.getText(titleHover.range), ":title");
+    outcome.descriptionHover = true;
+
     const block = await vscode.workspace.openTextDocument({language: "ash-spark", content: "spark 1\nresource EditorSmoke.Block do"});
     const blockEditor = await vscode.window.showTextDocument(block);
     blockEditor.options = {tabSize: 4, insertSpaces: true};

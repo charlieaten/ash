@@ -453,7 +453,10 @@ suggests constraints for the declared `returns` type.
 
 Hover over a recognized DSL declaration, option, type, or helper to see its
 signature or type. Where Ash exposes documentation for the item, the tooltip
-shows it too. Registered helpers show their declared arguments. Projects that
+shows it too. Hover over a resource or declaration name to read its authored
+`description`, including descriptions supplied by a module attribute. A
+`pipe_through` reference shows the description of the pipeline Ash uses.
+Registered helpers show their declared arguments. Projects that
 delegate to a language server can display its hover results when it supports
 `textDocument/hover`.
 

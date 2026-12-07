@@ -5963,7 +5963,7 @@ defmodule Ash.SparkFile.DiagnosticsTest do
       pipelines do
         pipeline :test do change increment(:version) end
         pipeline :foobar do change increment(:version) end
-        pipeline :test do end
+        pipeline :test, description: "The replacement."
       end
     end
     """

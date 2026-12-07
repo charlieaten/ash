@@ -127,7 +127,7 @@ async function run() {
     }));
     await fs.writeFile(path.join(workspace, "build.spark"), [
       "spark 1", "resource EditorSmoke.Prepared do", "  domain EditorSmoke", "  storage ets",
-      "  attributes do", "    uuid_primary_key :id", "    attribute :title, :string", "  end",
+      "  attributes do", "    uuid_primary_key :id", '    attribute :title, :string, description: "Title shown in the feed."', "  end",
       "  actions do", "    read :list do", "      primary? true", "      argument :page, :integer",
       "      prepare build(limt: 1, select: [:title])", "    end", "  end", "end", ""
     ].join("\n"));

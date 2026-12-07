@@ -424,7 +424,7 @@ defmodule Ash.SparkFile.ResourceReferences do
   defp duplicate_pipeline_warnings(entries) do
     {warnings, _seen} =
       Enum.flat_map_reduce(entries, MapSet.new(), fn
-        %{name: "pipeline", arguments: [{:symbol, name}], argument_tokens: [token]} = node,
+        %{name: "pipeline", arguments: [{:symbol, name} | _], argument_tokens: [token | _]} = node,
         seen ->
           warnings =
             if MapSet.member?(seen, name) do
