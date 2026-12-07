@@ -498,6 +498,28 @@ async function check() {
   change(strictHook, 45);
   assert.deepEqual(await diagnostics(), []);
 
+  const atomicInsert = [
+    "spark 1", "resource SparkExamples.Integration.AtomicInsert do",
+    "  domain SparkExamples.Integration", "  storage ets",
+    "  attributes do", "    uuid_primary_key :id", "    attribute :points, :integer", "  end",
+    "  relationships do", "    belongs_to :parent, SparkExamples.Integration.AtomicInsert", "  end",
+    "  actions do", "    defaults [read]",
+    "    create :insert do", "      accept [:points]",
+    "      change atomic_set(:points, expr((atomic_ref(:points) || 0) + 1))",
+    "    end", "  end", "end", ""
+  ].join("\n");
+  change(atomicInsert, 46);
+  assert.deepEqual(await diagnostics(), []);
+  assert((await labels(atomicInsert, "atomic_ref(:")).includes(":points"));
+  const invalidAtomic = atomicInsert.replace("(atomic_ref(:points) || 0)", "parent.points");
+  change(invalidAtomic, 47);
+  const atomicErrors = await diagnostics();
+  assert.equal(atomicErrors.length, 1, JSON.stringify(atomicErrors));
+  assert.equal(atomicErrors[0].message, "atomic_set cannot reference related fields");
+  assert.equal(highlight(invalidAtomic, atomicErrors[0]), "parent");
+  change(atomicInsert, 48);
+  assert.deepEqual(await diagnostics(), []);
+
   await ask("shutdown");
   send({method: "exit"});
 }

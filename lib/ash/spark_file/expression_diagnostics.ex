@@ -62,15 +62,49 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
   def behavior_errors(locations, generated_file) do
     entries = Map.new(Enum.flat_map(locations, & &1.entries), &{&1.first, &1})
 
-    for %{expression_scope: {:resource, resource, _, _}} <- locations,
-        {entity, arguments} <- behavior_entity_contexts(resource),
-        {slot, expression, target, parents} <- behavior_expressions(entity, resource),
-        source = behavior_expression_source(entity, slot, entries, generated_file),
-        source = expression_arguments(source, arguments),
-        diagnostic <- check_authored_expression(source, expression, target, parents),
-        uniq: true,
-        do: diagnostic
+    behavior_errors =
+      for %{expression_scope: {:resource, resource, _, _}} <- locations,
+          {entity, arguments} <- behavior_entity_contexts(resource),
+          {slot, expression, target, parents} <- behavior_expressions(entity, resource),
+          source = behavior_expression_source(entity, slot, entries, generated_file),
+          source = expression_arguments(source, arguments),
+          diagnostic <- check_authored_expression(source, expression, target, parents),
+          uniq: true,
+          do: diagnostic
+
+    behavior_errors ++ atomic_set_errors(locations, entries, generated_file)
   end
+
+  defp atomic_set_errors(locations, entries, generated_file) do
+    for %{expression_scope: {:resource, resource, _, _}} <- locations,
+        %Create{changes: changes} <- Info.actions(resource),
+        %Change{change: {Change.AtomicSet, options}} = change <-
+          changes ++ Info.changes(resource, :create),
+        options[:cast_atomic?],
+        source = behavior_expression_source(change, :change, entries, generated_file),
+        {:error, message, expression} <-
+          [Ash.Changeset.validate_atomic_set_expr(resource, options[:expr])],
+        range =
+          atomic_set_error_range(source, expression) ||
+            Map.take(source, [:line, :column, :end_column]),
+        uniq: true do
+      Map.merge(range, %{file: source.file, severity: :error, message: message})
+    end
+  end
+
+  defp atomic_set_error_range(source, %Ash.Query.Exists{}),
+    do: expression_call_range(source, :exists)
+
+  defp atomic_set_error_range(source, %Ash.Query.Ref{relationship_path: [relationship | _]}),
+    do: reference_range(source, relationship, [], :prefix)
+
+  defp atomic_set_error_range(source, %Ash.Query.Ref{attribute: %{name: name}}),
+    do: reference_range(source, name, [], :exact)
+
+  defp atomic_set_error_range(source, %Ash.Query.Ref{attribute: name}) when is_atom(name),
+    do: reference_range(source, name, [], :exact)
+
+  defp atomic_set_error_range(_source, _expression), do: nil
 
   defp behavior_expression_source(entity, {:build, option, occurrence}, entries, generated_file) do
     entity

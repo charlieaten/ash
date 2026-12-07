@@ -2696,7 +2696,8 @@ defmodule Ash.Changeset do
 
   # Validates that an atomic_set expression doesn't reference related data
   # (which isn't available during INSERT)
-  defp validate_atomic_set_expr(resource, expr) do
+  @doc false
+  def validate_atomic_set_expr(resource, expr) do
     # Check for exists with relationships first (before list_refs expands the paths)
     with :ok <- check_for_exists_with_relationships(expr) do
       # Check for refs with relationship paths
@@ -2705,17 +2706,17 @@ defmodule Ash.Changeset do
 
       Enum.reduce_while(refs, :ok, fn ref, :ok ->
         if ref.relationship_path != [] do
-          {:halt, {:error, "atomic_set cannot reference related fields"}}
+          {:halt, {:error, "atomic_set cannot reference related fields", ref}}
         else
           case ref.attribute do
             %Ash.Query.Aggregate{relationship_path: path} when path != [] ->
-              {:halt, {:error, "atomic_set cannot reference related aggregates"}}
+              {:halt, {:error, "atomic_set cannot reference related aggregates", ref}}
 
             %Ash.Query.Aggregate{name: name} ->
               # Check if this is an aggregate that references relationships
               case Ash.Resource.Info.aggregate(resource, name) do
                 %{relationship_path: path} when path != [] ->
-                  {:halt, {:error, "atomic_set cannot reference related aggregates"}}
+                  {:halt, {:error, "atomic_set cannot reference related aggregates", ref}}
 
                 _ ->
                   {:cont, :ok}
@@ -2725,7 +2726,7 @@ defmodule Ash.Changeset do
               # Check if this is an aggregate that references relationships
               case Ash.Resource.Info.aggregate(resource, name) do
                 %{relationship_path: path} when path != [] ->
-                  {:halt, {:error, "atomic_set cannot reference related aggregates"}}
+                  {:halt, {:error, "atomic_set cannot reference related aggregates", ref}}
 
                 _ ->
                   {:cont, :ok}
@@ -2739,12 +2740,14 @@ defmodule Ash.Changeset do
     end
   end
 
-  defp check_for_exists_with_relationships(%Ash.Query.Exists{path: path}) when path != [] do
-    {:error, "atomic_set cannot use exists with relationships"}
+  defp check_for_exists_with_relationships(%Ash.Query.Exists{path: path} = exists)
+       when path != [] do
+    {:error, "atomic_set cannot use exists with relationships", exists}
   end
 
-  defp check_for_exists_with_relationships(%Ash.Query.Exists{at_path: path}) when path != [] do
-    {:error, "atomic_set cannot use exists with relationships"}
+  defp check_for_exists_with_relationships(%Ash.Query.Exists{at_path: path} = exists)
+       when path != [] do
+    {:error, "atomic_set cannot use exists with relationships", exists}
   end
 
   defp check_for_exists_with_relationships(%Ash.Query.Exists{expr: expr}) do
@@ -2773,7 +2776,7 @@ defmodule Ash.Changeset do
     Enum.reduce_while(list, :ok, fn item, :ok ->
       case check_for_exists_with_relationships(item) do
         :ok -> {:cont, :ok}
-        {:error, _} = error -> {:halt, error}
+        {:error, _, _} = error -> {:halt, error}
       end
     end)
   end
@@ -2787,7 +2790,7 @@ defmodule Ash.Changeset do
 
     # Validate that the expression doesn't reference related data (which isn't available during INSERT)
     case validate_atomic_set_expr(changeset.resource, value) do
-      {:error, message} ->
+      {:error, message, _expression} ->
         add_error(
           changeset,
           Ash.Error.Unknown.UnknownError.exception(error: message)

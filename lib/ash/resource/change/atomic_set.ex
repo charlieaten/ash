@@ -10,8 +10,8 @@ defmodule Ash.Resource.Change.AtomicSet do
   `atomic_update/3`, this is for setting values during the INSERT phase of create
   actions, not for updating existing values.
 
-  The expression cannot reference existing database values via `atomic_ref/1` since there
-  is no existing row during creates.
+  On create, `atomic_ref/1` resolves to the pending attribute value, or `nil`
+  when the attribute has no value.
 
   When used on update actions, behaves the same as `atomic_update/3`.
 

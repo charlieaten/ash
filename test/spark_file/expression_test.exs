@@ -68,6 +68,10 @@ defmodule Ash.SparkFile.ExpressionTest do
                   argument :account_id, :integer, allow_nil?: false
                   filter expr(metadata[^arg(:path)] == ^arg(:account_id))
               end
+              create :insert_with_offset do
+                  accept [:id, :points]
+                  change atomic_set(:points, expr((atomic_ref(:points) || 0) + 5))
+              end
               update :advance do
                   accept []
                   argument :increment, :integer, allow_nil?: false
@@ -172,6 +176,11 @@ defmodule Ash.SparkFile.ExpressionTest do
 
     actions do
       defaults [:read, create: [:points]]
+
+      create :insert_with_offset do
+        accept [:points]
+        change atomic_set(:points, Ash.Expr.expr((^Ash.Expr.atomic_ref(:points) || 0) + 5))
+      end
     end
 
     code_interface do
@@ -633,6 +642,20 @@ defmodule Ash.SparkFile.ExpressionTest do
              )
 
     assert Enum.sort(Enum.map(Ash.read!(resource), & &1.note)) == ["Archived", "Replaced"]
+  end
+
+  test "atomic_ref on insert reads pending attribute values like native Ash" do
+    load_score!()
+
+    for {id, values, expected} <- [{15, %{points: 10}, 15}, {16, %{}, 5}] do
+      assert %{points: ^expected} =
+               Ash.create!(NativeInterfaceSort, values, action: :insert_with_offset)
+
+      assert %{points: ^expected} =
+               Ash.create!(SparkExamples.Expression.Score, Map.put(values, :id, id),
+                 action: :insert_with_offset
+               )
+    end
   end
 
   test "a declarative atomic update uses the action argument and the preceding atomic value" do

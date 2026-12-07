@@ -6996,6 +6996,87 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert [] = Diagnostics.check([{"resource.spark", repaired}, {"wrapper.spark", wrapper}])
   end
 
+  test "atomic_set diagnoses related data only on the checked create path" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.AtomicInsert.Post do
+      domain SparkDiagnostics.AtomicInsert
+      storage ets
+
+      attributes do
+        uuid_primary_key :id
+        attribute :points, :integer
+      end
+
+      relationships do
+        has_many :children, SparkDiagnostics.AtomicInsert.Child
+      end
+
+      aggregates do
+        count :child_count, :children
+      end
+
+      pipelines do
+        pipeline :related do
+          change atomic_set(:points, expr(children.score))
+        end
+      end
+
+      actions do
+        defaults [read]
+        create :from_relationship do
+          pipe_through :related
+        end
+        create :from_exists do
+          change atomic_set(:points, expr(if exists(children, score > 0), do: 1, else: 0))
+        end
+        create :from_aggregate do
+          change atomic_set(:points, expr(child_count))
+        end
+        create :from_pending_attribute do
+          accept [:points]
+          change atomic_set(:points, expr((atomic_ref(:points) || 0) + 1))
+        end
+        create :unchecked do
+          change atomic_set(:points, expr(child_count), cast_atomic?: false)
+        end
+        update :update_existing do
+          pipe_through :related
+        end
+      end
+    end
+
+    resource SparkDiagnostics.AtomicInsert.Child do
+      domain SparkDiagnostics.AtomicInsert
+      storage ets
+
+      attributes do
+        uuid_primary_key :id
+        attribute :score, :integer
+      end
+
+      relationships do
+        belongs_to :post, SparkDiagnostics.AtomicInsert.Post
+      end
+
+      actions do defaults [read] end
+    end
+    """
+
+    lines = String.split(source, "\n")
+
+    assert Enum.map(Diagnostics.check([{"atomic_insert.spark", source}]), fn error ->
+             assert error.file == "atomic_insert.spark"
+             assert error.severity == :error
+             line = Enum.at(lines, error.line - 1)
+             {error.message, binary_part(line, error.column, error.end_column - error.column)}
+           end) == [
+             {"atomic_set cannot reference related fields", "children"},
+             {"atomic_set cannot use exists with relationships", "exists"},
+             {"atomic_set cannot reference related aggregates", "child_count"}
+           ]
+  end
+
   test "expression diagnostics locate native and registered action behavior options" do
     source = """
     spark 1

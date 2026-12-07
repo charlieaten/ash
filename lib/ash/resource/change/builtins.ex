@@ -169,7 +169,8 @@ defmodule Ash.Resource.Change.Builtins do
   @doc """
   Sets an attribute using an expression evaluated in the data layer during create.
 
-  The expression cannot use `atomic_ref/1` since there is no existing row to reference.
+  On create, `atomic_ref/1` reads the pending value of an attribute, or `nil` if
+  it has no value. Keep create expressions local to the record being inserted.
 
   For updating existing records, use `atomic_update/3` instead.
 
