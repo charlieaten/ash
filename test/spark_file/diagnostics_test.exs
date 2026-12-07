@@ -7791,6 +7791,13 @@ defmodule Ash.SparkFile.DiagnosticsTest do
             scope_value(title, root?: true) == parent(scope_value(text, width: 4))
           )
         }))
+        calculate :piped_count, :integer, expr(comments |> count(filter: expr(
+          scope_value(text, width: 4) == parent(scope_value(title, root?: true))
+        )))
+        calculate :piped_path, :integer, expr(([:comments])
+          |> count([query: [filter: expr(scope_value(text, width: "piped") == text)]]))
+        calculate :piped_module, :integer, expr(__MODULE__.Comment
+          |> count(filter: expr(scope_value(text, width: 17) == text)))
         calculate :qualified_count, :integer, expr(comments.count(post, filter: expr(
           scope_value(title, root?: true) == parent(scope_value(text, width: 12))
         )))
@@ -7814,6 +7821,9 @@ defmodule Ash.SparkFile.DiagnosticsTest do
         end
         read :find_aliased do
           filter expr(exists(Child, scope_value(text, widht: 7) == text))
+        end
+        read :find_piped do
+          filter expr(false or Child |> exists(scope_value(text, width: "exists") == text))
         end
         read :find_relative do
           filter expr(exists(__MODULE__.Comment, scope_value(text, width: "bad") == text))
@@ -7855,12 +7865,16 @@ defmodule Ash.SparkFile.DiagnosticsTest do
              {:warning, ~s("wide"),
               "Option `width` for expression function `scope_value` expects :integer."},
              {:warning, "wdith", "Unknown option `wdith` for expression function `scope_value`."},
+             {:warning, ~s("piped"),
+              "Option `width` for expression function `scope_value` expects :integer."},
              {:warning, "widht", "Unknown option `widht` for expression function `scope_value`."},
              {:warning, "rooot?",
               "Unknown option `rooot?` for expression function `scope_value`."},
              {:warning, "false",
               "Option `width` for expression function `scope_value` expects :integer."},
              {:warning, "widht", "Unknown option `widht` for expression function `scope_value`."},
+             {:warning, ~s("exists"),
+              "Option `width` for expression function `scope_value` expects :integer."},
              {:warning, ~s("bad"),
               "Option `width` for expression function `scope_value` expects :integer."}
            ]
@@ -7886,6 +7900,9 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert "width" in suggest.("wdith: 4")
     assert "width" in suggest.("width: 12")
     refute "root?" in suggest.("width: 12")
+    assert "width" in suggest.(~s(width: "piped"))
+    refute "root?" in suggest.(~s(width: "piped"))
+    assert "width" in suggest.(~s(width: "exists"))
   end
 
   test "upsert conditions locate unknown calls in block and inline expressions" do

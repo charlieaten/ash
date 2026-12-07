@@ -4359,12 +4359,18 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp expression_keyword_calls(tokens, file) do
-    expression_keyword_calls(tokens, nil, [], file)
+    expression_keyword_calls(tokens, [], [], file)
   end
 
-  defp expression_keyword_calls([{name, position}, {"(", _} | arguments], previous, scopes, file)
+  defp expression_keyword_calls(
+         [{name, position} = callee, {"(", _} = opener | arguments],
+         preceding,
+         scopes,
+         file
+       )
        when is_binary(name) do
     scopes = Enum.filter(scopes, fn {_first, last, _scope} -> position <= last end)
+    history = [opener, callee | preceding]
 
     if Identifier.path?(name) do
       active =
@@ -4374,31 +4380,29 @@ defmodule Ash.SparkFile.Parser do
             do: transition
 
       # A piped call receives the left-hand operand before its authored arguments.
-      offset = if previous == "|>", do: 1, else: 0
+      pipe = skip_lines(preceding)
+      offset = if match?([{"|>", _} | _], pipe), do: 1, else: 0
       call = keyword_call(name, arguments, offset, file)
-      scopes = keyword_call_scope(name, arguments, file) ++ scopes
-      remaining = expression_keyword_calls(arguments, "(", scopes, file)
+      scopes = keyword_call_scope(name, arguments, pipe, file) ++ scopes
+      remaining = expression_keyword_calls(arguments, history, scopes, file)
       if call, do: [{active, call} | remaining], else: remaining
     else
-      expression_keyword_calls(arguments, "(", scopes, file)
+      expression_keyword_calls(arguments, history, scopes, file)
     end
   end
 
-  defp expression_keyword_calls([{:end_line, _} | rest], previous, scopes, file),
-    do: expression_keyword_calls(rest, previous, scopes, file)
+  defp expression_keyword_calls([token | rest], preceding, scopes, file),
+    do: expression_keyword_calls(rest, [token | preceding], scopes, file)
 
-  defp expression_keyword_calls([{token, _} | rest], _previous, scopes, file),
-    do: expression_keyword_calls(rest, token, scopes, file)
+  defp expression_keyword_calls([], _preceding, _scopes, _file), do: []
 
-  defp expression_keyword_calls([], _previous, _scopes, _file), do: []
-
-  defp keyword_call_scope(name, arguments, file) do
+  defp keyword_call_scope(name, arguments, preceding, file) do
     case call_path(name) do
       {[], name} when name in ["parent", "source", "parent_expr"] ->
         keyword_body_scope(arguments, ")", [:parent])
 
       {path, "exists"} ->
-        case expression_scope_target(arguments, file) do
+        case expression_scope_target(arguments, preceding, file) do
           {{:path, target}, body} ->
             keyword_body_scope(body, ")", [{:related, path ++ target}])
 
@@ -4413,46 +4417,46 @@ defmodule Ash.SparkFile.Parser do
         end
 
       {path, aggregate} when aggregate in @inline_aggregates ->
-        inline_aggregate_keyword_scopes(path, arguments, file)
+        inline_aggregate_keyword_scopes(
+          path,
+          expression_scope_target(arguments, preceding, file),
+          file
+        )
 
       _ ->
         []
     end
   end
 
-  defp inline_aggregate_keyword_scopes(path, arguments, file) do
-    case expression_scope_target(arguments, file) do
-      {target, options} ->
-        origin = {:aggregate_origin, path}
+  defp inline_aggregate_keyword_scopes(_path, nil, _file), do: []
 
-        target_scope =
-          case target do
-            {:path, target} -> {:related, target}
-            {kind, _} = module when kind in [:module, :local_module_reference] -> module
-            _ -> :unknown
-          end
+  defp inline_aggregate_keyword_scopes(path, {target, options}, file) do
+    origin = {:aggregate_origin, path}
 
-        aggregate_keyword_entries(options, file)
-        |> Enum.flat_map(fn
-          {key, _, value} when key in ["filter", "expr", "implementation"] ->
-            keyword_body_scope(value, ",", [origin, target_scope])
+    target_scope =
+      case target do
+        {:path, target} -> {:related, target}
+        {kind, _} = module when kind in [:module, :local_module_reference] -> module
+        _ -> :unknown
+      end
 
-          {"query", _, value} ->
-            for {key, _, input} <- aggregate_keyword_entries(value, file),
-                key in ["filter", "filter_input", "calculate", "sort", "sort_input"],
-                scope <- keyword_body_scope(input, ",", [origin, target_scope]),
-                do: scope
+    aggregate_keyword_entries(options, file)
+    |> Enum.flat_map(fn
+      {key, _, value} when key in ["filter", "expr", "implementation"] ->
+        keyword_body_scope(value, ",", [origin, target_scope])
 
-          {"join_filters", _, value} ->
-            inline_join_keyword_scopes(value, origin, file)
+      {"query", _, value} ->
+        for {key, _, input} <- aggregate_keyword_entries(value, file),
+            key in ["filter", "filter_input", "calculate", "sort", "sort_input"],
+            scope <- keyword_body_scope(input, ",", [origin, target_scope]),
+            do: scope
 
-          _ ->
-            []
-        end)
+      {"join_filters", _, value} ->
+        inline_join_keyword_scopes(value, origin, file)
 
-      nil ->
+      _ ->
         []
-    end
+    end)
   end
 
   defp inline_join_keyword_scopes(value, origin, file) do
@@ -4487,20 +4491,66 @@ defmodule Ash.SparkFile.Parser do
     _ in Error -> []
   end
 
-  defp expression_scope_target(arguments, file) do
+  defp expression_scope_target(arguments, [{"|>", _} | preceding], file) do
+    target =
+      case pipe_receiver_tokens(preceding, [], []) |> skip_lines() do
+        [{_, position} | _] = receiver ->
+          case Expression.parse_inline!(receiver, file, position) do
+            {{:call, "expr", [value]}, remaining} ->
+              if skip_lines(remaining) == [], do: keyword_scope_target(value)
+
+            _ ->
+              nil
+          end
+
+        [] ->
+          nil
+      end
+
+    {target, arguments}
+  rescue
+    _ in Error -> {nil, arguments}
+  end
+
+  defp expression_scope_target(arguments, _preceding, file) do
     with [{_, position} | _] <- skip_lines(arguments),
          {{:call, "expr", [target]}, tail} <- Expression.parse_inline!(arguments, file, position),
          [{",", _} | body] <- skip_lines(tail) do
-      case target do
-        {:local_module_reference, _} -> {target, body}
-        _ -> {expression_target(target), body}
-      end
+      {keyword_scope_target(target), body}
     else
       _ -> nil
     end
   rescue
     _ in Error -> nil
   end
+
+  defp keyword_scope_target({:local_module_reference, _} = target), do: target
+  defp keyword_scope_target(target), do: expression_target(target)
+
+  # Recover the authored left operand without treating a token inside a call
+  # or collection as a delimiter. Use the expression parser's pipe precedence.
+  @pipe_closers Map.put(@closers, "<<", ">>")
+
+  defp pipe_receiver_tokens([{opener, _} = token | rest], [closer | stack], receiver)
+       when is_map_key(@pipe_closers, opener) and :erlang.map_get(opener, @pipe_closers) == closer,
+       do: pipe_receiver_tokens(rest, stack, [token | receiver])
+
+  defp pipe_receiver_tokens([{closer, _} = token | rest], stack, receiver)
+       when closer in [")", "]", "}", ">>", "end"],
+       do: pipe_receiver_tokens(rest, [closer | stack], [token | receiver])
+
+  defp pipe_receiver_tokens([{token, _} = entry | rest], [], receiver) do
+    if token in ["(", "[", "{", "<<", "do", ",", ":", ";", "->", "=>", "else"] or
+         Expression.pipe_receiver_boundary?(token),
+       do: receiver,
+       else: pipe_receiver_tokens(rest, [], [entry | receiver])
+  end
+
+  defp pipe_receiver_tokens([entry | rest], stack, receiver),
+    do: pipe_receiver_tokens(rest, stack, [entry | receiver])
+
+  defp pipe_receiver_tokens([], [], receiver), do: receiver
+  defp pipe_receiver_tokens([], _stack, _receiver), do: []
 
   defp keyword_body_scope(tokens, separator, scopes) do
     with [{_, first} | _] = body <- skip_lines(tokens),

@@ -9,6 +9,7 @@ defmodule Ash.SparkFile.Expression do
   alias Ash.SparkFile.{Declarations, Identifier, Literal, Parser}
   require Literal
 
+  @pipe_precedence 5
   @membership_precedence 6
   @range_precedence 7
   @operators %{
@@ -22,7 +23,7 @@ defmodule Ash.SparkFile.Expression do
     "<" => {4, :<},
     ">=" => {4, :>=},
     "<=" => {4, :<=},
-    "|>" => {5, :|>},
+    "|>" => {@pipe_precedence, :|>},
     "in" => {@membership_precedence, :in},
     "<>" => {@range_precedence, :<>},
     "+" => {8, :+},
@@ -87,6 +88,14 @@ defmodule Ash.SparkFile.Expression do
   end
 
   def require_call_parentheses!(_tokens, _file), do: :ok
+
+  @doc false
+  def pipe_receiver_boundary?(operator) do
+    case @operators[operator] do
+      {precedence, _} -> precedence < @pipe_precedence
+      nil -> false
+    end
+  end
 
   defp bare_argument_start?(callee, [{"[", _} = opener | _]),
     do: not Parser.adjacent?(callee, opener)
