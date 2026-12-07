@@ -1768,7 +1768,7 @@ defmodule Ash.SparkFile.Completion.Fields do
   end
 
   def publication_actions(root, type, selected, sources, extensions, bindings) do
-    types = Enum.filter(["create", "update", "destroy"], &(is_nil(type) or &1 == type))
+    types = if type, do: [type], else: ["read", "create", "update", "destroy"]
     action_name_items(root, types, selected, sources, extensions, bindings)
   end
 

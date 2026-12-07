@@ -520,6 +520,19 @@ exports.run = async () => {
     await until(() => !exclusionWarning(), "the PubSub exclusion warning to clear on edit");
     outcome.pubSubExclusionWarning = true;
 
+    const publication = "publish :";
+    const publicationOffset = mappingDocument.getText().indexOf(publication);
+    assert(publicationOffset >= 0);
+    const publicationPosition = mappingDocument.positionAt(publicationOffset + publication.length);
+    const actionLabels = await until(async () => {
+      const result = await vscode.commands.executeCommand("vscode.executeCompletionItemProvider",
+        mappingDocument.uri, publicationPosition);
+      const labels = result?.items.map(item => item.label);
+      return labels?.includes(":observe") && labels;
+    }, "named PubSub publication completing a read action");
+    assert(actionLabels.includes(":rename"));
+    outcome.pubSubReadCompletion = true;
+
     const dottedScopeDocument = await open("dotted_scope.spark");
     for (const [prefix, expected] of [
       ["parent(ref(:", ":title"], [")), ref(:", ":name"], ["author.if(ref(:", ":active?"]

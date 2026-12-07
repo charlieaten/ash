@@ -5835,7 +5835,7 @@ defmodule Ash.SparkFile.CompletionTest do
     end
 
     for action <- ["publish :", "publish \"event\", :", "publish :event, :"] do
-      assert labels.(action) == [":archive", ":create", ":remove", ":rename"]
+      assert labels.(action) == [":archive", ":create", ":read", ":remove", ":rename"]
     end
 
     assert labels.("publish_all :") == [":create", ":update", ":destroy"]

@@ -274,7 +274,8 @@ defmodule Ash.SparkFile.WorkflowTest do
       "article:validate-title" => &__MODULE__.validate_title/2,
       "article:publish" => &__MODULE__.publish/2,
       "article:editorial" => &__MODULE__.editorial/2,
-      "article:headline" => &__MODULE__.headline/1
+      "article:headline" => &__MODULE__.headline/1,
+      "article:notify-read" => &__MODULE__.notify_read/3
     }
 
     modules =
@@ -316,6 +317,12 @@ defmodule Ash.SparkFile.WorkflowTest do
     assert_receive {:broadcast, ^headline_topic, "headline", "Spark"}
     assert_receive {:broadcast, "posts:tagged:spark", "tagged", "spark"}
     assert_receive {:broadcast, "posts:tagged", "tagged", "spark"}
+
+    assert [%{id: ^id}] = Ash.read!(SparkExamples.Workflow.Article)
+    observed_topic = "posts:observed:#{id}"
+    refute_received {:broadcast, ^observed_topic, "observe", _}
+    assert [%{id: ^id}] = Ash.read!(SparkExamples.Workflow.Article, action: :observe)
+    assert_receive {:broadcast, ^observed_topic, "observe", %{data: %{id: ^id}}}
 
     log_resource = SparkExamples.Workflow.Log
     assert [%{id: log_id, article_id: ^id, title: "Spark"}] = Ash.read!(log_resource)
@@ -606,6 +613,15 @@ defmodule Ash.SparkFile.WorkflowTest do
   end
 
   def headline(notification), do: notification.data.title
+
+  def notify_read(query, records, _context) do
+    notifications =
+      Enum.map(records, fn record ->
+        Ash.Notifier.Notification.new(query.resource, action: query.action, data: record)
+      end)
+
+    {:ok, records, notifications}
+  end
 
   def publish(changeset, _context),
     do: Ash.Changeset.change_attribute(changeset, :state, :published)

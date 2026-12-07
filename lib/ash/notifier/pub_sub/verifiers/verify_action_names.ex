@@ -40,7 +40,7 @@ defmodule Ash.Notifier.PubSub.Verifiers.VerifyActionNames do
     """
     Invalid action #{inspect(module)}.#{action} referenced in `pub_sub` notifier.
 
-    Only create, update and destroy actions emit notifications, not generic actions.
+    Generic actions cannot be used as named PubSub publications.
     """
   end
 
