@@ -219,6 +219,26 @@ async function check() {
   assert.match(aggregateErrors[0].message, /No such field lable/);
   assert.equal(highlight(invalidAggregate, aggregateErrors[0]), "lable");
 
+  const sort = [
+    "spark 1", "resource SparkExamples.Integration.DefaultSort do", "  storage ets",
+    "  domain SparkExamples.Integration", "  attributes do", "    uuid_primary_key :id",
+    "    attribute :points, :integer", "  end", "  actions do defaults [:read] end",
+    "  code_interface do", "    define :ranked do", "      action :read",
+    "      default_options [query: [",
+    "        filter: where(points > 0, points < 10),",
+    "        sort: [{calc(points * 2, type: :integer), :desc}]",
+    "      ]]", "    end", "  end", "end", ""
+  ].join("\n");
+  change(sort, 12);
+  assert.deepEqual(await diagnostics(), []);
+  assert((await labels(sort, "sort: [{calc(")).includes("points"));
+  const invalidSort = sort.replace("calc(points", "calc(pionts");
+  change(invalidSort, 13);
+  const sortErrors = (await diagnostics()).filter(item => item.severity === 1);
+  assert.equal(sortErrors.length, 1, JSON.stringify(sortErrors));
+  assert.match(sortErrors[0].message, /No such field pionts/);
+  assert.equal(highlight(invalidSort, sortErrors[0]), "pionts");
+
   await ask("shutdown");
   send({method: "exit"});
 }
@@ -230,7 +250,7 @@ const timer = setTimeout(() => {
 }, 60000);
 
 check().then(() => {
-  console.log("Packaged LSP verified active AshStateMachine helpers, arguments, expression completion, and precise diagnostics. Registered extension and Reactor middleware section hover, completion, diagnostics, registration conflicts, and interface aggregate filters passed.");
+  console.log("Packaged LSP verified active AshStateMachine helpers, arguments, expression completion, and precise diagnostics. Registered extension and Reactor middleware section hover, completion, diagnostics, registration conflicts, and interface aggregate filters and expression sorts passed.");
 }).catch(error => {
   console.error(error);
   process.exitCode = 1;

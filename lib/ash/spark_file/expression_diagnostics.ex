@@ -28,6 +28,7 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
   alias Ash.SparkFile.Parser.Node
   alias Spark.Dsl.Entity
 
+  @sort_options [:sort, :sort_input, :default_sort, :distinct_sort, :distinct]
   @selection_options [:select, :deselect, :ensure_selected]
 
   def scope(%Node{name: "resource", children: nodes}, module, fragments),
@@ -991,10 +992,27 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
           |> with_occurrences(&elem(&1, 0)),
         not runtime_template?(value),
         scoped = interface_query_source(source, path, occurrence),
-        diagnostic <- query_option_diagnostics(resource, List.last(path), value, scoped),
+        key = List.last(path),
+        diagnostic <-
+          query_option_diagnostics(resource, key, value, scoped) ++
+            interface_sort_expression_diagnostics(resource, key, value, scoped),
         uniq: true,
         do: diagnostic
   end
+
+  defp interface_sort_expression_diagnostics(resource, key, value, source)
+       when key in @sort_options do
+    for sort <- List.wrap(value),
+        %Ash.Query.Calculation{module: Calculation.Expression, opts: options} <-
+          [sort_expression_calculation(sort)],
+        diagnostic <- check_authored_expression(source, options[:expr], resource),
+        do: diagnostic
+  end
+
+  defp interface_sort_expression_diagnostics(_resource, _key, _value, _source), do: []
+
+  defp sort_expression_calculation({calculation, _order}), do: calculation
+  defp sort_expression_calculation(calculation), do: calculation
 
   defp default_interfaces(%{
          definition: "resource",
@@ -1089,7 +1107,7 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
   end
 
   defp query_option_errors(resource, key, value)
-       when key in [:sort, :sort_input, :default_sort, :distinct_sort, :distinct] do
+       when key in @sort_options do
     for {:error, error} <- [validate_sort(resource, key, value)],
         sort_error?(error),
         do: error

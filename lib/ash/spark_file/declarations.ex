@@ -2838,24 +2838,17 @@ defmodule Ash.SparkFile.Declarations do
 
   defp value!({:option, _, _} = entry, node, bindings), do: pair!(entry, node, bindings)
 
-  defp value!({:call, "expr", [expression]}, %Node{name: name} = node, bindings)
-       when name in ["define", "default_options"] do
-    expression = Expression.emit(expression, node, bindings)
-
-    quote do
-      require Ash.Expr, warn: false
-      Ash.Expr.expr(unquote(expression))
-    end
+  defp value!({:call, "expr", [expression]}, node, bindings) do
+    emit_ash_expr_macro(:expr, [Expression.emit(expression, node, bindings)], node)
   end
 
-  defp value!({:call, "expr", [expression]}, node, bindings),
-    do: call(:expr, [Expression.emit(expression, node, bindings)])
-
   defp value!({:call, name, [left, right]}, node, bindings) when name in ["where", "or_where"] do
-    call(identifier!(node, name), [
-      Expression.emit(left, node, bindings),
-      Expression.emit(right, node, bindings)
-    ])
+    operands = Enum.map([left, right], &Expression.emit(&1, node, bindings))
+    emit_ash_expr_macro(identifier!(node, name), operands, node)
+  end
+
+  defp value!({:call, "calc", [_ | _] = arguments}, node, bindings) do
+    emit_ash_expr_macro(:calc, declaration_arguments!("calc", arguments, node, bindings), node)
   end
 
   defp value!({:call, name, arguments}, node, bindings) when Literal.is_constructor(name),
@@ -2913,6 +2906,16 @@ defmodule Ash.SparkFile.Declarations do
 
   defp value!("__MODULE__", _node, _bindings), do: {:__MODULE__, [], nil}
   defp value!(name, node, _bindings), do: identifier!(node, name)
+
+  defp emit_ash_expr_macro(name, arguments, %Node{name: declaration})
+       when declaration in ["define", "default_options"] do
+    quote do
+      require Ash.Expr, warn: false
+      Ash.Expr.unquote(name)(unquote_splicing(arguments))
+    end
+  end
+
+  defp emit_ash_expr_macro(name, arguments, _node), do: call(name, arguments)
 
   defp declaration_arguments!(name, args, node, bindings) do
     {positional, options} =

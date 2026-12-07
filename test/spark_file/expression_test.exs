@@ -154,6 +154,108 @@ defmodule Ash.SparkFile.ExpressionTest do
   end
   """
 
+  defmodule NativeInterfaceSort do
+    use Ash.Resource,
+      domain: Ash.SparkFile.ExpressionTest.NativeInterfaceSortDomain,
+      data_layer: Ash.DataLayer.Ets
+
+    require Ash.Expr
+
+    ets do
+      private?(true)
+    end
+
+    attributes do
+      uuid_primary_key :id
+      attribute :points, :integer
+    end
+
+    actions do
+      defaults [:read, create: [:points]]
+    end
+
+    code_interface do
+      define :highest,
+        action: :read,
+        default_options: [
+          query: [
+            filter: Ash.Expr.where(points > 0, points < 10),
+            sort: [{Ash.Expr.calc(points * 2, type: :integer), :desc}]
+          ]
+        ]
+    end
+  end
+
+  defmodule NativeInterfaceSortDomain do
+    use Ash.Domain
+
+    resources do
+      resource Ash.SparkFile.ExpressionTest.NativeInterfaceSort
+    end
+  end
+
+  test "interface query defaults run expression sorts and composed filters through Ash" do
+    source = """
+    spark 1
+    resource SparkExamples.InterfaceExpressionSort.Score do
+      storage ets
+      domain SparkExamples.InterfaceExpressionSort
+      ets do private? true end
+
+      attributes do
+        uuid_primary_key :id
+        attribute :points, :integer
+      end
+
+      actions do defaults [:read, create: [:points]] end
+
+      code_interface do
+        define :highest do
+          action :read
+          default_options [query: [
+            filter: where(points > 0, points < 10),
+            sort: [{calc(points * 2, type: :integer), :desc}]
+          ]]
+        end
+      end
+    end
+    """
+
+    resource = SparkExamples.InterfaceExpressionSort.Score
+
+    modules =
+      [{"interface_sort.spark", source}] |> Ash.SparkFile.compile!() |> Code.compile_string()
+
+    on_exit(fn ->
+      Ash.DataLayer.Ets.stop(resource)
+      Ash.DataLayer.Ets.stop(NativeInterfaceSort)
+
+      for {module, _binary} <- modules do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    for implementation <- [resource, NativeInterfaceSort] do
+      for points <- [3, 0, 8, 10, 1] do
+        Ash.create!(implementation, %{points: points}, authorize?: false)
+      end
+
+      assert {:ok, records} = apply(implementation, :highest, [[authorize?: false]])
+      assert Enum.map(records, & &1.points) == [8, 3, 1]
+    end
+
+    invalid = String.replace(source, "calc(points", "calc(pionts")
+
+    assert [%{severity: :error, line: line, column: first, end_column: last, message: message}] =
+             Ash.SparkFile.Diagnostics.check([{"interface_sort.spark", invalid}])
+
+    assert message =~ "No such field pionts"
+
+    assert binary_part(Enum.at(String.split(invalid, "\n"), line - 1), first, last - first) ==
+             "pionts"
+  end
+
   test "explicit expression calls require a function name symbol" do
     source = """
     spark 1
