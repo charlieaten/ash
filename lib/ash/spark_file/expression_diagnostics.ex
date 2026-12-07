@@ -24,7 +24,7 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
   alias Ash.Resource.{Aggregate, Calculation, Change, Info, Preparation, Validation}
   alias Ash.Resource.Actions.{Action, Create, Destroy, Emit, PipeThrough, Read, Update}
   alias Ash.Resource.Preparation.Build
-  alias Ash.SparkFile.{ActionGuards, Aliases, Literal, Parser, Types}
+  alias Ash.SparkFile.{ActionGuards, Aliases, Behaviors, Literal, Parser, Types}
   alias Ash.SparkFile.Parser.Node
   alias Spark.Dsl.Entity
 
@@ -311,7 +311,7 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
           Atom.to_string(field) == name,
           uniq: true do
         arguments? = module == Validation.Present
-        attribute? = not arguments? or action.type in [:create, :update, :destroy]
+        attribute? = not arguments? or :attributes in Behaviors.presence_inputs(action.type)
 
         exists? =
           (attribute? and not is_nil(Info.attribute(resource, field))) or

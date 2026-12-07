@@ -8,6 +8,7 @@ defmodule Ash.SparkFile.Completion.Fields do
   alias Ash.SparkFile.{
     ActionGuards,
     Aliases,
+    Behaviors,
     Declarations,
     Identifier,
     Literal,
@@ -767,6 +768,20 @@ defmodule Ash.SparkFile.Completion.Fields do
   end
 
   defp pipeline_argument_names(root, pipeline, step, project) do
+    root
+    |> pipeline_callers(pipeline, step, project)
+    |> Enum.map(fn {_, _, arguments} -> arguments end)
+    |> common_names()
+  end
+
+  defp common_names(names) do
+    case Enum.map(names, &MapSet.new/1) do
+      [first | rest] -> rest |> Enum.reduce(first, &MapSet.intersection/2) |> Enum.sort()
+      [] -> []
+    end
+  end
+
+  defp pipeline_callers(root, pipeline, step, project) do
     full_step =
       project
       |> Enum.find_value(fn node ->
@@ -776,29 +791,14 @@ defmodule Ash.SparkFile.Completion.Fields do
 
     step_guard = option(full_step || step, "where", nil)
 
-    callers =
-      for consumer <- pipeline_consumers(root, project),
-          action <-
-            resource_declarations(
-              consumer,
-              project,
-              "actions",
-              :all,
-              &Ash.Resource.Info.actions/1
-            ),
-          {name, type, names, arguments} <- [pipeline_action(action)],
-          pipeline in names,
-          pipeline_step_runs?(step.name, type),
-          ActionGuards.possible?(step_guard, name),
-          do: MapSet.new(arguments)
-
-    case callers do
-      [first | rest] ->
-        rest |> Enum.reduce(first, &MapSet.intersection/2) |> Enum.sort()
-
-      [] ->
-        []
-    end
+    for consumer <- pipeline_consumers(root, project),
+        action <-
+          resource_declarations(consumer, project, "actions", :all, &Ash.Resource.Info.actions/1),
+        {name, type, names, arguments} <- [pipeline_action(action)],
+        pipeline in names,
+        pipeline_step_runs?(step.name, type),
+        ActionGuards.possible?(step_guard, name),
+        do: {consumer, type, arguments}
   end
 
   defp pipeline_consumers(%Node{name: "fragment", arguments: [name, "for", "resource"]}, project) do
@@ -908,6 +908,45 @@ defmodule Ash.SparkFile.Completion.Fields do
   end
 
   defp argument_item(name, insert), do: %{label: name, kind: 6, insertText: insert}
+
+  defp behavior_field_items(root, path, [:presence], selected, sources, extensions, bindings) do
+    path = Enum.reject(path, &(&1.name == "dsl"))
+
+    case path do
+      [%Node{name: "pipelines"}, %Node{name: "pipeline", arguments: [name]}, step | _] ->
+        project = Parser.project_declarations(sources.())
+        callers = pipeline_callers(root, field_name(name), step, project)
+
+        if callers == [] do
+          behavior_field_items(root, path, [:attributes], selected, sources, extensions, bindings)
+        else
+          {modules, schemas} = field_inventory(root, project, extensions, bindings)
+
+          available =
+            for {consumer, type, arguments} <- callers do
+              if :attributes in Behaviors.presence_inputs(type) do
+                {:ok, module} = resource_name(consumer)
+                fields = fields_for(module, modules, schemas, MapSet.new(), :filter)
+                attributes = for {name, %{section: "attributes"}} <- fields, do: name
+                arguments ++ attributes
+              else
+                arguments
+              end
+            end
+
+          omitted = MapSet.new(selected, &field_name/1)
+
+          for name <- common_names(available),
+              not MapSet.member?(omitted, name),
+              do: symbol_item(name)
+        end
+
+      _ ->
+        type = path |> argument_owner() |> then(&(&1 && &1.name))
+        groups = Behaviors.presence_inputs(type)
+        behavior_field_items(root, path, groups, selected, sources, extensions, bindings)
+    end
+  end
 
   defp behavior_field_items(
          root,

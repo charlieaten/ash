@@ -281,6 +281,20 @@ exports.run = async () => {
     assert(await pipelineEditor.edit(edit => edit.replace(unknownField.range, ":version")));
     await until(() => !presenceWarning(), "presence warning to clear after correcting the field");
 
+    const readValidation = "validate present(:search_term)";
+    const readOffset = pipelineDocument.getText().indexOf(readValidation);
+    assert(readOffset >= 0);
+    const readArgumentPosition = pipelineDocument.positionAt(readOffset + "validate present(".length);
+    const presenceCompletion = await until(async () => {
+      const results = await vscode.commands.executeCommand("vscode.executeCompletionItemProvider",
+        pipelineDocument.uri, readArgumentPosition);
+      return results?.items.some(item => item.label === ":search_term") && results.items;
+    }, "presence completion with read action arguments");
+    const presenceSymbols = presenceCompletion.map(item => item.label)
+      .filter(label => typeof label === "string" && label.startsWith(":"));
+    assert.deepEqual(presenceSymbols, [":search_term"]);
+    outcome.presenceCompletion = presenceSymbols[0];
+
     const block = await vscode.workspace.openTextDocument({language: "ash-spark", content: "spark 1\nresource EditorSmoke.Block do"});
     const blockEditor = await vscode.window.showTextDocument(block);
     blockEditor.options = {tabSize: 4, insertSpaces: true};

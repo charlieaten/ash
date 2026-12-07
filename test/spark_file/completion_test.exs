@@ -3646,6 +3646,78 @@ defmodule Ash.SparkFile.CompletionTest do
              [":body", ":owner", ":owner_id", ":title"]
   end
 
+  test "presence validations complete the inputs of their action type" do
+    prefix = """
+    spark 1
+    resource Example.Article do
+      attributes do
+        attribute :title, :string
+      end
+      actions do
+    """
+
+    for {declaration, expected} <- [
+          {"read :search", [":term"]},
+          {"action :search, :string", [":term"]},
+          {"create :search", [":term", ":title"]}
+        ],
+        helper <- ["present(", "absent([:"] do
+      source =
+        prefix <>
+          "    #{declaration} do\n      argument :term, :string\n      validate " <> helper
+
+      assert Completion.items(source) |> Enum.map(& &1.label) == expected
+    end
+  end
+
+  test "presence validation in a shared pipeline completes fields that each caller can supply" do
+    fragment = """
+    spark 1
+    fragment Example.SharedCheck for resource do
+      pipelines do
+        pipeline :check do
+          validate present([:shared, :CURSOR])
+        end
+      end
+    end
+    """
+
+    resources = """
+    spark 1
+    resource Example.Post do
+      use_options fragments: [Example.SharedCheck]
+      attributes do
+        attribute :shared, :string
+        attribute :visible, :boolean
+        attribute :write_only, :string
+      end
+      actions do
+        create :publish do
+          pipe_through :check
+        end
+      end
+    end
+
+    resource Example.Note do
+      use_options fragments: [Example.SharedCheck]
+      actions do
+        read :search do
+          argument :shared, :string
+          argument :visible, :boolean
+          argument :read_only, :string
+          pipe_through :check
+        end
+      end
+    end
+    """
+
+    [prefix, suffix] = String.split(fragment, "CURSOR")
+    document = prefix <> suffix
+
+    assert Completion.items(prefix, [], %{}, fn -> [resources] end, document)
+           |> Enum.map(& &1.label) == [":visible"]
+  end
+
   test "action_is completes native actions in validations and conditional guards" do
     project = """
     spark 1

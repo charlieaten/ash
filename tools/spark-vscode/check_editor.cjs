@@ -151,7 +151,9 @@ async function run() {
       '    pipeline :fragment, description: "The local declaration."', "  end",
       "  use_options fragments: [EditorSmoke.PipelineDefaults]",
       "  actions do", "    create :test do", "      pipe_through [:test, :fragment]",
-      "      validate present([:version])", "    end", "  end", "end", ""
+      "      validate present([:version])", "    end",
+      "    read :search do", "      argument :search_term, :string",
+      "      validate present(:search_term)", "    end", "  end", "end", ""
     ].join("\n"));
     await fs.writeFile(path.join(workspace, "highlight.spark"), [
       "spark 1", "resource EditorSmoke.Highlight do", "  storage embedded", "  attributes do",

@@ -412,8 +412,11 @@ defmodule Ash.SparkFile.Behaviors do
     kind |> builtin_field_arguments(name) |> Enum.at(index)
   end
 
+  def presence_inputs(type) when type in [:read, :action, "read", "action"], do: [:arguments]
+  def presence_inputs(_type), do: [:attributes, :arguments]
+
   defp builtin_field_arguments(:validation, name) when name in ~w(present absent),
-    do: [{[:attributes, :arguments], :list}]
+    do: [{[:presence], :list}]
 
   defp builtin_field_arguments(:validation, name)
        when name in ~w(attributes_present attributes_absent),
