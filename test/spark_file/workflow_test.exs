@@ -338,6 +338,10 @@ defmodule Ash.SparkFile.WorkflowTest do
       fn -> Ash.update!(result, %{title: "Revised"}, action: :rename) end
     )
 
+    assert_receive {:broadcast, "posts:renamed:Spark", "renamed", %{data: %{title: "Revised"}}}
+    assert_receive {:broadcast, "posts:renamed:Revised", "renamed", %{data: %{title: "Revised"}}}
+    assert_receive {:broadcast, "posts:renamed", "renamed", %{data: %{title: "Revised"}}}
+
     assert %{title: "Revised", rename_signal_id: ^rename_signal_id} =
              Ash.get!(log_resource, log_id)
 

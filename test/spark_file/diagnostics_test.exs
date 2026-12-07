@@ -8558,6 +8558,57 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            ]
   end
 
+  test "PubSub warns on each missing topic field in nested alternatives and constants" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.PublicationTopics.Post do
+      domain nil
+      storage ets
+      @topic [:missing_in_constant]
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string
+      end
+      calculations do
+        calculate :title_key, :string, expr(title)
+      end
+      actions do defaults [:create, :update] end
+      pub_sub do
+        module SparkDiagnostics.PubSub
+        publish "🧭", :create, ["created", [:titel, :title_key, nil], :titel, :_pkey, :_tenant]
+        publish_all :update, @topic
+      end
+    end
+    """
+
+    on_exit(fn ->
+      :code.purge(SparkDiagnostics.PublicationTopics.Post)
+      :code.delete(SparkDiagnostics.PublicationTopics.Post)
+    end)
+
+    assert [first, second, constant] = warnings = Diagnostics.check([{"topics.spark", source}])
+
+    for warning <- warnings do
+      assert warning.severity == :warning
+      assert warning.message =~ "Unknown PubSub topic field"
+    end
+
+    lines = String.split(source, "\n")
+
+    tokens =
+      for warning <- [first, second, constant] do
+        line = Enum.at(lines, warning.line - 1)
+        utf16 = :unicode.characters_to_binary(line, :utf8, {:utf16, :little})
+        range = binary_part(utf16, 2 * warning.column, 2 * (warning.end_column - warning.column))
+        :unicode.characters_to_binary(range, {:utf16, :little})
+      end
+
+    assert tokens == [":titel", ":titel", "@topic"]
+    assert first.line == second.line
+    assert first.column < second.column
+    assert constant.message =~ ":missing_in_constant"
+  end
+
   test "native warnings for missing read filter arguments point to the argument token" do
     source = """
     spark 1

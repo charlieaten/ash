@@ -484,8 +484,8 @@ Read filters, pagination, and PubSub declarations use bare syntax such as
 `filter expr(title == ^arg(:title))`, `pagination keyset?: true, required?: false`,
 and `publish :create, ["created", :id]`. In a publication, completion suggests
 write actions, topic fields, transform calculations, and actions of the selected
-type in `publish_all` exclusions. Native PubSub warnings underline the
-referenced action or calculation. On a typed publication, completion also
+type in `publish_all` exclusions. PubSub warnings underline an unknown
+action, calculation, or topic field. On a typed publication, completion also
 suggests constraints for the declared `returns` type.
 
 A calculation inside `prepare build(calculate: ...)` or a code-interface

@@ -63,6 +63,7 @@ resource SparkExamples.Workflow.Article do
         publish publish, ["article", :id]
         publish_all "created", create, ["all", :id]
         publish "tagged", :publish, ["tagged", [:broadcast_title, nil]], transform: :broadcast_title
+        publish "renamed", :rename, ["renamed", [:title, nil]], previous_values?: true
         publish "headline", :publish, ["headline", :id] do
             returns :string
             constraints [min_length: 1]

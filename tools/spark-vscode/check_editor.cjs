@@ -192,7 +192,10 @@ async function run() {
       "      emit EditorSmoke.MappingEvents, :renamed do",
       "        fields [{:title, :title}]",
       "        values [old_title: previous(:titl)]", "      end",
-      "    end", "  end", "end", ""
+      "    end", "  end",
+      "  pub_sub do", "    module EditorSmoke.Broadcaster",
+      '    publish :rename, ["renamed", [:unknown_topic_field, nil]]',
+      "  end", "end", ""
     ].join("\n"));
     await fs.writeFile(path.join(workspace, "dotted_scope.spark"), [
       "spark 1", "resource EditorSmoke.DottedScopePost do", "  domain EditorSmoke", "  storage ets",

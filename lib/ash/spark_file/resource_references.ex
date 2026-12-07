@@ -137,6 +137,37 @@ defmodule Ash.SparkFile.ResourceReferences do
         do: diagnostic(source, token, message)
   end
 
+  def publication_diagnostics(locations, generated_file) do
+    entries = Map.new(Enum.flat_map(locations, & &1.entries), &{&1.first, &1})
+
+    for %{expression_scope: {:resource, resource, _, _}} <- locations,
+        publication <- Ash.Notifier.PubSub.Info.publications(resource),
+        annotation = Entity.property_anno(publication, :topic) || Entity.anno(publication),
+        source = ExpressionDiagnostics.expression_source(annotation, entries, generated_file),
+        {name, token} <-
+          publication_topic_references(publication.topic, source.publication_topic_tokens),
+        is_nil(Info.field(resource, name)) and not Map.has_key?(resource.__struct__(), name),
+        uniq: true do
+      message = "Unknown PubSub topic field #{inspect(name)} on #{inspect(resource)}."
+      %{diagnostic(source, token, message) | severity: :warning}
+    end
+  end
+
+  defp publication_topic_references(values, locations) when is_list(values) do
+    values
+    |> Enum.with_index()
+    |> Enum.flat_map(fn {value, index} ->
+      location = if is_map(locations), do: Map.get(locations, index), else: locations
+      publication_topic_references(value, location)
+    end)
+  end
+
+  defp publication_topic_references(name, {_, _} = token)
+       when is_atom(name) and name not in [nil, :_pkey, :_tenant],
+       do: [{name, token}]
+
+  defp publication_topic_references(_value, _location), do: []
+
   defp compiled_change_errors(
          resource,
          module,

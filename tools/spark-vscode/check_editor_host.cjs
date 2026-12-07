@@ -481,6 +481,14 @@ exports.run = async () => {
     assert.deepEqual(mappingFields, [":id", ":title"]);
     outcome.signalMappingRanges = true;
 
+    const pubSubWarning = () => vscode.languages.getDiagnostics(mappingDocument.uri).find(item =>
+      item.severity === vscode.DiagnosticSeverity.Warning && item.message.includes("Unknown PubSub topic field"));
+    const pubSubDiagnostic = await until(pubSubWarning, "warning on a PubSub topic field");
+    assert.equal(mappingDocument.getText(pubSubDiagnostic.range), ":unknown_topic_field");
+    assert(await mappingEditor.edit(edit => edit.replace(pubSubDiagnostic.range, ":title")));
+    await until(() => !pubSubWarning(), "the PubSub topic warning to clear on edit");
+    outcome.pubSubTopicWarning = true;
+
     const dottedScopeDocument = await open("dotted_scope.spark");
     for (const [prefix, expected] of [
       ["parent(ref(:", ":title"], [")), ref(:", ":name"], ["author.if(ref(:", ":active?"]

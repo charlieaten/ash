@@ -899,7 +899,8 @@ defmodule Ash.SparkFile do
           managed_relationship_tokens: original_meta[:spark_managed_relationship] || %{},
           change_target: original_meta[:spark_change_target],
           signal_mapping_tokens: original_meta[:spark_signal_mappings] || %{},
-          publication_action_token: original_meta[:spark_publication_action]
+          publication_action_token: original_meta[:spark_publication_action],
+          publication_topic_tokens: original_meta[:spark_publication_topics] || %{}
         }
 
         children ++ [location]

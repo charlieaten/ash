@@ -1934,7 +1934,8 @@ defmodule Ash.SparkFile.Declarations do
       spark_managed_relationship: node.managed_relationship_tokens,
       spark_change_target: ResourceReferences.change_target(node),
       spark_signal_mappings: node.signal_mapping_tokens,
-      spark_publication_action: publication_action_token(node)
+      spark_publication_action: publication_action_token(node),
+      spark_publication_topics: node.publication_topic_tokens
     ]
 
     {name, metadata, arguments}
