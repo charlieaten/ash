@@ -181,6 +181,17 @@ async function run() {
       "      validate present(:search_term)", "    end", "  end",
       "  validations do", "    validate absent(:search_term), on: :read", "  end", "end", ""
     ].join("\n"));
+    await fs.writeFile(path.join(workspace, "temporal.spark"), [
+      "spark 1", "resource EditorSmoke.Temporal do", "  domain EditorSmoke", "  storage ets",
+      "  temporal do recorded_at :written_at end",
+      "  attributes do",
+      "    uuid_primary_key :id", "    attribute :title, :string",
+      "  end",
+      "  calculations do",
+      "    calculate :overlapping, :boolean, expr(range_overlaps(valid_at, valid_at))",
+      "    calculate :unrecorded, :boolean, expr(is_nil(written_ata))",
+      "  end", "end", ""
+    ].join("\n"));
     await fs.writeFile(path.join(workspace, "highlight.spark"), [
       "spark 1", "resource EditorSmoke.Highlight do", "  storage embedded", "  attributes do",
       '    attribute :title, :string, default: "Spark test string"', "  end", "end", ""

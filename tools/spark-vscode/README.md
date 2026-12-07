@@ -65,6 +65,10 @@ Domain policies use the domain's explicit, inferred, and inherited resource
 registrations for action-name completion. A `resource(...)` condition narrows
 that scope. Unknown action names are underlined in the policy.
 
+Temporal resources offer their period and recording timestamp in field
+completion, including when Ash generates the attributes. For example,
+`range_overlaps(...)` offers the period as a range argument.
+
 An inferred domain, signal struct, or signal index must have its own module
 name. Spark reports a conflicting name on the corresponding `domain` reference
 or module declaration. During compilation, Ash checks that a resource which

@@ -461,6 +461,29 @@ exports.run = async () => {
       resourceArgumentPosition);
     assert(await pipelineEditor.edit(edit => edit.replace(partialArgumentRange, ":search_term")));
 
+    const temporalDocument = await open("temporal.spark");
+    const temporalEditor = await vscode.window.showTextDocument(temporalDocument);
+    const unknownTimestamp = () => vscode.languages.getDiagnostics(temporalDocument.uri).find(item =>
+      item.severity === vscode.DiagnosticSeverity.Error && item.message.includes("No such field written_ata"));
+    const timestampError = await until(unknownTimestamp, "unknown temporal field inside is_nil");
+    assert.equal(temporalDocument.getText(timestampError.range), "written_ata");
+    outcome.temporalErrorToken = temporalDocument.getText(timestampError.range);
+    assert(await temporalEditor.edit(edit => edit.replace(timestampError.range, "written_at")));
+    await until(() => !unknownTimestamp(), "the temporal field error to clear on edit");
+
+    const rangeCall = "range_overlaps(";
+    const rangeOffset = temporalDocument.getText().indexOf(rangeCall);
+    assert(rangeOffset >= 0);
+    const rangePosition = temporalDocument.positionAt(rangeOffset + rangeCall.length);
+    const temporalFields = await until(async () => {
+      const results = await vscode.commands.executeCommand("vscode.executeCompletionItemProvider",
+        temporalDocument.uri, rangePosition);
+      const fields = results?.items.filter(item => item.kind === vscode.CompletionItemKind.Field);
+      return fields?.length && fields;
+    }, "generated period completion inside range_overlaps");
+    assert.deepEqual(temporalFields.map(item => item.label), ["valid_at"]);
+    outcome.temporalCompletion = temporalFields[0].label;
+
     const block = await vscode.workspace.openTextDocument({language: "ash-spark", content: "spark 1\nresource EditorSmoke.Block do"});
     const blockEditor = await vscode.window.showTextDocument(block);
     blockEditor.options = {tabSize: 4, insertSpaces: true};

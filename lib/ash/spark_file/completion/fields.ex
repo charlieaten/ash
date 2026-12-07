@@ -1385,7 +1385,8 @@ defmodule Ash.SparkFile.Completion.Fields do
   defp temporal_period(name, modules) do
     case Map.fetch(modules, canonical_module_name(name)) do
       {:ok, %Node{} = node} ->
-        {:ok, attached_temporal_period(node, modules, MapSet.new([name]))}
+        options = attached_temporal_options(node, modules, MapSet.new([name]))
+        {:ok, temporal_period_name(options)}
 
       :error ->
         case Compiled.temporal_period(name) do
@@ -1395,37 +1396,62 @@ defmodule Ash.SparkFile.Completion.Fields do
     end
   end
 
-  defp attached_temporal_period(node, modules, visited) do
-    Enum.reduce(Parser.resource_fragments(node), source_temporal_period(node.children), fn name,
-                                                                                           period ->
-      fragment_temporal_period(canonical_module_name(name), modules, visited) || period
+  defp temporal_period_name(options) when map_size(options) > 0,
+    do: field_name(Map.get(options, :attribute, "valid_at"))
+
+  defp temporal_period_name(_options), do: nil
+
+  defp attached_temporal_options(node, modules, visited) do
+    Enum.reduce(Parser.resource_fragments(node), source_temporal_options(node.children), fn name,
+                                                                                            options ->
+      Map.merge(options, fragment_temporal_options(canonical_module_name(name), modules, visited))
     end)
   end
 
-  defp fragment_temporal_period(name, modules, visited) do
-    if !MapSet.member?(visited, name) do
+  defp fragment_temporal_options(name, modules, visited) do
+    if MapSet.member?(visited, name) do
+      %{}
+    else
       case Map.fetch(modules, name) do
         {:ok, fragment} ->
-          attached_temporal_period(fragment, modules, MapSet.put(visited, name))
+          attached_temporal_options(fragment, modules, MapSet.put(visited, name))
 
         :error ->
           case Compiled.fragment(name) do
             {:ok, config, _attachments} ->
-              if attribute = Ash.Resource.Info.temporal_attribute(config),
-                do: Atom.to_string(attribute)
+              for key <- [:strategy, :attribute, :recorded_at],
+                  {:ok, value} <- [Spark.Dsl.Extension.fetch_opt(config, [:temporal], key)],
+                  into: %{} do
+                {key,
+                 if(is_atom(value) and not is_nil(value), do: Atom.to_string(value), else: value)}
+              end
 
             :error ->
-              nil
+              %{}
           end
       end
     end
   end
 
-  defp source_temporal_period(nodes) do
-    Enum.find_value(List.wrap(nodes), fn
-      %Node{name: "dsl", children: children} -> source_temporal_period(children)
-      %Node{name: "temporal"} = section -> field_name(option(section, "attribute", "valid_at"))
-      _ -> nil
+  defp source_temporal_options(nodes) do
+    Enum.reduce(List.wrap(nodes), %{}, fn
+      %Node{name: "dsl", children: children}, options ->
+        Map.merge(options, source_temporal_options(children))
+
+      %Node{name: "temporal"} = section, options ->
+        Enum.reduce(
+          [:strategy, :attribute, :recorded_at],
+          Map.put_new(options, :strategy, "context"),
+          fn key, options ->
+            case option(section, Atom.to_string(key), :absent) do
+              :absent -> options
+              value -> Map.put(options, key, value)
+            end
+          end
+        )
+
+      _, options ->
+        options
     end)
   end
 
@@ -3200,7 +3226,13 @@ defmodule Ash.SparkFile.Completion.Fields do
           inherited =
             fragment_fields(Parser.resource_fragments(node), modules, schemas, visited, mode)
 
-          fields_in(children, module, schemas, mode, inherited)
+          fields = fields_in(children, module, schemas, mode, inherited)
+
+          if kind == :resource do
+            add_temporal_fields(fields, attached_temporal_options(node, modules, visited))
+          else
+            fields
+          end
 
         {:ok, _} ->
           %{}
@@ -3219,6 +3251,31 @@ defmodule Ash.SparkFile.Completion.Fields do
           Compiled.fields(module, mode)
       end
     end
+  end
+
+  defp add_temporal_fields(fields, options) when map_size(options) == 0, do: fields
+
+  defp add_temporal_fields(fields, options) do
+    fields
+    |> put_temporal_field(temporal_period_name(options), Ash.Type.Range,
+      inner_type: :utc_datetime_usec,
+      lower: [inclusive?: true],
+      upper: [inclusive?: false]
+    )
+    |> put_temporal_field(field_name(options[:recorded_at]), Ash.Type.UtcDatetimeUsec, [])
+  end
+
+  defp put_temporal_field(fields, nil, _type, _constraints), do: fields
+
+  defp put_temporal_field(fields, name, type, constraints) do
+    Map.put_new(
+      fields,
+      name,
+      Map.merge(attribute(false, true, false, true), %{
+        type: type,
+        constraints: constraints
+      })
+    )
   end
 
   defp fragment_fields(fragments, modules, schemas, visited, mode) do
