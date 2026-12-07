@@ -37,6 +37,7 @@ defmodule Ash.SparkFile.Parser do
       behavior_call_tokens: %{},
       policy_action_type_tokens: %{},
       validation_action_tokens: [],
+      concat_argument_tokens: [],
       argument_reference_tokens: [],
       managed_relationship_tokens: %{},
       signal_mapping_tokens: %{},
@@ -3829,6 +3830,11 @@ defmodule Ash.SparkFile.Parser do
         |> action_helper_tokens(tokens, "action_is")
         |> Map.values()
         |> List.flatten(),
+      concat_argument_tokens:
+        expression_calls
+        |> action_helper_tokens(tokens, "concat")
+        |> Map.values()
+        |> List.flatten(),
       argument_reference_tokens: argument_reference_tokens(expression_calls, tokens, file),
       managed_relationship_tokens: managed_relationship_tokens(name, located_arguments, tokens),
       signal_mapping_tokens: signal_mapping_tokens(name, located_arguments, tokens, children),
@@ -4042,7 +4048,7 @@ defmodule Ash.SparkFile.Parser do
         case value do
           [{"[", _} | _] ->
             value
-            |> action_helper_argument_tokens()
+            |> first_argument_tokens()
             |> Enum.map(&constraint_token_range(&1, &1))
 
           _ ->
@@ -4099,24 +4105,29 @@ defmodule Ash.SparkFile.Parser do
         name == helper or String.ends_with?(name, "." <> helper),
         [_, {"(", _} | arguments] <- [at_position(tokens, position)],
         into: %{} do
-      {position, action_helper_argument_tokens(skip_lines(arguments))}
+      {position, first_argument_tokens(skip_lines(arguments))}
     end
   end
 
-  defp action_helper_argument_tokens([{"[", _} | entries]) do
+  defp first_argument_tokens([{"[", _} | entries]) do
     entries
     |> Stream.unfold(fn entries ->
       case skip_lines(entries) do
         [] -> nil
         [{"]", _} | _] -> nil
-        [token | _] = remaining -> {token, next_list_entry(remaining, [])}
+        remaining -> {helper_argument_token(remaining), next_list_entry(remaining, [])}
       end
     end)
     |> Enum.to_list()
   end
 
-  defp action_helper_argument_tokens([token | _]), do: [token]
-  defp action_helper_argument_tokens([]), do: []
+  defp first_argument_tokens([_ | _] = tokens), do: [helper_argument_token(tokens)]
+  defp first_argument_tokens([]), do: []
+
+  defp helper_argument_token([{"@", position}, {name, _} | _]) when is_binary(name),
+    do: {"@" <> name, position}
+
+  defp helper_argument_token([token | _]), do: token
 
   defp at_position(tokens, position), do: Enum.drop_while(tokens, &(elem(&1, 1) != position))
 

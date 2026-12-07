@@ -339,6 +339,76 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
     end
   end
 
+  def concat_errors(locations, generated_file) do
+    entries = Map.new(Enum.flat_map(locations, & &1.entries), &{&1.first, &1})
+
+    for %{expression_scope: {:resource, resource, _, _}} <- locations,
+        {annotation, calculation} <- concat_calculations(resource),
+        source = expression_source(annotation, entries, generated_file),
+        diagnostic <- concat_field_errors(resource, calculation, source),
+        uniq: true,
+        do: diagnostic
+  end
+
+  defp concat_calculations(resource) do
+    declared =
+      for %Calculation{calculation: {Calculation.Concat, _} = calculation} = entity <-
+            Info.calculations(resource),
+          do: {option_annotation(entity, :calculation), calculation}
+
+    prepared =
+      for {annotation, :calculate, value} <- build_options(resource),
+          calculation = query_calculation(value),
+          do: {annotation, calculation}
+
+    declared ++ prepared
+  end
+
+  defp query_calculation(calculation)
+       when is_tuple(calculation) and tuple_size(calculation) in [3, 4],
+       do: elem(calculation, 2)
+
+  defp query_calculation(_calculation), do: nil
+
+  defp concat_field_errors(
+         resource,
+         {Calculation.Concat, options},
+         %{concat_argument_tokens: tokens} = source
+       )
+       when tokens != [] do
+    missing =
+      for key <- List.wrap(options[:keys]),
+          is_atom(key),
+          is_nil(Info.field(resource, key)),
+          into: %{},
+          do: {Atom.to_string(key), key}
+
+    matches =
+      for {":" <> _ = spelling, {line, column} = position} <- tokens,
+          {:symbol, key} = Parser.symbol!(spelling, source.file, position),
+          {:ok, field} <- [Map.fetch(missing, key)],
+          do: {field, range(line, column, spelling)}
+
+    matches =
+      case {map_size(missing), matches, tokens} do
+        {size, [], [{"@" <> _ = spelling, {line, column}}]} when size > 0 ->
+          Enum.map(Map.values(missing), &{&1, range(line, column, spelling)})
+
+        _ ->
+          matches
+      end
+
+    for {key, location} <- matches do
+      Map.merge(location, %{
+        file: source.file,
+        severity: :error,
+        message: "Unknown field #{inspect(key)} in concat."
+      })
+    end
+  end
+
+  defp concat_field_errors(_resource, _calculation, _source), do: []
+
   def selection_errors(locations, generated_file) do
     entries = Map.new(Enum.flat_map(locations, & &1.entries), &{&1.first, &1})
 
@@ -426,7 +496,8 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
       :select,
       :ensure_selected,
       :filter,
-      :filter_input
+      :filter_input,
+      :calculate
     ]
   end
 
@@ -437,6 +508,9 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
        when key in [:filter, :filter_input] do
     List.wrap(expression_diagnostic(source, filter_statement(value, key), resource, [], true))
   end
+
+  defp interface_option_diagnostics(resource, :calculate, value, source),
+    do: concat_field_errors(resource, query_calculation(value), source)
 
   defp interface_option_diagnostics(resource, key, value, source) do
     fallback = Map.take(source, [:line, :column, :end_column])
@@ -467,6 +541,9 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
 
   defp interface_option_errors(resource, _key, fields),
     do: Enum.filter(Ash.Query.select(resource, fields).errors, &is_struct(&1, NoSuchAttribute))
+
+  # Use all authored calls for repeated calculate keys in one query.
+  defp interface_query_source(source, [:query, :calculate]), do: source
 
   defp interface_query_source(source, path) do
     path = ["default_options" | Enum.map(path, &Atom.to_string/1)]

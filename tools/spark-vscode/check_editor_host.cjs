@@ -67,6 +67,18 @@ exports.run = async () => {
     assert.equal(document.getText(concatCompletion.range), ":subtitle");
     outcome.concatFieldCompletion = concatCompletion.label;
 
+    assert(await editor.edit(edit => edit.replace(concatCompletion.range, ":subtitl")));
+    const concatError = await until(() => diagnostics().find(item =>
+      item.severity === vscode.DiagnosticSeverity.Error &&
+      item.message === "Unknown field :subtitl in concat."
+    ), "unknown concat field diagnostic");
+    assert.equal(document.getText(concatError.range), ":subtitl");
+    outcome.concatFieldErrorToken = document.getText(concatError.range);
+    assert(await editor.edit(edit => edit.replace(concatError.range, ":subtitle")));
+    await until(() => !diagnostics().some(item => item.message === concatError.message),
+      "concat diagnostic to clear after correcting the field");
+
+
     const helper = document.positionAt(document.getText().indexOf("build(") + 1);
     const hover = await until(async () => {
       const results = await vscode.commands.executeCommand("vscode.executeHoverProvider", document.uri, helper);

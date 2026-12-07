@@ -452,7 +452,8 @@ suggests constraints for the declared `returns` type.
 A calculation inside `prepare build(calculate: ...)` or a code-interface
 default query uses the same built-in helpers as a `calculations` block.
 For example, `concat([:title, :subtitle], " - ")` completes resource field
-names and reports a wrong argument count on the helper name.
+names, underlines an unknown field at its value, and reports a wrong argument
+count on the helper name.
 
 ## Hover information
 

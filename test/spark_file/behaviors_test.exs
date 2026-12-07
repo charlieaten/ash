@@ -1435,6 +1435,84 @@ defmodule Ash.SparkFile.BehaviorsTest do
              "concat"
   end
 
+  test "concat diagnostics identify the field token in declarations, preparations, and interface queries" do
+    resource = SparkExamples.ConcatFields.Post
+
+    source = """
+    spark 1
+    resource SparkExamples.ConcatFields.Post do
+      domain SparkExamples.ConcatFields
+      storage ets
+      use_options fragments: [SparkExamples.ConcatFields.Shared]
+      @fallback [:title, :unknown_constant]
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string
+      end
+      calculations do
+        calculate :constant_heading, :string, concat(@fallback)
+      end
+      actions do
+        defaults [:read]
+        read :list do
+          prepare build(calculate: {:mistyped, :string, concat([:title, :mistyped])})
+        end
+      end
+      code_interface do
+        define :with_heading do
+          action :list
+          default_options [query: [
+            calculate: {:first, :string, concat([:title, :"missing field"])},
+            calculate: {:second, :string, concat([:title, :unknown_default])},
+            calculate: {:valid, :string, concat([:title, :id, :shared_label])}
+          ]]
+        end
+      end
+    end
+    """
+
+    fragment = """
+    spark 1
+    fragment SparkExamples.ConcatFields.Shared for resource do
+      alias Ash.Resource.Calculation.Builtins, as: Calculations
+      calculations do
+        calculate :shared_label, :string, Calculations.concat([:title, :unknown_shared])
+      end
+    end
+    """
+
+    on_exit(fn ->
+      for module <- [resource, SparkExamples.ConcatFields, SparkExamples.ConcatFields.Shared] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    sources = [{"concat_fields.spark", source}, {"concat_fragment.spark", fragment}]
+
+    expected = [
+      {"concat_fields.spark", "Unknown field :unknown_constant in concat.", "@fallback"},
+      {"concat_fields.spark", "Unknown field :mistyped in concat.", ":mistyped"},
+      {"concat_fields.spark", ~s(Unknown field :"missing field" in concat.),
+       ~s(:"missing field")},
+      {"concat_fields.spark", "Unknown field :unknown_default in concat.", ":unknown_default"},
+      {"concat_fragment.spark", "Unknown field :unknown_shared in concat.", ":unknown_shared"}
+    ]
+
+    actual =
+      Enum.map(Diagnostics.check(sources), fn diagnostic ->
+        %{severity: :error, file: file, line: line, column: first, end_column: last} =
+          diagnostic
+
+        text = Enum.at(String.split(Map.fetch!(Map.new(sources), file), "\n"), line - 1)
+        token = binary_part(text, first, last - first)
+        assert first == elem(:binary.matches(text, token) |> List.last(), 0)
+        {file, diagnostic.message, token}
+      end)
+
+    assert Enum.sort(actual) == Enum.sort(expected)
+  end
+
   test "interface query defaults resolve and complete registered calculations and host bindings" do
     source = """
     spark 1

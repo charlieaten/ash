@@ -890,6 +890,7 @@ defmodule Ash.SparkFile do
           expression_input_tokens: original_meta[:spark_expression_inputs] || [],
           expression_reference_tokens: original_meta[:spark_expression_references] || [],
           validation_action_tokens: original_meta[:spark_validation_action_tokens] || [],
+          concat_argument_tokens: original_meta[:spark_concat_argument_tokens] || [],
           argument_reference_tokens: original_meta[:spark_argument_references] || [],
           managed_relationship_tokens: original_meta[:spark_managed_relationship] || %{},
           change_target: original_meta[:spark_change_target],
