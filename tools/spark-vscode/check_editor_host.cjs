@@ -295,6 +295,27 @@ exports.run = async () => {
     assert.deepEqual(presenceSymbols, [":search_term"]);
     outcome.presenceCompletion = presenceSymbols[0];
 
+    const resourceValidation = "validate absent(:search_term), on: :read";
+    const resourceOffset = pipelineDocument.getText().indexOf(resourceValidation);
+    assert(resourceOffset >= 0);
+    const resourceArgumentStart = resourceOffset + "validate absent(".length;
+    const resourceArgumentRange = new vscode.Range(pipelineDocument.positionAt(resourceArgumentStart),
+      pipelineDocument.positionAt(resourceArgumentStart + ":search_term".length));
+    assert(await pipelineEditor.edit(edit => edit.replace(resourceArgumentRange, ":")));
+    const resourceArgumentPosition = pipelineDocument.positionAt(resourceArgumentStart + 1);
+    const resourceCompletion = await until(async () => {
+      const results = await vscode.commands.executeCommand("vscode.executeCompletionItemProvider",
+        pipelineDocument.uri, resourceArgumentPosition);
+      return results?.items.some(item => item.label === ":search_term") && results.items;
+    }, "resource-wide presence completion scoped to read actions");
+    const resourceSymbols = resourceCompletion.map(item => item.label)
+      .filter(label => typeof label === "string" && label.startsWith(":"));
+    assert.deepEqual(resourceSymbols, [":search_term"]);
+    outcome.resourceValidationCompletion = resourceSymbols[0];
+    const partialArgumentRange = new vscode.Range(pipelineDocument.positionAt(resourceArgumentStart),
+      resourceArgumentPosition);
+    assert(await pipelineEditor.edit(edit => edit.replace(partialArgumentRange, ":search_term")));
+
     const block = await vscode.workspace.openTextDocument({language: "ash-spark", content: "spark 1\nresource EditorSmoke.Block do"});
     const blockEditor = await vscode.window.showTextDocument(block);
     blockEditor.options = {tabSize: 4, insertSpaces: true};

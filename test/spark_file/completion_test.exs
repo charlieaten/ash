@@ -3718,6 +3718,90 @@ defmodule Ash.SparkFile.CompletionTest do
            |> Enum.map(& &1.label) == [":visible"]
   end
 
+  test "resource-wide presence completion follows action types, guards, and skipped validations" do
+    source = """
+    spark 1
+    resource Example.GlobalChecks do
+      attributes do
+        attribute :title, :string
+      end
+      validations do
+        validate present(:CURSOR) OPTIONS
+      end
+      actions do
+        defaults [:create]
+        read :search do
+          argument :common, :string
+          argument :term, :string
+        end
+        read :browse do
+          argument :common, :string
+          argument :page, :integer
+        end
+        read :ignored do
+          skip_global_validations? true
+        end
+        update :publish do
+          argument :common, :string
+        end
+        destroy :archive do
+          soft? true
+          argument :archival_reason, :string
+        end
+      end
+    end
+    """
+
+    for {options, expected} <- [
+          {"", [":title"]},
+          {", on: :read", [":common"]},
+          {", on: [:read, :update], where: negate(action_is(:archive))", [":common"]},
+          {", on: :read, where: action_is(:search)", [":common", ":term"]},
+          {"do\n      on [:read]\n      where negate(action_is(:browse))\n    end",
+           [":common", ":term"]},
+          {", on: :update, where: action_is(:archive)", [":archival_reason", ":title"]},
+          {", on: :action", []}
+        ] do
+      [prefix, suffix] = source |> String.replace("OPTIONS", options) |> String.split("CURSOR")
+
+      assert Completion.items(prefix, [], %{}, fn -> [] end, prefix <> suffix)
+             |> Enum.map(& &1.label) == expected
+    end
+  end
+
+  test "resource-wide presence in a fragment uses actions from known hosts and compiled fragments" do
+    fragment = """
+    spark 1
+    fragment Example.SharedReadValidation for resource do
+      validations do
+        validate absent(:CURSOR), on: :read, where: action_is(:with_required_argument)
+      end
+    end
+    """
+
+    resources = """
+    spark 1
+    resource Example.Search do
+      use_options fragments: [Example.SharedReadValidation, #{inspect(CompiledFields)}]
+    end
+
+    resource Example.Note do
+      use_options fragments: [Example.SharedReadValidation]
+      actions do
+        read :with_required_argument do
+          argument :term, :string
+          argument :format, :string
+        end
+      end
+    end
+    """
+
+    [prefix, suffix] = String.split(fragment, "CURSOR")
+
+    assert Completion.items(prefix, [], %{}, fn -> [resources] end, prefix <> suffix)
+           |> Enum.map(& &1.label) == [":term"]
+  end
+
   test "action_is completes native actions in validations and conditional guards" do
     project = """
     spark 1

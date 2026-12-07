@@ -153,7 +153,8 @@ async function run() {
       "  actions do", "    create :test do", "      pipe_through [:test, :fragment]",
       "      validate present([:version])", "    end",
       "    read :search do", "      argument :search_term, :string",
-      "      validate present(:search_term)", "    end", "  end", "end", ""
+      "      validate present(:search_term)", "    end", "  end",
+      "  validations do", "    validate absent(:search_term), on: :read", "  end", "end", ""
     ].join("\n"));
     await fs.writeFile(path.join(workspace, "highlight.spark"), [
       "spark 1", "resource EditorSmoke.Highlight do", "  storage embedded", "  attributes do",

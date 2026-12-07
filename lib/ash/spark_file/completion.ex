@@ -231,7 +231,8 @@ defmodule Ash.SparkFile.Completion do
         Enum.map(Map.keys(@scopes) ++ ~w(spark fragment), &item(&1, 9, &1 <> " "))
 
       {{:expression, segments}, [root | path]} ->
-        sources = pipeline_completion_sources(root, dsl_path(path), document, prefix, sources)
+        sources =
+          scoped_action_completion_sources(root, dsl_path(path), document, prefix, sources)
 
         case List.last(segments) do
           {:behavior_names, kind} ->
@@ -1242,26 +1243,36 @@ defmodule Ash.SparkFile.Completion do
     end
   end
 
-  defp pipeline_completion_sources(
+  defp scoped_action_completion_sources(
          root,
-         [%Parser.Node{name: "pipelines"} | _],
+         [%Parser.Node{name: section} | _],
          document,
          prefix,
          sources
        )
-       when is_binary(document) do
+       when section in ["pipelines", "validations"] and is_binary(document) do
     fn ->
       nodes = Parser.project_declarations([document])
 
       if matching_declarations(root, nodes) == [] && String.starts_with?(document, prefix) do
-        [without_cursor_line(document, prefix), document | sources.()]
+        repaired = scope_inventory_document(document, prefix)
+        [repaired, without_cursor_line(document, prefix), document | sources.()]
       else
         [document | sources.()]
       end
     end
   end
 
-  defp pipeline_completion_sources(_root, _path, _document, _prefix, sources), do: sources
+  defp scoped_action_completion_sources(_root, _path, _document, _prefix, sources), do: sources
+
+  defp scope_inventory_document(document, prefix) do
+    # Preserve action and validation options after an unfinished atom.
+    if String.ends_with?(prefix, ":") do
+      String.replace_prefix(document, prefix, prefix <> "__ash_spark_completion__")
+    else
+      document
+    end
+  end
 
   defp without_cursor_line(document, prefix) do
     leading = prefix |> String.split("\n") |> Enum.drop(-1)

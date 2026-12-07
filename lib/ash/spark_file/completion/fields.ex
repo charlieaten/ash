@@ -782,16 +782,9 @@ defmodule Ash.SparkFile.Completion.Fields do
   end
 
   defp pipeline_callers(root, pipeline, step, project) do
-    full_step =
-      project
-      |> Enum.find_value(fn node ->
-        if node.name == root.name && node.arguments == root.arguments,
-          do: argument_owner_at(node.children, step)
-      end)
+    step_guard = option(complete_declaration(root, step, project), "where", nil)
 
-    step_guard = option(full_step || step, "where", nil)
-
-    for consumer <- pipeline_consumers(root, project),
+    for consumer <- resource_consumers(root, project),
         action <-
           resource_declarations(consumer, project, "actions", :all, &Ash.Resource.Info.actions/1),
         {name, type, names, arguments} <- [pipeline_action(action)],
@@ -801,7 +794,14 @@ defmodule Ash.SparkFile.Completion.Fields do
         do: {consumer, type, arguments}
   end
 
-  defp pipeline_consumers(%Node{name: "fragment", arguments: [name, "for", "resource"]}, project) do
+  defp complete_declaration(root, partial, project) do
+    Enum.find_value(project, partial, fn node ->
+      if node.name == root.name && node.arguments == root.arguments,
+        do: argument_owner_at(node.children, partial)
+    end)
+  end
+
+  defp resource_consumers(%Node{name: "fragment", arguments: [name, "for", "resource"]}, project) do
     modules =
       for node <- project, {:ok, module} <- [resource_name(node)], into: %{}, do: {module, node}
 
@@ -810,7 +810,7 @@ defmodule Ash.SparkFile.Completion.Fields do
         do: node
   end
 
-  defp pipeline_consumers(root, _project), do: [root]
+  defp resource_consumers(root, _project), do: [root]
 
   defp pipeline_action(%Node{name: type} = action) do
     action_name = action.arguments |> List.first() |> field_name()
@@ -818,7 +818,7 @@ defmodule Ash.SparkFile.Completion.Fields do
     names =
       for %Node{name: "pipe_through", arguments: [names | _]} = reference <- action.children || [],
           ActionGuards.possible?(option(reference, "where", nil), action_name),
-          name <- pipeline_names(names),
+          name <- reference_names(names),
           do: name
 
     {action_name, type, names, argument_names(action)}
@@ -836,8 +836,8 @@ defmodule Ash.SparkFile.Completion.Fields do
     {action.name, Atom.to_string(type), names, Enum.map(arguments, &Atom.to_string(&1.name))}
   end
 
-  defp pipeline_names({:list, values}), do: pipeline_names(values)
-  defp pipeline_names(values), do: Enum.flat_map(List.wrap(values), &List.wrap(field_name(&1)))
+  defp reference_names({:list, values}), do: reference_names(values)
+  defp reference_names(values), do: Enum.flat_map(List.wrap(values), &List.wrap(field_name(&1)))
 
   defp pipeline_step_runs?("change", type), do: type in ~w(create update destroy)
   defp pipeline_step_runs?("prepare", type), do: type in ~w(read action)
@@ -909,37 +909,27 @@ defmodule Ash.SparkFile.Completion.Fields do
 
   defp argument_item(name, insert), do: %{label: name, kind: 6, insertText: insert}
 
+  @default_validation_types Enum.map(
+                              Ash.Resource.Validation.opt_schema()[:on][:default],
+                              &Atom.to_string/1
+                            )
+
   defp behavior_field_items(root, path, [:presence], selected, sources, extensions, bindings) do
     path = Enum.reject(path, &(&1.name == "dsl"))
 
     case path do
       [%Node{name: "pipelines"}, %Node{name: "pipeline", arguments: [name]}, step | _] ->
-        project = Parser.project_declarations(sources.())
-        callers = pipeline_callers(root, field_name(name), step, project)
+        presence_field_items(
+          root,
+          {:pipeline, field_name(name), step},
+          selected,
+          sources,
+          extensions,
+          bindings
+        )
 
-        if callers == [] do
-          behavior_field_items(root, path, [:attributes], selected, sources, extensions, bindings)
-        else
-          {modules, schemas} = field_inventory(root, project, extensions, bindings)
-
-          available =
-            for {consumer, type, arguments} <- callers do
-              if :attributes in Behaviors.presence_inputs(type) do
-                {:ok, module} = resource_name(consumer)
-                fields = fields_for(module, modules, schemas, MapSet.new(), :filter)
-                attributes = for {name, %{section: "attributes"}} <- fields, do: name
-                arguments ++ attributes
-              else
-                arguments
-              end
-            end
-
-          omitted = MapSet.new(selected, &field_name/1)
-
-          for name <- common_names(available),
-              not MapSet.member?(omitted, name),
-              do: symbol_item(name)
-        end
+      [%Node{name: "validations"}, %Node{name: "validate"} = step | _] ->
+        presence_field_items(root, {:global, step}, selected, sources, extensions, bindings)
 
       _ ->
         type = path |> argument_owner() |> then(&(&1 && &1.name))
@@ -1004,6 +994,68 @@ defmodule Ash.SparkFile.Completion.Fields do
     |> Enum.uniq_by(& &1.label)
     |> Enum.sort_by(& &1.label)
   end
+
+  defp presence_field_items(root, scope, selected, sources, extensions, bindings) do
+    project = Parser.project_declarations(sources.())
+    {modules, schemas} = field_inventory(root, project, extensions, bindings)
+
+    {callers, fallback?} =
+      case scope do
+        {:pipeline, name, step} ->
+          {pipeline_callers(root, name, step, project), true}
+
+        {:global, step} ->
+          validation = complete_declaration(root, step, project)
+          types = validation |> option("on", @default_validation_types) |> reference_names()
+          guard = option(validation, "where", nil)
+
+          callers =
+            for consumer <- resource_consumers(root, project),
+                {:ok, module} <- [resource_name(consumer)],
+                {actions, _} = interface_action_candidates(module, modules, extensions, bindings),
+                action <- actions,
+                not action.skip_global_validations?,
+                global_validation_type(action) in types,
+                ActionGuards.possible?(guard, action.name),
+                do: {consumer, action.type, action.arguments}
+
+          fallback? =
+            types != [] && Enum.all?(types, &(:attributes in Behaviors.presence_inputs(&1)))
+
+          {callers, fallback?}
+      end
+
+    candidates =
+      case callers do
+        [] when fallback? ->
+          presence_attributes(root, modules, schemas)
+
+        callers ->
+          available =
+            for {consumer, type, arguments} <- callers do
+              if :attributes in Behaviors.presence_inputs(type),
+                do: arguments ++ presence_attributes(consumer, modules, schemas),
+                else: arguments
+            end
+
+          common_names(available)
+      end
+
+    omitted = MapSet.new(selected, &field_name/1)
+    for name <- candidates, not MapSet.member?(omitted, name), do: symbol_item(name)
+  end
+
+  defp presence_attributes(root, modules, schemas) do
+    with {:ok, module} <- resource_name(root) do
+      fields = fields_for(module, modules, schemas, MapSet.new(), :filter)
+      for {name, %{section: "attributes"}} <- Enum.sort(fields), do: name
+    else
+      _ -> []
+    end
+  end
+
+  defp global_validation_type(%{type: "destroy", soft?: true}), do: "update"
+  defp global_validation_type(%{type: type}), do: type
 
   @action_attribute_options ~w(accept require_attributes allow_nil_input action_select upsert_fields)
   @write_actions ~w(create update destroy)
@@ -1752,7 +1804,17 @@ defmodule Ash.SparkFile.Completion.Fields do
     generated =
       for {type, accept} <- defaults do
         accept = if type == "destroy", do: [], else: accept
-        %{name: type, type: type, primary?: false, arguments: [], accept: accept, reject: []}
+
+        %{
+          name: type,
+          type: type,
+          primary?: false,
+          arguments: [],
+          accept: accept,
+          reject: [],
+          soft?: false,
+          skip_global_validations?: false
+        }
       end
 
     {generated ++ actions, default_accept}
@@ -1822,6 +1884,9 @@ defmodule Ash.SparkFile.Completion.Fields do
                   type: action.name,
                   primary?: option(action, "primary?", false) in [true, "true"],
                   arguments: argument_names(action),
+                  soft?: option(action, "soft?", false) in [true, "true"],
+                  skip_global_validations?:
+                    option(action, "skip_global_validations?", false) in [true, "true"],
                   accept: listener_accept(action),
                   reject: listener_field_names(option(action, "reject", []))
                 }

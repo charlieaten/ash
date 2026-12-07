@@ -288,6 +288,8 @@ defmodule Ash.SparkFile.Completion.Compiled do
           type: Atom.to_string(action.type),
           primary?: action.primary?,
           arguments: Enum.map(action.arguments, &Atom.to_string(&1.name)),
+          soft?: Map.get(action, :soft?, false),
+          skip_global_validations?: Map.get(action, :skip_global_validations?, false),
           accept: listener_field_names(accept),
           reject: listener_field_names(Map.get(action, :reject, []))
         }

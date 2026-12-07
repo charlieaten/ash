@@ -427,7 +427,9 @@ cannot be incremented, even in an unused pipeline.
 Presence validations such as `present([:title, :reason])` warn on field names
 missing from their applicable actions. On read and generic actions, `present`
 and `absent` complete action arguments. In a pipeline, completion offers names
-every known caller can supply. The attribute-only variants use resource attributes.
+every known caller can supply. Resource-wide validations use `on` and action
+guards such as `action_is(:search)` to select the applicable actions. The
+attribute-only variants use resource attributes.
 When a resource and an attached fragment declare the same pipeline, the warning
 points to the later declaration. For a pipeline supplied by a compiled
 fragment, it points to the Spark attachment that brought in the fragment.
