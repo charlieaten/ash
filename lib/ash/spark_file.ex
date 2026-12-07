@@ -54,12 +54,16 @@ defmodule Ash.SparkFile do
   Ash supplies resource, domain, action, and attribute schemas to this compiler.
   Other DSL hosts can give the same syntax a different meaning.
 
-  When the application depends on `ash_graphql`, AshGraphql supplies the
-  `graphql` section through the same extension selection as registered extensions.
-  Sections accept native
-  AshGraphql declarations and options, including `type :post` inside a resource's `graphql` block. Domain queries and mutations can also
-  name their target as `Resource.action`, for example
-  `get post, MyApp.Blog.Post.read`.
+  To use an extension such as AshGraphql, install the dependency and register
+  the providers in the application's Mix configuration:
+
+      config :ash, :spark_file_extensions,
+        resource: [AshGraphql.Resource],
+        domain: [AshGraphql.Domain]
+
+  The resource's `graphql` block then accepts native declarations such as
+  `type :post`. In a domain, use the native argument order
+  `get MyApp.Blog.Post, :post, :read`.
 
   When the application depends on `ash_postgres`, a `postgres do` section
   selects `AshPostgres.DataLayer` for that resource. It accepts the native

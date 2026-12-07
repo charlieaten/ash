@@ -18,7 +18,7 @@ end
 fragment SparkExamples.GraphQL.BlogQueries for domain do
     graphql do
         queries do
-            get post_by_id, SparkExamples.GraphQL.Post.read
+            get SparkExamples.GraphQL.Post, :post_by_id, :read
         end
     end
 end
@@ -29,7 +29,7 @@ fragment SparkExamples.GraphQL.PostAPI for resource do
         graphql do
             type :post
             queries do
-                list :posts, read, description: "List all posts"
+                list :posts, :read, description: "List all posts"
             end
         end
     end
@@ -38,7 +38,7 @@ end
 fragment SparkExamples.GraphQL.PostMutations for resource do
     graphql do
         mutations do
-            create :publish_post, create
+            create :publish_post, :create
         end
     end
 end

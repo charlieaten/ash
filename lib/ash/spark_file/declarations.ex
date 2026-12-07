@@ -10,7 +10,6 @@ defmodule Ash.SparkFile.Declarations do
   alias Ash.SparkFile.{
     Behaviors,
     Expression,
-    Graphql,
     Identifier,
     Literal,
     Parser,
@@ -229,10 +228,7 @@ defmodule Ash.SparkFile.Declarations do
         config.check_declarations?
       )
 
-    sections =
-      sections
-      |> Graphql.normalize_sections(scope, extensions)
-      |> then(&normalize_resource(scope, &1))
+    sections = normalize_resource(scope, sections)
 
     diagnostics =
       if config.check_declarations? do
@@ -1101,9 +1097,7 @@ defmodule Ash.SparkFile.Declarations do
     end)
   end
 
-  defp available_extensions(scope, registered) do
-    List.wrap(Graphql.extension(scope)) ++ Keyword.get(registered, scope, [])
-  end
+  defp available_extensions(scope, registered), do: Keyword.get(registered, scope, [])
 
   defp completion_fragments(attachments, scope, host, project, registered, bindings) do
     fragments =
@@ -1513,10 +1507,6 @@ defmodule Ash.SparkFile.Declarations do
 
   defp activate_provider(_host, node, kind, candidates, {options, pending}),
     do: {options, [{node, kind, candidates} | pending]}
-
-  defp unresolved_extension_message(%Node{name: "graphql"}, scope, "section", [])
-       when scope in [:resource, :domain],
-       do: "unknown #{scope} section 'graphql'; add the ash_graphql dependency to enable it"
 
   defp unresolved_extension_message(%Node{name: "postgres"}, :resource, "section", []),
     do: "unknown resource section 'postgres'; add the ash_postgres dependency to enable it"

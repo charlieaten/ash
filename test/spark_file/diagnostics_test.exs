@@ -3479,6 +3479,13 @@ defmodule Ash.SparkFile.DiagnosticsTest do
 
     expected = [
       %{
+        line: 4,
+        column: 2,
+        end_column: 9,
+        severity: :error,
+        message: "unknown resource section 'graphql'"
+      },
+      %{
         line: 6,
         column: 31,
         message: "Unknown option 'pubic?' on the 'attribute' declaration"
@@ -3489,23 +3496,6 @@ defmodule Ash.SparkFile.DiagnosticsTest do
         message: "Unknown option 'requred?' on the 'attribute' declaration"
       }
     ]
-
-    expected =
-      if Code.ensure_loaded?(AshGraphql.Resource) do
-        expected
-      else
-        [
-          %{
-            line: 4,
-            column: 2,
-            end_column: 9,
-            severity: :error,
-            message:
-              "unknown resource section 'graphql'; add the ash_graphql dependency to enable it"
-          }
-          | expected
-        ]
-      end
 
     actual = Diagnostics.check([{"graphql.spark", source}])
     assert length(actual) == length(expected)

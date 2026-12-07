@@ -98,8 +98,8 @@ In a trusted workspace, the editor checks `.spark` files when opened and as you
 edit, including changes you have yet to save. The language server runs `mix ash.spark.diagnostics` in the nearest Mix
 project, using that project's Spark source globs, extension registrations, and
 bindings. The active DSL schema determines which declarations and options
-belong in each block. An installed AshGraphql dependency can supply `graphql`
-sections through the same extension selection as registered extensions.
+belong in each block. When AshGraphql is registered as a project extension,
+its providers supply the `graphql` sections in resources and domains.
 With AshPostgres installed, a `postgres do` section selects its data layer
 and enables completion for its native options and declarations.
 When no extension supplies the section, the editor flags `graphql` at its name
@@ -112,7 +112,8 @@ For a third-party Spark DSL, add the dependency to the Mix project and
 register its provider module in project configuration.
 
     config :ash, :spark_file_extensions,
-      resource: [MySearch.Resource]
+      resource: [MySearch.Resource, AshGraphql.Resource],
+      domain: [AshGraphql.Domain]
 
 A section or entity supplied by the provider can select it directly in a
 resource. Completion and hover use the section descriptions, options, and
@@ -774,7 +775,7 @@ The language server reads Spark DSL schemas from the project’s library, its
 registered extensions, and extensions selected by the current declaration or
 its fragments. The schema for each section and declaration governs its own
 children and options. For example, an Ash resource without AshGraphql reports
-an unknown `graphql` section. With AshGraphql available, a `policy` inside
+an unknown `graphql` section. With AshGraphql configured, a `policy` inside
 `graphql` → `queries` is flagged on the `policy` name and omitted from suggestions
 there. Ash’s `policies` section still offers `policy` at its proper location.
 

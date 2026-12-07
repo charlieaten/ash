@@ -275,6 +275,25 @@ async function check() {
   change(repaired, 17);
   assert.deepEqual(await diagnostics(), []);
 
+  if (process.env.SPARK_CHECK_GRAPHQL_LIB) {
+    const graphql = readFileSync(path.join(__dirname, "../fixtures/graphql_posts.spark"), "utf8");
+    change(graphql, 18);
+    assert.deepEqual(await diagnostics(), []);
+    assert((await labels(graphql, "            get SparkExamples.GraphQL.")).includes("SparkExamples.GraphQL.Post"));
+    assert((await labels(graphql, "                list :posts, :read, ")).includes("description"));
+    const graphqlQueries = await hover(graphql, "        queries");
+    assert(graphqlQueries, "Missing hover information for the registered GraphQL query section");
+    assert.equal(highlight(graphql, graphqlQueries), "queries");
+
+    const invalidGraphql = graphql.replace("            get SparkExamples", "            policy always()\n            get SparkExamples");
+    change(invalidGraphql, 19);
+    const graphqlErrors = (await diagnostics()).filter(item => item.severity === 1);
+    assert.equal(graphqlErrors.length, 1, JSON.stringify(graphqlErrors));
+    assert.match(graphqlErrors[0].message, /Unknown declaration 'policy'/);
+    assert.equal(highlight(invalidGraphql, graphqlErrors[0]), "policy");
+    console.log("Registered AshGraphql completion, hover, and diagnostics passed.");
+  }
+
   await ask("shutdown");
   send({method: "exit"});
 }

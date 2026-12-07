@@ -111,7 +111,7 @@ async function main() {
   expect(graphql, "type", "variable.parameter.option", "meta.block");
   expect(graphql, "queries", "keyword.control.section", "meta.block");
   expect(graphql, "mutations", "keyword.control.section", "meta.block");
-  expect(graphql, "post_by_id", "entity.name.function", "meta.block");
+  expect(graphql, ":post_by_id", "constant.other.symbol", "meta.block");
   expect(graphql, ":publish_post", "entity.name.function", "meta.block");
 
   expect(commentLike, "SparkExamples.Reviews.CommentLike", "entity.name.type");

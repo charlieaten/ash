@@ -48,3 +48,19 @@ from the attached fragment and for the read expression, and checks that the
 server reports the unknown state and primary read warning on the originating
 tokens. Removing the fragment in the open buffer verifies that its helper
 names disappear from completion.
+
+
+## Registered AshGraphql
+
+Pass the application's compiled dependency directory as the optional third
+argument to `check_state_machine.sh`. The fixture registers the real
+AshGraphql providers at project level, compiles resource and domain fragments,
+and queries the generated Absinthe schema. The packaged language-server check
+also exercises completion, hover, and source ranges inside the registered DSL.
+
+```sh
+sh test/spark_file/integration/check_state_machine.sh \
+  /path/to/app/_build/test/lib/ash_state_machine/ebin \
+  /path/to/ash-spark.vsix \
+  /path/to/app/_build/test/lib
+```

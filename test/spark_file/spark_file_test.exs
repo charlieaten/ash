@@ -610,7 +610,7 @@ defmodule Ash.SparkFileTest do
     spark 1
     domain Ash.SparkFileTest.Blog do
         graphql do
-            queries do list :posts, Ash.SparkFileTest.Blog.Post.list end
+            queries do list Ash.SparkFileTest.Blog.Post, :posts, :list end
         end
     end
     """
@@ -621,24 +621,24 @@ defmodule Ash.SparkFileTest do
         domain Ash.SparkFileTest.Blog
         attributes do uuid_primary_key :id end
         actions do read :list end
-        graphql do type Author; queries do list :authors, list end end
+        graphql do type :author; queries do list :authors, :list end end
     end
     """
 
     sources = [{"domain.spark", domain}, {"post.spark", @post}, {"author.spark", author}]
 
+    assert_raise CompileError, ~r/unknown (resource|domain) section 'graphql'/, fn ->
+      SparkFile.compile!(sources)
+    end
+
     if Code.ensure_loaded?(AshGraphql.Domain) && Code.ensure_loaded?(AshGraphql.Resource) do
-      source = SparkFile.compile!(sources)
+      source = SparkFile.compile!(sources, extensions: graphql_providers())
       assert source =~ "use Ash.Domain, extensions: AshGraphql.Domain"
       assert source =~ "resource(Ash.SparkFileTest.Blog.Post)"
       assert source =~ "resource(Ash.SparkFileTest.Blog.Author)"
       assert source =~ "list(Ash.SparkFileTest.Blog.Post, :posts, :list)"
       assert source =~ "extensions: AshGraphql.Resource"
       assert source =~ "list(:authors, :list)"
-    else
-      assert_raise CompileError, ~r/unknown (resource|domain) section 'graphql'/, fn ->
-        SparkFile.compile!(sources)
-      end
     end
   end
 
@@ -647,7 +647,7 @@ defmodule Ash.SparkFileTest do
     sources = [{fixture, File.read!(fixture)}]
 
     if Code.ensure_loaded?(AshGraphql.Domain) && Code.ensure_loaded?(AshGraphql.Resource) do
-      generated = SparkFile.compile!(sources)
+      generated = SparkFile.compile!(sources, extensions: graphql_providers())
 
       assert generated =~
                "use Spark.Dsl.Fragment, of: Ash.Domain, extensions: AshGraphql.Domain"
@@ -671,6 +671,8 @@ defmodule Ash.SparkFileTest do
       end
     end
   end
+
+  defp graphql_providers, do: [resource: [AshGraphql.Resource], domain: [AshGraphql.Domain]]
 
   test "packages can contribute a natural section through a registered emitter" do
     source = """
