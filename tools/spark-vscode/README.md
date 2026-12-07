@@ -479,7 +479,8 @@ In listener mappings, such as `on :renamed, :record, inputs: [title: :new_title]
 completion uses action inputs, read arguments, or resource attributes for keys
 and the selected signal's fields for values, including Ash's built-in
 `:signal_id`. Completion also reads actions supplied by compiled resource
-fragments. Native emit and listener mapping warnings underline the offending
+fragments. A listener in a shared fragment suggests mapping keys that work
+in every resource that attaches it. Native emit and listener mapping warnings underline the offending
 key or field, including in resource fragments. Once the listener action is
 known, completion suggests the options Ash accepts for that action type.
 Generic actions offer `argument` and `batch?`, create actions offer `inputs`,

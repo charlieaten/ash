@@ -2460,6 +2460,66 @@ defmodule Ash.SparkFile.CompletionTest do
              |> Enum.map(& &1.label)
   end
 
+  test "a shared signal listener fragment completes keys that work in all consuming resources" do
+    prefix = """
+    spark 1
+    fragment Example.Listener for resource do
+      signals_in do
+        from Example.Events do
+    """
+
+    bridge = """
+    spark 1
+    fragment Example.Bridge for resource do
+      use_options fragments: [Example.Listener]
+    end
+    """
+
+    consumer = fn name, fragment, extra ->
+      """
+      spark 1
+      resource Example.#{name} do
+        storage ets
+        use_options fragments: [Example.#{fragment}]
+        attributes do
+          uuid_primary_key :id
+          attribute :title, :string, public?: true
+          attribute :#{extra}, :string, public?: true
+        end
+        actions do
+          read :alternative do argument :alternate, :string end
+          read :lookup do
+            primary? true
+            argument :query, :string
+            argument :#{extra}, :string
+          end
+          update :store do accept [:title, :#{extra}] end
+          create :create do accept [:title] end
+        end
+      end
+      """
+    end
+
+    project = [
+      bridge,
+      consumer.("First", "Listener", "subtitle"),
+      consumer.("Second", "Bridge", "summary")
+    ]
+
+    labels = fn declaration ->
+      Completion.items(prefix <> "      on :edited, " <> declaration, [], %{}, fn -> project end)
+      |> Enum.map(& &1.label)
+    end
+
+    assert labels.(":store, inputs: [") == ["title"]
+    assert labels.(":store, args: [") == ["query"]
+    assert labels.(":store, get_by: [") == ["id", "title"]
+    assert labels.(":store do\n        read_action :alternative\n        args [") == ["alternate"]
+    assert labels.(":create, inputs: [") == ["title"]
+    assert labels.(":create, args: [") == []
+    assert labels.(":create, get_by: [") == []
+  end
+
   test "listener action completion distinguishes targets from lookup actions across fragments" do
     prefix = """
     spark 1

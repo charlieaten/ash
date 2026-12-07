@@ -216,15 +216,22 @@ async function run() {
       '    publish_all :update, "updates", except: [:renmae]',
       "  end", "end", ""
     ].join("\n"));
-    await fs.writeFile(path.join(workspace, "signal_listener.spark"), [
+    await fs.writeFile(path.join(workspace, "signal_listener_resource.spark"), [
       "spark 1", "resource EditorSmoke.MappingListener do",
       "  domain EditorSmoke", "  storage ets",
-      "  attributes do uuid_primary_key :id end",
-      "  actions do", "    create :record", "    update :store", "    read :observe",
+      "  use_options fragments: [EditorSmoke.MappingHandlers]",
+      "  attributes do", "    uuid_primary_key :id", "    attribute :title, :string", "  end",
+      "  actions do", "    create :record", "    update :store do accept [:title] end",
+      "    read :observe do argument :search, :string end",
       "    action :collect do", "      argument :event, :term",
       "      argument :events, {:array, EditorSmoke.MappingEvents.Renamed}", "    end", "  end",
+      "end", ""
+    ].join("\n"));
+    await fs.writeFile(path.join(workspace, "signal_listener.spark"), [
+      "spark 1", "fragment EditorSmoke.MappingHandlers for resource do",
       "  signals_in do", "    from EditorSmoke.MappingEvents do",
-      "      on :renamed, :receive, action: :store, read_action: :record",
+      "      on :renamed, :receive, action: :store, read_action: :record,",
+      "        inputs: [title: :title], args: [search: :old_title], get_by: [id: :signal_id]",
       "      on :renamed, :collect, batch?: true, argument: :missing",
       "    end", "  end", "end", ""
     ].join("\n"));

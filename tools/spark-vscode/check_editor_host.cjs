@@ -651,6 +651,7 @@ exports.run = async () => {
     assert(actionLabels.includes(":rename"));
     outcome.pubSubReadCompletion = true;
 
+    await open("signal_listener_resource.spark");
     const listenerDocument = await open("signal_listener.spark");
     const listenerEditor = await vscode.window.showTextDocument(listenerDocument);
     const listenerLookupWarning = () => vscode.languages.getDiagnostics(listenerDocument.uri).find(item =>
@@ -694,6 +695,17 @@ exports.run = async () => {
       () => listenerActionLabels("on :renamed, :collect, ", "batch?"), "generic listener options");
     assert.deepEqual(genericOptions, ["action", "argument", "batch?", "delivery", "description"]);
     outcome.signalListenerOptions = {update: updateOptions, generic: genericOptions};
+
+    const inheritedInputs = await until(
+      () => listenerActionLabels("inputs: [", "title"), "inputs from the listener fragment's resource");
+    assert.deepEqual([...inheritedInputs].sort(), [":title", "title"]);
+    const inheritedArgs = await until(
+      () => listenerActionLabels("args: [", "search"), "read arguments from the listener fragment's resource");
+    assert.deepEqual(inheritedArgs, ["search"]);
+    const inheritedFields = await until(
+      () => listenerActionLabels("get_by: [", "id"), "lookup fields from the listener fragment's resource");
+    assert.deepEqual([...inheritedFields].sort(), [":title", "id", "title"]);
+    outcome.signalFragmentMappings = {inputs: inheritedInputs, args: inheritedArgs, getBy: inheritedFields};
 
     const dottedScopeDocument = await open("dotted_scope.spark");
     for (const [prefix, expected] of [

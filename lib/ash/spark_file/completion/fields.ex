@@ -1834,13 +1834,13 @@ defmodule Ash.SparkFile.Completion.Fields do
   end
 
   def listener_action_items(root, listener, key, sources, extensions, bindings) do
-    {listener, target, action_sets} =
-      listener_action_context(root, listener, sources, extensions, bindings)
+    {listener, target, resources, _, _} =
+      listener_context(root, listener, sources, extensions, bindings)
 
     batch? = option(listener, "batch?", false) in [true, "true"]
 
     names =
-      for actions <- action_sets,
+      for {_, actions, _} <- resources,
           name <- listener_action_option_names(actions, key, target, batch?),
           uniq: true,
           do: name
@@ -1849,18 +1849,18 @@ defmodule Ash.SparkFile.Completion.Fields do
   end
 
   def listener_action_types(root, listener, sources, extensions, bindings) do
-    {_, target, action_sets} =
-      listener_action_context(root, listener, sources, extensions, bindings)
+    {_, target, resources, _, _} =
+      listener_context(root, listener, sources, extensions, bindings)
 
-    for actions <- action_sets,
+    for {_, actions, _} <- resources,
         %{type: type} <- [Enum.find(actions, &(&1.name == target))],
         uniq: true,
         do: type
   end
 
-  defp listener_action_context(root, listener, sources, extensions, bindings) do
+  defp listener_context(root, listener, sources, extensions, bindings) do
     with {:ok, module} <- resource_name(root) do
-      {modules, _schemas} = field_inventory(root, sources, extensions, bindings)
+      {modules, schemas} = field_inventory(root, sources, extensions, bindings)
       listener = argument_owner_at(Map.fetch!(modules, module).children, listener) || listener
       target = listener |> option("action", Enum.at(listener.arguments, 1)) |> field_name()
 
@@ -1870,16 +1870,16 @@ defmodule Ash.SparkFile.Completion.Fields do
           consumers -> consumers
         end
 
-      action_sets =
+      resources =
         for consumer <- consumers,
             {:ok, resource} <- [resource_name(consumer)],
-            {actions, _accept} =
+            {actions, default_accept} =
               interface_action_candidates(resource, modules, extensions, bindings),
-            do: actions
+            do: {resource, actions, default_accept}
 
-      {listener, target, action_sets}
+      {listener, target, resources, modules, schemas}
     else
-      _ -> {listener, nil, []}
+      _ -> {listener, nil, [], %{}, %{}}
     end
   end
 
@@ -1905,29 +1905,42 @@ defmodule Ash.SparkFile.Completion.Fields do
   end
 
   def listener_mapping_names(root, listener, key, sources, extensions, bindings) do
-    with {:ok, module} <- resource_name(root) do
-      {modules, schemas} = field_inventory(root, sources, extensions, bindings)
-      fields = fields_for(module, modules, schemas, MapSet.new(), :attributes)
-      listener = argument_owner_at(Map.fetch!(modules, module).children, listener) || listener
+    {listener, target, resources, modules, schemas} =
+      listener_context(root, listener, sources, extensions, bindings)
 
-      case key do
-        "get_by" ->
-          Map.keys(fields)
+    lookup = listener |> option("read_action", nil) |> field_name()
 
-        "args" ->
-          name = field_name(option(listener, "read_action", nil))
-          listener_action_names(module, modules, name, :read, fields)
+    names =
+      for {resource, actions, default_accept} <- resources do
+        action = Enum.find(actions, &(&1.name == target))
 
-        "inputs" ->
-          [_, name | _] = listener.arguments
-          name = field_name(option(listener, "action", name))
-          listener_action_names(module, modules, name, :write, fields)
+        case {key, action} do
+          {"inputs", %{type: type, arguments: arguments}} when type in @write_actions ->
+            fields = fields_for(resource, modules, schemas, MapSet.new(), :attributes)
+            arguments ++ expand_listener_accept(action, default_accept, fields)
+
+          {"get_by", %{type: type}} when type in ["update", "destroy"] ->
+            resource |> fields_for(modules, schemas, MapSet.new(), :attributes) |> Map.keys()
+
+          {"args", %{type: type}} when type in ["update", "destroy"] ->
+            listener_lookup_arguments(actions, lookup)
+
+          _ ->
+            []
+        end
       end
-      |> Enum.uniq()
-      |> Enum.sort()
-    else
-      _ -> []
-    end
+
+    common_names(names)
+  end
+
+  defp listener_lookup_arguments(actions, lookup) do
+    read =
+      Enum.find(
+        actions,
+        &(&1.type == "read" and if(lookup, do: &1.name == lookup, else: &1.primary?))
+      )
+
+    if read, do: read.arguments, else: []
   end
 
   def publication_actions(root, type, selected, sources, extensions, bindings) do
@@ -2018,30 +2031,7 @@ defmodule Ash.SparkFile.Completion.Fields do
     end)
   end
 
-  defp listener_action_names(module, modules, name, kind, fields) do
-    {candidates, default_accept} = action_candidates(module, modules)
-    candidates = Enum.filter(candidates, &action_kind?(&1.type, kind))
-
-    chosen =
-      if name do
-        Enum.find(candidates, &(&1.name == name))
-      else
-        Enum.find(candidates, List.first(candidates), & &1.primary?)
-      end
-
-    case chosen do
-      %{arguments: arguments} = action when kind == :write ->
-        arguments ++ expand_listener_accept(action, default_accept, fields)
-
-      %{arguments: arguments} ->
-        arguments
-
-      nil ->
-        []
-    end
-  end
-
-  defp action_candidates(module, modules, embedded? \\ false) do
+  defp action_candidates(module, modules, embedded?) do
     {sections, _visited} = listener_action_sections(module, modules, MapSet.new())
     actions = Enum.flat_map(sections, & &1.actions)
     defaults = last_listener_option(sections, :defaults) || default_actions(actions, embedded?)
@@ -2056,7 +2046,7 @@ defmodule Ash.SparkFile.Completion.Fields do
         %{
           name: type,
           type: type,
-          primary?: false,
+          primary?: !Enum.any?(actions, &(&1.type == type and &1.primary?)),
           arguments: [],
           array_arguments: [],
           accept: accept,
@@ -2081,10 +2071,6 @@ defmodule Ash.SparkFile.Completion.Fields do
 
   defp last_listener_option(sections, key),
     do: Enum.find_value(Enum.reverse(sections), &Map.fetch!(&1, key))
-
-  defp action_kind?("read", :read), do: true
-  defp action_kind?(action, :write), do: action in @write_actions
-  defp action_kind?(_action, _kind), do: false
 
   defp listener_action_sections(module, modules, visited) do
     if MapSet.member?(visited, module) do

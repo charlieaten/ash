@@ -182,7 +182,7 @@ defmodule Ash.SparkFile.WorkflowTest do
     resource SparkExamples.NativeListener.Note do
       domain SparkExamples.NativeListener
       storage ets
-      use_options fragments: [#{inspect(NativeListenerActions)}]
+      use_options fragments: [#{inspect(NativeListenerActions)}, SparkExamples.NativeListener.Handlers]
       attributes do
         uuid_primary_key :id
         attribute :title, :string, public?: true
@@ -191,6 +191,8 @@ defmodule Ash.SparkFile.WorkflowTest do
         defaults [:read, create: [:title]]
         default_accept [:title]
       end
+    end
+    fragment SparkExamples.NativeListener.Handlers for resource do
       signals_in do
         from SparkExamples.NativeListener.Events do
           on :renamed, :listen, action: :rename, read_action: :find_title,
