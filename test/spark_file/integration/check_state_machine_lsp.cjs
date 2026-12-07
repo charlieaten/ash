@@ -451,6 +451,31 @@ async function check() {
   change(compiledCoverage, 38);
   assert.deepEqual(await diagnostics(), []);
 
+  const tagged = [
+    "spark 1", "resource SparkExamples.Integration.TaggedHook do", "  storage embedded",
+    "  search_index do",
+    '    hook {:caption, index_caption("Published")}',
+    "  end", "end", ""
+  ].join("\n");
+  change(tagged, 39);
+  assert.deepEqual(await diagnostics(), []);
+  const captionHelpers = await labels(tagged, "hook {:caption, ");
+  assert(captionHelpers.includes("index_caption"));
+  assert(!captionHelpers.includes("write_index_status"));
+  const writeHook = tagged.replace('caption, index_caption("Published")',
+    'write, write_index_status(:status, "Published")');
+  change(writeHook, 40);
+  assert.deepEqual(await diagnostics(), []);
+  const writeHelpers = await labels(writeHook, "hook {:write, ");
+  assert(writeHelpers.includes("write_index_status"));
+  assert(!writeHelpers.includes("index_caption"));
+  const badTagPayload = tagged.replace("index_caption", "write_index_status");
+  change(badTagPayload, 41);
+  const payloadErrors = (await diagnostics()).filter(item => item.severity === 1);
+  assert.equal(payloadErrors.length, 1, JSON.stringify(payloadErrors));
+  assert.match(payloadErrors[0].message, /unknown calculation 'write_index_status'/);
+  assert.equal(highlight(badTagPayload, payloadErrors[0]), "write_index_status");
+
   await ask("shutdown");
   send({method: "exit"});
 }

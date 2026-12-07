@@ -2041,7 +2041,7 @@ defmodule Ash.SparkFile.Declarations do
       values
       |> Enum.with_index()
       |> Enum.map(fn {value, index} ->
-        types = child_types(types, {:tuple, index})
+        types = child_types(types, Parser.structured_tuple_role(values, index))
         emit_typed_value!(value, node, [index | path], bindings, types)
       end)
 

@@ -631,7 +631,7 @@ defmodule Ash.SparkFile.Parser do
     values
     |> Enum.with_index()
     |> Enum.find_value(fn {value, index} ->
-      structured_behavior_cursor(value, [{:tuple, index} | path])
+      structured_behavior_cursor(value, [structured_tuple_role(values, index) | path])
     end)
   end
 
@@ -667,6 +667,14 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp structured_behavior_cursor(_value, []), do: nil
+
+  @doc false
+  def structured_tuple_role([{:symbol, tag}, _payload], 1), do: {:tagged_tuple_payload, tag}
+
+  def structured_tuple_role([{:literal, tag}, _payload], 1) when is_atom(tag),
+    do: {:tagged_tuple_payload, Atom.to_string(tag)}
+
+  def structured_tuple_role(_values, index), do: {:tuple, index}
 
   @doc false
   def structured_map_key({:symbol, key}), do: key
@@ -1230,7 +1238,7 @@ defmodule Ash.SparkFile.Parser do
     values
     |> Enum.with_index()
     |> Enum.find_value(fn {value, index} ->
-      behavior_binding_cursor(value, [{:tuple, index} | path])
+      behavior_binding_cursor(value, [structured_tuple_role(values, index) | path])
     end)
   end
 

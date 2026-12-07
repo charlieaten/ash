@@ -232,6 +232,11 @@ defmodule Ash.SparkFile.BehaviorsTest do
         handler: [type: {:or, [@validation, @change]}],
         handlers: [type: {:list, {:or, [@validation, @change]}}],
         hooks: [type: {:map, :atom, {:tuple, [@validation, @change]}}],
+        tagged_hooks: [
+          type:
+            {:list,
+             {:or, [{:tagged_tuple, :check, @validation}, {:tagged_tuple, :then, @change}]}}
+        ],
         review_options: [
           type: :keyword_list,
           keys: [
@@ -1930,6 +1935,115 @@ defmodule Ash.SparkFile.BehaviorsTest do
     assert message == "unknown validation 'normalize_title'"
     line = invalid |> String.split("\n") |> Enum.at(7)
     assert binary_part(line, error.column, error.end_column - error.column) == "normalize_title"
+  end
+
+  defmodule RunTaggedHook do
+    use Ash.Resource.Change
+
+    @impl true
+    def change(changeset, options, context) do
+      {:then, {change, change_options}} = Keyword.fetch!(options, :hook)
+      Ash.Resource.Change.change(change, changeset, change_options, context)
+    end
+  end
+
+  defmodule NativeTaggedHook do
+    use Ash.Resource, data_layer: :embedded
+
+    attributes do
+      attribute :title, :string
+    end
+
+    actions do
+      create :publish do
+        accept [:title]
+        change {RunTaggedHook, hook: {:then, {NormalizeTitle, [field: :title]}}}
+      end
+    end
+  end
+
+  test "tagged tuple schemas resolve extension helpers and completion by the selected tag" do
+    source = """
+    spark 1
+    resource SparkExamples.TaggedExtensionHooks do
+      storage embedded
+      use_options extensions: [#{inspect(ReviewRules)}]
+      attributes do
+        attribute :title, :string
+      end
+      actions do
+        create :publish do
+          accept [:title]
+          change run_hook({:then, normalize_title(:title)})
+        end
+      end
+      review_rules do
+        tagged_hooks [{:check, valid_tax_id(:tax_id)}, {:then, normalize_title(:title)}]
+      end
+    end
+    """
+
+    run_hook = [
+      implementation: RunTaggedHook,
+      arguments: [
+        hook: [
+          type: {:tagged_tuple, :then, {:spark_behaviour, Ash.Resource.Change}},
+          required: true
+        ]
+      ]
+    ]
+
+    behaviors = Keyword.update!(@behaviors, :change, &Keyword.put(&1, :run_hook, run_hook))
+    module = SparkExamples.TaggedExtensionHooks
+    file = "tagged_hooks.spark"
+    SparkFile.compile!([{file, source}], behaviors: behaviors) |> Code.compile_string()
+
+    on_exit(fn ->
+      :code.purge(module)
+      :code.delete(module)
+    end)
+
+    assert [
+             {:check, {ValidTaxId, [field: :tax_id]}},
+             {:then, {NormalizeTitle, [field: :title]}}
+           ] = Spark.Dsl.Extension.get_opt(module, [:review_rules], :tagged_hooks)
+
+    for resource <- [NativeTaggedHook, module] do
+      assert %{title: "Spark"} = Ash.create!(resource, %{title: " Spark "}, action: :publish)
+    end
+
+    for {marker, visible, hidden, argument} <- [
+          {"{:check, ", "valid_tax_id", "normalize_title", ":tax_id"},
+          {"}, {:then, ", "normalize_title", "valid_tax_id", "field"},
+          {"run_hook({:then, ", "normalize_title", "valid_tax_id", "field"}
+        ] do
+      [prefix, _] = String.split(source, marker, parts: 2)
+
+      labels = fn suffix ->
+        Completion.items(
+          prefix <> marker <> suffix,
+          [],
+          %{},
+          fn -> [source] end,
+          source,
+          fn -> %{} end,
+          behaviors
+        )
+        |> Enum.map(& &1.label)
+      end
+
+      assert visible in labels.("")
+      refute hidden in labels.("")
+      assert argument in labels.(visible <> "(")
+    end
+
+    invalid = String.replace(source, "}, {:then, normalize_title", "}, {:then, valid_tax_id")
+
+    assert [%{file: ^file, severity: :error, message: "unknown change 'valid_tax_id'"} = error] =
+             Diagnostics.check([{file, invalid}], behaviors: behaviors)
+
+    line = invalid |> String.split("\n") |> Enum.at(error.line - 1)
+    assert binary_part(line, error.column, error.end_column - error.column) == "valid_tax_id"
   end
 
   test "keyed extension schemas resolve helpers by name in nested maps and keyword lists" do

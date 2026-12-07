@@ -24,6 +24,16 @@ defmodule SparkExamples.Integration.SearchIndex do
   @index %Spark.Dsl.Section{
     name: :search_index,
     describe: "Configure the search index for this resource.",
+    schema: [
+      hook: [
+        type:
+          {:or,
+           [
+             {:tagged_tuple, :write, {:spark_behaviour, Ash.Resource.Change}},
+             {:tagged_tuple, :caption, {:spark_behaviour, Ash.Resource.Calculation}}
+           ]}
+      ]
+    ],
     sections: [@settings]
   }
 

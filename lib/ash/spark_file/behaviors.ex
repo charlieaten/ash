@@ -140,6 +140,13 @@ defmodule Ash.SparkFile.Behaviors do
 
   defp structured_binding_type(type, :list), do: list_binding_type(type)
 
+  defp structured_binding_type({:tagged_tuple, tag, type}, {:tagged_tuple_payload, spelling}) do
+    if Atom.to_string(tag) == spelling, do: [type], else: []
+  end
+
+  defp structured_binding_type(type, {:tagged_tuple_payload, _tag}),
+    do: structured_binding_type(type, {:tuple, 1})
+
   defp structured_binding_type({:tuple, types}, {:tuple, index}),
     do: Enum.slice(types, index, 1)
 
@@ -234,6 +241,7 @@ defmodule Ash.SparkFile.Behaviors do
       do:
         Enum.any?(keys, fn {_key, definition} -> behavior_type?(definition_type(definition)) end)
 
+  def behavior_type?({:tagged_tuple, _tag, type}), do: behavior_type?(type)
   def behavior_type?({:map, key, value}), do: behavior_type?(key) or behavior_type?(value)
   def behavior_type?(type), do: not is_nil(schema_kind(type))
 
