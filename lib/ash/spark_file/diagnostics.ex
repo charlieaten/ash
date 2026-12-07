@@ -177,7 +177,8 @@ defmodule Ash.SparkFile.Diagnostics do
                     List.first(locations).location
 
                 [
-                  native_list_error_range(error, location, owner) ||
+                  native_range_error_range(error, location) ||
+                    native_list_error_range(error, location, owner) ||
                     exception_range(error, location)
                 ]
 
@@ -1442,6 +1443,14 @@ defmodule Ash.SparkFile.Diagnostics do
   end
 
   defp association_declaration?(_entry, _association), do: false
+
+  defp native_range_error_range(
+         %Spark.Error.DslError{message: message},
+         %{range_constraint_error: %{message: message} = range}
+       ),
+       do: range
+
+  defp native_range_error_range(_error, _location), do: nil
 
   defp native_list_error_range(%Spark.Error.DslError{message: message}, location, owner) do
     with [key, ":" <> _ = spelling] <-

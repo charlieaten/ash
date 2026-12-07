@@ -264,6 +264,21 @@ defmodule Ash.SparkFile.Types do
       entity.schema[type_key][:default]
   end
 
+  def entity_constraint_type(node, entities) do
+    types =
+      for entity <- entities,
+          Keyword.has_key?(entity.schema, :constraints),
+          do: node |> declaration_type(entity) |> resolve(%{})
+
+    case Enum.uniq(types) do
+      [type] -> if range_type?(type), do: type
+      _ -> nil
+    end
+  end
+
+  defp range_type?({:array, type}), do: range_type?(type)
+  defp range_type?(type), do: type == Ash.Type.Range
+
   defp declaration_option(node, name) do
     options =
       case List.last(node.arguments) do
@@ -426,38 +441,49 @@ defmodule Ash.SparkFile.Types do
   def new_type_constraint_diagnostics(node, constraints, catalog) do
     reference = declaration_type(node, :new_type)
 
-    ranges =
-      Enum.reduce(List.wrap(node.children), node.constraint_value_ranges, fn child, ranges ->
-        Map.merge(ranges, child.constraint_value_ranges)
-      end)
-
+    ranges = constraint_value_ranges(node)
     locations = constraint_locations(node)
 
     case literal_constraint_diagnostics(node, reference, constraints, catalog, locations, ranges) do
       [] ->
-        case range_constraint_error(resolve(reference, catalog), constraints || [], []) do
-          {:error, path, message} ->
-            {line, column, end_column} =
-              constraint_diagnostic_range(node, locations, ranges, path)
-
-            [
-              %{
-                file: node.file,
-                line: line,
-                column: column,
-                end_column: end_column,
-                severity: :error,
-                message: message
-              }
-            ]
-
-          nil ->
-            []
-        end
+        node
+        |> range_constraint_diagnostic(resolve(reference, catalog), constraints || [])
+        |> List.wrap()
 
       diagnostics ->
         diagnostics
     end
+  end
+
+  def range_constraint_diagnostic(node, type, constraints) do
+    case range_constraint_error(type, constraints, []) do
+      {:error, path, message} ->
+        {line, column, end_column} =
+          constraint_diagnostic_range(
+            node,
+            constraint_locations(node),
+            constraint_value_ranges(node),
+            path
+          )
+
+        %{
+          file: node.file,
+          line: line,
+          column: column,
+          end_column: end_column,
+          severity: :error,
+          message: message
+        }
+
+      nil ->
+        nil
+    end
+  end
+
+  defp constraint_value_ranges(node) do
+    Enum.reduce(List.wrap(node.children), node.constraint_value_ranges, fn child, ranges ->
+      Map.merge(ranges, child.constraint_value_ranges)
+    end)
   end
 
   defp literal_constraint_diagnostics(node, reference, constraints, catalog, locations, ranges) do

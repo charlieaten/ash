@@ -5519,6 +5519,53 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert [] == Diagnostics.check([{"valid_range_constraints.spark", source}])
   end
 
+  test "native range errors underline the authored constraint in resource entities" do
+    for {declaration, value, explanation} <- [
+          {"""
+           attributes do
+             uuid_primary_key :id
+             attribute :window, :range,
+               constraints: [inner_type: :integer, lower: [inclusive?: false]]
+           end
+           """, "false", "its lower bound is inclusive"},
+          {"""
+           attributes do
+             uuid_primary_key :id
+             attribute :windows, {:array, :range} do
+               constraints [items: [inner_type: :date, upper: [inclusive?: true]]]
+             end
+           end
+           """, "true", "its upper bound is exclusive"},
+          {"""
+           attributes do uuid_primary_key :id end
+           actions do
+             read :recent do
+               argument :window, :range do
+                 constraints [inner_type: :integer, resolution: 0]
+               end
+             end
+           end
+           """, "0", "a positive integer"}
+        ] do
+      source = """
+      spark 1
+      resource SparkDiagnostics.RangeConstraint.Resource do
+        domain SparkDiagnostics.RangeConstraint
+        storage ets
+        #{declaration}
+      end
+      """
+
+      assert [%{severity: :error, line: line, column: first, end_column: last, message: message}] =
+               Diagnostics.check([{"resource_range_constraint.spark", source}])
+
+      assert message =~ explanation
+
+      assert source |> String.split("\n") |> Enum.at(line - 1) |> binary_part(first, last - first) ==
+               value
+    end
+  end
+
   test "an unresolved lookup identity is reported on the code interface option" do
     source = """
     spark 1

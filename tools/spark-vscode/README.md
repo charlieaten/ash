@@ -526,6 +526,8 @@ In `new_type` declarations, invalid literal constraints such as
 `min: "ten"` on an integer subtype are underlined at the value, including
 when no resource uses the type yet. Range initialization errors also point to
 the bound, resolution, or anchor when the range uses a built-in inner type.
+Resource attributes and action arguments use the same source locations for
+range constraint errors raised by Ash.
 Lists with schema-defined choices suggest the values that have yet to be
 entered. This includes interface `functions`, nested bulk strategies, and
 registered behavior arguments.

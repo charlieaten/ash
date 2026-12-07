@@ -425,7 +425,11 @@ defmodule Ash.SparkFile.Declarations do
         _ -> Behaviors.entity_schema_types(matching)
       end
 
-    node = %{node | schema_types: schema_types}
+    constraint_type =
+      if check? && Types.constraint_locations(node) != [],
+        do: Types.entity_constraint_type(node, matching)
+
+    node = %{node | schema_types: schema_types, constraint_type: constraint_type}
 
     if matching != [] and is_list(children) do
       {nested, recursive} = nested_entities(matching, recursive)
@@ -1868,6 +1872,7 @@ defmodule Ash.SparkFile.Declarations do
       spark_range: {node.line, node.column, node.end_column},
       spark_option_locations: node.option_locations,
       spark_constraint_locations: Types.constraint_locations(node),
+      spark_range_constraint_error: range_constraint_error(node, options),
       spark_argument_tokens: node.argument_tokens,
       spark_interface_argument_tokens: node.interface_argument_tokens,
       spark_default_action_tokens: node.default_action_tokens,
@@ -1884,6 +1889,27 @@ defmodule Ash.SparkFile.Declarations do
     ]
 
     {name, metadata, arguments}
+  end
+
+  # The candidate is used only when Ash raises the same error while building
+  # this entity. Schema and type initialization still run normally in Ash.
+  defp range_constraint_error(%Node{constraint_type: nil}, _options), do: nil
+
+  defp range_constraint_error(node, options) do
+    case Keyword.fetch(options, :constraints) do
+      {:ok, constraints} ->
+        Types.range_constraint_diagnostic(node, node.constraint_type, constraints)
+
+      :error ->
+        with {:__block__, _, children} <- options[:do],
+             {:constraints, _, [constraints]} <- List.keyfind(children, :constraints, 0) do
+          Types.range_constraint_diagnostic(node, node.constraint_type, constraints)
+        else
+          _ -> nil
+        end
+    end
+  rescue
+    _ -> nil
   end
 
   defp publication_action_token(%Node{name: "publish"} = node) do
