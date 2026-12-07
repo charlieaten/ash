@@ -685,8 +685,8 @@ defmodule Ash.SparkFile.Completion do
         declarations =
           matching_declarations(root, completion_document_nodes(document, prefix, root))
 
-        schema =
-          Fields.interface_default_schema(
+        {hosts, schema} =
+          Fields.interface_default_context(
             target,
             definition,
             declarations,
@@ -750,15 +750,19 @@ defmodule Ash.SparkFile.Completion do
                 |> Enum.uniq_by(& &1.label)
                 |> Enum.sort_by(& &1.label)
               else
-                Fields.items(
-                  target,
-                  [],
-                  detail,
-                  fn -> sources.() ++ [document || prefix] end,
-                  extensions,
-                  bindings,
-                  compiled_names
-                )
+                hosts
+                |> Enum.map(fn host ->
+                  Fields.items(
+                    host,
+                    [],
+                    detail,
+                    fn -> sources.() ++ [document || prefix] end,
+                    extensions,
+                    bindings,
+                    compiled_names
+                  )
+                end)
+                |> common_items()
               end
             else
               []
@@ -1225,11 +1229,11 @@ defmodule Ash.SparkFile.Completion do
     |> Enum.sort_by(& &1.label)
   end
 
-  defp merge_policy_items(items, _segments), do: common_policy_items(items)
+  defp merge_policy_items(items, _segments), do: common_items(items)
 
-  defp common_policy_items([]), do: []
+  defp common_items([]), do: []
 
-  defp common_policy_items([items | others]) do
+  defp common_items([items | others]) do
     Enum.reduce(others, items, fn current, common ->
       entries = MapSet.new(current, &{&1.label, &1.kind})
       Enum.filter(common, &MapSet.member?(entries, {&1.label, &1.kind}))

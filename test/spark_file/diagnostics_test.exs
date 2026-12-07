@@ -4744,7 +4744,7 @@ defmodule Ash.SparkFile.DiagnosticsTest do
 
       source_line = broken |> String.split("\n") |> Enum.at(line - 1)
       assert String.trim(source_line) == "#{option} :#{replacement}"
-      assert binary_part(source_line, column, end_column - column) == option
+      assert binary_part(source_line, column, end_column - column) == ":#{replacement}"
       assert message =~ "refers to a non-existent #{option} #{replacement}"
     end
   end
@@ -6808,7 +6808,7 @@ defmodule Ash.SparkFile.DiagnosticsTest do
              ":test"
   end
 
-  test "an unresolved lookup identity is reported on the code interface option" do
+  test "an unresolved lookup identity is reported on the identity name" do
     source = """
     spark 1
     resource SparkDiagnostics.InterfaceIdentity.Post do
@@ -6832,10 +6832,31 @@ defmodule Ash.SparkFile.DiagnosticsTest do
       end
     end)
 
-    assert [%{file: "identity.spark", line: 10, column: 6, end_column: 21, message: message}] =
+    assert [%{file: "identity.spark", line: 10, column: 22, end_column: 30, message: message}] =
              Diagnostics.check([{"identity.spark", source}])
 
     assert message =~ "refers to a non-existent identity missing"
+  end
+
+  test "interface targets that exist on only one resource point to the fragment reference" do
+    path = Path.join([__DIR__, "fixtures", "shared_interfaces.spark"])
+    original = File.read!(path)
+
+    for declaration <- ["define :browse, action: :articles", "define :articles"] do
+      source =
+        original
+        |> String.replace("SparkExamples.SharedInterface", "SparkDiagnostics.SharedInterface")
+        |> String.replace(~r/define :browse[^\n]+/, declaration)
+
+      assert [%{severity: :error, line: line, column: first, end_column: last, message: message}] =
+               Diagnostics.check([{path, source}])
+
+      assert message =~
+               "SparkDiagnostics.SharedInterface.Note refers to a non-existent action articles"
+
+      assert source |> String.split("\n") |> Enum.at(line - 1) |> binary_part(first, last - first) ==
+               ":articles"
+    end
   end
 
   test "expression diagnostics locate native and registered action behavior options" do

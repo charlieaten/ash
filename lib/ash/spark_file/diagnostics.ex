@@ -1801,6 +1801,25 @@ defmodule Ash.SparkFile.Diagnostics do
     end
   end
 
+  defp exception_range(%Spark.Error.DslError{path: [:interfaces | _], message: message}, location)
+       when is_binary(message) do
+    case Regex.run(
+           ~r/refers to a non-existent (action|calculation|identity) ([^\r\n]+)\z/,
+           message,
+           capture: :all_but_first
+         ) do
+      ["identity", name] ->
+        option_reference_range(location, "get_by_identity", [name]) || location
+
+      [option, name] ->
+        option_reference_range(location, option, [name]) ||
+          reference_token_range(positional_reference_tokens(location, 0), [name], location)
+
+      nil ->
+        location
+    end
+  end
+
   defp exception_range(%Spark.Error.DslError{path: path}, location) do
     location
     |> action_input_range(Enum.map(path, &to_string/1))

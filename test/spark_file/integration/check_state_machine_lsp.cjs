@@ -376,6 +376,20 @@ async function check() {
   assert.deepEqual(await diagnostics(), []);
   assert.deepEqual(await labels(customInput, "args [:body, :"), [":locale"]);
 
+  const shared = readFileSync(path.join(__dirname, "../fixtures/shared_interfaces.spark"), "utf8");
+  change(shared, 28);
+  assert.deepEqual(await diagnostics(), []);
+  assert.deepEqual(await labels(shared, "define :publish, action: :"), [":create", ":read"]);
+  assert.deepEqual(await labels(shared, "define_calculation :render, calculation: :"), [":caption"]);
+  assert.deepEqual(await labels(shared, "define :publish, action: :create, args: [:"), [":title"]);
+
+  const incompatible = shared.replace("define :browse, action: :read", "define :browse, action: :articles");
+  change(incompatible, 29);
+  const sharedErrors = (await diagnostics()).filter(item => item.severity === 1);
+  assert.equal(sharedErrors.length, 1, JSON.stringify(sharedErrors));
+  assert.match(sharedErrors[0].message, /SharedInterface.Note refers to a non-existent action articles/);
+  assert.equal(highlight(incompatible, sharedErrors[0]), ":articles");
+
   await ask("shutdown");
   send({method: "exit"});
 }

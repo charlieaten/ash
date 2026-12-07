@@ -72,6 +72,32 @@ defmodule Ash.SparkFile.FragmentTest do
     assert {:ok, [%{title: "Shared"}]} = apply(domain, :read_posts, [])
   end
 
+  test "nested resource fragments generate equivalent code interfaces on each consumer" do
+    path = Path.join([__DIR__, "fixtures", "shared_interfaces.spark"])
+    resources = [SparkExamples.SharedInterface.Article, SparkExamples.SharedInterface.Note]
+
+    modules =
+      [{path, File.read!(path)}]
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string("generated_shared_interfaces.ex")
+
+    on_exit(fn ->
+      Enum.each(resources, &Ash.DataLayer.Ets.stop/1)
+
+      for {module, _binary} <- modules do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    for resource <- resources do
+      assert {:ok, %{title: "visible"}} = apply(resource, :publish, ["visible"])
+      assert {:ok, %{title: "hidden"}} = apply(resource, :publish, ["hidden"])
+      assert {:ok, [%{title: "visible"}]} = apply(resource, :browse, [])
+      assert {:ok, "visible!"} = apply(resource, :render, ["visible"])
+    end
+  end
+
   test "nested domain fragments can namespace interfaces for implicitly registered resources" do
     fixture = Path.join([__DIR__, "fixtures", "domain_interfaces.spark"])
 

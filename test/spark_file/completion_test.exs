@@ -5253,6 +5253,75 @@ defmodule Ash.SparkFile.CompletionTest do
     assert ":read" in matches.(compiled <> "define :lookup, action: ", [])
   end
 
+  test "code interfaces in a shared resource fragment complete options valid for every host" do
+    document = File.read!(Path.join([__DIR__, "fixtures", "shared_interfaces.spark"]))
+
+    [_, fragment] =
+      String.split(document, "fragment SparkExamples.SharedInterface.Interfaces", parts: 2)
+
+    [prefix, _] = String.split(fragment, "  code_interface do\n", parts: 2)
+
+    prefix =
+      "spark 1\nfragment SparkExamples.SharedInterface.Interfaces" <>
+        prefix <> "  code_interface do\n"
+
+    labels = fn statement ->
+      Completion.items(prefix <> statement, [], %{}, fn -> [document] end)
+      |> Enum.map(& &1.label)
+    end
+
+    assert labels.("define :browse, action: :") == [":create", ":read"]
+    assert labels.("define_calculation :render, calculation: :") == [":caption"]
+    assert labels.("define :publish, action: :create, args: [:") == [":title"]
+    assert labels.("define :browse, action: :read, get_by_identity: :") == [":unique_title"]
+    assert ":title" in labels.("define :browse, action: :read, get_by: [:")
+    refute ":article_only" in labels.("define :browse, action: :read, get_by: [:")
+    assert "query" in labels.("define :browse, action: :read, default_options: [")
+
+    fields = labels.("define :browse, action: :read, default_options: [query: [select: [:")
+    assert ":title" in fields
+    refute ":article_only" in fields
+    refute ":note_only" in fields
+  end
+
+  test "shared interface completion follows an intermediate compiled Spark fragment" do
+    fixture = File.read!(Path.join([__DIR__, "fixtures", "shared_interfaces.spark"]))
+
+    fixture =
+      String.replace(fixture, "SparkExamples.SharedInterface", "SparkExamples.CompiledInterface")
+
+    marker = "fragment SparkExamples.CompiledInterface.Middle"
+    [resources, fragments] = String.split(fixture, marker, parts: 2)
+
+    modules =
+      [{"compiled_interfaces.spark", "spark 1\n" <> marker <> fragments}]
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string()
+
+    on_exit(fn ->
+      for {module, _binary} <- modules do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    leaf = "fragment SparkExamples.CompiledInterface.Interfaces"
+    [_, children] = String.split(fragments, leaf, parts: 2)
+    document = resources <> leaf <> children
+    [prefix, _] = String.split(document, "define :publish, action: :create", parts: 2)
+
+    items =
+      Completion.items(
+        prefix <> "define :publish, action: :",
+        [],
+        %{},
+        fn -> [document] end,
+        document
+      )
+
+    assert Enum.map(items, & &1.label) == [":create", ":read"]
+  end
+
   test "interface arguments complete accepted inputs, custom inputs, and calculation bindings" do
     resource = """
     spark 1

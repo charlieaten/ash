@@ -1,0 +1,56 @@
+spark 1
+
+resource SparkExamples.SharedInterface.Article do
+  domain SparkExamples.SharedInterface
+  storage ets
+  use_options fragments: [SparkExamples.SharedInterface.Middle]
+
+  attributes do
+    attribute :article_only, :string
+  end
+
+  actions do
+    defaults [read, create: [:title, :article_only]]
+    read :articles
+  end
+end
+
+resource SparkExamples.SharedInterface.Note do
+  domain SparkExamples.SharedInterface
+  storage ets
+  use_options fragments: [SparkExamples.SharedInterface.Middle]
+
+  attributes do
+    attribute :note_only, :string
+  end
+
+  actions do
+    defaults [read, create: [:title, :note_only]]
+    read :notes
+  end
+end
+
+fragment SparkExamples.SharedInterface.Middle for resource do
+  use_options fragments: [SparkExamples.SharedInterface.Interfaces]
+end
+
+fragment SparkExamples.SharedInterface.Interfaces for resource do
+  attributes do
+    uuid_primary_key :id
+    attribute :title, :string
+  end
+
+  identities do
+    identity :unique_title, [:title], pre_check_with: SparkExamples.SharedInterface
+  end
+
+  calculations do
+    calculate :caption, :string, expr(title <> "!")
+  end
+
+  code_interface do
+    define :publish, action: :create, args: [:title]
+    define :browse, action: :read, default_options: [query: [filter: expr(title != "hidden")]]
+    define_calculation :render, calculation: :caption, args: [{:ref, :title}]
+  end
+end

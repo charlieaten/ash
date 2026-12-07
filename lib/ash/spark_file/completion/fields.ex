@@ -1573,9 +1573,11 @@ defmodule Ash.SparkFile.Completion.Fields do
   end
 
   def interface_target_items(target, kind, sources, extensions, bindings) do
-    with {:ok, module} <- resource_name(target) do
-      {modules, schemas} = field_inventory(target, sources, extensions, bindings)
+    {modules, schemas} = field_inventory(target, sources, extensions, bindings)
 
+    target
+    |> interface_modules(modules)
+    |> Enum.map(fn module ->
       names =
         case kind do
           :actions ->
@@ -1593,41 +1595,43 @@ defmodule Ash.SparkFile.Completion.Fields do
                 do: name
         end
 
-      names |> Enum.reject(&is_nil/1) |> Enum.uniq() |> Enum.sort() |> Enum.map(&symbol_item/1)
-    else
-      _ -> []
-    end
+      Enum.reject(names, &is_nil/1)
+    end)
+    |> common_names()
+    |> Enum.map(&symbol_item/1)
   end
 
-  def interface_default_schema(target, definition, declarations, sources, extensions, bindings) do
-    with {:ok, module} <- resource_name(target) do
-      {modules, _schemas} = field_inventory(target, sources, extensions, bindings)
+  def interface_default_context(target, definition, declarations, sources, extensions, bindings) do
+    {modules, _schemas} = field_inventory(target, sources, extensions, bindings)
 
-      definition =
-        Enum.find_value(declarations, &argument_owner_at(&1.children, definition)) || definition
+    definition =
+      Enum.find_value(declarations, &argument_owner_at(&1.children, definition)) || definition
 
-      {actions, _default_accept} =
-        interface_action_candidates(module, modules, extensions, bindings)
+    hosts = resource_contexts(target, modules)
+    name = field_name(option(definition, "action", List.first(definition.arguments)))
 
-      name = field_name(option(definition, "action", List.first(definition.arguments)))
+    get? =
+      option(definition, "get?", false) in ["true", true] ||
+        not is_nil(option(definition, "get_by", nil)) ||
+        not is_nil(option(definition, "get_by_identity", nil))
 
-      case Enum.find(Enum.reverse(actions), &(&1.name == name)) do
-        %{type: type} ->
-          type = String.to_existing_atom(type)
+    schemas =
+      for host <- hosts, {:ok, module} <- [resource_name(host)] do
+        {actions, _default_accept} =
+          interface_action_candidates(module, modules, extensions, bindings)
 
-          get? =
-            option(definition, "get?", false) in ["true", true] ||
-              not is_nil(option(definition, "get_by", nil)) ||
-              not is_nil(option(definition, "get_by_identity", nil))
+        case Enum.find(Enum.reverse(actions), &(&1.name == name)) do
+          %{type: type} ->
+            Ash.Resource.Interface.default_option_schema(String.to_existing_atom(type), %{
+              get?: get?
+            })
 
-          Ash.Resource.Interface.default_option_schema(type, %{get?: get?})
-
-        nil ->
-          []
+          nil ->
+            []
+        end
       end
-    else
-      _ -> []
-    end
+
+    {hosts, common_names(schemas)}
   end
 
   def interface_lookup_items(
@@ -1639,34 +1643,36 @@ defmodule Ash.SparkFile.Completion.Fields do
         extensions,
         bindings
       ) do
-    with {:ok, module} <- resource_name(target) do
-      {modules, schemas} = field_inventory(target, sources, extensions, bindings)
+    {modules, schemas} = field_inventory(target, sources, extensions, bindings)
 
-      definition =
-        Enum.find_value(declarations, &argument_owner_at(&1.children, definition)) || definition
+    definition =
+      Enum.find_value(declarations, &argument_owner_at(&1.children, definition)) || definition
 
+    selected = Enum.map(selected, &field_name/1)
+    name = field_name(option(definition, "action", List.first(definition.arguments)))
+
+    target
+    |> interface_modules(modules)
+    |> Enum.map(fn module ->
       {actions, _default_accept} =
         interface_action_candidates(module, modules, extensions, bindings)
 
-      name = field_name(option(definition, "action", List.first(definition.arguments)))
-
       case Enum.find(Enum.reverse(actions), &(&1.name == name)) do
         %{type: type} when type in ["read", "update", "destroy"] ->
-          selected = Enum.map(selected, &field_name/1)
           fields = fields_for(module, modules, schemas, MapSet.new(), :filter)
 
-          for {name, %{section: section, filterable?: filterable?}} <- Enum.sort(fields),
+          for {name, %{section: section, filterable?: filterable?}} <- fields,
               section in ["attributes", "aggregates", "calculations"],
               filterable? not in [false, "false"],
               name not in selected,
-              do: symbol_item(name)
+              do: name
 
         _ ->
           []
       end
-    else
-      _ -> []
-    end
+    end)
+    |> common_names()
+    |> Enum.map(&symbol_item/1)
   end
 
   def interface_argument_items(
@@ -1680,43 +1686,45 @@ defmodule Ash.SparkFile.Completion.Fields do
         extensions,
         bindings
       ) do
-    with {:ok, module} <- resource_name(target) do
-      {modules, schemas} = field_inventory(target, sources, extensions, bindings)
+    {modules, schemas} = field_inventory(target, sources, extensions, bindings)
 
-      definition =
-        Enum.find_value(declarations, &argument_owner_at(&1.children, definition)) || definition
+    definition =
+      Enum.find_value(declarations, &argument_owner_at(&1.children, definition)) || definition
 
-      names =
-        case {kind, role} do
-          {:actions, role} when role in [:plain, :excluded_input, :transform_target] ->
-            fields = fields_for(module, modules, schemas, MapSet.new(), :attributes)
-            candidates = interface_action_candidates(module, modules, extensions, bindings)
-            interface_action_inputs(candidates, definition, fields, module, modules, role)
+    excluded = interface_excluded_inputs(definition, selected, role)
 
-          {:calculations, _} ->
-            fields = fields_for(module, modules, schemas, MapSet.new(), :expression)
-            interface_calculation_inputs(definition, fields, role)
+    selected =
+      for entry <- selected,
+          {selected_role, name} = interface_argument_key(entry),
+          role == :plain or selected_role in [:plain, role],
+          do: name
 
-          _ ->
-            []
-        end
+    target
+    |> interface_modules(modules)
+    |> Enum.map(fn module ->
+      case {kind, role} do
+        {:actions, role} when role in [:plain, :excluded_input, :transform_target] ->
+          fields = fields_for(module, modules, schemas, MapSet.new(), :attributes)
+          candidates = interface_action_candidates(module, modules, extensions, bindings)
+          interface_action_inputs(candidates, definition, fields, module, modules, role)
 
-      excluded = interface_excluded_inputs(definition, selected, role)
+        {:calculations, _} ->
+          fields = fields_for(module, modules, schemas, MapSet.new(), :expression)
+          interface_calculation_inputs(definition, fields, role)
 
-      selected =
-        for entry <- selected,
-            {selected_role, name} = interface_argument_key(entry),
-            role == :plain or selected_role in [:plain, role],
-            do: name
+        _ ->
+          []
+      end
+    end)
+    |> common_names()
+    |> Enum.reject(&(&1 in selected or &1 in excluded))
+    |> Enum.map(&symbol_item/1)
+  end
 
-      names
-      |> Enum.reject(&(&1 in selected or &1 in excluded))
-      |> Enum.uniq()
-      |> Enum.sort()
-      |> Enum.map(&symbol_item/1)
-    else
-      _ -> []
-    end
+  defp interface_modules(target, modules) do
+    for host <- resource_contexts(target, modules),
+        {:ok, module} <- [resource_name(host)],
+        do: module
   end
 
   defp interface_excluded_inputs(definition, selected, role) when role in [:plain, :arg] do
@@ -1881,7 +1889,7 @@ defmodule Ash.SparkFile.Completion.Fields do
       target = listener |> option("action", Enum.at(listener.arguments, 1)) |> field_name()
 
       resources =
-        for consumer <- mapping_consumers(root, modules),
+        for consumer <- resource_contexts(root, modules),
             {:ok, resource} <- [resource_name(consumer)],
             {actions, default_accept} =
               interface_action_candidates(resource, modules, extensions, bindings),
@@ -1893,12 +1901,17 @@ defmodule Ash.SparkFile.Completion.Fields do
     end
   end
 
-  defp mapping_consumers(root, modules) do
+  defp resource_contexts(
+         %Node{name: "fragment", arguments: [_, "for", "resource"]} = root,
+         modules
+       ) do
     case resource_consumers(root, Map.values(modules)) do
       [] -> [root]
       consumers -> Enum.sort_by(consumers, & &1.arguments)
     end
   end
+
+  defp resource_contexts(root, _modules), do: [root]
 
   defp listener_action_option_names(actions, "action", _target, _batch?) do
     for action <- actions,
@@ -1999,7 +2012,7 @@ defmodule Ash.SparkFile.Completion.Fields do
   def emitter_mapping_references(root, action, kind, name, project, extensions, bindings) do
     {modules, schemas} = field_inventory(root, project, extensions, bindings)
 
-    for consumer <- mapping_consumers(root, modules),
+    for consumer <- resource_contexts(root, modules),
         {:ok, resource} <- [resource_name(consumer)],
         reference <- [
           if kind == :argument do
@@ -2175,14 +2188,35 @@ defmodule Ash.SparkFile.Completion.Fields do
     do: action_name_items(root, :all, selected, sources, extensions, bindings)
 
   defp attaches_fragment?(node, fragment, modules, seen) do
-    Enum.any?(Parser.resource_fragments(node), fn name ->
+    attached_fragment?(Parser.resource_fragments(node), fragment, modules, seen)
+  end
+
+  defp attached_fragment?(attachments, fragment, modules, seen) do
+    Enum.any?(attachments, fn name ->
       name = canonical_module_name(name)
-      attached = Map.get(modules, name)
 
       name == fragment ||
-        (not is_nil(attached) && not MapSet.member?(seen, name) &&
-           attaches_fragment?(attached, fragment, modules, MapSet.put(seen, name)))
+        (not MapSet.member?(seen, name) &&
+           attached_fragment?(
+             fragment_attachments(name, modules),
+             fragment,
+             modules,
+             MapSet.put(seen, name)
+           ))
     end)
+  end
+
+  defp fragment_attachments(name, modules) do
+    case Map.fetch(modules, name) do
+      {:ok, node} ->
+        Parser.resource_fragments(node)
+
+      :error ->
+        case Compiled.fragment(name) do
+          {:ok, _config, attachments} -> attachments
+          :error -> []
+        end
+    end
   end
 
   defp action_candidates(module, modules, embedded?) do
