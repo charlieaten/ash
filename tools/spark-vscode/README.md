@@ -276,6 +276,9 @@ read :labeled do
 end
 ```
 
+Interface `default_options [query: [...]]` can use the same registered
+calculations and custom aggregates as `prepare build(...)`. The editor
+completes the implementation and its registered arguments in either form.
 Arguments whose schema accepts an Ash expression can use `expr(...)`.
 For instance, a change that accepts a filter expression can be called
 as `change only_where(expr(state == :ready))`. Spark lowers the expression

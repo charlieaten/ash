@@ -879,8 +879,18 @@ defmodule Ash.SparkFile.Parser do
 
         case option_key(key) do
           "query" ->
-            if segments = query_build_cursor(List.wrap(value)),
-              do: {:resource_options, path, segments}
+            arguments = List.wrap(value)
+
+            cond do
+              context = query_build_behavior_cursor(arguments) ->
+                {:resource_behavior, path, context}
+
+              segments = query_build_cursor(arguments) ->
+                {:resource_options, path, segments}
+
+              true ->
+                nil
+            end
 
           "load" ->
             if segments = query_load_cursor(value, :load),
@@ -2166,17 +2176,37 @@ defmodule Ash.SparkFile.Parser do
     |> builtin_option_entries()
     |> Enum.find_value(fn
       {:option, "calculate", {:tuple, [_, _, implementation | _]}} ->
-        behavior_cursor(implementation, :calculation)
+        query_implementation_cursor(implementation, :calculation, Ash.Resource.Calculation)
 
-      {:option, "aggregate", {:tuple, [_, {:symbol, "custom"}, _, {:list, options}]}} ->
-        case inline_aggregate_implementation_cursor("custom_aggregate", options) do
-          [cursor] -> cursor
-          nil -> nil
-        end
+      {:option, "aggregate", {:tuple, [_, {:symbol, "custom"}, _, options]}} ->
+        options =
+          case options do
+            {:list, values} -> values
+            values -> List.wrap(values)
+          end
+
+        Enum.find_value(options, fn
+          {:option, key, value} when key in ["implementation", {:symbol, "implementation"}] ->
+            query_implementation_cursor(
+              value,
+              :custom_aggregate,
+              Ash.Resource.Aggregate.CustomAggregate
+            )
+
+          _ ->
+            nil
+        end)
 
       _ ->
         nil
     end)
+  end
+
+  defp query_implementation_cursor(value, kind, module) do
+    case schema_binding_cursor(value) do
+      {spelling, form, 0} -> {:typed_binding, [{:spark_behaviour, module}], spelling, form}
+      _ -> behavior_cursor(value, kind)
+    end
   end
 
   defp builtin_option_cursor(name, arguments, kind) do
@@ -2251,6 +2281,9 @@ defmodule Ash.SparkFile.Parser do
       {:option, "aggregate", {:tuple, [_, _, target | options]}} ->
         aggregate_target_cursor(target) ||
           aggregate_value_cursor(target, builtin_option_entries(options))
+
+      {:option, "calculate", {:tuple, [_, type | entries]}} ->
+        cast_type_cursor(type) || expression_completion(entries)
 
       value ->
         expression_completion(value)

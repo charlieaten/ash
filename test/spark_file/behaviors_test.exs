@@ -109,6 +109,21 @@ defmodule Ash.SparkFile.BehaviorsTest do
     end
   end
 
+  defmodule QueryLabelExtension do
+    use Spark.Dsl.Extension, sections: []
+
+    def spark_file_behaviors do
+      [
+        calculation: [
+          extension_label: [
+            implementation: DisplayLabel,
+            arguments: [text: [type: :string, required: true]]
+          ]
+        ]
+      ]
+    end
+  end
+
   defmodule Greeting do
     use Ash.Resource.Actions.Implementation
 
@@ -1346,6 +1361,103 @@ defmodule Ash.SparkFile.BehaviorsTest do
 
     assert message =~ "invalid calculation 'display_label'"
     text = Enum.at(String.split(invalid, "\n"), line - 1)
+    assert binary_part(text, first, last - first) == ":invalid"
+  end
+
+  test "interface query defaults resolve and complete registered calculations and host bindings" do
+    source = """
+    spark 1
+    resource SparkExamples.DefaultQueryCalculation.Post do
+      domain SparkExamples.DefaultQueryCalculation
+      storage ets
+      ets do private? true end
+      attributes do uuid_primary_key :id end
+      actions do defaults [read, create: []] end
+      code_interface do
+        define :labeled do
+          action :read
+          default_options [query: [calculate: {:label, :string, display_label("Post")}]]
+        end
+      end
+    end
+    domain SparkExamples.DefaultQueryCalculation do
+      resources do
+        resource SparkExamples.DefaultQueryCalculation.Post do
+          define :alternate, action: :read, default_options: [
+            query: [calculate: {:label, :string, {implementation(label_module), [text: "Blog"]}}]
+          ]
+        end
+      end
+    end
+    """
+
+    resource = SparkExamples.DefaultQueryCalculation.Post
+    domain = SparkExamples.DefaultQueryCalculation
+    bindings = %{"label_module" => DisplayLabel, "wrong_kind" => NormalizeTitle}
+
+    modules =
+      [{"default_query_calculation.spark", source}]
+      |> SparkFile.compile!(behaviors: @behaviors, bindings: bindings)
+      |> Code.compile_string()
+
+    on_exit(fn ->
+      for {module, _} <- modules do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    Ash.create!(resource, %{})
+    assert {:ok, [%{calculations: %{label: "Post"}}]} = apply(resource, :labeled, [])
+    assert {:ok, [%{calculations: %{label: "Blog"}}]} = apply(domain, :alternate, [])
+
+    [prefix, _] = String.split(source, ~s|display_label("Post")|, parts: 2)
+
+    complete = fn prefix ->
+      Completion.items(
+        prefix,
+        [],
+        bindings,
+        fn -> [source] end,
+        source,
+        fn -> %{} end,
+        @behaviors
+      )
+      |> Enum.map(& &1.label)
+    end
+
+    assert "display_label" in complete.(prefix)
+    refute "normalize_title" in complete.(prefix)
+    assert ~s("Post") in complete.(prefix <> "display_label(")
+    assert ":string" in complete.(String.replace_suffix(prefix, ":string, ", ":"))
+
+    [host_prefix, _] = String.split(source, "label_module)", parts: 2)
+    assert complete.(host_prefix) == ["label_module"]
+
+    extension = "  use_options extensions: [#{inspect(QueryLabelExtension)}]\n"
+    extension_prefix = String.replace(prefix, "  storage ets\n", "  storage ets\n" <> extension)
+    assert "extension_label" in complete.(extension_prefix)
+    refute "extension_label" in complete.(prefix)
+
+    extension_source =
+      String.replace(source, prefix, extension_prefix)
+      |> String.replace("display_label(", "extension_label(")
+
+    assert SparkFile.compile!([{"extension_query_defaults.spark", extension_source}],
+             behaviors: @behaviors,
+             bindings: bindings
+           ) =~ inspect(DisplayLabel)
+
+    invalid = String.replace(source, ~s|display_label("Post")|, "display_label(:invalid)")
+
+    assert [%{line: line, column: first, end_column: last, severity: :error, message: message}] =
+             Diagnostics.check([{"invalid_default_query_calculation.spark", invalid}],
+               behaviors: @behaviors,
+               bindings: bindings
+             )
+
+    assert message =~ "invalid calculation 'display_label'"
+    text = invalid |> String.split("\n") |> Enum.at(line - 1)
     assert binary_part(text, first, last - first) == ":invalid"
   end
 

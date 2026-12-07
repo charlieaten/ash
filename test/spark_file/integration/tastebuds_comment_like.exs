@@ -75,6 +75,22 @@ defmodule SparkExamples.NativeAggregateParity.Group do
     end
   end
 
+  code_interface do
+    define :with_default_labels do
+      action :read
+
+      default_options query: [
+                        aggregate:
+                          {:default_labels, :custom, :memberships,
+                           [
+                             type: :string,
+                             implementation:
+                               {SparkExamples.JoinMembershipLabels, delimiter: " + "}
+                           ]}
+                      ]
+    end
+  end
+
   actions do
     defaults [:read]
 
@@ -197,6 +213,16 @@ resource SparkExamples.SparkAggregateParity.Group do
 
   relationships do
     has_many :memberships, SparkExamples.Groups.Membership, destination_attribute: :group_id
+  end
+
+  code_interface do
+    define :with_default_labels do
+      action :read
+      default_options [query: [aggregate: {:default_labels, :custom, :memberships, [
+        type: :string,
+        implementation: join_membership_labels(" + ")
+      ]}]]
+    end
   end
 
   actions do
@@ -394,8 +420,15 @@ for resource <- [
            group.id => {"Ant, Zebra", "active | active | active | active", "Ant / Zebra"},
            empty_group.id => {nil, nil, nil}
          }
+
+  assert {:ok, defaults} = apply(resource, :with_default_labels, [[authorize?: false]])
+
+  assert Map.new(defaults, &{&1.id, &1.aggregates[:default_labels]}) == %{
+           group.id => "Ant + Zebra",
+           empty_group.id => nil
+         }
 end
 
 IO.puts(
-  "Spark and native Ash agree on declared, expression, and prepared custom aggregate results on PostgreSQL."
+  "Spark and native Ash agree on declared, expression, prepared, and interface default custom aggregate results on PostgreSQL."
 )

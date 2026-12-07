@@ -554,21 +554,67 @@ defmodule Ash.SparkFile.Completion do
           )
 
         case kind do
-          :resource_options ->
-            {key, parents} = List.pop_at(keys, -1)
+          :resource_behavior ->
+            if interface_default_key?(schema, keys) do
+              container =
+                declaration_container(
+                  scope(root),
+                  root,
+                  [],
+                  extensions,
+                  bindings,
+                  sources,
+                  document
+                )
 
-            if Enum.any?(nested_default_schema(schema, parents), fn {candidate, _} ->
-                 Atom.to_string(candidate) == elem(key, 0)
-               end) do
-              Fields.items(
-                target,
-                [],
-                detail,
-                fn -> sources.() ++ [document || prefix] end,
-                extensions,
-                bindings,
-                compiled_names
-              )
+              registry = scoped_behavior_registry(registry, container)
+
+              case resolve_nested_behavior(detail, registry) do
+                {:behavior_names, kind} ->
+                  behavior_name_items(registry, kind)
+
+                {:behavior_argument, kind, name, position} ->
+                  registered_behavior_argument_items(registry, kind, name, position)
+
+                {:behavior_binding, kind, name, position, spelling, path} ->
+                  registered_behavior_binding_items(
+                    registry,
+                    kind,
+                    name,
+                    position,
+                    bindings,
+                    spelling,
+                    path
+                  )
+
+                {:typed_binding, types, spelling, form} ->
+                  schema_binding_items(bindings, types, spelling, form)
+
+                _ ->
+                  []
+              end
+            else
+              []
+            end
+
+          :resource_options ->
+            if interface_default_key?(schema, keys) do
+              if detail == [:cast_type] do
+                type_items(:symbol)
+                |> expand_project_names(prefix, root, sources, compiled_names)
+                |> Enum.uniq_by(& &1.label)
+                |> Enum.sort_by(& &1.label)
+              else
+                Fields.items(
+                  target,
+                  [],
+                  detail,
+                  fn -> sources.() ++ [document || prefix] end,
+                  extensions,
+                  bindings,
+                  compiled_names
+                )
+              end
             else
               []
             end
@@ -757,6 +803,19 @@ defmodule Ash.SparkFile.Completion do
   defp relative_modules(_items, _context, true), do: []
 
   defp schema_behavior_context(
+         _path,
+         _position,
+         _value,
+         {{:interface_defaults, _, _, {:resource_behavior, _, _}}, _} = fallback,
+         _extensions,
+         _bindings,
+         _sources,
+         _document,
+         _registry
+       ),
+       do: fallback
+
+  defp schema_behavior_context(
          [root | path],
          position,
          value,
@@ -773,11 +832,7 @@ defmodule Ash.SparkFile.Completion do
       container =
         declaration_container(scope, root, path, extensions, bindings, sources, document)
 
-      registry =
-        case Behaviors.with_extensions(registry, Map.get(container, :active_extensions, [])) do
-          {:ok, scoped} -> scoped
-          {:error, _} -> registry
-        end
+      registry = scoped_behavior_registry(registry, container)
 
       types = slot_types(container, path, position)
       {value, types} = structured_behavior_slot(value, types)
@@ -1286,6 +1341,13 @@ defmodule Ash.SparkFile.Completion do
 
   defp type_argument?(_container, _index), do: false
 
+  defp scoped_behavior_registry(registry, container) do
+    case Behaviors.with_extensions(registry, Map.get(container, :active_extensions, [])) do
+      {:ok, scoped} -> scoped
+      {:error, _} -> registry
+    end
+  end
+
   defp behavior_registry(registrations) do
     case Behaviors.new(registrations) do
       {:ok, registry} -> registry
@@ -1422,6 +1484,14 @@ defmodule Ash.SparkFile.Completion do
         name = Atom.to_string(name),
         key in [name, {:symbol, name}, {:string, name}],
         do: config
+  end
+
+  defp interface_default_key?(schema, keys) do
+    {{name, _}, parents} = List.pop_at(keys, -1)
+
+    Enum.any?(nested_default_schema(schema, parents), fn {key, _} ->
+      Atom.to_string(key) == name
+    end)
   end
 
   defp nested_default_schema(schema, []), do: schema

@@ -1901,6 +1901,25 @@ defmodule Ash.SparkFile.Declarations do
 
   defp publication_action_token(_node), do: nil
 
+  defp schema_value!(defaults, %Node{name: name} = node, position, path, bindings)
+       when is_list(defaults) and
+              ((name == "define" and position == {:option, "default_options"}) or
+                 (name == "default_options" and position == {:argument, 0})) do
+    defaults
+    |> Enum.with_index()
+    |> Enum.map(fn
+      {{:option, key, query}, index}
+      when is_list(query) and key in ["query", {:symbol, "query"}] ->
+        {:query, query_build_options!(query, node, [1, index | path], bindings)}
+
+      {{:option, key, value}, index} ->
+        {option_name!(key, node), emit_typed_value!(value, node, [1, index | path], bindings, [])}
+
+      {value, index} ->
+        emit_typed_value!(value, node, [index | path], bindings, [])
+    end)
+  end
+
   defp schema_value!(value, node, position, path, bindings) do
     types = Map.get(node.schema_types, position, [])
     emit_typed_value!(value, node, path, bindings, types)
@@ -2225,6 +2244,9 @@ defmodule Ash.SparkFile.Declarations do
   defp builtin_arguments!(_kind, name, arguments, node, _path, bindings),
     do: declaration_arguments!(name, arguments, node, bindings)
 
+  defp query_build_options!({:list, options}, node, path, bindings),
+    do: query_build_options!(options, node, path, bindings)
+
   defp query_build_options!(options, node, path, bindings) do
     options
     |> Enum.with_index()
@@ -2263,6 +2285,23 @@ defmodule Ash.SparkFile.Declarations do
        implementation
        | Enum.map(arguments, &call_arg!(&1, node, bindings))
      ]}
+  end
+
+  defp query_build_option!(
+         :aggregate,
+         {:tuple, [name, {:symbol, "custom"} = kind, target, options]},
+         node,
+         path,
+         bindings
+       )
+       when is_list(options) do
+    query_build_option!(
+      :aggregate,
+      {:tuple, [name, kind, target, {:list, options}]},
+      node,
+      path,
+      bindings
+    )
   end
 
   defp query_build_option!(
