@@ -2430,18 +2430,18 @@ defmodule Ash.SparkFile.CompletionTest do
     end
 
     emit = "Example.Events, :published"
-    assert labels.(emit <> ", values: [featured: ") == ["true", "false"]
+    assert labels.(emit <> ", values: [featured: ") == ["true", "false", "arg", "actor"]
     assert labels.(emit <> ", values: [state: :") == [":draft", ":published"]
-    assert labels.(emit <> ", values: [states: [") == [":draft", ":published"]
-    assert labels.(emit <> ", values: [states: ") == []
+    assert labels.(emit <> ", values: [states: [") == [":draft", ":published", "arg", "actor"]
+    assert labels.(emit <> ", values: [states: ") == ["arg", "actor"]
     assert labels.(emit <> " do\n        values [source: :") == [":user", ":import"]
-    assert labels.(emit <> ", values: [unknown: ") == []
+    assert labels.(emit <> ", values: [unknown: ") == ["arg", "actor"]
 
     assert labels.("#{inspect(CompiledSignals)}, :archived, values: [reason: :") ==
              [":expired", ":deleted"]
   end
 
-  test "signal values complete previous only on update and destroy actions" do
+  test "signal payload templates complete arguments from the emitting action" do
     prefix = """
     spark 1
     resource Example.Article do
@@ -2449,17 +2449,25 @@ defmodule Ash.SparkFile.CompletionTest do
       relationships do belongs_to :author, Example.Author end
       calculations do calculate :summary, :string, expr(title) end
       actions do
+        create :other do
+          argument :unrelated, :string
+        end
     """
 
     for action <- ["update", "destroy"] do
-      action_prefix = prefix <> "    #{action} :edit do\n"
+      action_prefix = prefix <> "    #{action} :edit do\n      argument :reason, :string\n"
       emit = action_prefix <> "      emit Example.Events, :edited"
 
-      assert [%{label: "previous", insertText: "previous(${1::field})"}] =
-               Completion.items(emit <> ", values: [old_title: ")
+      assert [
+               %{label: "arg", insertText: "arg(${1::argument})"},
+               %{label: "actor", insertText: "actor(${1::key})"},
+               %{label: "previous", insertText: "previous(${1::field})"}
+             ] = Completion.items(emit <> ", values: [old_title: ")
 
       for values <- [", values: [old_title: ", " do\n        values [old_title: "] do
         assert labels(emit <> values <> "previous(:") == [":author_id", ":title"]
+        assert labels(emit <> values <> "arg(") == [":reason"]
+        assert labels(emit <> values <> "arg(:") == ["reason"]
       end
 
       refute "previous" in labels(action_prefix <> "      change ")
@@ -2467,7 +2475,7 @@ defmodule Ash.SparkFile.CompletionTest do
 
     for action <- ["create", "action"] do
       emit = prefix <> "    #{action} :publish do\n      emit Example.Events, :edited"
-      refute "previous" in labels(emit <> ", values: [old_title: ")
+      assert labels(emit <> ", values: [old_title: ") == ["arg", "actor"]
       refute ":title" in labels(emit <> ", values: [old_title: previous(")
     end
   end

@@ -410,12 +410,8 @@ defmodule Ash.SparkFile.Completion do
           project = Parser.project_declarations(sources.() ++ [document || prefix])
           values = Signals.argument_values(module, signal, argument, project, depth)
 
-          helpers =
-            if depth == 0 && action in ["update", "destroy"],
-              do: [call_snippet("previous", "${1::field}")],
-              else: []
-
-          Fields.literal_items(values, spelling, []) ++ helpers
+          Fields.literal_items(values, spelling, []) ++
+            signal_value_helpers(spelling, depth, action)
         else
           []
         end
@@ -1797,6 +1793,22 @@ defmodule Ash.SparkFile.Completion do
 
     item(symbol, 12, symbol)
   end
+
+  defp signal_value_helpers(:bare, depth, action) do
+    templates = [
+      call_snippet("arg", "${1::argument}", "Reads an argument of the emitting action."),
+      call_snippet("actor", "${1::key}", "Reads a value from the actor running the action.")
+    ]
+
+    if depth == 0 && action in ["update", "destroy"] do
+      templates ++
+        [call_snippet("previous", "${1::field}", "Reads an attribute before the action.")]
+    else
+      templates
+    end
+  end
+
+  defp signal_value_helpers(_spelling, _depth, _action), do: []
 
   defp call_snippet(name, body, documentation \\ nil) do
     name

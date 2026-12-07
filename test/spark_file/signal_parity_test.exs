@@ -32,7 +32,8 @@ defmodule Ash.SparkFile.SignalParityTest do
     actions do
       create :publish do
         accept [:title]
-        emit Events, :published
+        argument :headline, :string, allow_nil?: false
+        emit Events, :published, values: [title: arg(:headline)]
       end
     end
   end
@@ -172,7 +173,8 @@ defmodule Ash.SparkFile.SignalParityTest do
       actions do
         create :publish do
           accept [:title]
-          emit SparkExamples.SignalParity.Events, :published
+          argument :headline, :string, allow_nil?: false
+          emit SparkExamples.SignalParity.Events, :published, values: [title: arg(:headline)]
         end
       end
     end
@@ -223,7 +225,10 @@ defmodule Ash.SparkFile.SignalParityTest do
                Ash.create(listener, %{title: "Direct call"}, action: :record, authorize?: true)
 
       assert_emits_signal(events, :published, %{title: "Ash"}, fn ->
-        Ash.create!(publisher, %{title: "Ash"}, action: :publish, authorize?: true)
+        Ash.create!(publisher, %{title: "Stored title", headline: "Ash"},
+          action: :publish,
+          authorize?: true
+        )
       end)
 
       assert [%{title: "Ash"}] = Ash.read!(listener, authorize?: true)

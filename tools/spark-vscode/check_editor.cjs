@@ -192,6 +192,7 @@ async function run() {
       "resource EditorSmoke.MappingSource do", "  domain EditorSmoke", "  storage ets",
       "  attributes do", "    uuid_primary_key :id", "    attribute :title, :string, public?: true", "  end",
       "  actions do", "    read :observe", "    update :rename do", "      accept [:title]",
+      "      argument :retry_count, :integer",
       "      emit EditorSmoke.MappingEvents, :renamed do",
       "        fields [{:title, :title}]",
       '        values [old_title: previous(:titl), attempts: "invalid-count", confirmed?: false]', "      end",

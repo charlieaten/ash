@@ -509,9 +509,20 @@ exports.run = async () => {
       item.message.includes("payload field :attempts"));
     const payloadWarning = await until(invalidPayload, "warning on a literal signal payload");
     assert.equal(mappingDocument.getText(payloadWarning.range), '"invalid-count"');
-    assert(await mappingEditor.edit(edit => edit.replace(payloadWarning.range, "2")));
+    assert(await mappingEditor.edit(edit => edit.replace(payloadWarning.range, "arg(:retry_count)")));
     await until(() => !invalidPayload(), "the signal payload warning to clear on edit");
     outcome.signalPayloadWarning = true;
+
+    const payloadArgumentCall = "arg(:";
+    const payloadArgumentOffset = mappingDocument.getText().indexOf(payloadArgumentCall);
+    assert(payloadArgumentOffset >= 0);
+    const payloadArgumentItems = await until(async () => {
+      const position = mappingDocument.positionAt(payloadArgumentOffset + payloadArgumentCall.length);
+      const result = await vscode.commands.executeCommand("vscode.executeCompletionItemProvider", mappingDocument.uri, position);
+      return result?.items.some(item => item.label === "retry_count") && result.items;
+    }, "signal payload action argument completion");
+    assert.deepEqual(payloadArgumentItems.map(item => item.label), ["retry_count"]);
+    outcome.signalPayloadArgumentCompletion = payloadArgumentItems[0].label;
 
     const booleanAssignment = "confirmed?: ";
     const booleanOffset = mappingDocument.getText().indexOf(booleanAssignment);
@@ -522,7 +533,7 @@ exports.run = async () => {
       const labels = result?.items.map(item => item.label);
       return labels?.includes("true") && labels.includes("false") && labels;
     }, "typed boolean signal payload completion");
-    assert(booleanValues.includes("previous"));
+    for (const helper of ["arg", "actor", "previous"]) assert(booleanValues.includes(helper));
     outcome.signalPayloadValueCompletion = true;
 
     const pubSubWarning = () => vscode.languages.getDiagnostics(mappingDocument.uri).find(item =>
