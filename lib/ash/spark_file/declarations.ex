@@ -167,7 +167,7 @@ defmodule Ash.SparkFile.Declarations do
 
   defp fragment_reference_source(node, _token), do: node
 
-  def emit(scope, sections, config, options, emitter_extensions, fragment_sources) do
+  def emit(scope, sections, config, options, emitter_extensions, fragment_sources, declaration) do
     host = Map.fetch!(@hosts, scope)
     available = available_extensions(scope, config.extensions)
 
@@ -216,6 +216,11 @@ defmodule Ash.SparkFile.Declarations do
           raise CompileError, file: "config/config.exs", line: 1, description: message
       end
 
+    {behaviors, collisions} = Behaviors.check_extension_builtins(behaviors, extensions)
+
+    registration_diagnostics =
+      Enum.map(collisions, &behavior_registration_diagnostic(&1, declaration, config))
+
     {top_level_schemas, section_schemas} =
       extensions |> Enum.flat_map(& &1.sections()) |> Enum.split_with(& &1.top_level?)
 
@@ -240,7 +245,8 @@ defmodule Ash.SparkFile.Declarations do
 
     diagnostics =
       if config.check_declarations? do
-        attachment_diagnostics ++
+        registration_diagnostics ++
+          attachment_diagnostics ++
           fragment_diagnostics ++
           extension_diagnostics ++
           syntax_diagnostics ++
@@ -275,6 +281,26 @@ defmodule Ash.SparkFile.Declarations do
     body = if diagnostics == [], do: body, else: [diagnostic_form(diagnostics) | body]
 
     {options, body}
+  end
+
+  defp behavior_registration_diagnostic({kind, name}, declaration, config) do
+    builtins = Behaviors.builtins_module(kind)
+
+    message =
+      "Spark #{Behaviors.label(kind)} '#{name}' conflicts with a built-in from #{inspect(builtins)}"
+
+    case declaration do
+      %Node{} = node when config.check_declarations? ->
+        node
+        |> Map.take([:file, :line, :column, :end_column])
+        |> Map.merge(%{severity: :error, message: message})
+
+      %Node{} = node ->
+        error!(node, message)
+
+      nil ->
+        raise CompileError, file: "config/config.exs", line: 1, description: message
+    end
   end
 
   defp typed_struct_diagnostics(:typed_struct, sections, attachments, fragments, sources, config) do
@@ -1998,17 +2024,7 @@ defmodule Ash.SparkFile.Declarations do
   defp emit_typed_value!(value, node, path, bindings, types) do
     kind = types |> Behaviors.kind_for_types() |> Behaviors.active_kind(node.behavior_registry)
 
-    if name = Behaviors.extension_builtin_collision(kind, node.behavior_registry) do
-      diagnostic_value(behavior_call_node(node, path), fn ->
-        behavior_error!(
-          node,
-          path,
-          "Spark #{Behaviors.label(kind)} '#{name}' conflicts with a built-in"
-        )
-      end)
-    else
-      emit_schema_value!(value, node, path, bindings, types, kind)
-    end
+    emit_schema_value!(value, node, path, bindings, types, kind)
   end
 
   defp emit_schema_value!({:list, values}, node, path, bindings, types, kind),

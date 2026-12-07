@@ -6,7 +6,7 @@ defmodule Ash.SparkFile.Behaviors do
   @moduledoc false
 
   alias Ash.Resource.Validation
-  alias Ash.SparkFile.Identifier
+  alias Ash.SparkFile.{Declarations, Identifier}
 
   @kinds %{
     policy_check: {Ash.Policy.Check, Ash.Policy.Check.Builtins},
@@ -651,12 +651,66 @@ defmodule Ash.SparkFile.Behaviors do
     )
   end
 
-  def extension_builtin_collision({:extension, _, _} = kind, registry) do
-    names = registry |> Map.get(registry_key(kind), %{}) |> Map.keys() |> Enum.sort()
-    Enum.find(names, &builtin?(kind, &1))
+  def check_extension_builtins(registry, extensions) do
+    if Enum.any?(Map.keys(registry), &(not is_map_key(@kinds, &1))) do
+      collisions =
+        for extension <- extensions,
+            section <- extension.sections(),
+            schema <- section_schemas(section, [section.name], extensions),
+            {_key, definition} <- schema,
+            {:extension, module, builtins} = kind <- extension_kinds(definition_type(definition)),
+            not is_nil(builtins),
+            name <- Map.keys(Map.get(registry, module, %{})),
+            builtin?(kind, name),
+            uniq: true,
+            do: {kind, name}
+
+      registry =
+        Enum.reduce(collisions, registry, fn {{:extension, module, _builtins}, name}, registry ->
+          Map.update!(registry, module, &Map.delete(&1, name))
+        end)
+
+      {registry, Enum.sort(collisions)}
+    else
+      {registry, []}
+    end
   end
 
-  def extension_builtin_collision(_kind, _registry), do: nil
+  defp section_schemas(section, path, extensions) do
+    sections =
+      Enum.flat_map(section.sections, &section_schemas(&1, path ++ [&1.name], extensions))
+
+    entities =
+      Enum.flat_map(Declarations.section_entities(section, path, extensions), &entity_schemas/1)
+
+    [section.schema | sections ++ entities]
+  end
+
+  defp entity_schemas(entity) do
+    [
+      entity.schema
+      | Enum.flat_map(entity.entities, fn {_key, children} ->
+          Enum.flat_map(children, &entity_schemas/1)
+        end)
+    ]
+  end
+
+  defp extension_kinds({tag, types}) when tag in [:or, :tuple] and is_list(types),
+    do: Enum.flat_map(types, &extension_kinds/1)
+
+  defp extension_kinds({tag, type}) when tag in [:list, :wrap_list], do: extension_kinds(type)
+
+  defp extension_kinds({tag, %Spark.Options{schema: keys}}), do: extension_kinds({tag, keys})
+
+  defp extension_kinds({tag, keys})
+       when tag in [:map, :keyword_list, :non_empty_keyword_list] and is_list(keys),
+       do:
+         Enum.flat_map(keys, fn {_key, definition} ->
+           extension_kinds(definition_type(definition))
+         end)
+
+  defp extension_kinds({:map, key, value}), do: extension_kinds(key) ++ extension_kinds(value)
+  defp extension_kinds(type), do: List.wrap(schema_kind(type))
 
   def zero_arity_builtins(kind) do
     for {name, 0} <- builtin_exports(builtins_module(kind)),

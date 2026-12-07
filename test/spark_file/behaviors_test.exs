@@ -2106,6 +2106,63 @@ defmodule Ash.SparkFile.BehaviorsTest do
     end
   end
 
+  test "extension activation reports a built-in name collision before any helper is used" do
+    active_source = """
+    spark 1
+    resource SparkExamples.CustomBehavior.Collision do
+      storage embedded
+      use_options extensions: [#{inspect(TextExtensions)}]
+    end
+    """
+
+    inactive_source = """
+    spark 1
+    resource SparkExamples.CustomBehavior.Inactive do
+      storage embedded
+    end
+    """
+
+    entry = [
+      implementation: PrefixFormatter,
+      arguments: [prefix: [type: {:in, ["Draft: "]}, required: true]]
+    ]
+
+    registrations = [{TextFormatter, [with_prefix: entry, plain: entry]}]
+    sources = [{"active.spark", active_source}, {"inactive.spark", inactive_source}]
+
+    on_exit(fn ->
+      :code.purge(SparkExamples.CustomBehavior.Inactive)
+      :code.delete(SparkExamples.CustomBehavior.Inactive)
+    end)
+
+    assert [%{file: "active.spark", line: 2, column: 0, end_column: 8, message: message}] =
+             Diagnostics.check(sources, behaviors: registrations)
+
+    assert message =~ "'plain' conflicts with a built-in from #{inspect(TextBuiltins)}"
+
+    assert_raise CompileError, ~r/active.spark:2: .*'plain' conflicts with a built-in/, fn ->
+      SparkFile.compile!(sources, behaviors: registrations)
+    end
+
+    [active_prefix, _end] = String.split(active_source, "\nend", parts: 2)
+
+    items = fn slot ->
+      Completion.items(
+        active_prefix <> "\n  text_formats do\n    " <> slot,
+        [],
+        %{},
+        fn -> [] end,
+        nil,
+        fn -> %{} end,
+        registrations
+      )
+    end
+
+    assert %{insertText: "plain()"} = Enum.find(items.("subtitle "), &(&1.label == "plain"))
+    assert items.("subtitle plain(") == []
+    assert Enum.map(items.("title "), & &1.label) == ["with_prefix"]
+  end
+
   test "a shadowing extension declaration uses only the completions from its own schema" do
     prefix = """
     spark 1

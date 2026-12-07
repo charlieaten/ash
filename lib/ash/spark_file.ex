@@ -1454,7 +1454,7 @@ defmodule Ash.SparkFile do
           end
         end)
 
-      {options, statements, extensions} = emit_prepared_sections(fragment.sections, config)
+      {options, statements, extensions} = emit_prepared_sections(fragment.sections, config, node)
       {expanded_attachments, options} = Keyword.pop(options, :fragments, [])
       attachments = Enum.filter(attachments, &(&1 in expanded_attachments))
 
@@ -1725,7 +1725,7 @@ defmodule Ash.SparkFile do
 
   defp emit_other(declaration, config) do
     {scope, module} = Map.fetch!(@other_declarations, declaration.name)
-    {options, statements, extensions} = emit_sections(scope, declaration.children, config, [])
+    {options, statements, extensions} = emit_sections(scope, declaration, config)
 
     # Ash.TypedStruct defines its struct when the section closes, including when
     # every field comes from a fragment.
@@ -1743,8 +1743,7 @@ defmodule Ash.SparkFile do
   end
 
   defp emit_domain(name, declaration, resources, config) do
-    nodes = if declaration, do: declaration.children, else: []
-    {options, body, extensions} = emit_sections(:domain, nodes, config, [])
+    {options, body, extensions} = emit_sections(:domain, declaration, config)
     body = register_resources(body, resources, List.wrap(options[:fragments]))
     block(:defmodule, [name], [use(Ash.Domain, options, extensions) | body])
   end
@@ -1760,7 +1759,7 @@ defmodule Ash.SparkFile do
     {options, body, extensions} =
       :resource
       |> prepare_unwrapped_sections(nodes, config, storage)
-      |> emit_prepared_sections(Map.put(config, :resource_module, module))
+      |> emit_prepared_sections(Map.put(config, :resource_module, module), resource)
 
     embedded? = Declarations.embedded_resource?(options, config.fragments)
     domain_node = Enum.find(directives, &(&1.name == "domain"))
@@ -1922,10 +1921,12 @@ defmodule Ash.SparkFile do
 
   defp annotate({name, meta, args}, key, value), do: {name, Keyword.put(meta, key, value), args}
 
-  defp emit_sections(scope, nodes, config, options) do
+  defp emit_sections(scope, declaration, config) do
+    nodes = if declaration, do: declaration.children, else: []
+
     scope
-    |> prepare_sections(nodes, config, options)
-    |> emit_prepared_sections(config)
+    |> prepare_sections(nodes, config, [])
+    |> emit_prepared_sections(config, declaration)
   end
 
   defp prepare_sections(scope, nodes, config, options) do
@@ -1970,7 +1971,8 @@ defmodule Ash.SparkFile do
 
   defp emit_prepared_sections(
          {scope, options, declarations, custom, fragment_sources, diagnostics},
-         config
+         config,
+         declaration
        ) do
     sections = config.sections
 
@@ -1992,7 +1994,8 @@ defmodule Ash.SparkFile do
         config,
         options,
         extensions,
-        fragment_sources
+        fragment_sources,
+        declaration
       )
 
     {options, prepend_diagnostics(body ++ quoted_body, diagnostics), extensions}

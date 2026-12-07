@@ -344,8 +344,9 @@ config :ash, :spark_file_behaviors,
 ```
 
 An option whose schema expects that behavior can then use
-`title with_prefix("Draft: ")`. If the option declares a built-in module,
-Spark checks for name collisions when compiling the option.
+`title with_prefix("Draft: ")`. When the extension becomes active, Spark
+reports any registered names that collide with its schema's built-in helpers.
+Completion continues to offer the native built-in.
 
 When an extension schema declares behaviors inside a map or tuple, each
 nested slot resolves and completes its own helper. For example, a tuple of

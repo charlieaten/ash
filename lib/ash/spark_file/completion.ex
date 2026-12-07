@@ -1650,10 +1650,16 @@ defmodule Ash.SparkFile.Completion do
   defp type_argument?(_container, _index), do: false
 
   defp scoped_behavior_registry(registry, container) do
-    case Behaviors.with_extensions(registry, Map.get(container, :active_extensions, [])) do
-      {:ok, scoped} -> scoped
-      {:error, _} -> registry
-    end
+    extensions = Map.get(container, :active_extensions, [])
+
+    registry =
+      case Behaviors.with_extensions(registry, extensions) do
+        {:ok, scoped} -> scoped
+        {:error, _} -> registry
+      end
+
+    {registry, _collisions} = Behaviors.check_extension_builtins(registry, extensions)
+    registry
   end
 
   defp behavior_registry(registrations) do
