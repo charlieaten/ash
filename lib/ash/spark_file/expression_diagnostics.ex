@@ -64,7 +64,7 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
 
     behavior_errors =
       for %{expression_scope: {:resource, resource, _, _}} <- locations,
-          {entity, arguments} <- behavior_entity_contexts(resource),
+          {entity, arguments} <- behavior_expression_contexts(resource, entries, generated_file),
           {slot, expression, target, parents} <- behavior_expressions(entity, resource),
           source = behavior_expression_source(entity, slot, entries, generated_file),
           source = expression_arguments(source, arguments),
@@ -581,9 +581,8 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
           arguments = MapSet.new(action.arguments, &Atom.to_string(&1.name)),
           entities =
             action_behavior_entities(action) ++
-              Enum.filter(Info.changes(resource, action.type), fn change ->
-                ActionGuards.possible?(change.where, action.name)
-              end),
+              global_action_behaviors(resource, action) ++
+              guarded_pipeline_invocations(resource, action, by_line, generated_file),
           templates = action_templates(action, entities),
           source <-
             argument_reference_sources([action | entities], by_line, children, generated_file),
@@ -629,6 +628,18 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
   defp action_behavior_entities(action) do
     [:filters, :changes, :validations, :preparations, :emits]
     |> Enum.flat_map(&Map.get(action, &1, []))
+    |> Enum.filter(&ActionGuards.possible?(Map.get(&1, :where), action.name))
+  end
+
+  defp global_action_behaviors(resource, action) do
+    behaviors =
+      case action.type do
+        type when type in [:read, :action] -> Info.preparations(resource, type)
+        type -> Info.changes(resource, type)
+      end
+
+    behaviors
+    |> Kernel.++(global_field_validations(resource, action, action.type))
     |> Enum.filter(&ActionGuards.possible?(Map.get(&1, :where), action.name))
   end
 
@@ -1667,6 +1678,18 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
 
   defp behavior_entities(resource), do: Enum.map(behavior_entity_contexts(resource), &elem(&1, 0))
 
+  defp behavior_expression_contexts(resource, entries, generated_file) do
+    scoped =
+      for action <- Info.actions(resource),
+          entity <-
+            global_action_behaviors(resource, action) ++
+              guarded_pipeline_invocations(resource, action, entries, generated_file),
+          action.arguments != [],
+          do: {entity, action.arguments}
+
+    Enum.uniq(behavior_entity_contexts(resource) ++ scoped)
+  end
+
   defp behavior_entity_contexts(resource) do
     global =
       Info.changes(resource) ++
@@ -1685,13 +1708,21 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
                 &Map.get(owner, &1, [])
               )
           ],
-          do: {entity, Map.get(owner, :arguments, [])}
+          do: {entity, behavior_context_arguments(owner, entity)}
 
     guarded_pipelines = Spark.Dsl.Extension.get_persisted(resource, :pipe_through_guards, [])
 
     Enum.map(global, &{&1, Map.get(&1, :arguments, [])}) ++
       scoped ++ Enum.map(guarded_pipelines, &{&1, []})
   end
+
+  defp behavior_context_arguments(%{arguments: arguments, name: action}, entity) do
+    # Preserve structural diagnostics for unreachable steps. Only attach the
+    # action's input types when the action can reach the step.
+    if ActionGuards.possible?(Map.get(entity, :where), action), do: arguments, else: []
+  end
+
+  defp behavior_context_arguments(_owner, _entity), do: []
 
   defp behavior_options(%Change{change: {_, options}, where: where}),
     do: [change: options, where: where]

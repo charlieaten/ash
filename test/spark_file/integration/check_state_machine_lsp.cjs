@@ -776,14 +776,29 @@ async function check() {
 
   const incompatibleCaller = sharedInputs.replace("argument :scale, :float", "argument :scale, :string");
   change(incompatibleCaller, 72);
-  await diagnostics();
+  const seesScaleType = item => item.severity === 2 &&
+    item.message.includes("Argument 1 to expression function `round`");
+  const callerWarnings = (await diagnostics()).filter(seesScaleType);
+  assert.equal(callerWarnings.length, 1, JSON.stringify(callerWarnings));
+  assert.equal(highlight(incompatibleCaller, callerWarnings[0]), "arg(:scale)");
   assert(!(await labels(incompatibleCaller, "round(arg(:scale), ref(:")).includes(":precision"));
 
   const guardedCaller = incompatibleCaller.replace("argument :scale, :string\n      pipe_through :assign",
     "argument :scale, :string\n      pipe_through :assign, where: [action_is(:publish)]");
   change(guardedCaller, 73);
-  await diagnostics();
+  assert.deepEqual((await diagnostics()).filter(seesScaleType), []);
   assert((await labels(guardedCaller, "round(arg(:scale), ref(:")).includes(":precision"));
+
+  const globalInput = incompatibleCaller
+    .replace(/^  pipelines do\n[\s\S]*?^  end/m, [
+      "  changes do", "    change set_attribute(:points, expr(round(arg(:scale), ref(:precision)))), on: [:update]",
+      "  end"
+    ].join("\n"))
+    .replaceAll("      pipe_through :assign\n", "");
+  change(globalInput, 74);
+  const globalInputWarnings = (await diagnostics()).filter(seesScaleType);
+  assert.equal(globalInputWarnings.length, 1, JSON.stringify(globalInputWarnings));
+  assert.equal(highlight(globalInput, globalInputWarnings[0]), "arg(:scale)");
 
   await ask("shutdown");
   send({method: "exit"});

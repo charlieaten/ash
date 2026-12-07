@@ -667,6 +667,8 @@ result type, completion uses it to select compatible function signatures.
 This includes arguments inferred from `get_by` and arguments declared by the
 action or calculation. Shared changes and pipeline steps offer suggestions
 that work for every applicable caller, even when they use different overloads.
+Warnings also use the input types of applicable actions for resource-wide
+changes, validations, preparations, and pipeline steps.
 Inside `arg(...)` and `arg.name`, it uses the expected option type
 to filter arguments declared on the action or calculation, including those
 Ash generates from `get_by` fields. `ref(...)` and

@@ -9759,4 +9759,113 @@ defmodule Ash.SparkFile.DiagnosticsTest do
              {"arg.precision", "Argument 2 to expression function `round` expects :integer."}
            ]
   end
+
+  test "shared behavior expressions check arguments of each reachable action" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.SharedTypedArguments.Post do
+      domain SparkDiagnostics.SharedTypedArguments
+      storage ets
+      use_options primary_read_warning?: false
+
+      attributes do
+        uuid_primary_key :id
+        attribute :points, :integer
+      end
+
+      changes do
+        change set_attribute(:points, expr(round(points, arg(:precision)))), on: [:update]
+      end
+
+      validations do
+        validate check_expression(expr(round(points, arg(:validation_precision)))), on: [:update]
+      end
+
+      preparations do
+        prepare build(filter: expr(round(points, arg(:read_precision)) > 0))
+      end
+
+      pipelines do
+        pipeline :round_points do
+          change set_attribute(:points, expr(round(points, arg.precision)))
+        end
+      end
+
+      actions do
+        update :publish do
+          require_atomic? false
+          argument :precision, :integer
+          argument :validation_precision, :integer
+          pipe_through :round_points
+        end
+
+        update :edit do
+          require_atomic? false
+          argument :precision, :string
+          argument :validation_precision, :string
+          pipe_through :round_points
+        end
+
+        read :search do
+          argument :read_precision, :string
+        end
+
+        read :browse do
+          argument :read_precision, :integer
+        end
+      end
+    end
+    """
+
+    options = [
+      behaviors: [
+        validation: [
+          check_expression: [
+            implementation: CheckExpression,
+            arguments: [expression: [type: :any, required: true]]
+          ]
+        ]
+      ]
+    ]
+
+    warnings = fn document ->
+      lines = String.split(document, "\n")
+
+      for issue <-
+            Enum.sort_by(
+              Diagnostics.check([{"shared_argument_types.spark", document}], options),
+              & &1.line
+            ) do
+        assert issue.file == "shared_argument_types.spark"
+        assert issue.severity == :warning
+        assert issue.message == "Argument 2 to expression function `round` expects :integer."
+        binary_part(Enum.at(lines, issue.line - 1), issue.column, issue.end_column - issue.column)
+      end
+    end
+
+    assert warnings.(source) == [
+             "arg(:precision)",
+             "arg(:validation_precision)",
+             "arg(:read_precision)",
+             "arg.precision"
+           ]
+
+    guarded =
+      source
+      |> String.replace(
+        "change set_attribute(:points, expr(round(points, arg(:precision)))), on: [:update]",
+        "change set_attribute(:points, expr(round(points, arg(:precision)))), on: [:update], where: [action_is(:publish)]"
+      )
+      |> String.replace("update :edit do", "update :edit do\n      skip_global_validations? true")
+      |> String.replace(
+        "prepare build(filter: expr(round(points, arg(:read_precision)) > 0))",
+        "prepare build(filter: expr(round(points, arg(:read_precision)) > 0)), where: [action_is(:browse)]"
+      )
+      |> String.replace(
+        "argument :validation_precision, :string\n      pipe_through :round_points",
+        "argument :validation_precision, :string\n      pipe_through :round_points, where: [action_is(:publish)]"
+      )
+
+    assert warnings.(guarded) == []
+  end
 end
