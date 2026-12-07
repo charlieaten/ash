@@ -6,7 +6,7 @@ const path = require("node:path");
 const {fileURLToPath} = require("node:url");
 const {promisify} = require("node:util");
 const {connect} = require("./lsp-transport.cjs");
-const {hoverToken} = require("./block-edit.cjs");
+const {hoverToken, quotedLiteralAt} = require("./block-edit.cjs");
 const {manifestName, projectServer} = require("./project-lsp.cjs");
 
 const run = promisify(execFile);
@@ -239,20 +239,25 @@ async function complete(id, params, hoverContext) {
 
   const precedingLines = lines.slice(0, line * 2).join("");
   const quotedName = /(?:^|[^\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}.])(?:implementation|(?:[A-Z][A-Za-z_0-9]*\.)*arg)[ \t]*\(\s*:?"((?:\\[^\r\n]|[^"\\\r\n])*)$/u.exec(precedingLines + before);
-  const relativePath = !quotedName && /(?<![\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}.!?:])__MODULE__(?:\.[A-Z][A-Za-z_0-9]*)*\.[A-Za-z_0-9]*$/u.exec(before);
-  const partial = quotedName?.[1] ?? relativePath?.[0] ??
+  const literal = !quotedName && !hoverContext && before.includes('"') &&
+    quotedLiteralAt(document.text, precedingLines.length + character);
+  const literalPartial = literal ? before.slice(literal.start - precedingLines.length) : null;
+  const relativePath = !quotedName && !literal && /(?<![\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}.!?:])__MODULE__(?:\.[A-Z][A-Za-z_0-9]*)*\.[A-Za-z_0-9]*$/u.exec(before);
+  const partial = quotedName?.[1] ?? literalPartial ?? relativePath?.[0] ??
     /(?<![\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}.!?])(?:[A-Z][A-Za-z_0-9]*\.)+[A-Za-z_0-9]*$|(?<![\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}?!"]):[\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}?!]*$|[\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}?!]*$/u.exec(before)[0];
   const symbolPrefix = !quotedName && partial.startsWith(":") ? ":" : "";
   const prefix = precedingLines + before.slice(0, character - partial.length) +
     (relativePath ? "__MODULE__." : symbolPrefix);
-  const argumentSymbol = symbolPrefix &&
+  const argumentSymbol = !literal && symbolPrefix &&
     /(?:^|[^\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}.])(?:[A-Z][A-Za-z_0-9]*\.)*arg[ \t]*\(\s*:$/u.test(prefix);
   const remainder = lines[line * 2].slice(character);
   const quotedSuffix = quotedName && /^(?:\\[^\r\n]|[^"\\\r\n])*(?=")/.exec(remainder);
   const wordSuffix = relativePath || /^[A-Z]/.test(partial || remainder) ?
     /^[A-Za-z_0-9]*(?:\.[A-Za-z_0-9]+)*/ : /^[\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}?!]*/u;
-  const suffix = quotedSuffix?.[0] ?? (quotedName ?
-    /^(?:\\[^\r\n]|[^"\\)\]}\r\n])*/.exec(remainder)[0] : wordSuffix.exec(remainder)[0]);
+  const suffix = literal ?
+    remainder.slice(0, literal.end - precedingLines.length - character) :
+    quotedSuffix?.[0] ?? (quotedName ?
+      /^(?:\\[^\r\n]|[^"\\)\]}\r\n])*/.exec(remainder)[0] : wordSuffix.exec(remainder)[0]);
   const following = remainder.slice(suffix.length);
   const range = {
     start: {line, character: character - partial.length},
@@ -289,7 +294,10 @@ async function complete(id, params, hoverContext) {
     const suggestions = JSON.parse(await fs.readFile(output, "utf8"));
     if (controller.signal.aborted || shutdown) return;
     if (hoverContext) return send({id, result: hoverResult(suggestions, hoverContext)});
-    send({id, result: suggestions.map(item => {
+    const candidates = literal ? suggestions.filter(item =>
+      item.textEdit || (item.kind === 12 && item.insertText?.startsWith(literal.symbol ? ":" : '"'))
+    ) : suggestions;
+    send({id, result: candidates.map(item => {
       if (item.textEdit) return item;
       const {insertText} = item;
       if (item.kind === 3 && insertText.startsWith(item.label + "(") && /^[ \t]*\(/.test(following)) {
@@ -305,6 +313,11 @@ async function complete(id, params, hoverContext) {
       } else if (argumentSymbol && item.kind === 6) {
         const bareSymbol = /^[\p{Ll}\p{Lo}\p{Lm}\p{Nl}_][\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}]*[?!]?$/u;
         newText = ":" + (bareSymbol.test(item.label) ? insertText : JSON.stringify(item.label));
+      }
+
+      if (literal?.symbol && !newText.startsWith(':"')) {
+        const filterText = ":" + JSON.stringify(newText.slice(1));
+        return {...item, filterText, textEdit: {range, newText}};
       }
 
       return {...item, textEdit: {range, newText}};

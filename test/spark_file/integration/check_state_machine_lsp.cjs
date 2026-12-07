@@ -49,14 +49,17 @@ async function diagnostics() {
 }
 
 async function labels(text, segment) {
+  return (await completions(text, segment)).map(item => item.label);
+}
+
+async function completions(text, segment) {
   const lines = text.split("\n");
   const line = lines.findIndex(line => line.includes(segment));
   assert(line >= 0, "Missing completion marker " + segment);
   const character = lines[line].indexOf(segment) + segment.length;
-  const items = await ask("textDocument/completion", {
+  return ask("textDocument/completion", {
     textDocument: {uri}, position: {line, character}
   });
-  return items.map(item => item.label);
 }
 
 async function hover(text, segment) {
@@ -654,6 +657,42 @@ async function check() {
   assert.equal(unknownGuardedErrors.length, 1, JSON.stringify(unknownGuardedErrors));
   assert.match(unknownGuardedErrors[0].message, /unknown state :archvied/);
   assert.equal(highlight(unknownGuardedState, unknownGuardedErrors[0]), ":archvied");
+
+  const quotedChoices = [
+    "spark 1", "resource SparkExamples.Integration.QuotedChoices do", "  storage embedded",
+    "  search_index do end", "  attributes do",
+    "    attribute :status, :atom, constraints: [one_of: [:draft, :published]]", "  end",
+    "  calculations do",
+    '    calculate :label, :string, bounded_caption(value: "Draft post")',
+    '    calculate :ready, :boolean, expr(status == :"published")',
+    "  end", "end", ""
+  ].join("\n");
+  change(quotedChoices, 63);
+  assert.deepEqual((await diagnostics()).filter(item => item.severity === 1), []);
+  const captions = await completions(quotedChoices, 'bounded_caption(value: "Draft ');
+  assert.deepEqual(captions.map(item => item.label).sort(), ['"Draft post"', '"Published post"']);
+  for (const item of captions) {
+    assert.equal(highlight(quotedChoices, item.textEdit), '"Draft post"');
+    assert.equal(item.textEdit.newText, item.label);
+  }
+
+  const statuses = await completions(quotedChoices, 'status == :"publ');
+  assert.deepEqual(statuses.map(item => item.label).sort(), [":draft", ":published"]);
+  const published = statuses.find(item => item.label === ":published");
+  assert.equal(published.filterText, ':"published"');
+  assert.equal(highlight(quotedChoices, published.textEdit), ':"published"');
+  assert.equal(published.textEdit.newText, ":published");
+
+  const unfinishedCaption = quotedChoices.replace('"Draft post")', '"Draft)');
+  change(unfinishedCaption, 64);
+  await diagnostics();
+  const unfinished = await completions(unfinishedCaption, 'bounded_caption(value: "Draft');
+  const draft = unfinished.find(item => item.label === '"Draft post"');
+  assert(draft, JSON.stringify(unfinished));
+  assert.equal(highlight(unfinishedCaption, draft.textEdit), '"Draft');
+  assert.equal(draft.textEdit.newText, '"Draft post"');
+  assert.equal(unfinishedCaption.split("\n")[draft.textEdit.range.end.line]
+    [draft.textEdit.range.end.character], ")");
 
   await ask("shutdown");
   send({method: "exit"});

@@ -312,6 +312,13 @@ async function run() {
       "    calculate :unrecorded, :boolean, expr(is_nil(written_ata))",
       "  end", "end", ""
     ].join("\n"));
+    await fs.writeFile(path.join(workspace, "quoted_values.spark"), [
+      "spark 1", "resource EditorSmoke.QuotedValues do", "  domain EditorSmoke", "  storage ets",
+      "  attributes do", "    uuid_primary_key :id",
+      "    attribute :status, :atom, constraints: [one_of: [:draft, :published]]", "  end",
+      "  actions do", "    read :published do",
+      '      filter expr(status == :"published")', "    end", "  end", "end", ""
+    ].join("\n"));
     await fs.writeFile(path.join(workspace, "highlight.spark"), [
       "spark 1", "resource EditorSmoke.Highlight do", "  storage embedded", "  attributes do",
       '    attribute :title, :string, default: "Spark test string"', "  end", "end", ""

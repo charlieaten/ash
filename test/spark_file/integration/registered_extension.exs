@@ -45,6 +45,10 @@ defmodule SparkExamples.Integration.SearchIndex do
         index_caption: [
           implementation: SparkExamples.Integration.IndexCaption,
           arguments: [value: [type: :any, required: true]]
+        ],
+        bounded_caption: [
+          implementation: SparkExamples.Integration.IndexCaption,
+          arguments: [value: [type: {:in, ["Draft post", "Published post"]}, required: true]]
         ]
       ]
     ]

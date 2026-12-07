@@ -909,6 +909,21 @@ exports.run = async () => {
     assert.equal(block.getText(), "spark 1\nresource EditorSmoke.Block do\n    \nend");
     outcome.blockInsertion = true;
 
+    const quotedValue = await open("quoted_values.spark");
+    const quotedAtom = ':"published"';
+    const atomOffset = quotedValue.getText().indexOf(quotedAtom);
+    assert(atomOffset >= 0);
+    const atomPosition = quotedValue.positionAt(atomOffset + ':"pub'.length);
+    const atomCompletion = await until(async () => {
+      const results = await vscode.commands.executeCommand("vscode.executeCompletionItemProvider",
+        quotedValue.uri, atomPosition);
+      return results?.items.find(item => item.label === ":published" && item.range instanceof vscode.Range);
+    }, "completion while typing a quoted atom");
+    assert.equal(quotedValue.getText(atomCompletion.range), quotedAtom);
+    assert.equal(atomCompletion.insertText, ":published");
+    assert.equal(atomCompletion.filterText, quotedAtom);
+    outcome.quotedAtomCompletion = atomCompletion.label;
+
     await vscode.window.showTextDocument(await open("highlight.spark"), {preview: false});
     await fs.writeFile(probe.result, JSON.stringify(outcome));
     await until(() => fs.stat(probe.release).catch(() => false), "renderer test");

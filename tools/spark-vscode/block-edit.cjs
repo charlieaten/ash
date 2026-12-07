@@ -228,4 +228,32 @@ function hoverToken(text, offset) {
   }
 }
 
-module.exports = {blockEnd, hoverToken};
+function quotedLiteralAt(text, offset) {
+  const scan = new RegExp([literalStart.source, character.source, comment.source].join("|"), "gu");
+  const line = lineStart(text, offset);
+  let token;
+
+  while ((token = scan.exec(text)) && token.index < offset) {
+    const [opener] = token;
+    if (opener.startsWith("#") || character.test(opener)) continue;
+
+    const valueStart = scan.lastIndex;
+    scan.lastIndex = skipString(text, opener, valueStart);
+    if (scan.lastIndex < offset) continue;
+    if (opener !== '"' || token.index < line) return;
+
+    const body = /(?:\\[^\r\n]|[^"\\\r\n])*/y;
+    body.lastIndex = valueStart;
+    const raw = body.exec(text)[0];
+    if (offset > body.lastIndex || raw.includes("#{")) return;
+
+    const symbol = /(?<![\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}?!'"]):$/u.test(text.slice(line, token.index));
+    return {
+      start: token.index - Number(symbol),
+      end: text[body.lastIndex] === '"' ? body.lastIndex + 1 : offset,
+      symbol
+    };
+  }
+}
+
+module.exports = {blockEnd, hoverToken, quotedLiteralAt};
