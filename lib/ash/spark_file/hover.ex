@@ -142,7 +142,8 @@ defmodule Ash.SparkFile.Hover do
 
   defp signal_reference(
          [
-           %{name: "emit", arguments: [module, signal | _], argument_tokens: [_, token | _]},
+           %{name: "emit", arguments: [module, signal | _], argument_tokens: [_, token | _]} =
+             emit,
            %{name: action},
            %{name: "actions"} | _
          ],
@@ -151,12 +152,22 @@ defmodule Ash.SparkFile.Hover do
          project
        )
        when action in ["create", "update", "destroy", "action"] do
-    signal_hover(module, signal, token, position, label, project)
+    signal_hover(module, signal, token, position, label, project) ||
+      mapping_field_hover(
+        emit,
+        ["fields", "values"],
+        :key,
+        module,
+        signal,
+        position,
+        label,
+        project
+      )
   end
 
   defp signal_reference(
          [
-           %{name: "on", arguments: [signal | _], argument_tokens: [token | _]},
+           %{name: "on", arguments: [signal | _], argument_tokens: [token | _]} = listener,
            %{name: "from", arguments: [module | _]},
            %{name: "signals_in"} | _
          ],
@@ -164,7 +175,17 @@ defmodule Ash.SparkFile.Hover do
          label,
          project
        ) do
-    signal_hover(module, signal, token, position, label, project)
+    signal_hover(module, signal, token, position, label, project) ||
+      mapping_field_hover(
+        listener,
+        ["inputs", "args", "get_by"],
+        :value,
+        module,
+        signal,
+        position,
+        label,
+        project
+      )
   end
 
   defp signal_reference(_path, _position, _label, _project), do: nil
@@ -186,6 +207,44 @@ defmodule Ash.SparkFile.Hover do
   end
 
   defp signal_hover(_module, _signal, _token, _position, _label, _project), do: nil
+
+  defp mapping_field_hover(node, options, side, module, signal, position, label, project) do
+    mapped_field? =
+      Enum.any?(options, fn option ->
+        Enum.any?(Map.get(node.signal_mapping_tokens, option, %{}), fn {_index, entry} ->
+          at_token?(Map.get(entry, side), position, label)
+        end)
+      end)
+
+    with true <- mapped_field?,
+         reference when not is_nil(reference) <-
+           Signals.reference(module, signal, Signals.catalog(project.())),
+         name = mapped_field_name(label, node.file, position),
+         %{type: type} = field <- signal_field(reference, name, side) do
+      detail = "signal field #{Literal.text({:symbol, name})}#{type_suffix(type)}"
+      hover_item(label, detail, field_description(field))
+    else
+      _ -> nil
+    end
+  end
+
+  defp mapped_field_name(":" <> _ = token, file, position) do
+    {:symbol, name} = Parser.symbol!(token, file, position)
+    name
+  end
+
+  defp mapped_field_name(name, _file, _position), do: String.normalize(name, :nfc)
+
+  defp signal_field(_reference, "signal_id", :value),
+    do: %{
+      type: :uuid_v7,
+      description: "Identifies the signal. Generated when the signal is emitted."
+    }
+
+  defp signal_field(reference, name, _side), do: Signals.argument_field(reference, name)
+
+  defp field_description(%{node: node}), do: description(node)
+  defp field_description(%{description: doc}), do: doc
 
   defp signal_hover_details(%{node: node}) do
     arguments =

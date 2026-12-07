@@ -707,6 +707,22 @@ exports.run = async () => {
     assert.deepEqual([...inheritedFields].sort(), [":title", "id", "title"]);
     outcome.signalFragmentMappings = {inputs: inheritedInputs, args: inheritedArgs, getBy: inheritedFields};
 
+    for (const [target, prefix, name, description] of [
+      [mappingDocument, "fields [{", ":title", "The title after the rename."],
+      [listenerDocument, "args: [search: ", ":old_title", "The title before the rename."]
+    ]) {
+      const offset = target.getText().indexOf(prefix + name);
+      assert(offset >= 0);
+      const position = target.positionAt(offset + prefix.length + 1);
+      const result = await until(async () => {
+        const items = await vscode.commands.executeCommand("vscode.executeHoverProvider", target.uri, position);
+        return items?.find(item => item.contents.some(content => content.value.includes(description)));
+      }, "hover for a mapped signal field");
+      assert.equal(target.getText(result.range), name);
+      assert(result.contents.some(content => content.value.includes("signal field " + name + ", :string")));
+    }
+    outcome.signalMappingHover = true;
+
     const listenerWarning = message => vscode.languages.getDiagnostics(listenerDocument.uri).find(item =>
       item.severity === vscode.DiagnosticSeverity.Warning && item.message.includes(message));
     const configuredArgument = "argument: :events";

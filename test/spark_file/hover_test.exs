@@ -24,7 +24,7 @@ defmodule Ash.SparkFile.HoverTest do
     signals do
       signal :published do
         description "Published by a native resource."
-        argument :tags, {:array, :string}
+        argument :tags, {:array, :string}, description: "The native signal's tags."
       end
     end
   end
@@ -198,6 +198,70 @@ defmodule Ash.SparkFile.HoverTest do
              hover(source, "on :missing, :record_missing", ":missing", [group, fragment])
   end
 
+  test "signal mapping hovers identify the field on the signal side" do
+    project = """
+    spark 1
+    signals HoverExample.Events do
+      use_options fragments: [HoverExample.FieldDeclarations]
+    end
+    fragment HoverExample.FieldDeclarations for signals do
+      signals do
+        signal :published do
+          argument :tags, {:array, :string} do
+            description "The tags included when the post is published."
+          end
+        end
+      end
+    end
+    """
+
+    source = """
+    spark 1
+    resource HoverExample.Post do
+      alias HoverExample.Events, as: Events
+      storage embedded
+      actions do
+        create :publish do
+          emit Events, :published, fields: [tags: :saved_tags]
+        end
+        update :publish_changes do
+          emit Events, :published do
+            values [{:tags, arg(:sent_tags)}]
+          end
+        end
+      end
+      signals_in do
+        from Events do
+          on :published, :receive, inputs: [received: :tags], args: [{:search, :tags}]
+          on :published, :replace do
+            get_by [id: :signal_id, current: :inexistent]
+          end
+        end
+      end
+    end
+    """
+
+    for {context, label} <- [
+          {"fields: [tags: :saved_tags]", "tags"},
+          {"values [{:tags, arg(:sent_tags)}]", ":tags"},
+          {"inputs: [received: :tags]", ":tags"},
+          {"args: [{:search, :tags}]", ":tags"}
+        ] do
+      assert %{
+               detail: "signal field :tags, {:array, :string}",
+               documentation: "The tags included when the post is published."
+             } = hover(source, context, label, [project])
+    end
+
+    assert %{detail: "signal field :signal_id, :uuid_v7", documentation: doc} =
+             hover(source, "id: :signal_id", ":signal_id", [project])
+
+    assert doc =~ "Generated when the signal is emitted."
+    assert hover(source, "tags: :saved_tags", ":saved_tags", [project]) == nil
+    assert hover(source, "received: :tags", "received", [project]) == nil
+    assert hover(source, "current: :inexistent", ":inexistent", [project]) == nil
+  end
+
   test "signal references show metadata from compiled native Ash modules" do
     source = """
     spark 1
@@ -205,11 +269,16 @@ defmodule Ash.SparkFile.HoverTest do
       storage embedded
       actions do
         create :publish do
-          emit #{inspect(NativeEvents)}, :published
+          emit #{inspect(NativeEvents)}, :published, values: [tags: ["ash"]]
         end
       end
     end
     """
+
+    assert %{
+             detail: "signal field :tags, {:array, Ash.Type.String}",
+             documentation: "The native signal's tags."
+           } = hover(source, ~s|values: [tags: ["ash"]]|, "tags", [])
 
     signature = "signal #{inspect(NativeEvents)}, :published"
 
