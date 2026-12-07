@@ -8,6 +8,25 @@ defmodule Ash.SparkFile.Pipelines do
   alias Ash.SparkFile.{Declarations, Parser, Parser.Node}
   alias Ash.SparkFile.Completion.Compiled
 
+  def invocation_tokens(%Node{
+        name: "pipe_through",
+        arguments: [names | _],
+        pipeline_reference_tokens: locations
+      }) do
+    names = List.wrap(names)
+
+    tokens =
+      case locations do
+        {:list, tokens} -> tokens
+        {:value, token} -> List.duplicate(token, length(names))
+        nil -> []
+      end
+
+    for {{:symbol, name}, token} <- Enum.zip(names, tokens), do: {name, token}
+  end
+
+  def invocation_tokens(_node), do: []
+
   def names(%Node{arguments: [_ | _]} = root, project) do
     root
     |> scopes(project)

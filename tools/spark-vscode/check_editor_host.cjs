@@ -224,6 +224,25 @@ exports.run = async () => {
     assert.equal(fragmentDocument.getText(hostHover.range), ":foobar");
     outcome.fragmentActionPipeline = hostCompletion.label;
 
+    const fragmentEdit = new vscode.WorkspaceEdit();
+    fragmentEdit.replace(fragmentDocument.uri, hostHover.range, "@selected_pipeline");
+    assert(await vscode.workspace.applyEdit(fragmentEdit));
+    const hostPipeline = pipelineDocument.getText().indexOf("pipeline :foobar") + "pipeline ".length;
+    assert(hostPipeline >= "pipeline ".length);
+    const hostPipelineRange = new vscode.Range(pipelineDocument.positionAt(hostPipeline),
+      pipelineDocument.positionAt(hostPipeline + ":foobar".length));
+    assert(await pipelineEditor.edit(edit => edit.replace(hostPipelineRange, ":renamed")));
+    const missingHostPipeline = () => vscode.languages.getDiagnostics(fragmentDocument.uri)
+      .find(item => item.source === "Ash Spark" && item.severity === vscode.DiagnosticSeverity.Error &&
+        item.message.includes("no pipeline named `foobar` exists on resource `EditorSmoke.Pipelines`"));
+    const missingPipeline = await until(missingHostPipeline, "host-specific missing pipeline error");
+    assert.equal(fragmentDocument.getText(missingPipeline.range), "@selected_pipeline");
+    outcome.missingFragmentPipelineToken = fragmentDocument.getText(missingPipeline.range);
+    const renamedPipelineRange = new vscode.Range(pipelineDocument.positionAt(hostPipeline),
+      pipelineDocument.positionAt(hostPipeline + ":renamed".length));
+    assert(await pipelineEditor.edit(edit => edit.replace(renamedPipelineRange, ":foobar")));
+    await until(() => !missingHostPipeline(), "fragment error to clear after restoring its host pipeline");
+
     const reference = "pipe_through [:test, :";
     const fragment = pipelineDocument.positionAt(pipelineDocument.getText().indexOf(reference) + reference.length);
     const fragmentHover = await until(async () => {

@@ -6533,6 +6533,73 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "missing pipelines in shared actions identify the resources and underline each reference" do
+    fragment = """
+    spark 1
+    fragment SparkDiagnostics.SharedPipeline.Actions for resource do
+      @second :second
+      @steps [:first, :second]
+      actions do
+        create :write do
+          pipe_through REFERENCES
+        end
+      end
+    end
+    """
+
+    host = fn module, pipeline ->
+      """
+      spark 1
+      resource SparkDiagnostics.SharedPipeline.#{module} do
+        domain SparkDiagnostics.SharedPipeline
+        storage ets
+        use_options fragments: [SparkDiagnostics.SharedPipeline.Actions]
+        attributes do uuid_primary_key :id end
+        pipelines do
+          pipeline #{pipeline}
+        end
+      end
+      """
+    end
+
+    resources = [
+      {"has_first.spark", host.("HasFirst", ":first")},
+      {"has_second.spark", host.("HasSecond", ":second")}
+    ]
+
+    for {reference, first_token, second_token} <- [
+          {"[:first, :second]", ":first", ":second"},
+          {"[:first, @second]", ":first", "@second"},
+          {"@steps", "@steps", "@steps"}
+        ],
+        options <- [[], [sections: %{{:resource, "custom"} => {__MODULE__, :unused}}]] do
+      source = String.replace(fragment, "REFERENCES", reference)
+      diagnostics = Diagnostics.check([{"shared_actions.spark", source} | resources], options)
+      assert length(diagnostics) == 2
+
+      for {missing, resource, token} <- [
+            {"first", "HasSecond", first_token},
+            {"second", "HasFirst", second_token}
+          ] do
+        diagnostic =
+          Enum.find(diagnostics, &(&1.message =~ "no pipeline named `#{missing}` exists"))
+
+        assert %{
+                 severity: :error,
+                 file: "shared_actions.spark",
+                 line: 7,
+                 column: first,
+                 end_column: last
+               } = diagnostic
+
+        assert diagnostic.message =~ "SparkDiagnostics.SharedPipeline.#{resource}"
+
+        text = source |> String.split("\n") |> Enum.at(6)
+        assert binary_part(text, first, last - first) == token
+      end
+    end
+  end
+
   test "native identity verification reports each invalid key at its source" do
     source = """
     spark 1

@@ -1562,19 +1562,12 @@ defmodule Ash.SparkFile.Diagnostics do
 
   defp exception_range(
          %Spark.Error.DslError{path: [:actions, _, _, :pipe_through, name]},
-         %{expression_reference_tokens: tokens} = location
+         %{pipeline_reference_tokens: tokens} = location
        ) do
-    name = Atom.to_string(name)
-
-    Enum.find_value(tokens, location, fn
-      {":" <> _ = token, {line, column} = position} ->
-        if Parser.symbol!(token, location.file, position) == {:symbol, name} do
-          token_range(location, {token, {line, column}})
-        end
-
-      _ ->
-        nil
-    end)
+    case List.keyfind(tokens, Atom.to_string(name), 0) do
+      {_name, token} -> token_range(location, token)
+      nil -> location
+    end
   end
 
   defp exception_range(%Spark.Error.DslError{path: path}, location) do

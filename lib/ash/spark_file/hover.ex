@@ -67,7 +67,9 @@ defmodule Ash.SparkFile.Hover do
          ":" <> name = label,
          project
        ) do
-    if Enum.any?(node.expression_reference_tokens, &at_token?(&1, position, label)) do
+    if Enum.any?(Pipelines.invocation_tokens(node), fn {_, token} ->
+         at_token?(token, position, label)
+       end) do
       project =
         if root.name == "resource" && Parser.resource_fragments(root) == [],
           do: [],

@@ -886,6 +886,7 @@ defmodule Ash.SparkFile do
           argument_tokens: original_meta[:spark_argument_tokens] || [],
           interface_argument_tokens: original_meta[:spark_interface_argument_tokens] || %{},
           default_action_tokens: original_meta[:spark_default_action_tokens] || %{},
+          pipeline_reference_tokens: original_meta[:spark_pipeline_references] || [],
           expression_call_tokens: original_meta[:spark_expression_calls] || [],
           expression_input_tokens: original_meta[:spark_expression_inputs] || [],
           sort_input_string_tokens: original_meta[:spark_sort_input_strings] || [],
@@ -1751,10 +1752,12 @@ defmodule Ash.SparkFile do
     {directives, duplicate_errors} = resource_directives(directives, config.check_declarations?)
     {storage, storage_errors} = storage_options(directives, config.check_declarations?)
 
+    module = declaration_module!(resource)
+
     {options, body, extensions} =
       :resource
       |> prepare_unwrapped_sections(nodes, config, storage)
-      |> emit_prepared_sections(config)
+      |> emit_prepared_sections(Map.put(config, :resource_module, module))
 
     embedded? = Declarations.embedded_resource?(options, config.fragments)
     domain_node = Enum.find(directives, &(&1.name == "domain"))
@@ -1771,7 +1774,7 @@ defmodule Ash.SparkFile do
 
     body = prepend_diagnostics(body, duplicate_errors ++ storage_errors)
     resource_use = use(Ash.Resource, Keyword.put(options, :domain, domain), extensions)
-    form = block(:defmodule, [declaration_module!(resource)], [resource_use | body])
+    form = block(:defmodule, [module], [resource_use | body])
 
     %{
       node: resource,

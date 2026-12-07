@@ -34,6 +34,7 @@ defmodule Ash.SparkFile.Parser do
       interface_argument_tokens: %{},
       default_action_tokens: %{},
       fragment_reference_tokens: %{},
+      pipeline_reference_tokens: nil,
       behavior_call_tokens: %{},
       policy_action_type_tokens: %{},
       validation_action_tokens: [],
@@ -3847,6 +3848,7 @@ defmodule Ash.SparkFile.Parser do
       default_action_tokens: default_action_tokens(name, located_arguments, tokens, file),
       fragment_reference_tokens:
         fragment_reference_tokens(name, {line, column}, located_arguments, tokens, file),
+      pipeline_reference_tokens: pipeline_reference_tokens(name, located_arguments, tokens),
       behavior_call_tokens: behavior_call_tokens(located_arguments, tokens),
       policy_action_type_tokens: action_helper_tokens(expression_calls, tokens, "action_type"),
       validation_action_tokens:
@@ -4144,6 +4146,16 @@ defmodule Ash.SparkFile.Parser do
       {position, first_argument_tokens(skip_lines(arguments))}
     end
   end
+
+  defp pipeline_reference_tokens("pipe_through", [{_, _, position} | _], tokens) do
+    case at_position(tokens, position) do
+      [{"[", _} | _] = list -> {:list, first_argument_tokens(list)}
+      [_ | _] = value -> {:value, helper_argument_token(value)}
+      [] -> nil
+    end
+  end
+
+  defp pipeline_reference_tokens(_name, _arguments, _tokens), do: nil
 
   defp first_argument_tokens([{"[", _} | entries]) do
     entries

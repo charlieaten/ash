@@ -338,7 +338,8 @@ defmodule Ash.SparkFile.Declarations do
           extensions,
           config.catalogs.types,
           options[:data_layer],
-          &pipeline_attachment_source(&1, attachments, sources, config.fragments)
+          {config.resource_module,
+           &pipeline_attachment_source(&1, attachments, sources, config.fragments)}
         )
     end
   end
@@ -1918,6 +1919,7 @@ defmodule Ash.SparkFile.Declarations do
       spark_argument_tokens: node.argument_tokens,
       spark_interface_argument_tokens: node.interface_argument_tokens,
       spark_default_action_tokens: node.default_action_tokens,
+      spark_pipeline_references: Ash.SparkFile.Pipelines.invocation_tokens(node),
       spark_expression_calls: node.expression_call_tokens,
       spark_expression_inputs: node.expression_input_tokens,
       spark_sort_input_strings: node.sort_input_string_tokens,

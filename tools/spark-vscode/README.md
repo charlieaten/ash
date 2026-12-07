@@ -419,8 +419,9 @@ Pipelines and signals use the same declaration style, for example
 The editor suggests pipeline names from the resource and its attached fragments
 and omits names already in the current list. In an action declared in a resource
 fragment, it suggests names available on every known Spark resource that attaches
-the fragment. Unknown pipeline names are
-underlined at the atom. When the resource's declarations are available,
+the fragment. For a missing pipeline in a shared action, the diagnostic names
+the resource that needs it and underlines the name or the constant that supplies
+it. When the resource's declarations are available,
 `increment(...)` underlines unknown attributes and attributes whose type
 cannot be incremented, even in an unused pipeline.
 When a resource and an attached fragment declare the same pipeline, the warning

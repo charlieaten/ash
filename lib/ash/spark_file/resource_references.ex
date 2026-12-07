@@ -6,7 +6,7 @@ defmodule Ash.SparkFile.ResourceReferences do
   @moduledoc false
 
   alias Ash.Resource.{Change, Info}
-  alias Ash.SparkFile.{Declarations, ExpressionDiagnostics, Parser, Types}
+  alias Ash.SparkFile.{Declarations, ExpressionDiagnostics, Parser, Pipelines, Types}
   alias Spark.Dsl.Entity
 
   @attribute_changes %{
@@ -56,7 +56,15 @@ defmodule Ash.SparkFile.ResourceReferences do
     Ash.Type.UtcDatetimeUsec
   ]
 
-  def diagnostics(sections, fragments, known, extensions, types, data_layer, attachment_source) do
+  def diagnostics(
+        sections,
+        fragments,
+        known,
+        extensions,
+        types,
+        data_layer,
+        {resource, attachment_source}
+      ) do
     inherited = Enum.map(fragments, &fragment_inventory(&1, known))
 
     duplicate_pipelines =
@@ -79,8 +87,8 @@ defmodule Ash.SparkFile.ResourceReferences do
           _ -> []
         end)
 
-      sections = sections ++ fragment_sections
-      pipelines = entries(sections, "pipelines")
+      all_sections = sections ++ fragment_sections
+      pipelines = entries(all_sections, "pipelines")
 
       pipeline_names =
         for %{name: "pipeline", arguments: [{:symbol, name} | _]} <- pipelines, do: name
@@ -88,24 +96,20 @@ defmodule Ash.SparkFile.ResourceReferences do
       pipeline_names =
         MapSet.new(pipeline_names ++ compiled_names(compiled, &Ash.Resource.Info.pipelines/1))
 
-      attributes = attribute_types(sections, compiled)
+      attributes = attribute_types(all_sections, compiled)
 
       action_diagnostics =
-        for %{arguments: [{:symbol, action} | _], children: children} <-
-              entries(sections, "actions"),
-            %{name: "pipe_through", arguments: [names | _]} = node <- children || [],
-            diagnostic <- pipeline_diagnostics(node, action, names, pipeline_names) do
-          diagnostic
-        end
+        pipeline_diagnostics(entries(sections, "actions"), pipeline_names, nil) ++
+          pipeline_diagnostics(entries(fragment_sections, "actions"), pipeline_names, resource)
 
       changes =
-        entries(sections, "changes") ++
-          Enum.flat_map(pipelines ++ entries(sections, "actions"), &List.wrap(&1.children))
+        entries(all_sections, "changes") ++
+          Enum.flat_map(pipelines ++ entries(all_sections, "actions"), &List.wrap(&1.children))
 
       # Core temporal transforms may add attributes missing from the source inventory.
       complete_attributes? =
         data_layer != :embedded &&
-          !Enum.any?(sections, &(&1.name == "temporal")) &&
+          !Enum.any?(all_sections, &(&1.name == "temporal")) &&
           !Enum.any?(compiled, &Ash.Resource.Info.temporal?/1)
 
       change_diagnostics =
@@ -490,25 +494,18 @@ defmodule Ash.SparkFile.ResourceReferences do
     %{diagnostic(node, token, message) | severity: :warning}
   end
 
-  defp pipeline_diagnostics(node, action, names, known) do
-    names = List.wrap(names)
+  defp pipeline_diagnostics(actions, known, resource) do
+    for %{arguments: [{:symbol, action} | _], children: children} <- actions,
+        node <- List.wrap(children),
+        {name, token} <- Pipelines.invocation_tokens(node),
+        not MapSet.member?(known, name) do
+      host = if resource, do: " on resource `#{inspect(resource)}`", else: ""
 
-    names
-    |> Enum.zip(symbol_tokens(node))
-    |> Enum.flat_map(fn
-      {{:symbol, name}, {{:symbol, name}, token}} ->
-        if MapSet.member?(known, name) do
-          []
-        else
-          message =
-            "Action `#{action}` references pipeline `#{name}` via `pipe_through`, but no pipeline named `#{name}` exists."
+      message =
+        "Action `#{action}` references pipeline `#{name}` via `pipe_through`, but no pipeline named `#{name}` exists#{host}."
 
-          [diagnostic(node, token, message)]
-        end
-
-      _ ->
-        []
-    end)
+      diagnostic(node, token, message)
+    end
   end
 
   def change_target(%{arguments: [{:call, name, [_ | _]} | _]} = node) do
@@ -593,12 +590,6 @@ defmodule Ash.SparkFile.ResourceReferences do
   defp type_name({:tuple, [_, element]}), do: "{:array, " <> type_name(element) <> "}"
   defp type_name(type) when is_binary(type), do: type
   defp type_name(type), do: inspect(type)
-
-  defp symbol_tokens(node) do
-    for {":" <> _ = text, position} = token <- node.expression_reference_tokens do
-      {Parser.symbol!(text, node.file, position), token}
-    end
-  end
 
   defp diagnostic(node, {token, {line, column}}, message),
     do: diagnostic(node, {line, column, column + Parser.utf16_length(token)}, message)

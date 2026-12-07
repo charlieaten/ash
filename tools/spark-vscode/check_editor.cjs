@@ -136,7 +136,8 @@ async function run() {
       "    end", "  end", "end", ""
     ].join("\n"));
     await fs.writeFile(path.join(workspace, "pipeline_fragment.spark"), [
-      "spark 1", "fragment EditorSmoke.PipelineDefaults for resource do", "  pipelines do",
+      "spark 1", "fragment EditorSmoke.PipelineDefaults for resource do",
+      "  @selected_pipeline :foobar", "  pipelines do",
       '    pipeline :fragment, description: "Normalize input from the attached fragment."',
       "  end", "  actions do", "    create :via_fragment do", "      pipe_through :foobar",
       "    end", "  end", "end", ""
