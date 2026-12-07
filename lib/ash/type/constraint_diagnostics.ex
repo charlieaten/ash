@@ -36,6 +36,26 @@ defmodule Ash.Type.ConstraintDiagnostics do
     end
   end
 
+  def validate(options, schema) do
+    result = Spark.Options.validate(options, schema)
+
+    case {Process.get(__MODULE__), result} do
+      {{parent, errors}, {:error, %Spark.Options.ValidationError{key: key} = error}}
+      when is_atom(key) and not is_nil(key) ->
+        if Enum.all?(error.keys_path, &is_atom/1) do
+          failure =
+            {parent ++ error.keys_path ++ [key], error.value, Exception.format(:error, error)}
+
+          Process.put(__MODULE__, {parent, [failure | errors]})
+        end
+
+      _ ->
+        :ok
+    end
+
+    result
+  end
+
   def report(path, constraints, message) do
     case Process.get(__MODULE__) do
       {parent, errors} ->

@@ -1025,12 +1025,6 @@ defmodule Ash.Type do
         {:ok, constraints} ->
           type.init(constraints)
 
-        {:error, %Spark.Options.ValidationError{key: key, keys_path: parents} = error}
-        when type == Ash.Type.Range and is_atom(key) ->
-          message = Exception.format(:error, error)
-          Ash.Type.ConstraintDiagnostics.report(parents ++ [key], constraints, message)
-          {:error, message}
-
         {:error, error} ->
           {:error, Exception.format(:error, error)}
       end
@@ -2871,7 +2865,7 @@ defmodule Ash.Type do
         array_constraints = array_constraints(type)
 
         with {:ok, new_constraints} <-
-               Spark.Options.validate(
+               Ash.Type.ConstraintDiagnostics.validate(
                  Keyword.delete(constraints || [], :items),
                  Keyword.delete(array_constraints, :items)
                ),
@@ -2882,7 +2876,7 @@ defmodule Ash.Type do
       type ->
         schema = constraints(type)
 
-        case Spark.Options.validate(constraints, schema) do
+        case Ash.Type.ConstraintDiagnostics.validate(constraints, schema) do
           {:ok, constraints} ->
             validate_none_reserved(constraints, type)
 

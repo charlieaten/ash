@@ -22,6 +22,13 @@ defmodule Ash.SparkFile.DiagnosticsTest do
       constraints: [inner_type: :integer, lower: [inclusive?: false]]
   end
 
+  defmodule HostConstrainedInteger do
+    use Ash.Type.NewType, subtype_of: :integer
+
+    @impl true
+    def constraints, do: super() ++ [threshold: [type: :integer]]
+  end
+
   defmodule HasText do
     use Ash.CustomExpression, name: :has_text, arguments: [[:string]]
 
@@ -5815,6 +5822,69 @@ defmodule Ash.SparkFile.DiagnosticsTest do
       assert text =~ failed
       assert message =~ "its lower bound is inclusive"
     end
+  end
+
+  test "native scalar constraint errors underline the authored value in either option form" do
+    for {attribute, token, reason} <- [
+          {~s(attribute :count, :integer, constraints: [min: "ten"]), ~s("ten"),
+           "must be an integer"},
+          {"""
+           attribute :counts, {:array, :integer} do
+             constraints [items: [max: 2.5]]
+           end
+           """, "2.5", "must be an integer"},
+          {"""
+           attribute :title, :string do
+             constraints [min_length: -1]
+           end
+           """, "-1", "expected non negative integer"},
+          {"attribute :count, #{inspect(HostConstrainedInteger)}, constraints: [threshold: :low]",
+           ":low", "expected integer"}
+        ] do
+      source = """
+      spark 1
+      resource SparkDiagnostics.NativeTypeConstraint.Post do
+        domain SparkDiagnostics.NativeTypeConstraint
+        storage ets
+        attributes do
+          uuid_primary_key :id
+          #{attribute}
+        end
+      end
+      """
+
+      assert [%{severity: :error, line: line, column: first, end_column: last, message: message}] =
+               Diagnostics.check([{"native_scalar_constraint.spark", source}])
+
+      text = source |> String.split("\n") |> Enum.at(line - 1)
+      assert binary_part(text, first, last - first) == token
+      assert message =~ reason
+    end
+  end
+
+  test "native list constraint diagnostics use the failing union arm and member" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.NativeTypeConstraint.Duration do
+      domain SparkDiagnostics.NativeTypeConstraint
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :examples, :union, constraints: [types: [
+          earlier: [type: :duration, constraints: [signs: [:positive, :wrong]]],
+          later: [type: :duration, constraints: [signs: [:positive, :wrong]]]
+        ]]
+      end
+    end
+    """
+
+    assert [%{severity: :error, line: line, column: first, end_column: last, message: message}] =
+             Diagnostics.check([{"native_list_constraint.spark", source}])
+
+    text = source |> String.split("\n") |> Enum.at(line - 1)
+    assert text =~ "later:"
+    assert binary_part(text, first, last - first) == ":wrong"
+    assert message =~ "expected one of"
   end
 
   test "an unresolved lookup identity is reported on the code interface option" do

@@ -259,7 +259,7 @@ defmodule Ash.Type.NewType do
             {:ok, []}
 
           keys ->
-            Spark.Options.validate(
+            Ash.Type.ConstraintDiagnostics.validate(
               Keyword.take(constraints, keys),
               Keyword.take(constraints(), keys)
             )
