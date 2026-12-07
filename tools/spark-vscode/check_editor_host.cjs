@@ -653,7 +653,7 @@ exports.run = async () => {
 
     await open("signal_listener_resource.spark");
     const listenerDocument = await open("signal_listener.spark");
-    const listenerEditor = await vscode.window.showTextDocument(listenerDocument);
+    const listenerEditor = await vscode.window.showTextDocument(listenerDocument, {preview: false});
     const listenerLookupWarning = () => vscode.languages.getDiagnostics(listenerDocument.uri).find(item =>
       item.severity === vscode.DiagnosticSeverity.Warning && item.message.includes("is not a read action"));
     const lookupWarning = await until(listenerLookupWarning, "invalid listener lookup action");
@@ -687,6 +687,26 @@ exports.run = async () => {
     assert(await listenerEditor.edit(edit => edit.replace(argumentWarning.range, ":events")));
     await until(() => !listenerArgumentWarning(), "the listener argument warning to clear on edit");
     outcome.signalListenerBatchArgument = listenerArguments[0];
+
+    const listenerWarning = message => vscode.languages.getDiagnostics(listenerDocument.uri).find(item =>
+      item.severity === vscode.DiagnosticSeverity.Warning && item.message.includes(message));
+    const configuredArgument = "argument: :events";
+    const listenerEndOffset = listenerDocument.getText().indexOf(configuredArgument);
+    assert(listenerEndOffset >= 0);
+    const listenerEnd = listenerDocument.positionAt(listenerEndOffset + configuredArgument.length);
+    assert(await listenerEditor.edit(edit => edit.insert(listenerEnd, ", delivery: String.Chars")));
+    const deliveryWarning = await until(() => listenerWarning("does not implement"), "invalid delivery module warning");
+    assert.equal(listenerDocument.getText(deliveryWarning.range), "String.Chars");
+    assert(await listenerEditor.edit(edit => edit.delete(new vscode.Range(listenerEnd, deliveryWarning.range.end))));
+
+    const duplicateListener = "\n      on :renamed, :collect";
+    assert(await listenerEditor.edit(edit => edit.insert(listenerEnd, duplicateListener)));
+    const duplicateWarning = await until(() => listenerWarning("Listener names must be unique"), "duplicate listener warning");
+    assert.equal(listenerDocument.getText(duplicateWarning.range), ":collect");
+    assert.equal(duplicateWarning.range.start.line, listenerEnd.line + 1);
+    assert(await listenerEditor.edit(edit => edit.delete(new vscode.Range(
+      listenerEnd, listenerDocument.positionAt(listenerDocument.offsetAt(listenerEnd) + duplicateListener.length)))));
+    outcome.signalListenerWarningTokens = ["String.Chars", ":collect"];
 
     const updateOptions = await until(
       () => listenerActionLabels("on :renamed, :receive, ", "read_action"), "update listener options");
@@ -772,26 +792,6 @@ exports.run = async () => {
     assert(await editResultField(resultWarning.range, ":headline"));
     await until(() => !undeclaredResultField(), "the typed return field warning to clear");
     outcome.signalResultFieldWarning = ":headlien";
-
-    const listenerWarning = message => vscode.languages.getDiagnostics(listenerDocument.uri).find(item =>
-      item.severity === vscode.DiagnosticSeverity.Warning && item.message.includes(message));
-    const configuredArgument = "argument: :events";
-    const listenerEndOffset = listenerDocument.getText().indexOf(configuredArgument);
-    assert(listenerEndOffset >= 0);
-    const listenerEnd = listenerDocument.positionAt(listenerEndOffset + configuredArgument.length);
-    assert(await listenerEditor.edit(edit => edit.insert(listenerEnd, ", delivery: String.Chars")));
-    const deliveryWarning = await until(() => listenerWarning("does not implement"), "invalid delivery module warning");
-    assert.equal(listenerDocument.getText(deliveryWarning.range), "String.Chars");
-    assert(await listenerEditor.edit(edit => edit.delete(new vscode.Range(listenerEnd, deliveryWarning.range.end))));
-
-    const duplicateListener = "\n      on :renamed, :collect";
-    assert(await listenerEditor.edit(edit => edit.insert(listenerEnd, duplicateListener)));
-    const duplicateWarning = await until(() => listenerWarning("Listener names must be unique"), "duplicate listener warning");
-    assert.equal(listenerDocument.getText(duplicateWarning.range), ":collect");
-    assert.equal(duplicateWarning.range.start.line, listenerEnd.line + 1);
-    assert(await listenerEditor.edit(edit => edit.delete(new vscode.Range(
-      listenerEnd, listenerDocument.positionAt(listenerDocument.offsetAt(listenerEnd) + duplicateListener.length)))));
-    outcome.signalListenerWarningTokens = ["String.Chars", ":collect"];
 
     const dottedScopeDocument = await open("dotted_scope.spark");
     for (const [prefix, expected] of [
