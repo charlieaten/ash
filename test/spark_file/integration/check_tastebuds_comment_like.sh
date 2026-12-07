@@ -41,4 +41,4 @@ if ! "$postgres_bin/pg_ctl" -D "$database_dir/data" -l "$database_dir/postgres.l
 fi
 
 cd "$ash_dir"
-MIX_ENV=test mix run test/spark_file/integration/tastebuds_comment_like.exs "$tastebuds_dir" "$socket_dir"
+MIX_ENV=test mix run --no-start test/spark_file/integration/tastebuds_comment_like.exs "$tastebuds_dir" "$socket_dir"

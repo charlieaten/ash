@@ -10,10 +10,12 @@ import Ash.Signals.Test, only: [assert_emits_signal: 4]
 tastebuds_build =
   System.get_env("TASTEBUDS_BUILD_PATH", Path.join(tastebuds_dir, "_build/test"))
 
-for app <- ~w(ash_postgres ash_sql ecto_sql postgrex db_connection) do
+# Ecto SQL uses Ecto's query structs. Load both from the same build before
+# starting either application so the adapter sees the matching struct shape.
+for app <- ~w(ash_postgres ash_sql ecto ecto_sql postgrex db_connection) do
   path = Path.join([tastebuds_build, "lib", app, "ebin"])
 
-  if !Code.append_path(path) do
+  if !Code.prepend_path(path) do
     raise "Missing Tastebuds dependency build at #{path}"
   end
 end
@@ -143,6 +145,7 @@ Application.put_env(:ash, ParityRepo,
   log: false
 )
 
+assert {:ok, _} = Application.ensure_all_started(:ash)
 assert {:ok, _} = Application.ensure_all_started(:ecto_sql)
 assert {:ok, _} = Application.ensure_all_started(:postgrex)
 assert {:ok, _} = ParityRepo.start_link()
