@@ -847,7 +847,7 @@ defmodule Ash.SparkFile.Parser do
             do: {{:interface_args, kind, target, definition, :transform_target, []}, cursor}
 
         "default_options" when kind == :actions ->
-          case constraint_entries(value, []) do
+          case interface_default_query_cursor(value, []) || constraint_entries(value, []) do
             nil -> nil
             context -> {{:interface_defaults, target, definition, context}, cursor}
           end
@@ -868,6 +868,41 @@ defmodule Ash.SparkFile.Parser do
       _ -> nil
     end
   end
+
+  defp interface_default_query_cursor({:list, options}, path),
+    do: interface_default_query_cursor(options, path)
+
+  defp interface_default_query_cursor(options, path) when is_list(options) do
+    Enum.find_value(options, fn
+      {:option, key, value} ->
+        path = path ++ [{option_key(key), nil}]
+
+        case option_key(key) do
+          "query" ->
+            if segments = query_build_cursor(List.wrap(value)),
+              do: {:resource_options, path, segments}
+
+          "load" ->
+            if segments = query_load_cursor(value, :load),
+              do: {:resource_options, path, segments}
+
+          key when key in ["bulk_options", "stream_options", "page"] ->
+            interface_default_query_cursor(value, path)
+
+          "filter" ->
+            if segments = aggregate_option_cursor({:option, "filter", value}),
+              do: {:resource_options, path, segments}
+
+          _ ->
+            nil
+        end
+
+      _ ->
+        nil
+    end)
+  end
+
+  defp interface_default_query_cursor(_value, _path), do: nil
 
   defp interface_option({:option, "to"}, [
          %Node{name: "transform"},

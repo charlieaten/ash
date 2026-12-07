@@ -24,7 +24,7 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
   alias Ash.Resource.{Aggregate, Calculation, Change, Info, Preparation, Validation}
   alias Ash.Resource.Actions.{Action, Create, Destroy, Emit, PipeThrough, Read, Update}
   alias Ash.Resource.Preparation.Build
-  alias Ash.SparkFile.{ActionGuards, Parser, Types}
+  alias Ash.SparkFile.{ActionGuards, Aliases, Parser, Types}
   alias Ash.SparkFile.Parser.Node
   alias Spark.Dsl.Entity
 
@@ -355,6 +355,160 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
       Map.merge(range, %{file: source.file, severity: :error, message: Exception.message(error)})
     end
   end
+
+  def interface_query_errors(locations, generated_file) do
+    entries = Map.new(Enum.flat_map(locations, & &1.entries), &{&1.first, &1})
+
+    for owner <- locations,
+        {resource, %Ash.Resource.Interface{default_options: defaults} = interface} <-
+          default_interfaces(owner),
+        Keyword.keyword?(defaults) and defaults != [],
+        %{type: type} <- List.wrap(Info.action(resource, interface.action || interface.name)),
+        schema = Ash.Resource.Interface.default_option_schema(type, interface),
+        source =
+          expression_source(
+            option_annotation(interface, :default_options),
+            entries,
+            generated_file
+          ),
+        {path, value} <- interface_query_values(Keyword.take(defaults, Keyword.keys(schema))),
+        not runtime_template?(value),
+        scoped = interface_query_source(source, path),
+        diagnostic <- interface_option_diagnostics(resource, List.last(path), value, scoped),
+        uniq: true,
+        do: diagnostic
+  end
+
+  defp default_interfaces(%{
+         definition: "resource",
+         expression_scope: {:resource, resource, _, _}
+       }) do
+    Enum.map(Info.interfaces(resource), &{resource, &1})
+  end
+
+  defp default_interfaces(%{definition: "domain", module: name}) do
+    case Aliases.compiled_module(name) do
+      nil ->
+        []
+
+      domain ->
+        for reference <- Ash.Domain.Info.resource_references(domain),
+            interface <- reference.definitions,
+            do: {reference.resource, interface}
+    end
+  end
+
+  defp default_interfaces(_owner), do: []
+
+  defp interface_query_values(defaults) do
+    loads = for {:load, value} <- defaults, do: {[:load], value}
+
+    nested =
+      for key <- [:query, :page, :bulk_options, :stream_options],
+          {^key, values} <- defaults,
+          is_list(values),
+          {option, value} <- values,
+          interface_query_option?(key, option),
+          do: {[key, option], value}
+
+    loads ++ nested
+  end
+
+  defp interface_query_option?(:query, option) do
+    option in [
+      :sort,
+      :sort_input,
+      :default_sort,
+      :distinct_sort,
+      :distinct,
+      :load,
+      :strict_load,
+      :select,
+      :ensure_selected,
+      :filter,
+      :filter_input
+    ]
+  end
+
+  defp interface_query_option?(:page, option), do: option == :filter
+  defp interface_query_option?(_group, option), do: option == :load
+
+  defp interface_option_diagnostics(resource, key, value, source)
+       when key in [:filter, :filter_input] do
+    List.wrap(expression_diagnostic(source, filter_statement(value, key), resource, [], true))
+  end
+
+  defp interface_option_diagnostics(resource, key, value, source) do
+    fallback = Map.take(source, [:line, :column, :end_column])
+
+    for error <- interface_option_errors(resource, key, value) do
+      {range, message} =
+        case error do
+          %NoSuchAttribute{attribute: field} when not (is_atom(field) or is_binary(field)) ->
+            {fallback, "Expected an attribute name in #{key}, got: #{inspect(field)}."}
+
+          _ ->
+            {query_option_error_range(source, key, error) || fallback, Exception.message(error)}
+        end
+
+      Map.merge(range, %{file: source.file, severity: :error, message: message})
+    end
+  end
+
+  defp interface_option_errors(resource, key, value)
+       when key in [:sort, :sort_input, :default_sort, :distinct_sort, :distinct] do
+    for {:error, error} <- [validate_sort(resource, key, value)],
+        sort_error?(error),
+        do: error
+  end
+
+  defp interface_option_errors(resource, key, value) when key in [:load, :strict_load],
+    do: load_statement_errors(resource, value)
+
+  defp interface_option_errors(resource, _key, fields),
+    do: Enum.filter(Ash.Query.select(resource, fields).errors, &is_struct(&1, NoSuchAttribute))
+
+  defp interface_query_source(source, path) do
+    path = ["default_options" | Enum.map(path, &Atom.to_string/1)]
+
+    locations =
+      Enum.map(source.constraint_locations, fn {key, parents, line, column, end_column} ->
+        {Enum.map(parents, &elem(&1, 0)) ++ [key], {line, column}, end_column}
+      end)
+
+    with {^path, {line, column} = start, end_column} <- List.keyfind(locations, path, 0) do
+      finish =
+        locations
+        |> Enum.reject(fn {keys, position, _} ->
+          position <= start or List.starts_with?(keys, path)
+        end)
+        |> Enum.map(&elem(&1, 1))
+        |> Enum.min(fn -> nil end)
+
+      scoped = %{source | line: line, column: column, end_column: end_column}
+
+      Enum.reduce(
+        [:expression_reference_tokens, :expression_call_tokens, :expression_input_tokens],
+        scoped,
+        fn key, scoped ->
+          selected =
+            Enum.filter(tokens(source, key), fn token ->
+              position = option_token_position(token, key)
+              position > start and (is_nil(finish) or position < finish)
+            end)
+
+          Map.put(scoped, key, selected)
+        end
+      )
+      |> Map.put(:children, [])
+    else
+      _ -> source
+    end
+  end
+
+  defp option_token_position({_, {_, position}, _}, :expression_input_tokens), do: position
+  defp option_token_position({_, {_, position, _}, _}, :expression_input_tokens), do: position
+  defp option_token_position(token, _key), do: elem(token, 1)
 
   defp resource_selections(resource) do
     keys = [:select, :ensure_selected]

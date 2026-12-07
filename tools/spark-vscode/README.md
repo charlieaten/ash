@@ -512,6 +512,9 @@ Interface `default_options` completion follows the selected action. It also
 offers keys inside declarative query, pagination, bulk, and stream options
 when the action supports them. Invalid defaults get a warning on the option
 key. A named zero-arity host implementation can supply dynamic defaults.
+Within a default query, completion for sorts, filters, loads, and selected
+fields follows the interface's target resource. Invalid references are
+underlined even when the interface is declared on a domain.
 In a resource or domain code interface, `define` completes action names and
 `define_calculation` completes calculation names from the target resource and
 its attached fragments. In `args` lists, action interfaces suggest inputs

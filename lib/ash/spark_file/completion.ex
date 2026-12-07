@@ -554,6 +554,25 @@ defmodule Ash.SparkFile.Completion do
           )
 
         case kind do
+          :resource_options ->
+            {key, parents} = List.pop_at(keys, -1)
+
+            if Enum.any?(nested_default_schema(schema, parents), fn {candidate, _} ->
+                 Atom.to_string(candidate) == elem(key, 0)
+               end) do
+              Fields.items(
+                target,
+                [],
+                detail,
+                fn -> sources.() ++ [document || prefix] end,
+                extensions,
+                bindings,
+                compiled_names
+              )
+            else
+              []
+            end
+
           :keys ->
             builtin_option_items(nested_default_schema(schema, keys), detail)
 

@@ -5264,6 +5264,41 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            |> Enum.sort() == ~w(batch_size count limt limt)
   end
 
+  test "default query feedback locates references using the interface target resource" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.DefaultQuery.Post do
+      domain SparkDiagnostics.DefaultQuery
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string, public?: true
+      end
+      actions do defaults [read] end
+      code_interface do
+        define :index, action: :read, default_options: [query: [sort: [:bad_sort], load: [:bad_load]]]
+      end
+    end
+    domain SparkDiagnostics.DefaultQuery do
+      resources do
+        resource SparkDiagnostics.DefaultQuery.Post do
+          define :index do
+            action :read
+            default_options [query: [select: [:bad_select, %{title: true}], filter: [bad_filter: true]]]
+          end
+        end
+      end
+    end
+    """
+
+    assert Enum.map(Diagnostics.check([{"default_query.spark", source}]), fn
+             %{severity: :error, line: line, column: first, end_column: last} ->
+               text = source |> String.split("\n") |> Enum.at(line - 1)
+               binary_part(text, first, last - first)
+           end)
+           |> Enum.sort() == ~w(:bad_load :bad_select :bad_sort bad_filter select)
+  end
+
   test "an unresolved lookup identity is reported on the code interface option" do
     source = """
     spark 1

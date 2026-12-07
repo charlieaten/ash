@@ -4130,6 +4130,66 @@ defmodule Ash.SparkFile.CompletionTest do
     refute "stream_options" in items.("define :create, default_options: [")
   end
 
+  test "default query options complete fields, filters, and loads in the interface resource" do
+    resource = """
+    spark 1
+    resource Example.DefaultNote do
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string, public?: true
+        attribute :status, :atom, public?: true, constraints: [one_of: [:draft, :published]]
+        attribute :secret, :string, sortable?: false
+      end
+      relationships do
+        belongs_to :author, Example.DefaultAuthor
+      end
+      actions do defaults [read, create: []] end
+    end
+    resource Example.DefaultAuthor do
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :display_name, :string
+      end
+    end
+    """
+
+    domain = """
+    spark 1
+    domain Example.DefaultNotes do
+      resources do
+        resource Example.DefaultNote do
+    """
+
+    local = resource |> String.split("end\nresource Example.DefaultAuthor", parts: 2) |> hd()
+
+    for root <- [domain, local <> "code_interface do\n"] do
+      labels = fn options ->
+        Completion.items(root <> options, [], %{}, fn -> [resource] end) |> Enum.map(& &1.label)
+      end
+
+      sort = labels.("define :read do\n  default_options [query: [sort: [")
+      assert "title" in sort
+      refute "secret" in sort
+
+      assert "display_name" in labels.("define :read, default_options: [query: [sort: [author.")
+      assert ":secret" in labels.("define :read, default_options: [query: [select: [:")
+      assert ":display_name" in labels.("define :read, default_options: [load: [author: [:")
+      assert ":author" in labels.("define :read, default_options: [stream_options: [load: [:")
+
+      assert labels.("define :read, default_options: [query: [filter: [status: :") ==
+               [":draft", ":published"]
+
+      assert labels.("define :read, default_options: [query: [filter: expr(status == :") ==
+               [":draft", ":published"]
+
+      assert "title" in labels.("define :read, default_options: [query: [filter_input: [")
+      refute "secret" in labels.("define :read, default_options: [query: [filter_input: [")
+      assert labels.("define :create, default_options: [query: [sort: [") == []
+    end
+  end
+
   test "code interfaces complete implicit actions of embedded resources" do
     prefix = """
     spark 1
