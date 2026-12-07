@@ -1701,18 +1701,13 @@ defmodule Ash.SparkFile.Completion.Fields do
             []
         end
 
+      excluded = interface_excluded_inputs(definition, selected, role)
+
       selected =
         for entry <- selected,
             {selected_role, name} = interface_argument_key(entry),
             role == :plain or selected_role in [:plain, role],
             do: name
-
-      excluded =
-        if role in [:plain, :arg] do
-          listener_field_names(option(definition, "exclude_inputs", [])) || []
-        else
-          []
-        end
 
       names
       |> Enum.reject(&(&1 in selected or &1 in excluded))
@@ -1723,6 +1718,22 @@ defmodule Ash.SparkFile.Completion.Fields do
       _ -> []
     end
   end
+
+  defp interface_excluded_inputs(definition, selected, role) when role in [:plain, :arg] do
+    positional = Enum.map(selected, &field_name/1)
+
+    transformed =
+      for %Node{name: "custom_input", arguments: [input | _], children: children} <-
+            definition.children || [],
+          field_name(input) in positional,
+          %Node{name: "transform"} = transform <- children || [],
+          target = field_name(option(transform, "to", nil)),
+          do: target
+
+    reference_names(option(definition, "exclude_inputs", [])) ++ transformed
+  end
+
+  defp interface_excluded_inputs(_definition, _selected, _role), do: []
 
   defp interface_action_inputs(
          {actions, default_accept},

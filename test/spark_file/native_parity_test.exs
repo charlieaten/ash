@@ -242,9 +242,26 @@ defmodule Ash.SparkFile.NativeParityTest do
       define :top, action: :read, default_options: [query: [sort: [locale: :desc], limit: 1]]
       define :find, action: :read, get_by: [:slug, :locale]
       define :set_visible, action: :update, get_by: [:slug, :locale], args: [:visible]
+
+      define_calculation :render do
+        calculation :label
+        args [{:ref, :slug}, :format]
+
+        custom_input :format, :map do
+          allow_nil? false
+          transform to: :suffix, using: &__MODULE__.take_suffix/1
+        end
+      end
+    end
+
+    calculations do
+      calculate :label, :string, expr(slug <> ^arg(:suffix)) do
+        argument :suffix, :string, allow_nil?: false
+      end
     end
 
     def top_options, do: [query: [sort: [locale: :desc], limit: 1]]
+    def take_suffix(format), do: Map.fetch!(format, :suffix)
 
     actions do
       defaults [:read, :destroy, create: [:slug, :locale, :visible], update: [:visible]]
@@ -287,6 +304,19 @@ defmodule Ash.SparkFile.NativeParityTest do
           get_by [:slug, :locale]
           args [:visible]
         end
+        define_calculation :render do
+          calculation :label
+          args [{:ref, :slug}, :format]
+          custom_input :format, :map do
+            allow_nil? false
+            transform to: :suffix, using: implementation(take_suffix)
+          end
+        end
+      end
+      calculations do
+        calculate :label, :string, expr(slug <> arg(:suffix)) do
+          argument :suffix, :string, allow_nil?: false
+        end
       end
       actions do
         defaults [read, destroy, create: [:slug, :locale, :visible], update: [:visible]]
@@ -310,7 +340,12 @@ defmodule Ash.SparkFile.NativeParityTest do
 
     modules =
       [{"read_lookup.spark", source}]
-      |> Ash.SparkFile.compile!(bindings: %{"top_options" => &NativeReadLookup.top_options/0})
+      |> Ash.SparkFile.compile!(
+        bindings: %{
+          "top_options" => &NativeReadLookup.top_options/0,
+          "take_suffix" => &NativeReadLookup.take_suffix/1
+        }
+      )
       |> Code.compile_string()
 
     on_exit(fn ->
@@ -354,6 +389,13 @@ defmodule Ash.SparkFile.NativeParityTest do
                apply(resource, :top, [[query: [sort: [locale: :asc]]]])
 
       assert {:ok, %{id: ^id}} = apply(resource, :find, ["home", "en"])
+
+      assert {:ok, "home!"} = apply(resource, :render, ["home", %{suffix: "!"}])
+      assert {:error, %Ash.Error.Invalid{}} = apply(resource, :render, ["home", nil])
+
+      assert_raise ArgumentError, ~r/Input\(s\) `suffix` not accepted/, fn ->
+        apply(resource, :render, ["home", %{suffix: "!"}, [args: %{suffix: "?"}]])
+      end
 
       assert {:ok, %{id: ^id, visible: false}} =
                apply(resource, :set_visible, ["home", "en", false])

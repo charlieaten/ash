@@ -364,6 +364,18 @@ async function check() {
     console.log("Registered Ash.Algolia settings, hover, source ranges, and callback completion passed.");
   }
 
+  const customInput = [
+    "spark 1", "resource SparkExamples.Integration.InterfaceInput do", "  storage embedded",
+    "  attributes do", "    attribute :title, :string", "    attribute :locale, :string", "  end",
+    "  actions do defaults [create: [:title, :locale]] end",
+    "  code_interface do", "    define :publish do", "      action :create",
+    "      custom_input :body, :string do", "        transform to: :title", "      end",
+    "      args [:body, :locale]", "    end", "  end", "end", ""
+  ].join("\n");
+  change(customInput, 27);
+  assert.deepEqual(await diagnostics(), []);
+  assert.deepEqual(await labels(customInput, "args [:body, :"), [":locale"]);
+
   await ask("shutdown");
   send({method: "exit"});
 }

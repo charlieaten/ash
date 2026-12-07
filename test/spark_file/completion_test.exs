@@ -5223,9 +5223,16 @@ defmodule Ash.SparkFile.CompletionTest do
     fragment =
       String.replace(domain, "domain Example.Blog", "fragment Example.BlogInterfaces for domain")
 
+    namespaced =
+      String.replace(
+        domain,
+        "resource Example.Post do",
+        "resource Example.Post do\n      namespace Posts"
+      )
+
     compiled = String.replace(domain, "resource Example.Post", "resource Ash.Test.Flow.Org")
 
-    for prefix <- [resource, domain, fragment] do
+    for prefix <- [resource, domain, fragment, namespaced] do
       for ending <- ["define :publish do\n  action ", "define :publish, action: :"] do
         assert matches.(prefix <> ending, [inventory]) == [
                  ":create",
@@ -6438,6 +6445,16 @@ resource Example.Post do
       assert labels.("define :publish, exclude_inputs: [") == ~w(:format :title)
       assert labels.("define :publish do\nexclude_inputs [:title, :") == [":format"]
       assert labels.("define :publish do\nexclude_inputs [:title]\nargs [:") == [":format"]
+
+      assert labels.(
+               "define :publish do\ncustom_input :body, :map do\n" <>
+                 "transform to: :title\nend\nargs [:body, :"
+             ) == [":format"]
+
+      assert labels.(
+               "define_calculation :headline do\ncustom_input :input, :string do\n" <>
+                 "transform do to :suffix end\nend\nargs [:input, {:arg, :"
+             ) == []
 
       assert labels.("define_calculation :headline do\nexclude_inputs [:") == [":suffix"]
 
