@@ -2930,6 +2930,60 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert tokens == [":before_action", ":before_action", "emit"]
   end
 
+  test "dynamic emissions underline the conflicting inline option or setter" do
+    source = """
+    spark 1
+    signals SparkDiagnostics.DynamicEmit.Events do
+      signals do signal :published end
+    end
+    resource SparkDiagnostics.DynamicEmit.Post do
+      domain SparkDiagnostics.DynamicEmit
+      storage ets
+      attributes do uuid_primary_key :id end
+      actions do
+        create :conflict do
+          $emit
+        end
+        create :allowed do
+          emit SparkDiagnostics.DynamicEmit.Events, :published, dynamic?: true,
+            fields: [], values: [], where: []
+        end
+      end
+    end
+    """
+
+    on_exit(fn ->
+      for module <- [
+            SparkDiagnostics.DynamicEmit,
+            SparkDiagnostics.DynamicEmit.Events,
+            SparkDiagnostics.DynamicEmit.Events.Published,
+            Ash.Signals.Registry.index_module(SparkDiagnostics.DynamicEmit.Events),
+            SparkDiagnostics.DynamicEmit.Post
+          ] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    emit = "emit SparkDiagnostics.DynamicEmit.Events, :published"
+
+    for {options, token} <- [
+          {", dynamic?: true, fields: [:id]", "fields"},
+          {" do\n      dynamic? true\n      values [id: 1]\n    end", "values"},
+          {", dynamic?: true, where: [attribute_equals(:id, nil)]", "where"}
+        ] do
+      input = String.replace(source, "$emit", emit <> options)
+
+      assert [%{severity: :warning} = item] =
+               Diagnostics.check([{"dynamic_emit.spark", input}])
+
+      assert item.message =~ "can't be used with"
+      assert item.message =~ "dynamic?: true"
+      line = input |> String.split("\n") |> Enum.at(item.line - 1)
+      assert binary_part(line, item.column, item.end_column - item.column) == token
+    end
+  end
+
   test "invalid previous signal values locate the native warning in inline emit options" do
     for {action, field, token, expected} <- [
           {"create", "title", "previous", "only for update and destroy actions"},

@@ -52,7 +52,8 @@ defmodule Ash.Resource.Verifiers.VerifyEmitSignal do
           value != [] do
         raise_error(
           context,
-          "`#{option}` can't be used with `dynamic?: true`, because the signal is built by your own code."
+          "`#{option}` can't be used with `dynamic?: true`, because the signal is built by your own code.",
+          [option]
         )
       end
     else
@@ -136,7 +137,12 @@ defmodule Ash.Resource.Verifiers.VerifyEmitSignal do
     raise DslError,
       module: module,
       path: [:actions, action.type, action.name, :emit, emit.signal] ++ path,
-      location: Entity.anno(emit),
+      location: emission_location(emit, path),
       message: message
   end
+
+  defp emission_location(emit, [option]),
+    do: Entity.property_anno(emit, option) || Entity.anno(emit)
+
+  defp emission_location(emit, _path), do: Entity.anno(emit)
 end

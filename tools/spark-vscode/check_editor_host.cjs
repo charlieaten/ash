@@ -578,6 +578,18 @@ exports.run = async () => {
     assert.deepEqual(mappingFields, [":id", ":title"]);
     outcome.signalMappingRanges = true;
 
+    const emitBodyStart = new vscode.Position(mappingDocument.positionAt(tupleOffset).line, 0);
+    const modeLine = "        dynamic? true\n";
+    assert(await mappingEditor.edit(edit => edit.insert(emitBodyStart, modeLine)));
+    const dynamicWarning = () => vscode.languages.getDiagnostics(mappingDocument.uri).find(item =>
+      item.severity === vscode.DiagnosticSeverity.Warning &&
+      item.message.includes("can't be used with") && item.message.includes("dynamic?: true"));
+    const conflict = await until(dynamicWarning, "warning on the conflicting dynamic emit option");
+    assert.equal(mappingDocument.getText(conflict.range), "fields");
+    assert(await mappingEditor.edit(edit => edit.delete(new vscode.Range(emitBodyStart, emitBodyStart.translate(1, 0)))));
+    await until(() => !dynamicWarning(), "dynamic emit warning to clear on edit");
+    outcome.signalDynamicOptionWarning = "fields";
+
     const invalidPayload = () => vscode.languages.getDiagnostics(mappingDocument.uri).find(item =>
       item.severity === vscode.DiagnosticSeverity.Warning &&
       item.message.includes("payload field :attempts"));

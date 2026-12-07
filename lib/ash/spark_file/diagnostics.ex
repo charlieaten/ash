@@ -943,6 +943,20 @@ defmodule Ash.SparkFile.Diagnostics do
     end
   end
 
+  defp signal_mapping_range(
+         %{option_locations: options} = location,
+         {["actions", _, _, "emit", _], [option]}
+       )
+       when option in ["fields", "values", "where"] do
+    case List.keyfind(options, option, 0) do
+      {^option, line, column, end_column} ->
+        token_range(location, {line, column, end_column})
+
+      nil ->
+        location
+    end
+  end
+
   defp signal_mapping_range(location, _path), do: location
 
   defp mapping_side("key"), do: :key

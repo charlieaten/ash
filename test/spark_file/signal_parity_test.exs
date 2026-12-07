@@ -5,7 +5,7 @@
 defmodule Ash.SparkFile.SignalParityTest do
   use ExUnit.Case, async: false
 
-  import Ash.Signals.Test, only: [assert_emits_signal: 4]
+  import Ash.Signals.Test, only: [assert_emits_signal: 4, refute_emits_signal: 3]
 
   defmodule Events do
     use Ash.Signals
@@ -33,7 +33,11 @@ defmodule Ash.SparkFile.SignalParityTest do
       create :publish do
         accept [:title]
         argument :headline, :string, allow_nil?: false
-        emit Events, :published, values: [title: arg(:headline)]
+        argument :deliver?, :boolean, default: true
+
+        emit Events, :published,
+          values: [title: arg(:headline)],
+          where: argument_equals(:deliver?, true)
       end
     end
   end
@@ -152,7 +156,7 @@ defmodule Ash.SparkFile.SignalParityTest do
     end
   end
 
-  test "native and Spark listeners authorize the signal delivery and reject direct calls" do
+  test "native and Spark guards control delivery to a listener that requires signal authorization" do
     source = """
     spark 1
     signals SparkExamples.SignalParity.Events do
@@ -174,7 +178,11 @@ defmodule Ash.SparkFile.SignalParityTest do
         create :publish do
           accept [:title]
           argument :headline, :string, allow_nil?: false
-          emit SparkExamples.SignalParity.Events, :published, values: [title: arg(:headline)]
+          argument :deliver?, :boolean, default: true
+          emit SparkExamples.SignalParity.Events, :published do
+            values [title: arg(:headline)]
+            where delivery_enabled(:deliver?, true)
+          end
         end
       end
     end
@@ -204,9 +212,41 @@ defmodule Ash.SparkFile.SignalParityTest do
     end
     """
 
+    behaviors = [
+      validation: [
+        delivery_enabled: [
+          implementation: Ash.Resource.Validation.ArgumentEquals,
+          arguments: [
+            argument: [type: :atom, required: true],
+            value: [type: :boolean, required: true]
+          ]
+        ]
+      ]
+    ]
+
+    [guard_prefix, _] = String.split(source, "where delivery_enabled", parts: 2)
+
+    for {suffix, expected} <- [
+          {"where ", "delivery_enabled"},
+          {"where delivery_enabled(:deliver?, ", "true"}
+        ] do
+      items =
+        Ash.SparkFile.Completion.items(
+          guard_prefix <> suffix,
+          [],
+          %{},
+          fn -> [] end,
+          source,
+          fn -> %{} end,
+          behaviors
+        )
+
+      assert Enum.any?(items, &(&1.label == expected))
+    end
+
     modules =
       [{"signal_parity.spark", source}]
-      |> Ash.SparkFile.compile!()
+      |> Ash.SparkFile.compile!(behaviors: behaviors)
       |> Code.compile_string("generated_signal_parity.ex")
 
     on_exit(fn ->
@@ -230,6 +270,16 @@ defmodule Ash.SparkFile.SignalParityTest do
           authorize?: true
         )
       end)
+
+      assert %{title: "Quiet record"} =
+               refute_emits_signal(events, :published, fn ->
+                 Ash.create!(
+                   publisher,
+                   %{title: "Quiet record", headline: "Quiet", deliver?: false},
+                   action: :publish,
+                   authorize?: true
+                 )
+               end)
 
       assert [%{title: "Ash"}] = Ash.read!(listener, authorize?: true)
     end
