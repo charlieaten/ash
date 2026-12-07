@@ -737,6 +737,54 @@ async function check() {
     highlight(wrongNestedType, item) === "string_downcase(title)"));
   assert(!(await labels(wrongNestedType, "ago(string_downcase(title), :")).includes(":day"));
 
+  const lookupOperand = [
+    "spark 1", "resource SparkExamples.Integration.LookupOperand do",
+    "  domain SparkExamples.Integration", "  storage ets",
+    "  attributes do", "    uuid_primary_key :id", "    attribute :version, :integer",
+    "    attribute :slug, :string", "  end",
+    "  actions do", "    read :find do", "      get_by [:version]",
+    "      filter expr(ago(arg(:version), :day) < now())",
+    "    end", "  end", "end", ""
+  ].join("\n");
+  change(lookupOperand, 69);
+  assert((await diagnostics()).every(item => item.severity !== 1));
+  assert((await labels(lookupOperand, "ago(arg(:version), :")).includes(":day"));
+
+  const wrongLookupType = lookupOperand.replace("get_by [:version]", "get_by [:slug]")
+    .replace("arg(:version)", "arg(:slug)");
+  change(wrongLookupType, 70);
+  assert((await diagnostics()).some(item => item.severity === 2 &&
+    highlight(wrongLookupType, item) === "arg(:slug)"));
+  assert(!(await labels(wrongLookupType, "ago(arg(:slug), :")).includes(":day"));
+
+  const sharedInputs = [
+    "spark 1", "resource SparkExamples.Integration.SharedInputs do",
+    "  domain SparkExamples.Integration", "  storage ets",
+    "  attributes do", "    uuid_primary_key :id", "    attribute :points, :integer",
+    "    attribute :precision, :integer", "  end",
+    "  pipelines do", "    pipeline :assign do",
+    "      change set_attribute(:points, expr(round(arg(:scale), ref(:precision))))",
+    "    end", "  end",
+    "  actions do",
+    "    create :publish do", "      argument :scale, :integer", "      pipe_through :assign", "    end",
+    "    update :edit do", "      argument :scale, :float", "      pipe_through :assign", "    end",
+    "  end", "end", ""
+  ].join("\n");
+  change(sharedInputs, 71);
+  assert((await diagnostics()).every(item => item.severity !== 1));
+  assert((await labels(sharedInputs, "round(arg(:scale), ref(:")).includes(":precision"));
+
+  const incompatibleCaller = sharedInputs.replace("argument :scale, :float", "argument :scale, :string");
+  change(incompatibleCaller, 72);
+  await diagnostics();
+  assert(!(await labels(incompatibleCaller, "round(arg(:scale), ref(:")).includes(":precision"));
+
+  const guardedCaller = incompatibleCaller.replace("argument :scale, :string\n      pipe_through :assign",
+    "argument :scale, :string\n      pipe_through :assign, where: [action_is(:publish)]");
+  change(guardedCaller, 73);
+  await diagnostics();
+  assert((await labels(guardedCaller, "round(arg(:scale), ref(:")).includes(":precision"));
+
   await ask("shutdown");
   send({method: "exit"});
 }

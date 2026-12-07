@@ -816,27 +816,26 @@ defmodule Ash.SparkFile.Completion.Fields do
   end
 
   defp argument_items(root, path, sources, spelling, type_context) do
-    with {:ok, module} <- resource_name(root),
-         %Node{} = owner <- argument_owner(path) do
-      declarations = Parser.project_declarations(sources.())
+    declarations = Parser.project_declarations(sources.())
 
-      matching =
-        Enum.find_value(declarations, fn node ->
-          with {:ok, ^module} <- resource_name(node) do
-            Parser.declaration_at(node.children, owner)
-          else
-            _ -> nil
-          end
-        end)
+    root
+    |> lexical_argument_fields(path, declarations)
+    |> scoped_argument_names(type_context, root, declarations)
+    |> Enum.sort()
+    |> Enum.flat_map(&argument_item(&1, spelling))
+  end
 
-      [owner, matching]
-      |> Enum.flat_map(&argument_fields/1)
-      |> Enum.uniq_by(&elem(&1, 0))
-      |> scoped_argument_names(type_context, root, declarations)
-      |> Enum.sort()
-      |> Enum.flat_map(&argument_item(&1, spelling))
-    else
-      _ -> []
+  defp lexical_argument_fields(root, path, project) do
+    case argument_owner(path) do
+      %Node{} = owner ->
+        authored = complete_declaration(root, owner, project)
+
+        [owner, authored]
+        |> Enum.flat_map(&argument_fields/1)
+        |> Enum.uniq_by(&elem(&1, 0))
+
+      nil ->
+        []
     end
   end
 
@@ -1114,6 +1113,13 @@ defmodule Ash.SparkFile.Completion.Fields do
     do: argument_names_for_type(arguments, :untyped)
 
   defp argument_names_for_resource(arguments, {types, catalog, modules, schemas}, resource) do
+    arguments
+    |> resource_argument_fields(resource, modules, schemas)
+    |> filter_argument_fields(types, catalog)
+    |> Map.keys()
+  end
+
+  defp resource_argument_fields(arguments, resource, modules, schemas) do
     fields =
       with true <- Enum.any?(arguments, &match?({_, :lookup_field}, &1)),
            {:ok, module} <- resource_name(resource) do
@@ -1126,13 +1132,11 @@ defmodule Ash.SparkFile.Completion.Fields do
     |> Map.new(fn
       {name, :lookup_field} ->
         # Ash copies the lookup field's type to the generated argument.
-        {name, Map.take(Map.get(fields, name, %{}), [:type])}
+        {name, Map.take(Map.get(fields, name, %{}), [:type, :constraints])}
 
       argument ->
         argument
     end)
-    |> filter_argument_fields(types, catalog)
-    |> Map.keys()
   end
 
   defp read_lookup_fields(%Node{name: "read"} = action) do
@@ -2971,104 +2975,127 @@ defmodule Ash.SparkFile.Completion.Fields do
         signatures when not is_nil(signatures) and not is_nil(target) ->
           catalog = Types.catalog(project)
 
-          types =
-            expression_argument_types(
+          inventory = %{
+            modules: modules,
+            schemas: schemas,
+            catalog: catalog,
+            functions: &data_layer_functions(&1, modules, extensions, bindings, compiled_names)
+          }
+
+          caller_arguments = fn ->
+            input_fields_for_expression(root, path, project, extensions, bindings, inventory)
+          end
+
+          type_groups =
+            expression_argument_type_groups(
               signatures,
               index,
               arguments,
               stack,
-              %{
-                modules: modules,
-                schemas: schemas,
-                catalog: catalog,
-                functions:
-                  &data_layer_functions(&1, modules, extensions, bindings, compiled_names)
-              }
+              inventory,
+              caller_arguments
             )
 
-          case expression_keyword_items(types, field_path) do
-            {:ok, items} ->
-              items
+          common_expression_items(type_groups, fn types ->
+            case expression_keyword_items(types, field_path) do
+              {:ok, items} ->
+                items
 
-            {:value, {:argument, spelling}, types, _literals} ->
-              expression_input_items(
-                root,
-                path,
-                sources,
-                spelling,
-                extensions,
-                bindings,
-                {types, catalog, modules, schemas}
-              )
+              {:value, {:argument, spelling}, types, _literals} ->
+                expression_input_items(
+                  root,
+                  path,
+                  sources,
+                  spelling,
+                  extensions,
+                  bindings,
+                  {types, catalog, modules, schemas}
+                )
 
-            {:value, {:field_reference, purpose, relative_path}, types, _literals} ->
-              stack
-              |> typed_fields_at(relative_path, modules, schemas, mode)
-              |> typed_reference_items(purpose, types, catalog)
-
-            {:value, :symbol, _types, literals} ->
-              literals
-
-            {:value, relative_path, types, literals} ->
-              fields =
+              {:value, {:field_reference, purpose, relative_path}, types, _literals} ->
                 stack
                 |> typed_fields_at(relative_path, modules, schemas, mode)
-                |> filter_argument_fields(types, catalog)
-                |> expression_field_items()
+                |> typed_reference_items(purpose, types, catalog)
 
-              literals ++ fields
-
-            :unknown when is_list(fallback) ->
-              items(root, path, scope ++ fallback, sources, extensions, bindings, compiled_names)
-
-            :unknown ->
-              []
-
-            :positional when is_tuple(field_path) and elem(field_path, 0) == :argument ->
-              {:argument, spelling} = field_path
-
-              expression_input_items(
-                root,
-                path,
-                sources,
-                spelling,
-                extensions,
-                bindings,
-                {types, catalog, modules, schemas}
-              )
-
-            :positional when is_tuple(field_path) and elem(field_path, 0) == :field_reference ->
-              {:field_reference, purpose, relative_path} = field_path
-
-              stack
-              |> typed_fields_at(relative_path, modules, schemas, mode)
-              |> typed_reference_items(purpose, types, catalog)
-
-            :positional ->
-              literals = expression_argument_literals(types, field_path)
-
-              if field_path == :symbol do
+              {:value, :symbol, _types, literals} ->
                 literals
-              else
+
+              {:value, relative_path, types, literals} ->
                 fields =
                   stack
-                  |> typed_fields_at(field_path, modules, schemas, mode)
+                  |> typed_fields_at(relative_path, modules, schemas, mode)
                   |> filter_argument_fields(types, catalog)
                   |> expression_field_items()
 
-                functions =
-                  if field_path == [],
-                    do: expression_functions(upsert_condition?(path), layer_functions),
-                    else: []
+                literals ++ fields
 
-                # A resource calculation of the same name takes a keyword-list
-                # argument, even when the expression function also exists.
-                keys =
-                  calculation_argument_keys(name, field_path, arguments, target, modules, schemas)
+              :unknown when is_list(fallback) ->
+                items(
+                  root,
+                  path,
+                  scope ++ fallback,
+                  sources,
+                  extensions,
+                  bindings,
+                  compiled_names
+                )
 
-                expression_keyword_keys(types, []) ++ keys ++ literals ++ fields ++ functions
-              end
-          end
+              :unknown ->
+                []
+
+              :positional when is_tuple(field_path) and elem(field_path, 0) == :argument ->
+                {:argument, spelling} = field_path
+
+                expression_input_items(
+                  root,
+                  path,
+                  sources,
+                  spelling,
+                  extensions,
+                  bindings,
+                  {types, catalog, modules, schemas}
+                )
+
+              :positional when is_tuple(field_path) and elem(field_path, 0) == :field_reference ->
+                {:field_reference, purpose, relative_path} = field_path
+
+                stack
+                |> typed_fields_at(relative_path, modules, schemas, mode)
+                |> typed_reference_items(purpose, types, catalog)
+
+              :positional ->
+                literals = expression_argument_literals(types, field_path)
+
+                if field_path == :symbol do
+                  literals
+                else
+                  fields =
+                    stack
+                    |> typed_fields_at(field_path, modules, schemas, mode)
+                    |> filter_argument_fields(types, catalog)
+                    |> expression_field_items()
+
+                  functions =
+                    if field_path == [],
+                      do: expression_functions(upsert_condition?(path), layer_functions),
+                      else: []
+
+                  # A resource calculation of the same name takes a keyword-list
+                  # argument, even when the expression function also exists.
+                  keys =
+                    calculation_argument_keys(
+                      name,
+                      field_path,
+                      arguments,
+                      target,
+                      modules,
+                      schemas
+                    )
+
+                  expression_keyword_keys(types, []) ++ keys ++ literals ++ fields ++ functions
+                end
+            end
+          end)
 
         _ when is_list(fallback) ->
           items(root, path, scope ++ fallback, sources, extensions, bindings, compiled_names)
@@ -3162,8 +3189,101 @@ defmodule Ash.SparkFile.Completion.Fields do
 
   defp calculation_argument_keys(_name, _path, _arguments, _target, _modules, _schemas), do: []
 
-  defp expression_argument_types(:var_args, _index, _arguments, _stack, _inventory),
-    do: :var_args
+  defp input_fields_for_expression(root, path, project, extensions, bindings, inventory) do
+    sources =
+      case path do
+        [%Node{name: "changes"}, %Node{name: "change"} = step | _] ->
+          {_types, callers} = global_change_context(root, step, project, extensions, bindings)
+          Enum.map(callers, fn {consumer, action} -> {consumer, action.argument_fields} end)
+
+        [
+          %Node{name: "pipelines"},
+          %Node{name: "pipeline", arguments: [name]} = pipeline,
+          step | _
+        ] ->
+          root
+          |> effective_pipeline_callers(field_name(name), pipeline, step, project)
+          |> Enum.map(fn {consumer, action} -> {consumer, action.argument_fields} end)
+
+        _ ->
+          arguments = lexical_argument_fields(root, path, project)
+
+          for consumer <- resource_consumers(root, project),
+              do: {consumer, arguments}
+      end
+
+    for {consumer, fields} <- sources,
+        uniq: true,
+        do: resource_argument_fields(fields, consumer, inventory.modules, inventory.schemas)
+  end
+
+  defp expression_argument_type_groups(
+         :var_args,
+         _index,
+         _arguments,
+         _stack,
+         _inventory,
+         _inputs
+       ),
+       do: [:var_args]
+
+  defp expression_argument_type_groups(
+         signatures,
+         index,
+         arguments,
+         stack,
+         inventory,
+         input_fields
+       ) do
+    earlier_inputs? =
+      arguments
+      |> List.delete_at(index)
+      |> references_expression_input?()
+
+    inputs = if earlier_inputs?, do: input_fields.(), else: []
+
+    case inputs do
+      [] ->
+        [
+          expression_argument_types(
+            signatures,
+            index,
+            arguments,
+            stack,
+            Map.put(inventory, :inputs, %{})
+          )
+        ]
+
+      callers ->
+        for fields <- callers, uniq: true do
+          expression_argument_types(
+            signatures,
+            index,
+            arguments,
+            stack,
+            Map.put(inventory, :inputs, fields)
+          )
+        end
+    end
+  end
+
+  defp common_expression_items([first | rest], render) do
+    Enum.reduce(rest, render.(first), fn types, items ->
+      allowed = MapSet.new(render.(types), &{&1.kind, &1.label, &1.insertText})
+      Enum.filter(items, &MapSet.member?(allowed, {&1.kind, &1.label, &1.insertText}))
+    end)
+  end
+
+  defp references_expression_input?({:reference, ["arg", _]}), do: true
+  defp references_expression_input?({:call, "arg", [_]}), do: true
+
+  defp references_expression_input?(values) when is_list(values),
+    do: Enum.any?(values, &references_expression_input?/1)
+
+  defp references_expression_input?(value) when is_tuple(value),
+    do: value |> Tuple.to_list() |> references_expression_input?()
+
+  defp references_expression_input?(_value), do: false
 
   defp expression_argument_types(signatures, index, arguments, stack, inventory) do
     known =
@@ -3331,12 +3451,26 @@ defmodule Ash.SparkFile.Completion.Fields do
     end
   end
 
+  defp known_expression_argument({:reference, ["arg", name]}, _stack, inventory),
+    do: known_expression_input(name, inventory)
+
+  defp known_expression_argument({:call, "arg", [{kind, name}]}, _stack, inventory)
+       when kind in [:literal, :symbol, :string] and is_binary(name),
+       do: known_expression_input(name, inventory)
+
   defp known_expression_argument(_argument, [], _inventory), do: :unknown
 
   defp known_expression_argument(argument, stack, inventory) do
     case Parser.expression_reference_path(argument) do
       [_ | _] = path -> known_expression_field(path, stack, inventory)
       nil -> computed_expression_argument(argument, stack, inventory)
+    end
+  end
+
+  defp known_expression_input(name, %{inputs: inputs, catalog: catalog}) do
+    case Map.fetch(inputs, name) do
+      {:ok, field} -> {:ok, typed_field_reference(field, catalog)}
+      :error -> :unknown
     end
   end
 

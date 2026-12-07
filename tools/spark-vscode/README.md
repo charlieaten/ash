@@ -664,6 +664,9 @@ determine the result. A positional argument with an incompatible known type
 gets a warning on the argument expression. Value completion includes
 compatible fields and finite literals. When an earlier operand has a known
 result type, completion uses it to select compatible function signatures.
+This includes arguments inferred from `get_by` and arguments declared by the
+action or calculation. Shared changes and pipeline steps offer suggestions
+that work for every applicable caller, even when they use different overloads.
 Inside `arg(...)` and `arg.name`, it uses the expected option type
 to filter arguments declared on the action or calculation, including those
 Ash generates from `get_by` fields. `ref(...)` and

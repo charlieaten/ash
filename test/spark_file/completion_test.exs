@@ -1353,6 +1353,114 @@ defmodule Ash.SparkFile.CompletionTest do
     assert ":day" in labels.("ago(fragment(\"unknown_type\"), :")
   end
 
+  test "expression signatures use action, calculation, and generated lookup argument types" do
+    root = """
+    spark 1
+    resource Example.ArgumentTypes do
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :slug, :string
+        attribute :version, :integer
+      end
+    """
+
+    for {declaration, allowed?} <- [
+          {"actions do\n    read :by_slug do\n      get_by [:slug]\n      filter ", false},
+          {"actions do\n    read :by_version do\n      get_by [:version]\n      filter ", true},
+          {"actions do\n    read :filtered do\n      argument :count, :string\n      filter ",
+           false},
+          {"actions do\n    read :filtered do\n      argument :count, :integer\n      filter ",
+           true},
+          {"calculations do\n    calculate :date, :utc_datetime, ", false}
+        ] do
+      argument =
+        cond do
+          declaration =~ "by_slug" -> "arg(:slug)"
+          declaration =~ "by_version" -> "arg.version"
+          true -> "arg(\"count\")"
+        end
+
+      prefix = root <> "  " <> declaration <> "expr(ago(" <> argument <> ", :"
+
+      suffix =
+        if declaration =~ "calculate",
+          do: "day)) do\n      argument :count, :string\n    end\n  end\nend\n",
+          else: "day) > now())\n    end\n  end\nend\n"
+
+      document = prefix <> suffix
+
+      labels =
+        Completion.items(prefix, [], %{}, fn -> [] end, {document, byte_size(prefix)})
+        |> Enum.map(& &1.label)
+
+      assert ":day" in labels == allowed?, declaration
+    end
+  end
+
+  test "expression arguments are typed in each effective change or pipeline caller" do
+    source = """
+    spark 1
+    resource Example.ArgumentCallers do
+      storage ets
+
+      attributes do
+        uuid_primary_key :id
+        attribute :points, :integer
+        attribute :precision, :integer
+      end
+
+      SECTION
+
+      actions do
+        create :publish do
+          argument :scale, :integer
+          INVOCATION
+        end
+        update :edit do
+          argument :scale, OTHER_TYPE
+          INVOCATION
+        end
+      end
+    end
+    """
+
+    change = "change set_attribute(:points, expr(round(arg(:scale), ref(:CURSORprecision))))"
+
+    for section <- [:global, :pipeline] do
+      {definition, invocation} =
+        case section do
+          :global ->
+            {"changes do\n    " <> change <> "GUARD\n  end", ""}
+
+          :pipeline ->
+            {"pipelines do\n    pipeline :round do\n      " <> change <> "GUARD\n    end\n  end",
+             "pipe_through :round"}
+        end
+
+      for {type, guard, expected?} <- [
+            {":float", "", true},
+            {":string", "", false},
+            {":string", ", where: [action_is(:publish)]", true}
+          ] do
+        document =
+          source
+          |> String.replace("SECTION", definition)
+          |> String.replace("INVOCATION", invocation)
+          |> String.replace("OTHER_TYPE", type)
+          |> String.replace("GUARD", guard)
+
+        [prefix, suffix] = String.split(document, "CURSOR")
+
+        labels =
+          Completion.items(prefix, [], %{}, fn -> [] end, {prefix <> suffix, byte_size(prefix)})
+          |> Enum.map(& &1.label)
+
+        assert ":precision" in labels == expected?, inspect({section, type, guard})
+      end
+    end
+  end
+
   test "expression functions complete declared keyword arguments" do
     prefix = """
     spark 1
