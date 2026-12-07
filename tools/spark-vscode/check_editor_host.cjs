@@ -178,6 +178,17 @@ exports.run = async () => {
     assert.equal(document.getText(titleHover.range), ":title");
     outcome.descriptionHover = true;
 
+    const primaryKey = document.getText().indexOf("uuid_primary_key :id");
+    assert(primaryKey >= 0);
+    const keyPosition = document.positionAt(primaryKey + "uuid_primary_key :i".length);
+    const keyHover = await until(async () => {
+      const results = await vscode.commands.executeCommand("vscode.executeHoverProvider", document.uri, keyPosition);
+      return results?.find(item => item.contents.some(content => content.value.includes("primary key column")));
+    }, "native UUID primary key hover");
+    assert.equal(document.getText(keyHover.range), ":id");
+    assert(keyHover.contents.some(content => content.value.includes("uuid_primary_key :id, :uuid")));
+    outcome.schemaDeclarationHover = true;
+
     const trim = document.getText().indexOf("trim?: true");
     assert(trim >= 0);
     const trimPosition = document.positionAt(trim + 3);

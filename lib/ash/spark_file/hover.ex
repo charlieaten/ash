@@ -5,60 +5,139 @@
 defmodule Ash.SparkFile.Hover do
   @moduledoc false
 
-  alias Ash.SparkFile.{Literal, Parser, Pipelines}
+  alias Ash.SparkFile.{Completion, Literal, Parser, Pipelines}
 
   @modules ~w(resource domain enum new_type typed_struct signals reactor fragment)
-  @named ~w(attribute argument field calculate calculation identity pipeline read create update destroy action belongs_to has_one has_many many_to_many)
-  @typed ~w(attribute argument field calculate calculation)
 
-  def item(document, label, sources \\ fn -> [] end)
+  def item(document, label, sources \\ fn -> [] end, config \\ [])
 
-  def item({source, cursor_end, _cursor}, label, sources),
-    do: item({source, cursor_end}, label, sources)
+  def item({source, cursor_end, _cursor}, label, sources, config),
+    do: item({source, cursor_end}, label, sources, config)
 
-  def item({source, cursor_end}, label, sources)
+  def item({source, cursor_end}, label, sources, config)
       when is_integer(cursor_end) and cursor_end > 0 and cursor_end <= byte_size(source) do
     lines = source |> binary_part(0, cursor_end) |> String.split(~r/\r\n|\n|\r/)
     position = {length(lines), Parser.utf16_length(List.last(lines))}
 
     nodes = Parser.project_declarations([source])
     project = fn -> Parser.project_declarations(sources.()) ++ nodes end
-    Enum.find_value(nodes, &find(&1, &1, position, label, project))
+    extensions = Keyword.get(config, :extensions, [])
+    bindings = Keyword.get(config, :bindings, %{})
+
+    Enum.find_value(nodes, &find(&1, &1, [], position, label, {project, extensions, bindings}))
   end
 
-  def item(_document, _label, _sources), do: nil
+  def item(_document, _label, _sources, _config), do: nil
 
-  defp find(node, root, position, label, project) do
-    declaration(node, position, label) ||
+  defp find(node, root, path, position, label, {project, _, _} = context) do
+    module_declaration(node, position, label) ||
       pipeline_reference(node, root, position, label, project) ||
-      Enum.find_value(List.wrap(node.children), &find(&1, root, position, label, project))
+      entity_declaration(node, root, path, position, label, context) ||
+      Enum.find_value(List.wrap(node.children), fn child ->
+        find(child, root, [child | path], position, label, context)
+      end)
   end
 
-  defp declaration(
-         %{name: kind, arguments: [name | rest], argument_tokens: [token | _]} = node,
+  defp module_declaration(
+         %{name: kind, arguments: [module | _], argument_tokens: [token | _]} = node,
          position,
          label
        )
-       when kind in @modules or kind in @named do
-    if at_token?(token, position, label) do
-      detail =
-        case {kind, name} do
-          {kind, module} when kind in @modules and is_binary(module) ->
-            if Parser.module_name?(module), do: "#{kind} #{module}"
+       when kind in @modules and is_binary(module) do
+    if at_token?(token, position, label) and Parser.module_name?(module),
+      do: suggestion(node, label, "#{kind} #{module}")
+  end
 
-          {kind, {:symbol, _} = symbol} when kind in @named ->
-            suffix = if kind in @typed, do: type_suffix(List.first(rest)), else: ""
-            "#{kind} #{Literal.text(symbol)}#{suffix}"
+  defp module_declaration(_node, _position, _label), do: nil
+
+  defp entity_declaration(
+         node,
+         root,
+         [_ | _] = path,
+         position,
+         label,
+         {project, extensions, bindings}
+       ) do
+    if Enum.any?(node.argument_tokens, &at_token?(&1, position, label)) do
+      project = if Parser.resource_fragments(root) == [], do: [], else: project.()
+
+      root
+      |> Completion.declaration_entities(Enum.reverse(path), project, extensions, bindings)
+      |> Enum.find_value(fn entity ->
+        arguments = entity_arguments(node, entity)
+
+        Enum.find_value(arguments, fn
+          {key, {{:symbol, _} = name, token}} ->
+            if at_token?(token, position, label) do
+              entity_symbol_hover(node, entity, arguments, key, name, label)
+            end
 
           _ ->
             nil
-        end
-
-      if detail, do: suggestion(node, label, detail)
+        end)
+      end)
     end
   end
 
-  defp declaration(_node, _position, _label), do: nil
+  defp entity_declaration(_node, _root, _path, _position, _label, _context), do: nil
+
+  defp entity_symbol_hover(node, entity, arguments, key, name, label) do
+    argument_doc = entity.schema[key][:doc]
+
+    if key == :name or key == Map.get(entity, :identifier) do
+      detail = "#{node.name} #{Literal.text(name)}#{type_suffix(entity_type(arguments, entity))}"
+      hover_item(label, detail, description(node) || schema_description(entity) || argument_doc)
+    else
+      if is_binary(argument_doc) do
+        hover_item(label, "#{node.name} #{key}: #{Literal.text(name)}", argument_doc)
+      end
+    end
+  end
+
+  defp entity_arguments(node, entity) do
+    supplied =
+      node.arguments
+      |> Enum.zip(node.argument_tokens)
+      |> Enum.reject(&match?({{:option, _, _}, _}, &1))
+
+    count = length(supplied)
+    required = Enum.count(entity.args, &is_atom/1)
+
+    if count in required..length(entity.args) do
+      Enum.zip(argument_keys(entity.args, length(entity.args) - count), supplied)
+    else
+      []
+    end
+  end
+
+  defp argument_keys(args, omitted) do
+    {keys, _omitted} =
+      args
+      |> Enum.reverse()
+      |> Enum.reduce({[], omitted}, fn
+        optional, {keys, count} when is_tuple(optional) and count > 0 -> {keys, count - 1}
+        optional, {keys, count} when is_tuple(optional) -> {[elem(optional, 1) | keys], count}
+        key, {keys, count} -> {[key | keys], count}
+      end)
+
+    keys
+  end
+
+  defp entity_type(arguments, entity) do
+    case Keyword.fetch(arguments, :type) do
+      {:ok, {type, _token}} ->
+        type
+
+      :error ->
+        Keyword.get(Map.get(entity, :auto_set_fields) || [], :type) ||
+          entity.schema[:type][:default]
+    end
+  end
+
+  defp schema_description(%{describe: doc}) when is_binary(doc) and doc != "",
+    do: String.trim(doc)
+
+  defp schema_description(_entity), do: nil
 
   defp pipeline_reference(
          %{name: "pipe_through"} = node,
@@ -144,5 +223,6 @@ defmodule Ash.SparkFile.Hover do
   end
 
   defp type_suffix({:symbol, _} = type), do: ", #{Literal.text(type)}"
+  defp type_suffix(type) when is_atom(type) and not is_nil(type), do: ", #{inspect(type)}"
   defp type_suffix(_type), do: ""
 end

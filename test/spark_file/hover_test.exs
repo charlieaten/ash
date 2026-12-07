@@ -18,6 +18,23 @@ defmodule Ash.SparkFile.HoverTest do
     end
   end
 
+  defmodule Badge do
+    defstruct [:category, :name, :description, __spark_metadata__: nil]
+  end
+
+  defmodule Badges do
+    @badge %Spark.Dsl.Entity{
+      name: :badge,
+      args: [{:optional, :category}, :name],
+      target: Badge,
+      describe: "Declares a badge for the resource.",
+      schema: [category: [type: :atom], name: [type: :atom], description: [type: :string]]
+    }
+
+    @section %Spark.Dsl.Section{name: :badges, entities: [@badge]}
+    use Spark.Dsl.Extension, sections: [@section]
+  end
+
   @source """
   spark 1
   resource HoverExample.Post do
@@ -60,6 +77,78 @@ defmodule Ash.SparkFile.HoverTest do
 
     assert %{detail: "update :publish", documentation: "Publish the draft."} =
              hover("update :publish", ":publish")
+  end
+
+  test "shows native schema documentation for named entities across declarations" do
+    source = """
+    spark 1
+    resource HoverExample.NativeNames do
+      domain HoverExample.Domain
+      storage ets
+      attributes do
+        uuid_primary_key :id
+      end
+      aggregates do
+        count :children_count, :children
+      end
+      signals_in do
+        from HoverExample.Events do
+          on :published, :record_publication
+        end
+      end
+      code_interface do
+        define :find_post, action: :read
+      end
+    end
+
+    signals HoverExample.Events do
+      signals do
+        signal :published
+      end
+    end
+    """
+
+    for {text, label, signature, excerpt} <- [
+          {"uuid_primary_key :id", ":id", "uuid_primary_key :id, :uuid", "primary key column"},
+          {"count :children_count", ":children_count", "count :children_count",
+           "named count aggregate"},
+          {"signal :published", ":published", "signal :published", "Declares a signal"},
+          {"on :published, :record_publication", ":record_publication", "on :record_publication",
+           "Runs an action when a signal is emitted"},
+          {"define :find_post", ":find_post", "define :find_post", "function"}
+        ] do
+      assert %{detail: ^signature, documentation: documentation} = hover(source, text, label, [])
+      assert documentation =~ excerpt
+    end
+
+    assert %{detail: "on signal: :published", documentation: "The name of the signal."} =
+             hover(source, "on :published, :record_publication", ":published", [])
+  end
+
+  test "named extension entities hover when active and prefer authored descriptions" do
+    source = """
+    spark 1
+    resource HoverExample.WithBadges do
+      storage embedded
+      badges do
+        badge :featured
+        badge :editorial, :staff_pick do
+          description "Picked by the editorial team."
+        end
+      end
+    end
+    """
+
+    assert hover(source, "badge :featured", ":featured", []) == nil
+    options = [extensions: [resource: [Badges]]]
+
+    assert %{detail: "badge :featured", documentation: "Declares a badge for the resource."} =
+             hover(source, "badge :featured", ":featured", [], options)
+
+    assert %{detail: "badge :staff_pick", documentation: "Picked by the editorial team."} =
+             hover(source, "badge :editorial, :staff_pick", ":staff_pick", [], options)
+
+    assert hover(source, "badge :editorial, :staff_pick", ":editorial", [], options) == nil
   end
 
   test "pipeline references use the description of the declaration Ash selects" do
@@ -250,9 +339,9 @@ defmodule Ash.SparkFile.HoverTest do
 
   defp hover(context, label), do: hover(@source, context, label, [])
 
-  defp hover(source, context, label, sources) do
+  defp hover(source, context, label, sources, options \\ []) do
     {start, _} = :binary.match(source, context)
     {offset, length} = :binary.match(context, label)
-    Hover.item({source, start + offset + length}, label, fn -> sources end)
+    Hover.item({source, start + offset + length}, label, fn -> sources end, options)
   end
 end

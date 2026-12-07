@@ -514,7 +514,10 @@ prefixes and the rest of the sort list.
 Hover over a recognized DSL declaration, option, type, or helper to see its
 signature or type. Where Ash exposes documentation for the item, the tooltip
 shows it too. Hover over a resource or declaration name to read its authored
-`description`, including descriptions supplied by a module attribute. A
+`description`, including descriptions supplied by a module attribute.
+Named declarations also show the documentation from the active Ash or
+extension schema when they have no authored description. Positional arguments
+with their own schema documentation show it on hover. A
 `pipe_through` reference shows the description of the pipeline Ash uses,
 including pipelines supplied by nested Spark and compiled Ash fragments. If an
 action in a resource fragment uses different declarations in different resources,

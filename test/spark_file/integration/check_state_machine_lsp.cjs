@@ -58,6 +58,14 @@ async function labels(text, segment) {
   return items.map(item => item.label);
 }
 
+async function hover(text, segment) {
+  const lines = text.split("\n");
+  const line = lines.findIndex(line => line.includes(segment));
+  assert(line >= 0, "Missing hover marker " + segment);
+  const character = lines[line].indexOf(segment) + segment.length - 1;
+  return ask("textDocument/hover", {textDocument: {uri}, position: {line, character}});
+}
+
 function change(text, version) {
   send({method: "textDocument/didChange", params: {
     textDocument: {uri, version}, contentChanges: [{text}]
@@ -89,6 +97,11 @@ async function check() {
   const targets = await labels(source, "transition_state(");
   assert.deepEqual(targets.filter(label => label.startsWith(":")), [":accepted"]);
   assert((await labels(source, "expr(con")).includes("contains"));
+  const transition = await hover(source, "transition :accept");
+  assert(transition);
+  assert.equal(highlight(source, transition), ":accept");
+  assert(transition.contents.some(item =>
+    (typeof item === "string" ? item : item.value).includes("corresponding action")));
 
   const invalid = source.replace("transition_state(:accepted)", "transition_state(:accpted)");
   change(invalid, 2);

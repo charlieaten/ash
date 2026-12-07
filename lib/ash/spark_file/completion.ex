@@ -1995,6 +1995,25 @@ defmodule Ash.SparkFile.Completion do
   defp literal_values({kind, values}) when kind in [:in, :one_of] and is_list(values), do: values
   defp literal_values(_), do: []
 
+  def declaration_entities(root, path, project, extensions, bindings) do
+    if scope = scope(root) do
+      {selected, _available} =
+        Declarations.completion_extensions(
+          scope,
+          extensions,
+          [root],
+          project,
+          bindings,
+          :selected
+        )
+
+      container = root_container({selected, selected}, scope)
+      for %{entity: entity} <- containers(container, dsl_path(path)), do: entity
+    else
+      []
+    end
+  end
+
   defp scope(%{name: "fragment", arguments: [_, "for", name]}), do: Map.get(@scopes, name)
   defp scope(%{name: name}), do: Map.get(@scopes, name)
 
