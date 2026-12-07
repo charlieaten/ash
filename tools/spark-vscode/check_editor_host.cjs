@@ -239,7 +239,18 @@ exports.run = async () => {
     assert(await editor.edit(edit => edit.replace(incompatibleField.range, "trim_blanks")));
     await until(() => !diagnostics().some(item => item.message === incompatibleField.message),
       "expression keyword field type warning to clear after using a boolean field");
-    outcome.expressionOptionWarnings = ["trm?", ":unknown", compoundValue, "title"];
+    const booleanFieldRange = new vscode.Range(incompatibleField.range.start,
+      incompatibleField.range.start.translate(0, "trim_blanks".length));
+    const computedOption = "string_length(title)";
+    assert(await editor.edit(edit => edit.replace(booleanFieldRange, computedOption)));
+    const incompatibleHelper = await until(() => diagnostics().find(item =>
+      item.severity === vscode.DiagnosticSeverity.Warning &&
+      item.message === invalidOptionValue.message && document.getText(item.range) === computedOption
+    ), "expression keyword helper return type warning");
+    assert(await editor.edit(edit => edit.replace(incompatibleHelper.range, "true")));
+    await until(() => !diagnostics().some(item => item.message === incompatibleHelper.message),
+      "expression keyword helper type warning to clear after correction");
+    outcome.expressionOptionWarnings = ["trm?", ":unknown", compoundValue, "title", computedOption];
 
     const pipelineDocument = await open("pipeline.spark");
     const pipelineEditor = await vscode.window.showTextDocument(pipelineDocument);

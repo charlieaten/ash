@@ -62,9 +62,10 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
     entries = Map.new(Enum.flat_map(locations, & &1.entries), &{&1.first, &1})
 
     for %{expression_scope: {:resource, resource, _, _}} <- locations,
-        entity <- behavior_entities(resource),
+        {entity, arguments} <- behavior_entity_contexts(resource),
         {slot, expression, target, parents} <- behavior_expressions(entity, resource),
         source = behavior_expression_source(entity, slot, entries, generated_file),
+        source = expression_arguments(source, arguments),
         diagnostic <- check_authored_expression(source, expression, target, parents),
         uniq: true,
         do: diagnostic
@@ -82,6 +83,12 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
     |> expression_source(entries, generated_file)
   end
 
+  defp expression_arguments(nil, _arguments), do: nil
+  defp expression_arguments(source, []), do: source
+
+  defp expression_arguments(source, arguments),
+    do: Map.put(source, :expression_arguments, arguments)
+
   def check_authored_expression(source, expression, resource, parents \\ [])
 
   def check_authored_expression(nil, _expression, _resource, _parents), do: []
@@ -98,6 +105,8 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
   end
 
   defp keyword_warnings(source, resource, parents) do
+    arguments = Map.get(source, :expression_arguments, [])
+
     for entry <- [source | List.wrap(Map.get(source, :children))],
         {scopes, {{path, name}, arity, slots}} <- Map.get(entry, :expression_keyword_calls, []),
         [scope | ancestors] <- [
@@ -110,9 +119,15 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
         schemas != [] and Enum.all?(schemas, &(&1 != [])),
         {key, key_range, literal, value_range} <- options,
         {location, message} <-
-          keyword_warning(name, key, literal, key_range, value_range, schemas, [
-            target | ancestors
-          ]) do
+          keyword_warning(
+            name,
+            key,
+            literal,
+            key_range,
+            value_range,
+            schemas,
+            {[target | ancestors], arguments}
+          ) do
       {line, column, last} = location
 
       %{
@@ -179,7 +194,7 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
   defp keyword_fields({:keyword, constraints}), do: Keyword.get(constraints, :fields, [])
   defp keyword_fields(_type), do: []
 
-  defp keyword_warning(name, key, value, key_range, value_range, schemas, resources) do
+  defp keyword_warning(name, key, value, key_range, value_range, schemas, scope) do
     definitions =
       for schema <- schemas,
           {field, definition} <- schema,
@@ -193,7 +208,7 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
       definitions ->
         types = Enum.map(definitions, & &1[:type]) |> Enum.uniq()
 
-        typed_value = keyword_value(value, resources)
+        typed_value = keyword_value(value, scope)
 
         if Enum.all?(definitions, &invalid_keyword_value?(typed_value, &1)) do
           expected = Enum.map_join(types, " or ", &inspect/1)
@@ -208,10 +223,10 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
     end
   end
 
-  defp keyword_value(value, resources) do
+  defp keyword_value(value, scope) do
     case static_keyword_value(value) do
       {:ok, value} -> {:literal, value}
-      :dynamic -> keyword_reference(value, resources)
+      :dynamic -> keyword_reference(value, scope)
     end
   rescue
     # An authored symbol may be missing from the running compiler.
@@ -228,28 +243,130 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
 
   defp invalid_keyword_value?(:unknown, _definition), do: false
 
-  defp keyword_reference({:reference, [scope, _ | _]}, _resources)
+  defp keyword_reference({:reference, ["arg", name]}, {_resources, arguments}),
+    do: keyword_argument_reference(name, arguments)
+
+  defp keyword_reference({:reference, [scope, _ | _]}, _context)
        when scope in ["arg", "actor", "context"],
        do: :unknown
 
-  defp keyword_reference({:reference, [_ | _] = names}, [resource | _]),
+  defp keyword_reference({:reference, [_ | _] = names}, {[resource | _], _arguments}),
     do: keyword_field_reference(resource, names)
 
-  defp keyword_reference({:call, name, [value]}, [_current | ancestors])
-       when name in ["parent", "source", "parent_expr"],
-       do: keyword_reference(value, ancestors)
+  defp keyword_reference({:call, "arg", [{kind, name}]}, {_resources, arguments})
+       when kind in [:symbol, :literal, :string] and is_binary(name),
+       do: keyword_argument_reference(name, arguments)
 
-  defp keyword_reference({:call, "ref", [{:symbol, name}]}, [resource | _]),
+  defp keyword_reference({:call, name, [value]}, {[_current | ancestors], arguments})
+       when name in ["parent", "source", "parent_expr"],
+       do: keyword_reference(value, {ancestors, arguments})
+
+  defp keyword_reference({:call, "ref", [{:symbol, name}]}, {[resource | _], _arguments}),
     do: keyword_field_reference(resource, [name])
 
-  defp keyword_reference({:call, "ref", [{:list, _} = path, {:symbol, name}]}, [resource | _]) do
+  defp keyword_reference(
+         {:call, "ref", [{:list, _} = path, {:symbol, name}]},
+         {[resource | _], _arguments}
+       ) do
     case Parser.expression_target(path) do
       {:path, relationships} -> keyword_field_reference(resource, relationships ++ [name])
       _ -> :unknown
     end
   end
 
-  defp keyword_reference(_value, _resources), do: :unknown
+  defp keyword_reference({:operator, :|>, value, {:call, "call", [target | operands]}}, scope),
+    do: keyword_reference({:call, "call", [target, value | operands]}, scope)
+
+  defp keyword_reference({:operator, :|>, value, {:call, name, operands}}, scope),
+    do: keyword_reference({:call, name, [value | operands]}, scope)
+
+  defp keyword_reference({:operator, operator, left, right}, scope) do
+    case Ash.Filter.get_operator(operator) do
+      nil -> :unknown
+      module -> keyword_result_type(module, [left, right], scope)
+    end
+  end
+
+  defp keyword_reference({:call, "call", [{kind, _} = target | operands]}, scope)
+       when kind in [:symbol, :quoted_call_target],
+       do: keyword_function_type(Parser.explicit_expression_path(target), operands, scope)
+
+  defp keyword_reference({:call, name, operands}, scope) do
+    {path, [function]} = name |> String.split(".") |> Enum.split(-1)
+    keyword_function_type({path, function}, operands, scope)
+  end
+
+  defp keyword_reference(_value, _scope), do: :unknown
+
+  defp keyword_argument_reference(name, arguments) do
+    case Enum.find(arguments, &(Atom.to_string(&1.name) == name)) do
+      nil -> :unknown
+      argument -> %Ash.Query.Ref{attribute: argument}
+    end
+  end
+
+  defp keyword_function_type({path, name}, operands, {[resource | ancestors], arguments}) do
+    case Info.related(resource, path) do
+      nil ->
+        :unknown
+
+      target ->
+        {positional, options} = Enum.split_while(operands, &(not match?({:option, _, _}, &1)))
+        operands = if options == [], do: positional, else: positional ++ [{:list, options}]
+        scope = {[target | ancestors], arguments}
+
+        case keyword_calculation(target, name, operands) do
+          %{type: _} = calculation -> %Ash.Query.Ref{attribute: calculation}
+          nil -> keyword_named_function_type(target, name, operands, scope)
+        end
+    end
+  end
+
+  defp keyword_function_type(_function, _operands, _scope), do: :unknown
+
+  defp keyword_calculation(resource, name, [{:list, entries}]) do
+    if Enum.all?(entries, &match?({:option, _, _}, &1)), do: Info.calculation(resource, name)
+  end
+
+  defp keyword_calculation(_resource, _name, _operands), do: nil
+
+  defp keyword_named_function_type(resource, name, operands, scope) do
+    # Custom expressions choose their implementation at hydration time.
+    # Infer from declared signatures without evaluating a host callback.
+    with nil <- Ash.Filter.custom_expression_module(name),
+         function when not is_nil(function) <- Ash.Filter.get_function(name, resource, false) do
+      keyword_result_type(function, operands, scope)
+    else
+      _ -> :unknown
+    end
+  end
+
+  defp keyword_result_type(function, operands, scope) do
+    values =
+      Enum.map(operands, fn operand ->
+        case keyword_value(operand, scope) do
+          {:literal, value} -> value
+          other -> other
+        end
+      end)
+
+    keyword_function_result(function, values)
+  end
+
+  defp keyword_function_result(Ash.Query.Function.Type, [_, type | _]) do
+    type = Ash.Type.get_type(type)
+    if Ash.Type.ash_type?(type), do: %Ash.Query.Ref{attribute: %{type: type}}, else: :unknown
+  end
+
+  defp keyword_function_result(function, values) do
+    case Ash.Expr.determine_types(function, values) do
+      {_, {type, constraints}} ->
+        %Ash.Query.Ref{attribute: %{type: type, constraints: constraints}}
+
+      _ ->
+        :unknown
+    end
+  end
 
   defp keyword_field_reference(resource, names) do
     {name, path} = List.pop_at(names, -1)
@@ -1431,7 +1548,9 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
     end
   end
 
-  defp behavior_entities(resource) do
+  defp behavior_entities(resource), do: Enum.map(behavior_entity_contexts(resource), &elem(&1, 0))
+
+  defp behavior_entity_contexts(resource) do
     global =
       Info.changes(resource) ++
         Info.validations(resource) ++
@@ -1441,18 +1560,20 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
         Spark.Dsl.Extension.get_entities(resource, [:preparations])
 
     scoped =
-      Enum.flat_map(Info.actions(resource) ++ Info.pipelines(resource), fn entity ->
-        [
-          entity
-          | Enum.flat_map(
-              [:changes, :validations, :preparations, :emits],
-              &Map.get(entity, &1, [])
-            )
-        ]
-      end)
+      for owner <- Info.actions(resource) ++ Info.pipelines(resource),
+          entity <- [
+            owner
+            | Enum.flat_map(
+                [:changes, :validations, :preparations, :emits],
+                &Map.get(owner, &1, [])
+              )
+          ],
+          do: {entity, Map.get(owner, :arguments, [])}
 
     guarded_pipelines = Spark.Dsl.Extension.get_persisted(resource, :pipe_through_guards, [])
-    global ++ scoped ++ guarded_pipelines
+
+    Enum.map(global, &{&1, Map.get(&1, :arguments, [])}) ++
+      scoped ++ Enum.map(guarded_pipelines, &{&1, []})
   end
 
   defp behavior_options(%Change{change: {_, options}, where: where}),
@@ -1625,8 +1746,8 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
 
   defp expressions(%Node{name: "calculate", arguments: [{:symbol, name} | _]} = node, resource) do
     case Info.calculation(resource, name) do
-      %{calculation: {Ash.Resource.Calculation.Expression, options}} ->
-        [{node, options[:expr], resource, []}]
+      %{calculation: {Ash.Resource.Calculation.Expression, options}, arguments: arguments} ->
+        [{expression_arguments(node, arguments), options[:expr], resource, []}]
 
       _ ->
         []
@@ -1638,8 +1759,10 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
 
   defp expressions(%Node{name: "read", arguments: [{:symbol, name} | _]} = node, resource) do
     case Info.action(resource, String.to_existing_atom(name), :read) do
-      %{filters: filters} ->
-        filter_expressions(node, filters, resource, [])
+      %{filters: filters, arguments: arguments} ->
+        for {source, expression, target, parents} <-
+              filter_expressions(node, filters, resource, []),
+            do: {expression_arguments(source, arguments), expression, target, parents}
 
       _ ->
         []
@@ -1648,9 +1771,9 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
 
   defp expressions(%Node{name: "create", arguments: [{:symbol, name} | _]} = node, resource) do
     case Info.action(resource, String.to_existing_atom(name), :create) do
-      %{upsert_condition: condition} when not is_nil(condition) ->
+      %{upsert_condition: condition, arguments: arguments} when not is_nil(condition) ->
         source = Enum.find(node.children || [], node, &(&1.name == "upsert_condition"))
-        [{source, condition, resource, []}]
+        [{expression_arguments(source, arguments), condition, resource, []}]
 
       _ ->
         []

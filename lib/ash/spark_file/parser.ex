@@ -4785,8 +4785,9 @@ defmodule Ash.SparkFile.Parser do
 
   defp explicit_expression_target(_tokens, _file), do: nil
 
-  defp explicit_expression_path({:quoted_call_target, name}), do: {[], name}
-  defp explicit_expression_path({:symbol, name}), do: call_path(name)
+  @doc false
+  def explicit_expression_path({:quoted_call_target, name}), do: {[], name}
+  def explicit_expression_path({:symbol, name}), do: call_path(name)
 
   defp expression_input_keys([{"[", _} | rest]), do: expression_input_keys(skip_lines(rest), "]")
   defp expression_input_keys(arguments), do: expression_input_keys(arguments, ")")

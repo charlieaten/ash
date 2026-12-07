@@ -7740,6 +7740,73 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            ]
   end
 
+  test "option types use helper results and the enclosing action or calculation arguments" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.ComputedOptions.Post do
+      domain SparkDiagnostics.ComputedOptions
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string
+      end
+      calculations do
+        calculate :length_value, {:array, :string}, expr(string_split(title, " ", trim?: string_length(title)))
+        calculate :explicit, {:array, :string}, expr(string_split(title, " ", trim?: call(:string_length, title)))
+        calculate :piped, {:array, :string}, expr(string_split(title, " ", trim?: (title |> string_length())))
+        calculate :operator, {:array, :string}, expr(string_split(title, " ", trim?: string_length(title) + 1))
+        calculate :typed_argument, {:array, :string}, expr(string_split(title, " ", trim?: arg(:input))) do
+          argument :input, :string
+        end
+        calculate :dotted_argument, {:array, :string}, expr(string_split(title, " ", trim?: arg.input)) do
+          argument :input, :string
+        end
+        calculate :boolean_argument, {:array, :string}, expr(string_split(title, " ", trim?: arg(:input))) do
+          argument :input, :boolean
+        end
+        calculate :boolean_result, {:array, :string}, expr(string_split(title, " ", trim?: is_nil(title)))
+        calculate :count_chars, :integer, expr(string_length(title)) do
+          argument :unit, :atom, default: :bytes
+        end
+        calculate :calculated_option, {:array, :string}, expr(string_split(title, " ", trim?: count_chars(unit: :bytes)))
+      end
+      actions do
+        read :with_filter do
+          argument :trim, :string
+          filter expr(string_split(title, " ", trim?: arg(:trim)) == ["ash"])
+        end
+        read :with_preparation do
+          argument :trim, :string
+          prepare build(filter: expr(string_split(title, " ", trim?: arg.trim) == ["ash"]))
+        end
+      end
+    end
+    """
+
+    diagnostics = Diagnostics.check([{"computed_expression_options.spark", source}])
+    lines = String.split(source, "\n")
+
+    assert Enum.map(diagnostics, fn item ->
+             line = Enum.at(lines, item.line - 1)
+             assert item.severity == :warning
+
+             assert item.message ==
+                      "Option `trim?` for expression function `string_split` expects :boolean."
+
+             binary_part(line, item.column, item.end_column - item.column)
+           end) == [
+             "string_length(title)",
+             "call(:string_length, title)",
+             "(title |> string_length())",
+             "string_length(title) + 1",
+             "arg(:input)",
+             "arg.input",
+             "count_chars(unit: :bytes)",
+             "arg(:trim)",
+             "arg.trim"
+           ]
+  end
+
   test "registered custom expressions supply keyword diagnostics and completion" do
     source = """
     spark 1
