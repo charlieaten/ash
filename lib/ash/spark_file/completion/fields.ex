@@ -1870,7 +1870,7 @@ defmodule Ash.SparkFile.Completion.Fields do
     selected = MapSet.new(selected, &field_name/1)
 
     root
-    |> declaration_names(project, "pipelines", "pipeline", &Ash.Resource.Info.pipelines/1)
+    |> Ash.SparkFile.Pipelines.names(project)
     |> Enum.reject(&MapSet.member?(selected, &1))
     |> Enum.map(&symbol_item/1)
   end

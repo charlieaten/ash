@@ -205,6 +205,25 @@ exports.run = async () => {
       "duplicate pipeline warning in the attached fragment");
     assert.equal(fragmentDocument.getText(fragmentWarning.range), ":fragment");
     outcome.fragmentPipelineWarning = fragmentDocument.getText(fragmentWarning.range);
+    const hostReference = "pipe_through :foo";
+    const hostReferenceOffset = fragmentDocument.getText().indexOf(hostReference);
+    assert(hostReferenceOffset >= 0);
+    const hostPosition = fragmentDocument.positionAt(hostReferenceOffset + hostReference.length);
+    const hostCompletion = await until(async () => {
+      const results = await vscode.commands.executeCommand("vscode.executeCompletionItemProvider",
+        fragmentDocument.uri, hostPosition);
+      return results?.items.find(item => item.label === ":foobar" && item.range instanceof vscode.Range);
+    }, "host pipeline completion in a fragment action");
+    assert.equal(fragmentDocument.getText(hostCompletion.range), ":foobar");
+    const hostHover = await until(async () => {
+      const results = await vscode.commands.executeCommand("vscode.executeHoverProvider",
+        fragmentDocument.uri, hostPosition);
+      return results?.find(item =>
+        item.contents.some(content => content.value.includes("The resource pipeline.")));
+    }, "host pipeline hover in a fragment action");
+    assert.equal(fragmentDocument.getText(hostHover.range), ":foobar");
+    outcome.fragmentActionPipeline = hostCompletion.label;
+
     const reference = "pipe_through [:test, :";
     const fragment = pipelineDocument.positionAt(pipelineDocument.getText().indexOf(reference) + reference.length);
     const fragmentHover = await until(async () => {

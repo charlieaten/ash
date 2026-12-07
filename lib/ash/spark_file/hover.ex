@@ -5,7 +5,7 @@
 defmodule Ash.SparkFile.Hover do
   @moduledoc false
 
-  alias Ash.SparkFile.{Aliases, Declarations, Literal, Parser}
+  alias Ash.SparkFile.{Literal, Parser, Pipelines}
 
   @modules ~w(resource domain enum new_type typed_struct signals reactor fragment)
   @named ~w(attribute argument field calculate calculation identity pipeline read create update destroy action belongs_to has_one has_many many_to_many)
@@ -68,115 +68,43 @@ defmodule Ash.SparkFile.Hover do
          project
        ) do
     if Enum.any?(node.expression_reference_tokens, &at_token?(&1, position, label)) do
-      case selected_pipeline(root, name, project) do
-        %Parser.Node{} = pipeline ->
+      project =
+        if root.name == "resource" && Parser.resource_fragments(root) == [],
+          do: [],
+          else: project.()
+
+      references = Pipelines.references(root, name, project)
+
+      case Enum.uniq_by(references, &elem(&1, 1)) do
+        [{_, %Parser.Node{} = pipeline}] ->
           suggestion(pipeline, label, "pipeline #{label}")
 
-        %Ash.Resource.Pipeline{description: description} ->
+        [{_, %Ash.Resource.Pipeline{description: description}}] ->
           hover_item(label, "pipeline #{label}", description)
 
-        nil ->
-          nil
+        _ ->
+          if Enum.any?(references, fn {_, pipeline} -> is_struct(pipeline) end) do
+            doc =
+              Enum.map_join(references, "\n\n", fn {host, pipeline} ->
+                "**#{host}**\n\n#{pipeline_description(pipeline)}"
+              end)
+
+            hover_item(label, "pipeline #{label}", doc)
+          end
       end
     end
   end
 
   defp pipeline_reference(_node, _root, _position, _label, _project), do: nil
 
-  defp selected_pipeline(root, name, project) do
-    case Parser.resource_fragments(root) do
-      [] ->
-        find_pipeline(pipeline_nodes(root), name)
+  defp pipeline_description(%Parser.Node{} = node),
+    do: description(node) || "No description provided."
 
-      fragments ->
-        known =
-          for %{name: "fragment", arguments: [module, "for", scope]} = node <- project.(),
-              into: %{},
-              do: {fragment_name(module), {scope, node}}
+  defp pipeline_description(%Ash.Resource.Pipeline{description: description}),
+    do: description || "No description provided."
 
-        lookup = fn name -> fragment_source(name, known) end
-
-        fragments
-        |> Enum.map(&fragment_name/1)
-        |> Declarations.fragment_order(fn module ->
-          case lookup.(module) do
-            {:source, node} ->
-              Enum.map(Parser.resource_fragments(node), &fragment_name/1)
-
-            {:compiled, atom} ->
-              Enum.map(
-                Declarations.loaded_fragment_attachments(atom, Ash.Resource),
-                &fragment_name/1
-              )
-
-            nil ->
-              []
-          end
-        end)
-        |> Enum.reverse()
-        |> Enum.reduce_while(find_pipeline(pipeline_nodes(root), name), fn module, local ->
-          case lookup.(module) do
-            {:source, node} ->
-              continue_pipeline_lookup(find_pipeline(pipeline_nodes(node), name), local)
-
-            {:compiled, atom} ->
-              continue_pipeline_lookup(
-                find_pipeline(Ash.Resource.Info.pipelines(atom.spark_dsl_config()), name),
-                local
-              )
-
-            nil ->
-              {:halt, nil}
-          end
-        end)
-    end
-  end
-
-  defp continue_pipeline_lookup(nil, local), do: {:cont, local}
-  defp continue_pipeline_lookup(pipeline, _local), do: {:halt, pipeline}
-
-  defp find_pipeline(pipelines, name) do
-    pipelines
-    |> Enum.reverse()
-    |> Enum.find(fn
-      %{name: "pipeline", arguments: [{:symbol, ^name} | _]} -> true
-      %Ash.Resource.Pipeline{name: atom} -> Atom.to_string(atom) == name
-      _ -> false
-    end)
-  end
-
-  defp fragment_source(name, known) do
-    case Map.fetch(known, name) do
-      {:ok, {"resource", node}} ->
-        {:source, node}
-
-      :error ->
-        with module when not is_nil(module) <- Aliases.compiled_module(name),
-             true <- Declarations.loaded_fragment?(module, Ash.Resource),
-             true <- function_exported?(module, :spark_dsl_config, 0) do
-          {:compiled, module}
-        else
-          _ -> nil
-        end
-
-      _ ->
-        nil
-    end
-  end
-
-  defp fragment_name(name) when is_atom(name), do: name |> Atom.to_string() |> fragment_name()
-  defp fragment_name("Elixir." <> name), do: name
-  defp fragment_name(name), do: name
-
-  defp pipeline_nodes(root) do
-    root.children
-    |> List.wrap()
-    |> Enum.flat_map(fn
-      %{name: "dsl"} = node -> pipeline_nodes(node)
-      %{name: "pipelines", children: children} -> List.wrap(children)
-      _ -> []
-    end)
-  end
+  defp pipeline_description(:unknown), do: "Pipeline could not be resolved."
+  defp pipeline_description(nil), do: "No pipeline declaration in this resource."
 
   defp at_token?({label, {line, column}}, {line, end_column}, label),
     do: column + Parser.utf16_length(label) == end_column

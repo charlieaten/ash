@@ -417,7 +417,9 @@ Pipelines and signals use the same declaration style, for example
 `pipeline :stamp do`, `pipe_through [:stamp]`, and
 `emit MyApp.Events, :published, fields: [article_id: :id]`.
 The editor suggests pipeline names from the resource and its attached fragments
-and omits names already in the current list. Unknown pipeline names are
+and omits names already in the current list. In an action declared in a resource
+fragment, it suggests names available on every known Spark resource that attaches
+the fragment. Unknown pipeline names are
 underlined at the atom. When the resource's declarations are available,
 `increment(...)` underlines unknown attributes and attributes whose type
 cannot be incremented, even in an unused pipeline.
@@ -476,7 +478,9 @@ signature or type. Where Ash exposes documentation for the item, the tooltip
 shows it too. Hover over a resource or declaration name to read its authored
 `description`, including descriptions supplied by a module attribute. A
 `pipe_through` reference shows the description of the pipeline Ash uses,
-including pipelines supplied by nested Spark and compiled Ash fragments.
+including pipelines supplied by nested Spark and compiled Ash fragments. If an
+action in a resource fragment uses different declarations in different resources,
+hover shows the description for each resource.
 Registered helpers show their declared arguments. Projects that
 delegate to a language server can display its hover results when it supports
 `textDocument/hover`.

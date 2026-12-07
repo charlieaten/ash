@@ -184,6 +184,52 @@ defmodule Ash.SparkFile.HoverTest do
              ])
   end
 
+  test "hover in a resource fragment shows the pipeline selected by each host" do
+    fragment = """
+    spark 1
+    fragment HoverExample.SharedAction for resource do
+      actions do
+        create :publish do
+          pipe_through :prepare
+        end
+      end
+    end
+    """
+
+    first = """
+    spark 1
+    resource HoverExample.First do
+      use_options fragments: [HoverExample.SharedAction]
+      pipelines do
+        pipeline :prepare, description: "Normalize input for the first resource."
+      end
+    end
+    """
+
+    second = """
+    spark 1
+    resource HoverExample.Second do
+      use_options fragments: [HoverExample.SharedAction, #{inspect(NativePipeline)}]
+      pipelines do
+        pipeline :prepare, description: "Overridden by the native fragment."
+      end
+    end
+    """
+
+    assert %{
+             detail: "pipeline :prepare",
+             documentation: "Normalize input for the first resource."
+           } =
+             hover(fragment, "pipe_through :prepare", ":prepare", [first])
+
+    assert %{documentation: documentation} =
+             hover(fragment, "pipe_through :prepare", ":prepare", [first, second])
+
+    assert documentation =~ "**HoverExample.First**\n\nNormalize input for the first resource."
+    assert documentation =~ "**HoverExample.Second**\n\nA pipeline from a native fragment."
+    refute documentation =~ "Overridden by the native fragment."
+  end
+
   test "an unresolved later fragment hides a potentially overridden local description" do
     source =
       String.replace(

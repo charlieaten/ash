@@ -138,13 +138,15 @@ async function run() {
     await fs.writeFile(path.join(workspace, "pipeline_fragment.spark"), [
       "spark 1", "fragment EditorSmoke.PipelineDefaults for resource do", "  pipelines do",
       '    pipeline :fragment, description: "Normalize input from the attached fragment."',
-      "  end", "end", ""
+      "  end", "  actions do", "    create :via_fragment do", "      pipe_through :foobar",
+      "    end", "  end", "end", ""
     ].join("\n"));
     await fs.writeFile(path.join(workspace, "pipeline.spark"), [
       "spark 1", "resource EditorSmoke.Pipelines do", "  domain EditorSmoke", "  storage mnesia",
       "  attributes do", "    uuid_primary_key :id", "    attribute :version, :integer", "  end",
       "  pipelines do", "    pipeline :test do", "      change increment(:version)", "    end",
-      "    pipeline :foobar do", "      change increment(:version)", "    end",
+      "    pipeline :foobar do", '      description "The resource pipeline."',
+      "      change increment(:version)", "    end",
       '    pipeline :fragment, description: "The local declaration."', "  end",
       "  use_options fragments: [EditorSmoke.PipelineDefaults]",
       "  actions do", "    create :test do", "      pipe_through [:test, :fragment]", "    end", "  end", "end", ""

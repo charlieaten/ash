@@ -481,6 +481,57 @@ defmodule Ash.SparkFile.CompletionTest do
     end
   end
 
+  test "fragment actions complete pipelines common to their resource hosts" do
+    fragment = """
+    spark 1
+    fragment Example.SharedActions for resource do
+      actions do
+        create :publish do
+          pipe_through [:own, :shared]
+        end
+      end
+      pipelines do
+        pipeline :own, description: "Declared alongside the action."
+      end
+    end
+    """
+
+    hosts = """
+    spark 1
+    resource Example.First do
+      use_options fragments: [Example.SharedActions]
+      pipelines do
+        pipeline :shared, description: "First implementation."
+        pipeline :first_only, description: "Only on the first host."
+      end
+    end
+
+    resource Example.Second do
+      use_options fragments: [Example.Outer]
+      pipelines do
+        pipeline :second_only, description: "Only on the second host."
+      end
+    end
+
+    fragment Example.Outer for resource do
+      use_options fragments: [Example.SharedActions]
+      pipelines do
+        pipeline :shared, description: "Second implementation."
+      end
+    end
+    """
+
+    [before, _] = String.split(fragment, ":shared", parts: 2)
+
+    complete = fn sources ->
+      Completion.items(before, [], %{}, fn -> sources end, fragment)
+      |> Enum.map(& &1.label)
+    end
+
+    assert complete.([hosts]) == [":shared"]
+    assert complete.([]) == []
+  end
+
   test "pipe_through completes pipelines from the resource and its attached fragments" do
     prefix = """
     spark 1
