@@ -201,6 +201,7 @@ async function run() {
       '      description "Published when a title changes."',
       '      argument :title, :string, description: "The title after the rename."',
       '      argument :old_title, :string, description: "The title before the rename."',
+      '      argument :"display-title", :string, description: "The title as displayed."',
       "      argument :attempts, :integer",
       "      argument :confirmed?, :boolean",
       "    end", "  end", "end",
@@ -210,7 +211,7 @@ async function run() {
       "      argument :retry_count, :integer",
       "      emit EditorSmoke.MappingEvents, :renamed do",
       "        fields [{:title, :title}]",
-      '        values [old_title: previous(:titl), attempts: "invalid-count", confirmed?: false]', "      end",
+      '        values [old_title: previous(:titl), attempts: "invalid-count", confirmed?: false, "display-title": "Updated"]', "      end",
       "    end", "  end",
       "  pub_sub do", "    module EditorSmoke.Broadcaster",
       '    publish :rename, ["renamed", [:unknown_topic_field, nil]]',
@@ -232,7 +233,7 @@ async function run() {
       "spark 1", "fragment EditorSmoke.MappingHandlers for resource do",
       "  signals_in do", "    from EditorSmoke.MappingEvents do",
       "      on :renamed, :receive, action: :store, read_action: :record,",
-      "        inputs: [title: :title], args: [search: :old_title], get_by: [id: :signal_id]",
+      '        inputs: [title: :title], args: [search: :old_title], get_by: [id: :signal_id, title: :"display-title"]',
       "      on :renamed, :collect, batch?: true, argument: :missing",
       "    end", "  end", "end", ""
     ].join("\n"));

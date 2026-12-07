@@ -707,9 +707,11 @@ exports.run = async () => {
     assert.deepEqual([...inheritedFields].sort(), [":title", "id", "title"]);
     outcome.signalFragmentMappings = {inputs: inheritedInputs, args: inheritedArgs, getBy: inheritedFields};
 
-    for (const [target, prefix, name, description] of [
+    for (const [target, prefix, name, description, field = name] of [
       [mappingDocument, "fields [{", ":title", "The title after the rename."],
-      [listenerDocument, "args: [search: ", ":old_title", "The title before the rename."]
+      [listenerDocument, "args: [search: ", ":old_title", "The title before the rename."],
+      [mappingDocument, "confirmed?: false, ", '"display-title"', "The title as displayed.", ':"display-title"'],
+      [listenerDocument, "title: ", ':"display-title"', "The title as displayed."]
     ]) {
       const offset = target.getText().indexOf(prefix + name);
       assert(offset >= 0);
@@ -719,7 +721,7 @@ exports.run = async () => {
         return items?.find(item => item.contents.some(content => content.value.includes(description)));
       }, "hover for a mapped signal field");
       assert.equal(target.getText(result.range), name);
-      assert(result.contents.some(content => content.value.includes("signal field " + name + ", :string")));
+      assert(result.contents.some(content => content.value.includes("signal field " + field + ", :string")));
     }
     outcome.signalMappingHover = true;
 

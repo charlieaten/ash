@@ -262,6 +262,46 @@ defmodule Ash.SparkFile.HoverTest do
     assert hover(source, "current: :inexistent", ":inexistent", [project]) == nil
   end
 
+  test "quoted signal mapping fields resolve escaped names and quoted keys" do
+    source = ~S"""
+    spark 1
+    signals HoverExample.Events do
+      signals do
+        signal :published do
+          argument :"display-title", :string, description: "The display title."
+        end
+      end
+    end
+    resource HoverExample.Post do
+      storage embedded
+      actions do
+        create :publish do
+          emit HoverExample.Events, :published, values: ["display-title": "New"]
+        end
+        update :republish do
+          emit HoverExample.Events, :published, values: ['display-title': "Updated"]
+        end
+      end
+      signals_in do
+        from HoverExample.Events do
+          on :published, :receive, inputs: [title: :"display\u002dtitle"]
+        end
+      end
+    end
+    """
+
+    for {context, label} <- [
+          {~S|"display-title": "New"|, ~S|"display-title"|},
+          {~S|'display-title': "Updated"|, ~S|'display-title'|},
+          {~S|title: :"display\u002dtitle"|, ~S|:"display\u002dtitle"|}
+        ] do
+      assert %{
+               detail: ~S|signal field :"display-title", :string|,
+               documentation: "The display title."
+             } = hover(source, context, label, [])
+    end
+  end
+
   test "signal references show metadata from compiled native Ash modules" do
     source = """
     spark 1

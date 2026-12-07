@@ -233,6 +233,14 @@ defmodule Ash.SparkFile.Hover do
     name
   end
 
+  defp mapped_field_name("'" <> _ = token, file, position),
+    do: mapped_field_name(":" <> token, file, position)
+
+  defp mapped_field_name(<<34, _::binary>> = token, file, position) do
+    {:string, name} = Parser.quoted_key!(token, file, position)
+    name
+  end
+
   defp mapped_field_name(name, _file, _position), do: String.normalize(name, :nfc)
 
   defp signal_field(_reference, "signal_id", :value),

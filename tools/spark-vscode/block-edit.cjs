@@ -200,14 +200,21 @@ function leadingWhitespace(text) {
 
 function hoverToken(text, offset) {
   const identifier = /[:@]?[\p{L}\p{Nl}_][\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}]*(?:\.[\p{L}\p{Nl}_][\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}]*)*[?!]?/u;
-  const scan = new RegExp([literalStart.source, character.source, comment.source,
-    "(" + identifier.source + ")"].join("|"), "gu");
+  const quoted = /"(?:[^"\\\r\n]|\\[^\r\n])*"|'(?:[^'\\\r\n]|\\[^\r\n])*'/u;
+  const symbolPrefix = /(?<![\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}.?!'"]):/u;
+  const quotedName = symbolPrefix.source + "(?:" + quoted.source + ")|(?:" + quoted.source + ")(?=[ \\t]*:)";
+  const scan = new RegExp(["(" + quotedName + ")", literalStart.source, character.source,
+    comment.source, "(" + identifier.source + ")"].join("|"), "gu");
   let token;
   while ((token = scan.exec(text)) && token.index <= offset) {
     if (token[1]) {
       if (offset < scan.lastIndex) {
+        return {name: token[1], start: token.index, end: scan.lastIndex, call: false};
+      }
+    } else if (token[2]) {
+      if (offset < scan.lastIndex) {
         const call = /^[ \t]*\(/.test(text.slice(scan.lastIndex));
-        const name = token[1];
+        const name = token[2];
         const leaf = name.lastIndexOf(".") + 1;
         if (call && leaf && /^[\p{Ll}\p{Lo}_]/u.test(name) &&
             !name.startsWith("__MODULE__.") && offset >= token.index + leaf) {
