@@ -4398,16 +4398,19 @@ defmodule Ash.SparkFile.Parser do
       {last, _rest} = scan_to_separator(value, [], ",", nil)
       value_range = constraint_token_range(first, last || first)
       key_range = constraint_token_range(token, token)
-      literal = if last == first, do: keyword_literal(value, file, position), else: :dynamic
+      literal = keyword_literal(value, file, position)
       {String.normalize(key, :nfc), key_range, literal, value_range}
     end
   end
 
   defp keyword_literal(value, file, position) do
     case Expression.parse_inline!(value, file, position) do
-      {{:call, "expr", [{:literal, literal}]}, _} -> {:literal, literal}
-      {{:call, "expr", [{:symbol, name}]}, _} -> {:symbol, name}
-      _ -> :dynamic
+      {{:call, "expr", [value]}, [{separator, _} | _]}
+      when separator in [",", ")", "]", "}", :end_line] ->
+        value
+
+      _ ->
+        :dynamic
     end
   rescue
     _ in Error -> :dynamic

@@ -209,6 +209,12 @@ exports.run = async () => {
     ), "expression keyword value warning");
     assert.equal(document.getText(invalidOptionValue.range), ":unknown");
 
+    const compoundValue = "[true, false]";
+    assert(await editor.edit(edit => edit.replace(invalidOptionValue.range, compoundValue)));
+    await until(() => diagnostics().find(item => item.message === invalidOptionValue.message &&
+      document.getText(item.range) === compoundValue), "compound expression keyword warning");
+
+
     assert(await editor.edit(edit => edit.replace(trimOption.range, "trm?")));
     const unknownOption = await until(() => diagnostics().find(item =>
       item.severity === vscode.DiagnosticSeverity.Warning && item.message.startsWith("Unknown option `trm?`")
@@ -216,14 +222,14 @@ exports.run = async () => {
     assert(document.isDirty);
     assert.equal(document.getText(unknownOption.range), "trm?");
     const unknownValue = document.positionAt(document.getText().indexOf("trm?: ") + "trm?: ".length);
-    const unknownValueRange = new vscode.Range(unknownValue, unknownValue.translate(0, ":unknown".length));
+    const unknownValueRange = new vscode.Range(unknownValue, unknownValue.translate(0, compoundValue.length));
     assert(await editor.edit(edit => {
       edit.replace(unknownOption.range, "trim?");
       edit.replace(unknownValueRange, "true");
     }));
     await until(() => !diagnostics().some(item => item.message === unknownOption.message ||
       item.message === invalidOptionValue.message), "expression keyword warnings to clear after correction");
-    outcome.expressionOptionWarnings = ["trm?", ":unknown"];
+    outcome.expressionOptionWarnings = ["trm?", ":unknown", compoundValue];
 
     const pipelineDocument = await open("pipeline.spark");
     const pipelineEditor = await vscode.window.showTextDocument(pipelineDocument);

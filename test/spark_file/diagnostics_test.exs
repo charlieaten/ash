@@ -7676,6 +7676,10 @@ defmodule Ash.SparkFile.DiagnosticsTest do
         calculate :piped, {:array, :string}, expr(title |> string_split(" ", trimme?: true))
         calculate :valid, {:array, :string}, expr(string_split(title, " ", trim?: true))
         calculate :dynamic, {:array, :string}, expr(string_split(title, " ", trim?: trim))
+        calculate :list, {:array, :string}, expr(string_split(title, " ", trim?: [true, false]))
+        calculate :map, {:array, :string}, expr(string_split(title, " ", trim?: %{enabled: true}))
+        calculate :tuple, {:array, :string}, expr(string_split(title, " ", trim?: {true, false}))
+        calculate :negative, {:array, :string}, expr(string_split(title, " ", trim?: -1))
       end
     end
     """
@@ -7693,8 +7697,44 @@ defmodule Ash.SparkFile.DiagnosticsTest do
              {:warning, ":unknown",
               "Option `trim?` for expression function `string_split` expects :boolean."},
              {:warning, "trimme?",
-              "Unknown option `trimme?` for expression function `string_split`."}
+              "Unknown option `trimme?` for expression function `string_split`."},
+             {:warning, "[true, false]",
+              "Option `trim?` for expression function `string_split` expects :boolean."},
+             {:warning, "%{enabled: true}",
+              "Option `trim?` for expression function `string_split` expects :boolean."},
+             {:warning, "{true, false}",
+              "Option `trim?` for expression function `string_split` expects :boolean."},
+             {:warning, "-1",
+              "Option `trim?` for expression function `string_split` expects :boolean."}
            ]
+  end
+
+  test "registered custom expressions supply keyword diagnostics and completion" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.KeywordOptions.CustomExpression do
+      domain SparkDiagnostics.KeywordOptions
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string
+      end
+      calculations do
+        calculate :typo, :string, expr(case_fold(title, enabld?: true))
+        calculate :bad_value, :string, expr(case_fold(title, enabled?: [true]))
+        calculate :valid, :string, expr(case_fold(title, enabled?: true))
+      end
+    end
+    """
+
+    assert [%{severity: :warning, message: unknown}, %{severity: :warning, message: invalid}] =
+             Diagnostics.check([{"custom_expression_options.spark", source}])
+
+    assert unknown == "Unknown option `enabld?` for expression function `case_fold`."
+    assert invalid == "Option `enabled?` for expression function `case_fold` expects :boolean."
+
+    [prefix, _] = String.split(source, "enabld?: true", parts: 2)
+    assert Enum.any?(Ash.SparkFile.Completion.items(prefix), &(&1.label == "enabled?"))
   end
 
   test "option diagnostics use the active data layer's function signature" do

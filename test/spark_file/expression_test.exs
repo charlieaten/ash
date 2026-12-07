@@ -308,6 +308,7 @@ defmodule Ash.SparkFile.ExpressionTest do
         calculate :inline, {:array, :string}, expr(string_split(title, " ", trim?: true))
         calculate :explicit, {:array, :string}, expr(string_split(title, " ", [trim?: true]))
         calculate :piped, {:array, :string}, expr(title |> string_split(" ", trim?: true))
+        calculate :folded, :string, expr(case_fold(title, enabled?: true))
       end
     end
     """
@@ -330,6 +331,10 @@ defmodule Ash.SparkFile.ExpressionTest do
     for calculation <- [:inline, :explicit, :piped] do
       assert Ash.calculate!(record, calculation) == expected
     end
+
+    native = expr(case_fold(title, enabled?: true))
+    assert Ash.Expr.eval!(native, record: record, resource: resource) == "  spark  dsl  "
+    assert Ash.calculate!(record, :folded) == "  spark  dsl  "
   end
 
   test "a portable Ash date expression replaces a host clock call in a calculation" do

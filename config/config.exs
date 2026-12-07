@@ -58,6 +58,11 @@ config :ash, :compatible_foreign_key_types, [
 ]
 
 if config_env() == :test do
+  config :ash, :custom_expressions, [
+    Ash.Test.Expressions.JaroDistance,
+    Ash.Test.Expressions.CaseFold
+  ]
+
   config :elixir, :time_zone_database, Tz.TimeZoneDatabase
 
   config :ash, Ash.Type.UUIDv7, match_v4_uuids?: true

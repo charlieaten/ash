@@ -136,15 +136,25 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
   defp keyword_call_signatures(_name, _arity, nil), do: []
 
   defp keyword_call_signatures(name, arity, target) do
-    # Custom expressions may dispatch a different signature. A one-argument
-    # keyword call can also resolve to a resource calculation ahead of a function.
-    with nil <- Ash.Filter.custom_expression_module(name),
-         false <- arity == 1 and not is_nil(Info.calculation(target, name)),
-         module when not is_nil(module) <- Ash.Filter.get_function(name, target, false),
-         signatures when is_list(signatures) <- Ash.Query.Function.argument_signatures(module) do
-      Enum.filter(signatures, &(length(&1) == arity))
+    # A single keyword list may resolve to a resource calculation first.
+    if arity != 1 or is_nil(Info.calculation(target, name)) do
+      custom =
+        case Ash.Filter.custom_expression_module(name) do
+          nil -> []
+          module -> module.arguments()
+        end
+
+      ordinary =
+        case Ash.Filter.get_function(name, target, false) do
+          nil -> []
+          module -> Ash.Query.Function.argument_signatures(module)
+        end
+
+      # Ash tries the custom expression first, then the ordinary function.
+      # An untyped fallback makes the keyword options ambiguous.
+      if is_list(ordinary), do: Enum.filter(custom ++ ordinary, &(length(&1) == arity)), else: []
     else
-      _ -> []
+      []
     end
   end
 
@@ -178,18 +188,50 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
     end
   end
 
-  defp invalid_keyword_value?({:literal, nil}, definition), do: definition[:allow_nil?] == false
-
-  defp invalid_keyword_value?({:literal, value}, definition),
-    do: not valid_keyword_type?(value, definition)
-
-  defp invalid_keyword_value?({:symbol, name}, definition) do
-    not valid_keyword_type?(String.to_existing_atom(name), definition)
+  defp invalid_keyword_value?(literal, definition) do
+    case static_keyword_value(literal) do
+      {:ok, nil} -> definition[:allow_nil?] == false
+      {:ok, value} -> not valid_keyword_type?(value, definition)
+      :dynamic -> false
+    end
   rescue
-    ArgumentError -> (definition[:type] || :any) not in [:any, :atom]
+    # A symbol from an uncompiled expression need not exist in the VM.
+    ArgumentError -> false
   end
 
-  defp invalid_keyword_value?(:dynamic, _definition), do: false
+  defp static_keyword_value({:literal, value}), do: {:ok, value}
+  defp static_keyword_value({:symbol, name}), do: {:ok, String.to_existing_atom(name)}
+
+  defp static_keyword_value({container, entries}) when container in [:list, :tuple, :map] do
+    case static_keyword_entries(entries, []) do
+      {:ok, values} when container == :tuple -> {:ok, List.to_tuple(values)}
+      {:ok, values} when container == :map -> {:ok, Map.new(values)}
+      result -> result
+    end
+  end
+
+  defp static_keyword_value({:option, key, value}) when is_binary(key),
+    do: static_keyword_value({:entry, {:symbol, key}, value})
+
+  defp static_keyword_value({:option, {kind, key}, value}) when kind in [:string, :symbol],
+    do: static_keyword_value({:entry, {:symbol, key}, value})
+
+  defp static_keyword_value({:entry, key, value}) do
+    with {:ok, key} <- static_keyword_value(key),
+         {:ok, value} <- static_keyword_value(value),
+         do: {:ok, {key, value}}
+  end
+
+  defp static_keyword_value(_value), do: :dynamic
+
+  defp static_keyword_entries([], accumulated), do: {:ok, Enum.reverse(accumulated)}
+
+  defp static_keyword_entries([entry | remaining], accumulated) do
+    case static_keyword_value(entry) do
+      {:ok, value} -> static_keyword_entries(remaining, [value | accumulated])
+      :dynamic -> :dynamic
+    end
+  end
 
   defp valid_keyword_type?(value, definition) do
     type = definition[:type] || :any
