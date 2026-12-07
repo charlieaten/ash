@@ -462,7 +462,9 @@ exports.run = async () => {
     assert(await pipelineEditor.edit(edit => edit.replace(partialArgumentRange, ":search_term")));
 
     const dottedScopeDocument = await open("dotted_scope.spark");
-    for (const [prefix, expected] of [["parent(ref(:", ":title"], [")), ref(:", ":name"]]) {
+    for (const [prefix, expected] of [
+      ["parent(ref(:", ":title"], [")), ref(:", ":name"], ["author.if(ref(:", ":active?"]
+    ]) {
       const offset = dottedScopeDocument.getText().indexOf(prefix);
       assert(offset >= 0);
       const labels = await until(async () => {

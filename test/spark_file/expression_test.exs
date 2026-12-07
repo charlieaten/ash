@@ -586,17 +586,24 @@ defmodule Ash.SparkFile.ExpressionTest do
       attributes do
         uuid_primary_key :id
         attribute :title, :string, public?: true
+        attribute :enabled?, :boolean, public?: true
       end
       relationships do
         belongs_to :ancestor, __MODULE__, attribute_public?: true
       end
       actions do
-        defaults [:read, create: [:title, :ancestor_id]]
+        defaults [:read, create: [:title, :enabled?, :ancestor_id]]
         read :matching do
           filter expr(exists(ancestor, ancestor.contains(parent(ref(:title)), ref(:title))))
         end
         read :folded do
           filter expr(ancestor.case_fold(title, enabled?: true) == "ada")
+        end
+        read :conditional do
+          filter expr(ancestor.if(enabled?, title, "disabled") == "Ada")
+        end
+        read :constant_conditional do
+          filter expr(ancestor.if(false, missing_field, title) == "Ada")
         end
       end
     end
@@ -612,7 +619,7 @@ defmodule Ash.SparkFile.ExpressionTest do
     end)
 
     resource = SparkExamples.Expression.DottedPost
-    grandparent = Ash.create!(resource, %{title: "Ada"})
+    grandparent = Ash.create!(resource, %{title: "Ada", enabled?: true})
     parent = Ash.create!(resource, %{title: "Different", ancestor_id: grandparent.id})
     matching = Ash.create!(resource, %{title: "Ada’s post", ancestor_id: parent.id})
     Ash.create!(resource, %{title: "Unrelated title", ancestor_id: parent.id})
@@ -620,8 +627,16 @@ defmodule Ash.SparkFile.ExpressionTest do
     assert [%{id: id}] = resource |> Ash.Query.for_read(:matching) |> Ash.read!()
     assert id == matching.id
 
-    assert [%{id: id}] = resource |> Ash.Query.for_read(:folded) |> Ash.read!()
-    assert id == parent.id
+    parent_id = parent.id
+
+    for action <- [:folded, :conditional, :constant_conditional] do
+      assert [%{id: ^parent_id}] = resource |> Ash.Query.for_read(action) |> Ash.read!()
+    end
+
+    native_conditional = expr(ancestor.if(enabled?, title, "disabled") == "Ada")
+
+    assert [%{id: ^parent_id}] =
+             resource |> Ash.Query.do_filter(native_conditional) |> Ash.read!()
 
     matching_id = matching.id
     native = expr(exists(ancestor, ancestor.contains(parent(title), title)))

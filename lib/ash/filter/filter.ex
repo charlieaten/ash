@@ -4494,12 +4494,8 @@ defmodule Ash.Filter do
     end
   end
 
-  defp resolve_call(%Call{name: :if, args: args}, context) do
-    do_hydrate_refs(
-      %Ash.Query.Function.If{__predicate__?: false, name: :if, arguments: args},
-      context
-    )
-  end
+  defp resolve_call(%Call{name: :if, args: args, relationship_path: []}, context),
+    do: hydrate_conditional(args, context)
 
   defp resolve_call(%Call{relationship_path: path} = call, context) do
     resource = related(context, path)
@@ -4546,6 +4542,9 @@ defmodule Ash.Filter do
     end
   end
 
+  defp resolve_named_function(%Call{name: :if, args: args}, context),
+    do: hydrate_conditional(args, context)
+
   defp resolve_named_function(%Call{name: name, args: args} = call, context) do
     if module = custom_expression_module(name) do
       with {:ok, typed_args} <- hydrate_refs(args, context) do
@@ -4567,6 +4566,13 @@ defmodule Ash.Filter do
     else
       resolve_function_call(call, context, nil)
     end
+  end
+
+  defp hydrate_conditional(args, context) do
+    do_hydrate_refs(
+      %Ash.Query.Function.If{__predicate__?: false, name: :if, arguments: args},
+      context
+    )
   end
 
   defp resolve_custom_call(module, call, args, typed_args, context) do
