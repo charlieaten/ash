@@ -20,6 +20,37 @@ defmodule Ash.SparkFile.NativeParityTest do
                   Enum.map(~w(post ticket user), &"support/policy_field/resources/#{&1}.ex") ++
                   Enum.map(~w(ets_versioned precise), &"support/temporal/#{&1}.ex")
 
+  defmodule DynamicResource do
+    use Ash.Resource, domain: nil, data_layer: Ash.DataLayer.Ets
+
+    ets do
+      private? true
+    end
+
+    attributes do
+      uuid_primary_key :id
+    end
+
+    actions do
+      defaults [:create]
+    end
+  end
+
+  defmodule RestrictedDomain do
+    use Ash.Domain, validate_config_inclusion?: false
+
+    resources do
+      allow {__MODULE__, :allows?, [DynamicResource]}
+    end
+
+    authorization do
+      require_actor? true
+      authorize :always
+    end
+
+    def allows?(permitted, resource), do: permitted == resource
+  end
+
   setup_all do
     resources =
       for path <- @native_files do
@@ -88,6 +119,83 @@ defmodule Ash.SparkFile.NativeParityTest do
                  normalize(apply(Ash.Policy.Info, section, [spark]), %{}),
                "#{inspect(native)} differs in #{section}"
       end
+    end
+  end
+
+  test "domain resource admission and mandatory authorization run through Ash" do
+    file = "native_domain_parity.spark"
+
+    source = """
+    spark 1
+    domain SparkExamples.NativeParity.RestrictedDomain do
+      resources do
+        allow implementation(allowed_resources)
+      end
+      authorization do
+        require_actor? true
+        authorize :always
+      end
+    end
+    """
+
+    resource = DynamicResource
+    domain = SparkExamples.NativeParity.RestrictedDomain
+
+    bindings = %{
+      "allowed_resources" => {RestrictedDomain, :allows?, [resource]},
+      "wrong_arity" => &RestrictedDomain.allows?/2
+    }
+
+    [{file, source}]
+    |> Ash.SparkFile.compile!(bindings: bindings)
+    |> Code.compile_string("generated_restricted_domain.ex")
+
+    on_exit(fn ->
+      :code.purge(domain)
+      :code.delete(domain)
+    end)
+
+    for domain <- [RestrictedDomain, domain] do
+      assert [] = Ash.Domain.Info.resources(domain)
+      assert {:ok, ^resource} = Ash.Domain.Info.resource(domain, resource)
+
+      assert {:error, %Ash.Error.Invalid.ResourceNotAllowed{resource: User, domain: ^domain}} =
+               Ash.Domain.Info.resource(domain, User)
+
+      assert %DynamicResource{} =
+               resource
+               |> Ash.Changeset.for_create(:create, %{}, domain: domain, actor: :reader)
+               |> Ash.create!()
+
+      assert_raise Ash.Error.Forbidden, ~r/requires that an actor/, fn ->
+        Ash.Changeset.for_create(resource, :create, %{}, domain: domain)
+      end
+
+      assert_raise Ash.Error.Forbidden.DomainRequiresAuthorization, fn ->
+        Ash.Changeset.for_create(resource, :create, %{},
+          domain: domain,
+          actor: :reader,
+          authorize?: false
+        )
+      end
+    end
+
+    [prefix, _] = String.split(source, "allowed_resources", parts: 2)
+    items = Ash.SparkFile.Completion.items(prefix, [], bindings)
+    assert Enum.map(items, & &1.label) == ["allowed_resources"]
+
+    for {binding, expected} <- [
+          {"unknown_resources", "no implementation bound for 'unknown_resources'"},
+          {"wrong_arity",
+           "implementation 'wrong_arity' does not match the expected callback type"}
+        ] do
+      invalid = String.replace(source, "allowed_resources", binding)
+
+      assert [%{line: 4, column: column, end_column: last, message: ^expected}] =
+               Ash.SparkFile.Diagnostics.check([{file, invalid}], bindings: bindings)
+
+      assert binary_part(Enum.at(String.split(invalid, "\n"), 3), column, last - column) ==
+               binding
     end
   end
 

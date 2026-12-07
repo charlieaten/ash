@@ -575,8 +575,8 @@ defmodule Ash.SparkFile.DiagnosticsTest do
              },
              %{
                line: 9,
-               column: 14,
-               end_column: 28,
+               column: 29,
+               end_column: 42,
                message: "no implementation bound for 'missing_title'"
              },
              %{

@@ -1335,7 +1335,7 @@ defmodule Ash.SparkFile.BehaviorsTest do
       {"missing_change", "unknown change 'missing_change'"},
       {"missing_validation", "unknown validation 'missing_validation'"},
       {":title", "invalid validation 'valid_tax_id'"},
-      {"implementation(wrong_behavior)",
+      {"wrong_behavior",
        "implementation 'wrong_behavior' does not match the expected validation type"}
     ]
 
@@ -1345,10 +1345,8 @@ defmodule Ash.SparkFile.BehaviorsTest do
           Enum.zip(diagnostics, expected) do
       text = source |> String.split("\n") |> Enum.at(line - 1)
       {expected_column, _} = :binary.match(text, name)
-      function = name |> String.split("(", parts: 2) |> hd()
-
       assert column == expected_column
-      assert end_column == column + byte_size(function)
+      assert end_column == column + byte_size(name)
       assert actual =~ message
     end
   end
@@ -2490,13 +2488,13 @@ defmodule Ash.SparkFile.BehaviorsTest do
                labels
     end
 
-    for declaration <- [
-          "      validate implementation(title_change)",
-          "      validate {implementation(title_change), field: :tax_id}",
-          "      validate implementation(wrong_arity)"
+    for {declaration, binding} <- [
+          {"      validate implementation(title_change)", "title_change"},
+          {"      validate {implementation(title_change), field: :tax_id}", "title_change"},
+          {"      validate implementation(wrong_arity)", "wrong_arity"}
         ] do
       source = prefix <> declaration <> suffix
-      {column, length} = :binary.match(declaration, "implementation")
+      {column, length} = :binary.match(declaration, binding)
 
       assert [%{line: 11, column: ^column, end_column: end_column, message: message}] =
                Diagnostics.check([{"explicit_bindings.spark", source}], bindings: bindings)

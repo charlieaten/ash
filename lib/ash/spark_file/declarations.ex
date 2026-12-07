@@ -2067,6 +2067,22 @@ defmodule Ash.SparkFile.Declarations do
     {:%{}, [], entries}
   end
 
+  defp emit_schema_value!(
+         {:call, "implementation", [argument]},
+         node,
+         path,
+         bindings,
+         types,
+         _kind
+       ) do
+    binding_node = implementation_argument_node(node, path)
+
+    diagnostic_value(binding_node, fn ->
+      validate_host_binding!(argument, binding_node, bindings, types, :value)
+      Expression.binding!(argument, binding_node, bindings)
+    end)
+  end
+
   defp emit_schema_value!(value, node, path, bindings, types, kind) do
     call_node = behavior_call_node(node, path)
 
@@ -2093,10 +2109,6 @@ defmodule Ash.SparkFile.Declarations do
 
   defp validate_host_bindings!(_value, _node, _path, _bindings, []), do: :ok
 
-  defp validate_host_bindings!({:call, "implementation", [argument]}, node, path, bindings, types) do
-    validate_host_binding!(argument, node, path, bindings, types, :value)
-  end
-
   defp validate_host_bindings!(
          {:tuple, [{:call, "implementation", [argument]}, _options]},
          node,
@@ -2104,15 +2116,21 @@ defmodule Ash.SparkFile.Declarations do
          bindings,
          types
        ) do
-    validate_host_binding!(argument, node, path, bindings, types, :module_with_options)
+    validate_host_binding!(
+      argument,
+      implementation_argument_node(node, [0 | path]),
+      bindings,
+      types,
+      :module_with_options
+    )
   end
 
   defp validate_host_bindings!(_value, _node, _path, _bindings, _types), do: :ok
 
-  defp validate_host_binding!(argument, node, path, bindings, types, form) do
+  defp validate_host_binding!(argument, node, bindings, types, form) do
     if Enum.any?(types, &Behaviors.host_binding_type?/1) do
       {name, binding} =
-        Expression.resolve_binding!(argument, behavior_call_node(node, path), bindings)
+        Expression.resolve_binding!(argument, node, bindings)
 
       value = if form == :module_with_options, do: {binding, []}, else: binding
 
@@ -2123,7 +2141,11 @@ defmodule Ash.SparkFile.Declarations do
             kind -> "the expected #{Behaviors.label(kind)} type"
           end
 
-        behavior_error!(node, path, "implementation '#{name}' does not match #{expectation}")
+        Parser.error!(
+          node.file,
+          {node.line, node.column, node.end_column},
+          "implementation '#{name}' does not match #{expectation}"
+        )
       end
     end
   end
@@ -2771,12 +2793,21 @@ defmodule Ash.SparkFile.Declarations do
 
   defp behavior_call_node(node, path) do
     case Map.get(node.behavior_call_tokens, path) do
+      {line, column, end_column} ->
+        %{node | line: line, column: column, end_column: end_column}
+
       {token, {line, column}} ->
         %{node | line: line, column: column, end_column: column + Parser.utf16_length(token)}
 
       nil ->
         node
     end
+  end
+
+  defp implementation_argument_node(node, path) do
+    node
+    |> behavior_call_node(path)
+    |> behavior_call_node([{:argument, 0} | path])
   end
 
   defp behavior_error!(node, path, message) do

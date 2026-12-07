@@ -354,6 +354,13 @@ async function check() {
     assert.equal(errors.length, 1, JSON.stringify(errors));
     assert.match(errors[0].message, /Unknown declaration 'hits_per_pgae'/);
     assert.equal(highlight(typo, errors[0]), "hits_per_pgae");
+
+    const missingCallback = algolia.replace("uppercase_venue_name", "unknown_venue_name");
+    change(missingCallback, 26);
+    const callbackErrors = (await diagnostics()).filter(item => item.severity === 1);
+    assert.equal(callbackErrors.length, 1, JSON.stringify(callbackErrors));
+    assert.match(callbackErrors[0].message, /no implementation bound for 'unknown_venue_name'/);
+    assert.equal(highlight(missingCallback, callbackErrors[0]), "unknown_venue_name");
     console.log("Registered Ash.Algolia settings, hover, source ranges, and callback completion passed.");
   }
 
