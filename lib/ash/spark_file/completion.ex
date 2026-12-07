@@ -70,6 +70,9 @@ defmodule Ash.SparkFile.Completion do
         )
       end)
 
+    {constant_scope, constant_contexts} =
+      constant_constraint_contexts(context, prefix, document, cursor_end)
+
     context = complete_constraint_context(context, prefix, document, cursor_end)
 
     {context, registry} =
@@ -107,7 +110,23 @@ defmodule Ash.SparkFile.Completion do
           {context, nil}
       end
 
-    case context do
+    completion =
+      if constant_contexts == [], do: context, else: {:constant_constraints, constant_contexts}
+
+    scope = if constant_contexts == [], do: context, else: constant_scope
+
+    case completion do
+      {:constant_constraints, contexts} ->
+        constant_constraint_items(
+          contexts,
+          prefix,
+          extensions,
+          bindings,
+          sources,
+          document,
+          compiled_names
+        )
+
       {:behavior_names, kind} ->
         behavior_name_items(registry, kind)
 
@@ -157,7 +176,15 @@ defmodule Ash.SparkFile.Completion do
         path = dsl_path(path)
 
         container =
-          declaration_container(scope(root), root, path, extensions, bindings, sources, document)
+          declaration_container(
+            scope(root),
+            root,
+            path,
+            extensions,
+            bindings,
+            sources,
+            document
+          )
 
         schema_binding_items(
           bindings,
@@ -270,7 +297,15 @@ defmodule Ash.SparkFile.Completion do
         path = dsl_path(path)
 
         container =
-          declaration_container(scope(root), root, path, extensions, bindings, sources, document)
+          declaration_container(
+            scope(root),
+            root,
+            path,
+            extensions,
+            bindings,
+            sources,
+            document
+          )
 
         if Enum.any?(containers(container, path), &match?(%{args: [:relationship]}, &1)) do
           Fields.items(
@@ -354,7 +389,9 @@ defmodule Ash.SparkFile.Completion do
        [root | _path]} ->
         if scope(root) == :resource do
           sources = fn -> sources.() ++ [document || prefix] end
-          signal_fields = Signals.listener_field_names(module, signal, signal_catalog(sources.()))
+
+          signal_fields =
+            Signals.listener_field_names(module, signal, signal_catalog(sources.()))
 
           names =
             Fields.listener_mapping_names(root, listener, key, sources, extensions, bindings) --
@@ -457,7 +494,8 @@ defmodule Ash.SparkFile.Completion do
             _ -> []
           end
 
-        excluded = [List.first(root.arguments) | selected] |> Enum.map(&fragment_module_name/1)
+        excluded =
+          [List.first(root.arguments) | selected] |> Enum.map(&fragment_module_name/1)
 
         compiled =
           compiled
@@ -484,7 +522,15 @@ defmodule Ash.SparkFile.Completion do
         end
 
       {{:filter_keys, selectors}, [root | path]} ->
-        Fields.filter_items(root, path, selectors, sources, extensions, bindings, compiled_names)
+        Fields.filter_items(
+          root,
+          path,
+          selectors,
+          sources,
+          extensions,
+          bindings,
+          compiled_names
+        )
 
       {{:relationship_hops, hops, relationship}, [root | _path]} ->
         Fields.relationship_hop_items(
@@ -762,8 +808,8 @@ defmodule Ash.SparkFile.Completion do
       _ ->
         []
     end
-    |> relative_modules(context, relative?)
-    |> alias_modules(context, relative?)
+    |> relative_modules(scope, relative?)
+    |> alias_modules(scope, relative?)
   end
 
   defp fragment_module_name(name) when is_binary(name),
@@ -1256,6 +1302,52 @@ defmodule Ash.SparkFile.Completion do
     else
       Jason.encode!(name)
     end
+  end
+
+  defp constant_constraint_contexts({{:type_constraints, _}, _}, _prefix, _document, _cursor_end),
+    do: {nil, []}
+
+  defp constant_constraint_contexts(_context, prefix, document, cursor_end)
+       when is_binary(document) do
+    cursor_end = cursor_end || if String.starts_with?(document, prefix), do: byte_size(prefix)
+
+    if String.contains?(prefix, "@") and is_integer(cursor_end) and cursor_end >= 0 and
+         cursor_end <= byte_size(document) do
+      suffix = binary_part(document, cursor_end, byte_size(document) - cursor_end)
+      Parser.constant_constraint_contexts(prefix, suffix)
+    else
+      {nil, []}
+    end
+  end
+
+  defp constant_constraint_contexts(_context, _prefix, _document, _cursor_end), do: {nil, []}
+
+  defp constant_constraint_items(
+         contexts,
+         prefix,
+         extensions,
+         bindings,
+         sources,
+         document,
+         compiled_names
+       ) do
+    contexts
+    |> Enum.map(fn {mode, [root | path]} ->
+      path = dsl_path(path)
+
+      container =
+        declaration_container(scope(root), root, path, extensions, bindings, sources, document)
+
+      container
+      |> scoped_items(root, path, mode, fn -> sources.() ++ [document] end)
+      |> expand_project_names(prefix, root, sources, compiled_names)
+      |> Map.new(&{&1.label, &1})
+    end)
+    |> Enum.reduce(fn items, shared ->
+      Map.intersect(shared, items, fn _, item, _ -> item end)
+    end)
+    |> Map.values()
+    |> Enum.sort_by(& &1.label)
   end
 
   defp complete_constraint_context(

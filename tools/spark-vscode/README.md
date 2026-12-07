@@ -525,6 +525,8 @@ union branches. Native constraint errors underline the rejected value in
 resource declarations, including scalar constraints such as `min: "ten"`
 and invalid list members in the failing union arm. If a module attribute
 supplies a constraint list, the editor underlines its reference at the use site.
+While editing the constant itself, completion offers keys and values shared
+by its constraint uses, including nested constraints and `new_type` uses.
 In `new_type` declarations, invalid literal constraints such as
 `min: "ten"` on an integer subtype are underlined at the value, including
 when no resource uses the type yet. Range initialization errors also point to

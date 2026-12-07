@@ -251,6 +251,76 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
+  @doc false
+  def constant_constraint_contexts(prefix, suffix) do
+    tokens = tokens(prefix <> @completion_marker <> suffix)
+    {nodes, _errors} = recover_declarations(tokens, "completion.spark", [], [])
+
+    if constant_scope_at_cursor(nodes) do
+      nodes = Aliases.resolve(nodes, :editor)
+      scope = constant_scope_at_cursor(nodes)
+
+      contexts =
+        nodes
+        |> resolve_local_modules()
+        |> Constants.resolve(:editor)
+        |> collect_constraint_contexts([])
+
+      {scope, contexts}
+    else
+      {nil, []}
+    end
+  end
+
+  defp constant_scope_at_cursor(nodes) do
+    Enum.find_value(nodes, fn root ->
+      Enum.find_value(List.wrap(root.children), fn
+        %Node{name: "@", arguments: [_, value]} = definition ->
+          if completion_marker?(value), do: {:constant_definition, [root, definition]}
+
+        _ ->
+          nil
+      end)
+    end)
+  end
+
+  defp completion_marker?(@completion_marker), do: true
+
+  defp completion_marker?(values) when is_list(values),
+    do: Enum.any?(values, &completion_marker?/1)
+
+  defp completion_marker?(value) when is_tuple(value),
+    do: value |> Tuple.to_list() |> completion_marker?()
+
+  defp completion_marker?(_value), do: false
+
+  defp collect_constraint_contexts(nodes, parents) do
+    Enum.flat_map(nodes, fn node ->
+      path = Enum.reverse([node | parents])
+
+      contexts =
+        for {:option, key, value} <- Enum.flat_map(node.arguments, &List.wrap/1),
+            option_key(key) == "constraints",
+            context <- constraint_entry_contexts(value, []),
+            do: {{:type_constraints, context}, path}
+
+      contexts =
+        if node.name == "constraints" do
+          value =
+            case node.arguments do
+              [value] when is_list(value) -> value
+              values -> values
+            end
+
+          Enum.map(constraint_entry_contexts(value, []), &{{:type_constraints, &1}, path})
+        else
+          contexts
+        end
+
+      contexts ++ collect_constraint_contexts(List.wrap(node.children), [node | parents])
+    end)
+  end
+
   defp constraint_context({{:type_constraints, _}, _} = context), do: context
   defp constraint_context(_context), do: nil
 
@@ -1739,32 +1809,34 @@ defmodule Ash.SparkFile.Parser do
 
   defp constraint_cursor(_value, _position, _path), do: nil
 
-  defp constraint_entries(values, path) when is_list(values) do
+  defp constraint_entries(values, path), do: List.first(constraint_entry_contexts(values, path))
+
+  defp constraint_entry_contexts(values, path) when is_list(values) do
     entries = for {:option, key, value} <- values, do: {option_key(key), value}
 
     list = if entries == [], do: literal_list_cursor(values)
 
     cond do
       list ->
-        {:list_or_keys, Enum.reverse(path), list}
+        [{:list_or_keys, Enum.reverse(path), list}]
 
       @completion_marker in values || List.keymember?(entries, @completion_marker, 0) ->
         used = for {key, _} <- entries, key != @completion_marker, do: key
-        {:keys, Enum.reverse(path), used}
+        [{:keys, Enum.reverse(path), used}]
 
       true ->
-        Enum.find_value(entries, fn {key, value} ->
+        Enum.flat_map(entries, fn {key, value} ->
           case {value, array_element_cursor(value)} do
-            {@completion_marker, _} -> {:value, Enum.reverse(path), {key, :bare}}
-            {{:symbol, @completion_marker}, _} -> {:value, Enum.reverse(path), {key, :symbol}}
-            {_, nil} -> constraint_entries(value, [constraint_step(key, entries) | path])
-            {_, spelling} -> {:array_element, Enum.reverse(path), {key, spelling}}
+            {@completion_marker, _} -> [{:value, Enum.reverse(path), {key, :bare}}]
+            {{:symbol, @completion_marker}, _} -> [{:value, Enum.reverse(path), {key, :symbol}}]
+            {_, nil} -> constraint_entry_contexts(value, [constraint_step(key, entries) | path])
+            {_, spelling} -> [{:array_element, Enum.reverse(path), {key, spelling}}]
           end
         end)
     end
   end
 
-  defp constraint_entries(_value, _path), do: nil
+  defp constraint_entry_contexts(_value, _path), do: []
 
   defp constraint_step("constraints" = key, entries), do: {key, List.keyfind(entries, "type", 0)}
 

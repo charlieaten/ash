@@ -4592,6 +4592,82 @@ defmodule Ash.SparkFile.CompletionTest do
            |> Enum.sort() == ~w(:negative :zero)
   end
 
+  test "constraint constant completion uses the consuming type after the cursor" do
+    prefix = "spark 1\nresource Example.Elapsed do\n  @bounds [signs: [:positive, :"
+
+    document =
+      prefix <>
+        """
+        zero]]
+          @reused @bounds
+          storage embedded
+          attributes do
+            attribute :elapsed, :duration do
+              constraints @reused
+            end
+          end
+        end
+        """
+
+    cursor_end = byte_size(prefix) + byte_size("zero")
+    items = Completion.items(prefix, [], %{}, fn -> [] end, {document, cursor_end})
+    assert Enum.map(items, & &1.label) == ~w(:negative :zero)
+  end
+
+  test "constraint constant completion intersects all uses and respects reassignment" do
+    prefix = "spark 1\nresource Example.SharedBounds do\n  @bounds ["
+
+    suffix = """
+      ]
+      storage embedded
+      attributes do
+        attribute :title, :string, constraints: @bounds
+        attribute :titles, {:array, :string}, constraints: @bounds
+      end
+    end
+    """
+
+    labels = fn suffix ->
+      document = prefix <> suffix
+      Completion.items(prefix, [], %{}, fn -> [] end, document) |> Enum.map(& &1.label)
+    end
+
+    assert labels.(suffix) == ~w(max_length min_length)
+
+    assert labels.(String.replace(suffix, "storage embedded", "@bounds []\n  storage embedded")) ==
+             []
+  end
+
+  test "constraint constants inherit nested option and new-type schemas" do
+    for {prefix, suffix, expected} <- [
+          {"spark 1\nresource Example.Window do\n  @bound [",
+           """
+             ]
+             storage embedded
+             attributes do
+               attribute :window, :range, constraints: [inner_type: :integer, lower: @bound]
+             end
+           end
+           """, ~w(inclusive? limit required?)},
+          {"spark 1\nnew_type Example.Elapsed do\n  @unit :",
+           """
+           day
+             subtype_of :duration
+             constraints [units: @unit]
+           end
+           """,
+           ~w(:day :day_time :hour :microsecond :minute :month :second :week :year :year_month)}
+        ] do
+      document = prefix <> suffix
+
+      cursor_end =
+        byte_size(prefix) + if(String.ends_with?(prefix, ":"), do: byte_size("day"), else: 0)
+
+      items = Completion.items(prefix, [], %{}, fn -> [] end, {document, cursor_end})
+      assert Enum.map(items, & &1.label) == expected
+    end
+  end
+
   test "constraint suggestions follow composite fields, union arms, and range bounds" do
     prefix = "spark 1\nresource Example.Post do\n  attributes do\n    "
     sources = fn -> ["spark 1\nnew_type Example.Caption subtype_of: :string\n"] end
