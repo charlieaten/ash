@@ -2,12 +2,12 @@
 
 The Ash checkout provides a Syntect grammar for `.spark` and `ash-spark`
 fences. Grok Build compiles its syntax definitions into the binary, so use
-a Grok source build with the patch in this directory to enable highlighting.
+a Grok source build with the syntax patch in this directory to enable highlighting.
 The released binary can use the checkout's language server through
 `.grok/lsp.json` when Grok's LSP tools are enabled.
 
-The patch targets [Grok Build's open source checkout](https://github.com/xai-org/grok-build).
-It was checked against the snapshot whose `SOURCE_REV` is
+The patches target [Grok Build's open source checkout](https://github.com/xai-org/grok-build).
+They were checked against the snapshot whose `SOURCE_REV` is
 `559751fdcec02d413e4c57c8832ab275e4f44980`.
 
 Set `ash_checkout` and `grok_checkout` to the absolute paths of those
@@ -16,6 +16,8 @@ checkouts, then run:
 ```sh
 git -C "$grok_checkout" apply --check "$ash_checkout/tools/spark-grok/grok-build-syntax.patch"
 git -C "$grok_checkout" apply "$ash_checkout/tools/spark-grok/grok-build-syntax.patch"
+git -C "$grok_checkout" apply --check "$ash_checkout/tools/spark-grok/grok-build-lsp-startup.patch"
+git -C "$grok_checkout" apply "$ash_checkout/tools/spark-grok/grok-build-lsp-startup.patch"
 
 cd "$grok_checkout"
 export GROK_EXTRA_SYNTAX_DIR="$ash_checkout/.grok/syntaxes"
@@ -38,10 +40,8 @@ Start the built CLI from the trusted Ash checkout with Node.js and Mix on
 GROK_LSP_TOOLS=1 "$grok_checkout/target/debug/xai-grok-pager"
 ```
 
-On the tested Grok snapshot, ask Grok to hover over a named `.spark`
-declaration before the first edit. Opening the file through LSP first
-lets the server finish starting so Grok can report diagnostics for the
-first edit. Compiler errors and warnings then appear with their line numbers in Grok's tool
+The LSP startup patch preserves edits made while Grok initializes the
+server. Compiler errors and warnings include line numbers in Grok's tool
 results. If Mix is still compiling, feedback can arrive with the next
 tool result.
 
@@ -65,10 +65,9 @@ PAGER_BINARY="$grok_checkout/target/debug/xai-grok-pager" \
   highlights_spark_file_diffs_and_markdown_fences -- --nocapture
 ```
 
-
 With Mix dependencies available in the Ash checkout, run the diagnostic test
-to verify hover and the compiler's line-numbered warning and error after an
-edit. The fixture enables LSP in its isolated Grok profile.
+to verify hover and the compiler's line-numbered warning and error after the
+first edit in a fresh session. The fixture enables LSP in its isolated Grok profile.
 
 ```sh
 ASH_SPARK_CHECKOUT="$ash_checkout" \

@@ -1,0 +1,155 @@
+--- a/crates/codegen/xai-grok-tools/src/implementations/lsp/dispatch.rs
++++ b/crates/codegen/xai-grok-tools/src/implementations/lsp/dispatch.rs
+@@ -34,10 +34,14 @@
+     Failed(String),
+ }
+
++struct Startup {
++    state: StartupState,
++    file_changes: HashMap<PathBuf, (Option<String>, super::DiskChangeKind)>,
++}
++
+ struct StartupCoordinator {
+-    state: TokioMutex<StartupState>,
++    inner: TokioMutex<Startup>,
+     notify: tokio::sync::Notify,
+-    pre_ready_file_changes: TokioMutex<HashMap<PathBuf, (Option<String>, super::DiskChangeKind)>>,
+ }
+
+ pub struct LspBackendAdapter {
+@@ -50,9 +54,11 @@
+         Self {
+             lsp_manager,
+             startup: Arc::new(StartupCoordinator {
+-                state: TokioMutex::new(StartupState::NotStarted),
++                inner: TokioMutex::new(Startup {
++                    state: StartupState::NotStarted,
++                    file_changes: HashMap::new(),
++                }),
+                 notify: tokio::sync::Notify::new(),
+-                pre_ready_file_changes: TokioMutex::new(HashMap::new()),
+             }),
+         }
+     }
+@@ -62,13 +68,11 @@
+         startup: Arc<StartupCoordinator>,
+     ) {
+         tokio::spawn(async move {
+-            let result = bootstrap_lsp(lsp_manager, startup.clone()).await;
+-            let mut state = startup.state.lock().await;
+-            *state = match result {
+-                Ok(()) => StartupState::Ready,
+-                Err(error) => StartupState::Failed(error),
+-            };
+-            drop(state);
++            if let Err(error) = bootstrap_lsp(lsp_manager, startup.clone()).await {
++                let mut inner = startup.inner.lock().await;
++                inner.state = StartupState::Failed(error);
++                inner.file_changes.clear();
++            }
+             startup.notify.notify_waiters();
+         });
+     }
+@@ -81,10 +85,10 @@
+         lsp_manager: Arc<tokio::sync::Mutex<LspManager>>,
+         startup: Arc<StartupCoordinator>,
+     ) {
+-        let mut state = startup.state.lock().await;
+-        if matches!(&*state, StartupState::NotStarted) {
+-            *state = StartupState::Starting;
+-            drop(state);
++        let mut inner = startup.inner.lock().await;
++        if matches!(inner.state, StartupState::NotStarted) {
++            inner.state = StartupState::Starting;
++            drop(inner);
+             LspBackendAdapter::spawn_bootstrap_task(lsp_manager, startup);
+         }
+     }
+@@ -94,23 +98,19 @@
+     lsp_manager: Arc<tokio::sync::Mutex<LspManager>>,
+     startup: Arc<StartupCoordinator>,
+ ) -> Result<(), String> {
+-    let pending_changes: Vec<(PathBuf, Option<String>, super::DiskChangeKind)> = {
+-        let mut pending = startup.pre_ready_file_changes.lock().await;
+-        pending
+-            .drain()
+-            .map(|(path, (content, kind))| (path, content, kind))
+-            .collect()
+-    };
+-
+     let restartable = {
+         let mut mgr = lsp_manager.lock().await;
+         mgr.ensure_initialized().await;
+         if mgr.clients.is_empty() {
+             return Err("No LSP servers started successfully.".to_string());
+         }
+-        for (path, content, kind) in &pending_changes {
+-            mgr.notify_file_event(path, content.as_deref(), *kind);
++        // Drain edits made during initialization before marking the server ready.
++        // The same lock protects queueing edits and the transition to Ready.
++        let mut inner = startup.inner.lock().await;
++        for (path, (content, kind)) in inner.file_changes.drain() {
++            mgr.notify_file_event(&path, content.as_deref(), kind);
+         }
++        inner.state = StartupState::Ready;
+         mgr.restartable_servers()
+     };
+     for name in restartable {
+@@ -148,8 +148,8 @@
+         self.ensure_started_inner().await;
+         loop {
+             let notified = {
+-                let state = self.startup.state.lock().await;
+-                match &*state {
++                let inner = self.startup.inner.lock().await;
++                match &inner.state {
+                     StartupState::Ready => return Ok(()),
+                     StartupState::Failed(error) => return Err(error.clone()),
+                     StartupState::NotStarted => continue,
+@@ -162,9 +162,9 @@
+
+     fn is_ready(&self) -> bool {
+         self.startup
+-            .state
++            .inner
+             .try_lock()
+-            .map(|state| matches!(&*state, StartupState::Ready))
++            .map(|inner| matches!(inner.state, StartupState::Ready))
+             .unwrap_or(false)
+     }
+
+@@ -227,18 +227,23 @@
+         content: Option<&str>,
+         kind: super::DiskChangeKind,
+     ) {
+-        if self.is_ready() {
+-            self.lsp_manager
+-                .lock()
+-                .await
+-                .notify_file_event(path, content, kind);
+-        } else {
+-            self.startup
+-                .pre_ready_file_changes
+-                .lock()
+-                .await
+-                .insert(path.to_path_buf(), (content.map(str::to_string), kind));
++        {
++            let mut inner = self.startup.inner.lock().await;
++            match inner.state {
++                StartupState::NotStarted | StartupState::Starting => {
++                    inner
++                        .file_changes
++                        .insert(path.to_path_buf(), (content.map(str::to_string), kind));
++                    return;
++                }
++                StartupState::Failed(_) => return,
++                StartupState::Ready => {}
++            }
+         }
++        self.lsp_manager
++            .lock()
++            .await
++            .notify_file_event(path, content, kind);
+     }
+
+     async fn read_diagnostics(

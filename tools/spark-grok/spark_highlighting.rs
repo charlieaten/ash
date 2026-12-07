@@ -146,7 +146,6 @@ async fn reports_spark_diagnostics_after_edit() {
         .expect("start local inference fixture");
     let hover_args =
         json!({"operation": "hover", "file_path": &file, "line": 6, "character": 17}).to_string();
-    let warmup = expect_tool_turn(&content, "call_open_spark", "lsp", hover_args.clone());
     let _edit = expect_tool_turn(
         &content,
         "call_edit_spark",
@@ -213,7 +212,6 @@ async fn reports_spark_diagnostics_after_edit() {
         .wait_for_text("SPARK_DIAGNOSTICS_DONE", Duration::from_secs(30))
         .expect("complete edit and hover");
 
-    warmup.assert_satisfied();
     let diagnostics = content
         .requests()
         .into_iter()
