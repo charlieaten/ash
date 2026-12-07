@@ -1395,7 +1395,7 @@ defmodule Ash.SparkFile.Parser do
         {{:signal_payload_keys, module, signal, key, action, spelling, selected}, path}
 
       :error ->
-        Enum.find_value(entries, &signal_payload_value(key, &1, action, path))
+        Enum.find_value(entries, &signal_payload_value(key, &1, {module, signal, action}, path))
     end
   end
 
@@ -1431,19 +1431,25 @@ defmodule Ash.SparkFile.Parser do
   defp signal_payload_value("fields", {:tuple, [key, value]}, action, path),
     do: signal_payload_value("fields", {:option, key, value}, action, path)
 
-  defp signal_payload_value("fields", {:option, _key, value}, action, path)
+  defp signal_payload_value("fields", {:option, _key, value}, {_, _, action}, path)
        when action in ["create", "update", "destroy"] do
     if cursor_placeholder?(value), do: {{:expression, [:attribute_field]}, path}
   end
 
-  defp signal_payload_value("values", {:option, _key, {:call, "previous", [field]}}, action, path)
+  defp signal_payload_value(
+         "values",
+         {:option, _key, {:call, "previous", [field]}},
+         {_, _, action},
+         path
+       )
        when action in ["update", "destroy"] do
     if cursor_placeholder?(field), do: {{:expression, [:attribute_field]}, path}
   end
 
-  defp signal_payload_value("values", {:option, _key, value}, action, path)
-       when action in ["update", "destroy"] do
-    if cursor_placeholder?(value), do: {:signal_previous_helper, path}
+  defp signal_payload_value("values", {:option, key, value}, {module, signal, action}, path) do
+    if cursor = default_value_cursor(value, 0) do
+      {{:signal_argument_value, module, signal, option_key(key), action, cursor}, path}
+    end
   end
 
   defp signal_payload_value(_key, _entry, _action, _path), do: nil

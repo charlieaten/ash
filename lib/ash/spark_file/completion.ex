@@ -404,8 +404,21 @@ defmodule Ash.SparkFile.Completion do
           compiled_names
         )
 
-      {:signal_previous_helper, [_root | _path]} ->
-        [call_snippet("previous", "${1::field}")]
+      {{:signal_argument_value, module, signal, argument, action, {spelling, depth}},
+       [root | _path]} ->
+        if scope(root) == :resource do
+          project = Parser.project_declarations(sources.() ++ [document || prefix])
+          values = Signals.argument_values(module, signal, argument, project, depth)
+
+          helpers =
+            if depth == 0 && action in ["update", "destroy"],
+              do: [call_snippet("previous", "${1::field}")],
+              else: []
+
+          Fields.literal_items(values, spelling, []) ++ helpers
+        else
+          []
+        end
 
       {{:listener_signal_fields, module, signal}, [root | _path]} ->
         if scope(root) == :resource do

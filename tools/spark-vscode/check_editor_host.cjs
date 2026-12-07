@@ -513,6 +513,18 @@ exports.run = async () => {
     await until(() => !invalidPayload(), "the signal payload warning to clear on edit");
     outcome.signalPayloadWarning = true;
 
+    const booleanAssignment = "confirmed?: ";
+    const booleanOffset = mappingDocument.getText().indexOf(booleanAssignment);
+    assert(booleanOffset >= 0);
+    const booleanValues = await until(async () => {
+      const position = mappingDocument.positionAt(booleanOffset + booleanAssignment.length);
+      const result = await vscode.commands.executeCommand("vscode.executeCompletionItemProvider", mappingDocument.uri, position);
+      const labels = result?.items.map(item => item.label);
+      return labels?.includes("true") && labels.includes("false") && labels;
+    }, "typed boolean signal payload completion");
+    assert(booleanValues.includes("previous"));
+    outcome.signalPayloadValueCompletion = true;
+
     const pubSubWarning = () => vscode.languages.getDiagnostics(mappingDocument.uri).find(item =>
       item.severity === vscode.DiagnosticSeverity.Warning && item.message.includes("Unknown PubSub topic field"));
     const pubSubDiagnostic = await until(pubSubWarning, "warning on a PubSub topic field");

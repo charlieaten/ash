@@ -615,7 +615,9 @@ defmodule Ash.SparkFile.CompletionTest do
     use Ash.Signals
 
     signals do
-      signal :archived
+      signal :archived do
+        argument :reason, :atom, constraints: [one_of: [:expired, :deleted]]
+      end
     end
   end
 
@@ -2392,6 +2394,51 @@ defmodule Ash.SparkFile.CompletionTest do
     assert names.(", values: [") == ["author_id", "new_title"]
     assert names.(" do\n        fields [new_title: ") == [":author_id", ":title"]
     assert names.(" do\n        values [") == ["author_id", "new_title"]
+  end
+
+  test "signal values complete finite literals using the selected field and array depth" do
+    prefix = """
+    spark 1
+    resource Example.Article do
+      actions do
+        create :publish do
+    """
+
+    project = """
+    spark 1
+    enum Example.State values: [:draft, :published]
+    signals Example.Events do
+      use_options fragments: [Example.Publication]
+    end
+    fragment Example.Publication for signals do
+      signals do
+        signal :published do
+          argument :featured, :boolean
+          argument :state, Example.State
+          argument :states, {:array, Example.State}
+          argument :source, :atom do
+            constraints [one_of: [:user, :import]]
+          end
+        end
+      end
+    end
+    """
+
+    labels = fn header ->
+      Completion.items(prefix <> "      emit " <> header, [], %{}, fn -> [project] end)
+      |> Enum.map(& &1.label)
+    end
+
+    emit = "Example.Events, :published"
+    assert labels.(emit <> ", values: [featured: ") == ["true", "false"]
+    assert labels.(emit <> ", values: [state: :") == [":draft", ":published"]
+    assert labels.(emit <> ", values: [states: [") == [":draft", ":published"]
+    assert labels.(emit <> ", values: [states: ") == []
+    assert labels.(emit <> " do\n        values [source: :") == [":user", ":import"]
+    assert labels.(emit <> ", values: [unknown: ") == []
+
+    assert labels.("#{inspect(CompiledSignals)}, :archived, values: [reason: :") ==
+             [":expired", ":deleted"]
   end
 
   test "signal values complete previous only on update and destroy actions" do

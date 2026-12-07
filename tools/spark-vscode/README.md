@@ -470,7 +470,9 @@ names when the module's declarations are available. An `emit` suggests the
 selected signal's phase and underlines a mismatched phase value. If the signal
 uses a non-default phase, the editor flags an `emit` that omits it. In `emit` payload mappings,
 completion uses the selected signal's arguments for keys and resource
-attributes for the source side of `fields` mappings. On update and destroy
+attributes for the source side of `fields` mappings. In `values`, completion
+offers finite choices from the selected argument's type and constraints,
+including array elements. On update and destroy
 actions, `emit` values support `previous(:field)` to use the attribute's
 pre-action value. Completion offers the helper and resource attributes there.
 In listener mappings, such as `on :renamed, :record, inputs: [title: :new_title]`,

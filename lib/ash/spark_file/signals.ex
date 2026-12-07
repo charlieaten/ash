@@ -5,7 +5,7 @@
 defmodule Ash.SparkFile.Signals do
   @moduledoc false
 
-  alias Ash.SparkFile.{Aliases, Declarations, ExpressionDiagnostics, Parser}
+  alias Ash.SparkFile.{Aliases, Declarations, ExpressionDiagnostics, Parser, Types}
   alias Ash.Type.CompositeTypeHelpers
   alias Spark.Dsl.Entity
 
@@ -47,6 +47,31 @@ defmodule Ash.SparkFile.Signals do
     {signals, _complete?} = lookup(reference, catalog)
     signals |> get_in([reference_name(signal), :arguments]) |> List.wrap() |> Enum.sort()
   end
+
+  def argument_values(module, signal, name, project, depth) do
+    with %{type: type, constraints: constraints} <-
+           argument_schema(reference(module, signal, catalog(project)), name) do
+      Types.finite_values(type, constraints, Types.catalog(project), depth)
+    else
+      _ -> []
+    end
+  end
+
+  defp argument_schema(%{node: signal}, name) do
+    Enum.find_value(signal.children || [], fn
+      %{name: "argument", arguments: [argument, type | _]} = field ->
+        if reference_name(argument) == name,
+          do: %{type: type, constraints: Types.declaration_constraints(field)}
+
+      _ ->
+        nil
+    end)
+  end
+
+  defp argument_schema(%{compiled: signal}, name),
+    do: Enum.find(signal.arguments, &(Atom.to_string(&1.name) == name))
+
+  defp argument_schema(_signal, _name), do: nil
 
   def listener_field_names(reference, signal, catalog) do
     {signals, _complete?} = lookup(reference, catalog)
