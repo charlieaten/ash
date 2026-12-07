@@ -77,6 +77,80 @@ defmodule Ash.SparkFile.SignalParityTest do
     end
   end
 
+  defmodule TransactionEvents do
+    use Ash.Signals
+
+    signals do
+      signal :preparing do
+        phase :before_action
+        argument :title, :string, allow_nil?: false
+      end
+
+      signal :writing do
+        argument :title, :string, allow_nil?: false
+      end
+
+      signal :committed do
+        phase :after_transaction
+        argument :title, :string, allow_nil?: false
+      end
+    end
+  end
+
+  defmodule TransactionPublisher do
+    use Ash.Resource, domain: Ash.Test.Domain, data_layer: Ash.DataLayer.Mnesia
+
+    attributes do
+      uuid_primary_key :id
+      attribute :title, :string, allow_nil?: false, public?: true
+    end
+
+    actions do
+      defaults [:read]
+
+      create :before_write do
+        accept [:title]
+        emit TransactionEvents, :preparing, phase: :before_action
+      end
+
+      create :after_write do
+        accept [:title]
+        emit TransactionEvents, :writing
+      end
+
+      create :after_commit do
+        accept [:title]
+        emit TransactionEvents, :committed, phase: :after_transaction
+      end
+    end
+  end
+
+  defmodule TransactionListener do
+    use Ash.Resource, domain: Ash.Test.Domain, data_layer: Ash.DataLayer.Mnesia
+
+    attributes do
+      uuid_primary_key :id
+      attribute :title, :string, allow_nil?: false, public?: true
+    end
+
+    actions do
+      defaults [:read]
+
+      create :record do
+        accept [:title]
+        validate attribute_does_not_equal(:title, "blocked")
+      end
+    end
+
+    signals_in do
+      from TransactionEvents do
+        on :preparing, :record
+        on :writing, :record_writing, action: :record
+        on :committed, :record_commit, action: :record
+      end
+    end
+  end
+
   test "native and Spark listeners authorize the signal delivery and reject direct calls" do
     source = """
     spark 1
@@ -153,6 +227,132 @@ defmodule Ash.SparkFile.SignalParityTest do
       end)
 
       assert [%{title: "Ash"}] = Ash.read!(listener, authorize?: true)
+    end
+  end
+
+  test "Spark and native listeners have the same rollback boundary at each emission phase" do
+    source = """
+    spark 1
+    signals SparkExamples.SignalTransactions.Events do
+      signals do
+        signal :preparing do
+          phase :before_action
+          argument :title, :string, allow_nil?: false
+        end
+        signal :writing do
+          argument :title, :string, allow_nil?: false
+        end
+        signal :committed do
+          phase :after_transaction
+          argument :title, :string, allow_nil?: false
+        end
+      end
+    end
+    resource SparkExamples.SignalTransactions.Publisher do
+      domain SparkExamples.SignalTransactions
+      storage mnesia
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string, allow_nil?: false, public?: true
+      end
+      actions do
+        defaults [:read]
+        create :before_write do
+          accept [:title]
+          emit SparkExamples.SignalTransactions.Events, :preparing, phase: :before_action
+        end
+        create :after_write do
+          accept [:title]
+          emit SparkExamples.SignalTransactions.Events, :writing
+        end
+        create :after_commit do
+          accept [:title]
+          emit SparkExamples.SignalTransactions.Events, :committed, phase: :after_transaction
+        end
+      end
+    end
+    resource SparkExamples.SignalTransactions.Listener do
+      domain SparkExamples.SignalTransactions
+      storage mnesia
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string, allow_nil?: false, public?: true
+      end
+      actions do
+        defaults [:read]
+        create :record do
+          accept [:title]
+          validate attribute_does_not_equal(:title, "blocked")
+        end
+      end
+      signals_in do
+        from SparkExamples.SignalTransactions.Events do
+          on :preparing, :record
+          on :writing, :record_writing, action: :record
+          on :committed, :record_commit, action: :record
+        end
+      end
+    end
+    """
+
+    modules =
+      [{"signal_transactions.spark", source}]
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string("generated_signal_transactions.ex")
+
+    pairs = [
+      {TransactionPublisher, TransactionListener},
+      {SparkExamples.SignalTransactions.Publisher, SparkExamples.SignalTransactions.Listener}
+    ]
+
+    native_resources = [TransactionPublisher, TransactionListener]
+    spark_domain = SparkExamples.SignalTransactions
+    Ash.DataLayer.Mnesia.start(Ash.Test.Domain, native_resources)
+    Ash.DataLayer.Mnesia.start(spark_domain)
+
+    on_exit(fn ->
+      for resource <- native_resources ++ Ash.Domain.Info.resources(spark_domain) do
+        :mnesia.delete_table(Ash.DataLayer.Mnesia.Info.table(resource))
+      end
+
+      for {module, _binary} <- modules do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    for {publisher, listener} <- pairs do
+      assert {:error, blocked} = Ash.create(publisher, %{title: "blocked"}, action: :before_write)
+      assert Exception.message(blocked) =~ "blocked"
+      assert Ash.read!(publisher) == []
+      assert Ash.read!(listener) == []
+
+      assert {:error, blocked} = Ash.create(publisher, %{title: "blocked"}, action: :after_write)
+      assert Exception.message(blocked) =~ "blocked"
+      assert Ash.read!(publisher) == []
+      assert Ash.read!(listener) == []
+
+      assert {:error, blocked} = Ash.create(publisher, %{title: "blocked"}, action: :after_commit)
+      assert Exception.message(blocked) =~ "blocked"
+      assert [%{title: "blocked"}] = Ash.read!(publisher)
+      assert Ash.read!(listener) == []
+
+      for action <- [:before_write, :after_write, :after_commit] do
+        title = Atom.to_string(action)
+        assert %{title: ^title} = Ash.create!(publisher, %{title: title}, action: action)
+      end
+
+      assert Enum.sort(Enum.map(Ash.read!(listener), & &1.title)) ==
+               ["after_commit", "after_write", "before_write"]
+
+      assert Enum.sort(Enum.map(Ash.read!(publisher), & &1.title)) ==
+               ["after_commit", "after_write", "before_write", "blocked"]
+
+      assert %Ash.BulkResult{status: :success} =
+               Ash.bulk_create([%{title: "first"}, %{title: "second"}], publisher, :after_commit)
+
+      assert Enum.sort(Enum.map(Ash.read!(listener), & &1.title)) ==
+               ["after_commit", "after_write", "before_write", "first", "second"]
     end
   end
 end
