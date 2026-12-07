@@ -65,9 +65,10 @@ defmodule Ash.SparkFile do
   `type :post`. In a domain, use the native argument order
   `get MyApp.Blog.Post, :post, :read`.
 
-  When the application depends on `ash_postgres`, a `postgres do` section
-  selects `AshPostgres.DataLayer` for that resource. It accepts the native
-  AshPostgres declarations for the table, repo, references, and indexes.
+  To use `postgres do`, register `AshPostgres.DataLayer` under `:resource`
+  in the same configuration. Spark recognizes it as a data layer from its
+  declared Ash behavior. The section accepts the native AshPostgres
+  declarations for the table, repo, references, and indexes.
 
   Write core Ash sections directly in a resource or domain. Follow the usual
   Ash DSL layout: call declarations without parentheses, keep parentheses on

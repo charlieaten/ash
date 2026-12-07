@@ -82,7 +82,6 @@ defmodule Ash.SparkFile.Declarations do
       {Ash.Notifier.PubSub, :notifiers},
       {Ash.DataLayer.Ets, :data_layer},
       {Ash.DataLayer.Mnesia, :data_layer},
-      {AshPostgres.DataLayer, :data_layer},
       {AshStateMachine, :extensions}
     ],
     domain: [{Ash.Policy.Authorizer, :authorizers}]
@@ -994,26 +993,23 @@ defmodule Ash.SparkFile.Declarations do
           Enum.map(Map.get(@implicit_extensions, scope, []), &elem(&1, 0)) ++
           available_extensions(scope, registered)
 
+      {selected, data_layer} =
+        if mode == :selected do
+          selected_extensions(scope, host, options, registered, inherited, inherited_layer, roots)
+        else
+          {[], nil}
+        end
+
       available =
-        candidates
-        |> Enum.filter(&extension_module?/1)
-        |> Enum.flat_map(&[&1 | &1.add_extensions()])
+        for extension <- candidates,
+            extension_module?(extension),
+            not (not is_nil(data_layer) and extension not in selected and
+                   extension_kinds(host, extension) == [:data_layer]),
+            candidate <- [extension | extension.add_extensions()],
+            do: candidate
 
       available = Enum.uniq(Enum.filter(extra ++ inherited ++ available, &extension_module?/1))
-
-      if mode == :selected do
-        {selected, data_layer} =
-          selected_extensions(scope, host, options, registered, inherited, inherited_layer, roots)
-
-        unavailable =
-          for {extension, :data_layer} <- Map.get(@implicit_extensions, scope, []),
-              data_layer && extension != data_layer,
-              do: extension
-
-        {selected, available -- unavailable}
-      else
-        available
-      end
+      if mode == :selected, do: {selected, available}, else: available
     else
       :error -> if mode == :selected, do: {[], []}, else: []
     end
@@ -1508,9 +1504,6 @@ defmodule Ash.SparkFile.Declarations do
   defp activate_provider(_host, node, kind, candidates, {options, pending}),
     do: {options, [{node, kind, candidates} | pending]}
 
-  defp unresolved_extension_message(%Node{name: "postgres"}, :resource, "section", []),
-    do: "unknown resource section 'postgres'; add the ash_postgres dependency to enable it"
-
   defp unresolved_extension_message(%Node{name: "state_machine"}, :resource, "section", []),
     do:
       "unknown resource section 'state_machine'; add the ash_state_machine dependency to enable it"
@@ -1527,18 +1520,7 @@ defmodule Ash.SparkFile.Declarations do
   end
 
   defp extension_kind!(host, extension, node) do
-    behaviours =
-      extension.module_info(:attributes) |> Keyword.get_values(:behaviour) |> List.flatten()
-
-    schema = host.opt_schema()
-
-    kinds =
-      for kind <- host.single_extension_kinds() ++ host.many_extension_kinds(),
-          behaviour = extension_behaviour(schema[kind][:type]),
-          behaviour != Spark.Dsl.Extension && behaviour in behaviours,
-          do: kind
-
-    case kinds do
+    case extension_kinds(host, extension) do
       [] ->
         :extensions
 
@@ -1553,6 +1535,18 @@ defmodule Ash.SparkFile.Declarations do
           "#{inspect(extension)} can serve as #{choices}; select its role in use_options"
         )
     end
+  end
+
+  defp extension_kinds(host, extension) do
+    behaviours =
+      extension.module_info(:attributes) |> Keyword.get_values(:behaviour) |> List.flatten()
+
+    schema = host.opt_schema()
+
+    for kind <- host.single_extension_kinds() ++ host.many_extension_kinds(),
+        behaviour = extension_behaviour(schema[kind][:type]),
+        behaviour != Spark.Dsl.Extension && behaviour in behaviours,
+        do: kind
   end
 
   defp extension_behaviour({:behaviour, behaviour}), do: behaviour

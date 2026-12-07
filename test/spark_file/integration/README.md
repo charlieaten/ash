@@ -3,7 +3,8 @@
 Run this check from an Ash checkout with Mix dependencies installed, PostgreSQL
 16 or later on `PATH` through `pg_config`, and a Tastebuds checkout with its test
 dependencies compiled. The script loads AshPostgres and its dependencies from
-the Tastebuds build directory and uses Ash from the current checkout. Set
+the Tastebuds build directory, registers its data layer with Spark, and uses Ash
+from the current checkout. Set
 `TASTEBUDS_BUILD_PATH` if the Tastebuds build lives outside `_build/test`.
 
 ```sh
@@ -50,13 +51,15 @@ tokens. Removing the fragment in the open buffer verifies that its helper
 names disappear from completion.
 
 
-## Registered AshGraphql
+## Registered AshGraphql and AshPostgres
 
 Pass the application's compiled dependency directory as the optional third
 argument to `check_state_machine.sh`. The fixture registers the real
 AshGraphql providers at project level, compiles resource and domain fragments,
 and queries the generated Absinthe schema. The packaged language-server check
 also exercises completion, hover, and source ranges inside the registered DSL.
+It selects the PostgreSQL provider from the same registry and checks that
+switching a resource to ETS removes PostgreSQL-only expression functions.
 
 ```sh
 sh test/spark_file/integration/check_state_machine.sh \

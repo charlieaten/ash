@@ -29,7 +29,7 @@ export SPARK_CHECK_EXTENSION_EBIN="$extension_ebin"
 mix run test/spark_file/integration/state_machine.exs
 
 if [ "$#" -eq 3 ]; then
-  export SPARK_CHECK_GRAPHQL_LIB=$(cd "$3" && pwd)
+  export SPARK_CHECK_APP_LIB=$(cd "$3" && pwd)
   mix run -r test/spark_file/integration/graphql.exs -e 'SparkExamples.Integration.GraphqlCheck.run()'
 fi
 
@@ -41,7 +41,10 @@ cat > "$mix_wrapper" <<'SCRIPT'
 exec mix run --no-start --no-compile -e '
 Code.append_path(System.fetch_env!("SPARK_CHECK_EXTENSION_EBIN"))
 Code.require_file("test/spark_file/integration/registered_extension.exs")
-if System.get_env("SPARK_CHECK_GRAPHQL_LIB"), do: Code.require_file("test/spark_file/integration/graphql.exs")
+if System.get_env("SPARK_CHECK_APP_LIB") do
+  Code.require_file("test/spark_file/integration/graphql.exs")
+  Code.require_file("test/spark_file/integration/postgres.exs")
+end
 [task | args] = System.argv()
 Mix.Task.run(task, args)
 ' -- "$@"

@@ -275,7 +275,7 @@ async function check() {
   change(repaired, 17);
   assert.deepEqual(await diagnostics(), []);
 
-  if (process.env.SPARK_CHECK_GRAPHQL_LIB) {
+  if (process.env.SPARK_CHECK_APP_LIB) {
     const graphql = readFileSync(path.join(__dirname, "../fixtures/graphql_posts.spark"), "utf8");
     change(graphql, 18);
     assert.deepEqual(await diagnostics(), []);
@@ -292,6 +292,33 @@ async function check() {
     assert.match(graphqlErrors[0].message, /Unknown declaration 'policy'/);
     assert.equal(highlight(invalidGraphql, graphqlErrors[0]), "policy");
     console.log("Registered AshGraphql completion, hover, and diagnostics passed.");
+  }
+
+  if (process.env.SPARK_CHECK_APP_LIB) {
+    const postgres = [
+      "spark 1", "resource SparkExamples.Integration.PostgresPost do",
+      "  domain SparkExamples.Integration",
+      "  postgres do", '    table "posts"', "    repo SparkExamples.Integration.PostgresRepo", "  end",
+      "  attributes do", "    uuid_primary_key :id", "    attribute :title, :string", "  end",
+      "  actions do", "    defaults [:read]", "    read :search do",
+      '      filter expr(ilike(title, "hello%"))', "    end", "  end", "end", ""
+    ].join("\n");
+    change(postgres, 20);
+    assert.deepEqual(await diagnostics(), []);
+    const functions = await labels(postgres, "      filter expr(");
+    assert(functions.includes("ilike"), JSON.stringify(functions));
+    const postgresSection = await hover(postgres, "postgres");
+    assert(postgresSection, "Missing hover for the registered PostgreSQL section");
+    assert.equal(highlight(postgres, postgresSection), "postgres");
+
+    const withoutPostgres = postgres.replace(/  postgres do\n[\s\S]*?^  end/m, "  storage ets");
+    change(withoutPostgres, 21);
+    const noPostgres = (await diagnostics()).filter(item => item.severity === 1);
+    assert.equal(noPostgres.length, 1, JSON.stringify(noPostgres));
+    assert.match(noPostgres[0].message, /No such function ilike/);
+    assert.equal(highlight(withoutPostgres, noPostgres[0]), "ilike");
+    assert(!(await labels(withoutPostgres, "      filter expr(")).includes("ilike"));
+    console.log("Registered AshPostgres changes expression completion and diagnostics by resource.");
   }
 
   await ask("shutdown");

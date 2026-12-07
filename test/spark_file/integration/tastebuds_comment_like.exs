@@ -270,6 +270,13 @@ behaviors = [
   ]
 ]
 
+Application.put_env(:ash, :spark_file_extensions, resource: [AshPostgres.DataLayer])
+extensions = Mix.Tasks.Ash.Spark.Generate.compiler_options()[:extensions]
+
+assert_raise CompileError, ~r/unknown resource section 'postgres'/, fn ->
+  Ash.SparkFile.compile!([{spark_path, spark}])
+end
+
 generated =
   Ash.SparkFile.compile!(
     [
@@ -277,7 +284,8 @@ generated =
       {"comment_like_support.spark", support},
       {"custom_aggregate_parity.spark", spark_aggregate}
     ],
-    behaviors: behaviors
+    behaviors: behaviors,
+    extensions: extensions
   )
 
 Code.compile_string(generated <> "\n" <> native, "tastebuds_comment_like_parity.ex")
@@ -286,7 +294,7 @@ Code.compile_string(generated <> "\n" <> native, "tastebuds_comment_like_parity.
 
 labels = fn suffix ->
   (before_reference <> suffix)
-  |> Ash.SparkFile.Completion.items([], %{}, fn -> [spark, support] end, spark)
+  |> Ash.SparkFile.Completion.items(extensions, %{}, fn -> [spark, support] end, spark)
   |> Enum.map(& &1.label)
 end
 
@@ -393,7 +401,7 @@ catalog = Ash.SparkFile.Completion.Compiled.expression_catalog([{Membership, nil
 assert %{label: "ilike", insertText: "ilike: "} in Enum.map(
          Ash.SparkFile.Completion.items(
            filter_prefix,
-           [],
+           extensions,
            %{},
            fn -> [spark_aggregate] end,
            spark_aggregate,

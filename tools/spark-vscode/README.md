@@ -100,7 +100,7 @@ project, using that project's Spark source globs, extension registrations, and
 bindings. The active DSL schema determines which declarations and options
 belong in each block. When AshGraphql is registered as a project extension,
 its providers supply the `graphql` sections in resources and domains.
-With AshPostgres installed, a `postgres do` section selects its data layer
+With `AshPostgres.DataLayer` registered, a `postgres do` section selects it
 and enables completion for its native options and declarations.
 When no extension supplies the section, the editor flags `graphql` at its name
 and the generator reports the same error. If the source selects a provider,
@@ -112,7 +112,7 @@ For a third-party Spark DSL, add the dependency to the Mix project and
 register its provider module in project configuration.
 
     config :ash, :spark_file_extensions,
-      resource: [MySearch.Resource, AshGraphql.Resource],
+      resource: [MySearch.Resource, AshGraphql.Resource, AshPostgres.DataLayer],
       domain: [AshGraphql.Domain]
 
 A section or entity supplied by the provider can select it directly in a

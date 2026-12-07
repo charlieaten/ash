@@ -78,6 +78,11 @@ defmodule Ash.SparkFile.DeclarationsTest do
     use Spark.Dsl.Extension, sections: [@bundle], add_extensions: [RankingOptions]
   end
 
+  defmodule RegisteredStorageOptions do
+    @section %Spark.Dsl.Section{name: :registered_storage_options}
+    use Spark.Dsl.Extension, sections: [@section]
+  end
+
   defmodule RegisteredStorage do
     @behaviour Ash.DataLayer
 
@@ -86,7 +91,7 @@ defmodule Ash.SparkFile.DeclarationsTest do
       schema: [table: [type: :atom, required: true]]
     }
 
-    use Spark.Dsl.Extension, sections: [@section]
+    use Spark.Dsl.Extension, sections: [@section], add_extensions: [RegisteredStorageOptions]
 
     defdelegate resource_to_query(resource, domain), to: Ash.DataLayer.Ets
     defdelegate can?(resource, feature), to: Ash.DataLayer.Ets
@@ -848,9 +853,26 @@ defmodule Ash.SparkFile.DeclarationsTest do
     end
     """
 
+    extensions = [resource: [RegisteredStorage]]
+    prefix = "spark 1\nresource Example.Storage do\n  "
+
+    candidates = Ash.SparkFile.Completion.items(prefix, extensions)
+    assert Enum.any?(candidates, &(&1.label == "registered_storage"))
+    assert Enum.any?(candidates, &(&1.label == "registered_storage_options"))
+
+    for {body, registered} <- [{prefix, []}, {prefix <> "storage ets\n  ", extensions}] do
+      refute Enum.any?(Ash.SparkFile.Completion.items(body, registered), fn item ->
+               item.label in ["registered_storage", "registered_storage_options"]
+             end)
+    end
+
+    assert_raise CompileError, ~r/unknown resource section 'registered_storage'/, fn ->
+      Ash.SparkFile.compile!([{"registered_storage.spark", source}])
+    end
+
     modules =
       [{"registered_storage.spark", source}]
-      |> Ash.SparkFile.compile!(extensions: [resource: [RegisteredStorage]])
+      |> Ash.SparkFile.compile!(extensions: extensions)
       |> Code.compile_string("registered_storage.ex")
 
     on_exit(fn ->

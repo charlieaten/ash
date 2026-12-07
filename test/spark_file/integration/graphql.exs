@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 
-graphql_lib = System.fetch_env!("SPARK_CHECK_GRAPHQL_LIB")
+graphql_lib = System.fetch_env!("SPARK_CHECK_APP_LIB")
 
 for dependency <- ~w(ash_graphql absinthe absinthe_relay dataloader nimble_parsec) do
   true = Code.append_path(Path.join([graphql_lib, dependency, "ebin"]))
