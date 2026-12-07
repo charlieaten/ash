@@ -424,6 +424,10 @@ the resource that needs it and underlines the name or the constant that supplies
 it. When the resource's declarations are available,
 `increment(...)` underlines unknown attributes and attributes whose type
 cannot be incremented, even in an unused pipeline.
+Presence validations such as `present([:title, :reason])` warn on field names
+missing from their applicable actions. On read and generic actions, `present`
+and `absent` refer to arguments. The attribute-only variants check resource
+attributes.
 When a resource and an attached fragment declare the same pipeline, the warning
 points to the later declaration. For a pipeline supplied by a compiled
 fragment, it points to the Spark attachment that brought in the fragment.

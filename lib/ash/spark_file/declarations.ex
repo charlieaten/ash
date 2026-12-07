@@ -1925,6 +1925,8 @@ defmodule Ash.SparkFile.Declarations do
       spark_sort_input_strings: node.sort_input_string_tokens,
       spark_expression_references: node.expression_reference_tokens,
       spark_validation_action_tokens: node.validation_action_tokens,
+      spark_validation_field_ranges:
+        Ash.SparkFile.ExpressionDiagnostics.validation_field_ranges(node),
       spark_concat_argument_tokens: node.concat_argument_tokens,
       spark_argument_references: node.argument_reference_tokens,
       spark_reactor_reference_tokens: node.reactor_reference_tokens,

@@ -265,6 +265,22 @@ exports.run = async () => {
     assert(await pipelineEditor.edit(edit => edit.replace(localNameRange, ":local")));
     await until(() => !overridingPipelineWarning(), "fragment warning to clear after renaming the local pipeline");
 
+    const validation = "validate present([";
+    const validationOffset = pipelineDocument.getText().indexOf(validation);
+    assert(validationOffset >= 0);
+    const fieldOffset = validationOffset + validation.length;
+    const field = new vscode.Range(pipelineDocument.positionAt(fieldOffset),
+      pipelineDocument.positionAt(fieldOffset + ":version".length));
+    assert(await pipelineEditor.edit(edit => edit.replace(field, ":versoin")));
+    const presenceWarning = () => pipelineDiagnostics().find(item =>
+      item.severity === vscode.DiagnosticSeverity.Warning &&
+      item.message === "Unknown attribute or argument :versoin in action :test.");
+    const unknownField = await until(presenceWarning, "misspelled field in an unsaved presence validation");
+    assert.equal(pipelineDocument.getText(unknownField.range), ":versoin");
+    outcome.presenceWarningToken = pipelineDocument.getText(unknownField.range);
+    assert(await pipelineEditor.edit(edit => edit.replace(unknownField.range, ":version")));
+    await until(() => !presenceWarning(), "presence warning to clear after correcting the field");
+
     const block = await vscode.workspace.openTextDocument({language: "ash-spark", content: "spark 1\nresource EditorSmoke.Block do"});
     const blockEditor = await vscode.window.showTextDocument(block);
     blockEditor.options = {tabSize: 4, insertSpaces: true};

@@ -141,6 +141,7 @@ defmodule Ash.SparkFile.Diagnostics do
             Ash.SparkFile.ExpressionDiagnostics.check(Enum.map(locations, & &1.expression_scope)) ++
             Ash.SparkFile.ExpressionDiagnostics.behavior_errors(locations, generated) ++
             Ash.SparkFile.ExpressionDiagnostics.validation_action_warnings(locations, generated) ++
+            Ash.SparkFile.ExpressionDiagnostics.validation_field_warnings(locations, generated) ++
             Ash.SparkFile.ResourceReferences.compiled_diagnostics(locations, generated) ++
             Ash.SparkFile.StateMachine.diagnostics(locations, generated) ++
             Ash.SparkFile.ExpressionDiagnostics.interface_query_errors(locations, generated) ++

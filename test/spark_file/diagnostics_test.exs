@@ -6383,6 +6383,71 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            ]
   end
 
+  test "presence validations underline unknown fields using the compiled action scope" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.Presence.Post do
+      domain SparkDiagnostics.Presence
+      storage ets
+      @typo :constnt
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string
+        timestamps()
+      end
+      pipelines do
+        pipeline :publishing do
+          validate present([:approval, :titel, :inserted_at])
+        end
+      end
+      validations do
+        validate absent(:approvla), where: action_is(:publish)
+      end
+      actions do
+        create :publish do
+          argument :approval, :string
+          pipe_through :publishing
+          validate attributes_present(:approval)
+          validate present(@typo)
+        end
+        create :draft do
+        end
+        read :find do
+          argument :term, :string
+          validate Ash.Resource.Validation.Builtins.present([:term, :temr])
+        end
+      end
+    end
+    """
+
+    lines = String.split(source, "\n")
+    diagnostics = Diagnostics.check([{"presence.spark", source}])
+
+    spans =
+      for diagnostic <- diagnostics do
+        assert %{
+                 file: "presence.spark",
+                 severity: :warning,
+                 line: line,
+                 column: first,
+                 end_column: last
+               } =
+                 diagnostic
+
+        token = lines |> Enum.at(line - 1) |> binary_part(first, last - first)
+        {token, diagnostic.message}
+      end
+
+    assert Enum.sort(spans) ==
+             Enum.sort([
+               {":titel", "Unknown attribute or argument :titel in action :publish."},
+               {":approvla", "Unknown attribute or argument :approvla in action :publish."},
+               {":approval", "Unknown attribute :approval in action :publish."},
+               {"@typo", "Unknown attribute or argument :constnt in action :publish."},
+               {":temr", "Unknown argument :temr in action :find."}
+             ])
+  end
+
   test "native pipeline argument validation follows each caller" do
     source = """
     spark 1

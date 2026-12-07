@@ -892,6 +892,7 @@ defmodule Ash.SparkFile do
           sort_input_string_tokens: original_meta[:spark_sort_input_strings] || [],
           expression_reference_tokens: original_meta[:spark_expression_references] || [],
           validation_action_tokens: original_meta[:spark_validation_action_tokens] || [],
+          validation_field_ranges: original_meta[:spark_validation_field_ranges] || [],
           concat_argument_tokens: original_meta[:spark_concat_argument_tokens] || [],
           argument_reference_tokens: original_meta[:spark_argument_references] || [],
           managed_relationship_tokens: original_meta[:spark_managed_relationship] || %{},

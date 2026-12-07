@@ -267,6 +267,91 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
     ]
   end
 
+  def validation_field_ranges(%Node{
+        name: "validate",
+        arguments: [{:call, helper, [value | _]} | _],
+        behavior_call_tokens: tokens
+      }) do
+    helper =
+      helper
+      |> String.replace_prefix("Elixir.", "")
+      |> String.replace_prefix("Ash.Resource.Validation.Builtins.", "")
+
+    if helper in ~w(present absent attributes_present attributes_absent) do
+      for {value, index} <- Enum.with_index(presence_arguments(value)),
+          {:symbol, name} <- presence_arguments(value),
+          location = tokens[[{:argument, index}, 0, 0]] || tokens[[{:argument, 0}, 0]],
+          not is_nil(location),
+          do: {name, location}
+    else
+      []
+    end
+  end
+
+  def validation_field_ranges(_node), do: []
+
+  defp presence_arguments({:constant_expression, value}), do: presence_arguments(value)
+  defp presence_arguments({:list, values}), do: values
+  defp presence_arguments(value), do: List.wrap(value)
+
+  def validation_field_warnings(locations, generated_file) do
+    entries = Map.new(Enum.flat_map(locations, & &1.entries), &{&1.first, &1})
+
+    references =
+      for %{expression_scope: {:resource, resource, _, _}} <- locations,
+          action <- Info.actions(resource),
+          %Validation{validation: {module, options}} = validation <-
+            action_behavior_entities(action) ++ global_field_validations(resource, action),
+          module in [Validation.Present, Validation.AttributesPresent],
+          source =
+            expression_source(option_annotation(validation, :validation), entries, generated_file),
+          not is_nil(source),
+          {name, {line, column, end_column}} <- source.validation_field_ranges,
+          field <- options[:attributes],
+          Atom.to_string(field) == name,
+          uniq: true do
+        arguments? = module == Validation.Present
+        attribute? = not arguments? or action.type in [:create, :update, :destroy]
+
+        exists? =
+          (attribute? and not is_nil(Info.attribute(resource, field))) or
+            (arguments? and Enum.any?(action.arguments, &(&1.name == field)))
+
+        kind =
+          cond do
+            not attribute? -> "argument"
+            not arguments? -> "attribute"
+            true -> "attribute or argument"
+          end
+
+        location = %{file: source.file, line: line, column: column, end_column: end_column}
+        {{field, kind, location}, {action.name, exists?}}
+      end
+
+    for {{field, kind, location}, actions} <-
+          Enum.group_by(references, &elem(&1, 0), &elem(&1, 1)),
+        not Enum.any?(actions, &elem(&1, 1)) do
+      names = actions |> Enum.map(&elem(&1, 0)) |> Enum.uniq() |> Enum.sort()
+      description = Enum.map_join(names, ", ", &inspect/1)
+      scope = if length(names) == 1, do: "action", else: "actions"
+
+      Map.merge(location, %{
+        severity: :warning,
+        message: "Unknown #{kind} #{inspect(field)} in #{scope} #{description}."
+      })
+    end
+  end
+
+  defp global_field_validations(_resource, %{skip_global_validations?: true}), do: []
+
+  defp global_field_validations(resource, action) do
+    type = if Map.get(action, :soft?), do: :update, else: action.type
+
+    resource
+    |> Info.validations(type)
+    |> Enum.filter(&ActionGuards.possible?(&1.where, action.name))
+  end
+
   def validation_action_warnings(locations, generated_file) do
     entries = Map.new(Enum.flat_map(locations, & &1.entries), &{&1.first, &1})
 
