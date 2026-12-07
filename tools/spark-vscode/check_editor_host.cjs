@@ -297,6 +297,22 @@ exports.run = async () => {
     assert(await pipelineEditor.edit(edit => edit.replace(unknownGuardField.range, ":guard_field")));
     await until(() => !nestedPresenceWarning(), "nested guard warning to clear after correcting the field");
 
+    const confirmFirst = "validate confirm(:guard_field, ";
+    const confirmOffset = pipelineDocument.getText().indexOf(confirmFirst);
+    assert(confirmOffset >= 0);
+    const confirmationOffset = confirmOffset + confirmFirst.length;
+    const confirmationRange = new vscode.Range(pipelineDocument.positionAt(confirmationOffset),
+      pipelineDocument.positionAt(confirmationOffset + ":confirmation".length));
+    assert(await pipelineEditor.edit(edit => edit.replace(confirmationRange, ":confirmaton")));
+    const confirmationWarning = () => pipelineDiagnostics().find(item =>
+      item.severity === vscode.DiagnosticSeverity.Warning &&
+      item.message === "Unknown attribute or argument :confirmaton in action :test.");
+    const unknownConfirmation = await until(confirmationWarning, "misspelled confirmation operand");
+    assert.equal(pipelineDocument.getText(unknownConfirmation.range), ":confirmaton");
+    outcome.confirmationWarningToken = pipelineDocument.getText(unknownConfirmation.range);
+    assert(await pipelineEditor.edit(edit => edit.replace(unknownConfirmation.range, ":confirmation")));
+    await until(() => !confirmationWarning(), "confirmation warning to clear after correcting the operand");
+
     const readValidation = "validate present(:search_term)";
     const readOffset = pipelineDocument.getText().indexOf(readValidation);
     assert(readOffset >= 0);

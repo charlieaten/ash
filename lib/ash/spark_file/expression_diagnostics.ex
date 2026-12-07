@@ -270,8 +270,8 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
   def validation_field_ranges(%Node{arguments: arguments, behavior_call_tokens: tokens} = node) do
     for {argument, index} <- Enum.with_index(arguments),
         {key, value} <- validation_field_slot(node.name, argument, index),
-        {module, name, range} <- presence_field_ranges(value, tokens, [index]) do
-      {key, module, name, range}
+        {module, option, name, range} <- validation_call_field_ranges(value, tokens, [index]) do
+      {key, module, option, name, range}
     end
   end
 
@@ -284,48 +284,59 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
   defp validation_field_slot("validate", value, 0), do: [validation: value]
   defp validation_field_slot(_, _, _), do: []
 
-  defp presence_field_ranges({:call, helper, [value | _]}, tokens, path) do
+  defp validation_call_field_ranges({:call, helper, [value | _] = arguments}, tokens, path) do
     helper =
       helper
       |> String.replace_prefix("Elixir.", "")
       |> String.replace_prefix("Ash.Resource.Validation.Builtins.", "")
 
-    case helper do
-      helper when helper in ~w(all any negate) ->
-        presence_field_ranges(value, tokens, [0 | path])
+    if helper in ~w(all any negate) do
+      validation_call_field_ranges(value, tokens, [0 | path])
+    else
+      case Behaviors.validation_field_spec(helper) do
+        {module, fields} ->
+          for {{option, {_, shape}}, index} <- Enum.with_index(fields),
+              {name, location} <-
+                validation_operand_ranges(Enum.at(arguments, index), tokens, path, index, shape),
+              do: {module, option, name, location}
 
-      helper when helper in ~w(present absent attributes_present attributes_absent) ->
-        module =
-          if helper in ~w(present absent),
-            do: Validation.Present,
-            else: Validation.AttributesPresent
-
-        for {value, index} <- Enum.with_index(presence_arguments(value)),
-            {:symbol, name} <- presence_arguments(value),
-            location =
-              tokens[[{:argument, index}, 0 | path]] || tokens[[{:argument, 0} | path]],
-            not is_nil(location),
-            do: {module, name, location}
-
-      _ ->
-        []
+        nil ->
+          []
+      end
     end
   end
 
-  defp presence_field_ranges({:list, values}, tokens, path),
-    do: presence_field_ranges(values, tokens, path)
+  defp validation_call_field_ranges({:list, values}, tokens, path),
+    do: validation_call_field_ranges(values, tokens, path)
 
-  defp presence_field_ranges(values, tokens, path) when is_list(values) do
+  defp validation_call_field_ranges(values, tokens, path) when is_list(values) do
     for {value, index} <- Enum.with_index(values),
-        reference <- presence_field_ranges(value, tokens, [index | path]),
+        reference <- validation_call_field_ranges(value, tokens, [index | path]),
         do: reference
   end
 
-  defp presence_field_ranges(_value, _tokens, _path), do: []
+  defp validation_call_field_ranges(_value, _tokens, _path), do: []
 
-  defp presence_arguments({:constant_expression, value}), do: presence_arguments(value)
-  defp presence_arguments({:list, values}), do: values
-  defp presence_arguments(value), do: List.wrap(value)
+  defp validation_operand_ranges(value, tokens, path, index, :list) do
+    for {member, offset} <- Enum.with_index(validation_field_values(value)),
+        {:symbol, name} <- validation_field_values(member),
+        location =
+          tokens[[{:argument, offset}, index | path]] || tokens[[{:argument, index} | path]],
+        not is_nil(location),
+        do: {name, location}
+  end
+
+  defp validation_operand_ranges(value, tokens, path, index, :single) do
+    location = tokens[[{:argument, index} | path]]
+
+    for {:symbol, name} <- validation_field_values(value),
+        not is_nil(location),
+        do: {name, location}
+  end
+
+  defp validation_field_values({:constant_expression, value}), do: validation_field_values(value)
+  defp validation_field_values({:list, values}), do: values
+  defp validation_field_values(value), do: List.wrap(value)
 
   def validation_field_warnings(locations, generated_file) do
     entries = Map.new(Enum.flat_map(locations, & &1.entries), &{&1.first, &1})
@@ -333,29 +344,21 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
     references =
       for %{expression_scope: {:resource, resource, _, _}} <- locations,
           action <- Info.actions(resource),
-          entity <- presence_entities(resource, action, entries, generated_file),
+          entity <- validation_field_entities(resource, action, entries, generated_file),
           {key, validations} <- action_validation_groups(entity),
-          fields = MapSet.new(validation_presence_fields(validations)),
-          MapSet.size(fields) > 0,
+          fields = Map.new(validated_fields(validations)),
+          map_size(fields) > 0,
           source = expression_source(option_annotation(entity, key), entries, generated_file),
           not is_nil(source),
-          {^key, module, name, {line, column, end_column}} <- source.validation_field_ranges,
-          {^module, field} <- fields,
-          Atom.to_string(field) == name,
+          {^key, module, option, name, {line, column, end_column}} <-
+            source.validation_field_ranges,
+          {field, groups} <- List.wrap(fields[{module, option, name}]),
           uniq: true do
-        arguments? = module == Validation.Present
-        attribute? = not arguments? or :attributes in Behaviors.presence_inputs(action.type)
+        groups =
+          if groups == [:action_inputs], do: Behaviors.action_inputs(action.type), else: groups
 
-        exists? =
-          (attribute? and not is_nil(Info.attribute(resource, field))) or
-            (arguments? and Enum.any?(action.arguments, &(&1.name == field)))
-
-        kind =
-          cond do
-            not attribute? -> "argument"
-            not arguments? -> "attribute"
-            true -> "attribute or argument"
-          end
+        exists? = Enum.any?(groups, &validation_field_exists?(&1, resource, action, field))
+        kind = Enum.map_join(groups, " or ", &validation_field_kind/1)
 
         location = %{file: source.file, line: line, column: column, end_column: end_column}
         {{field, kind, location}, {action.name, exists?}}
@@ -375,23 +378,39 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
     end
   end
 
-  defp validation_presence_fields(validations) do
-    Enum.flat_map(List.wrap(validations), fn
-      {module, options} when module in [Validation.Present, Validation.AttributesPresent] ->
-        Enum.map(options[:attributes], &{module, &1})
+  defp validation_field_exists?(:attributes, resource, _action, field),
+    do: not is_nil(Info.attribute(resource, field))
 
+  defp validation_field_exists?(:relationships, resource, _action, field),
+    do: not is_nil(Info.relationship(resource, field))
+
+  defp validation_field_exists?(:arguments, _resource, action, field),
+    do: Enum.any?(action.arguments, &(&1.name == field))
+
+  defp validation_field_kind(:attributes), do: "attribute"
+  defp validation_field_kind(:relationships), do: "relationship"
+  defp validation_field_kind(:arguments), do: "argument"
+
+  defp validated_fields(validations) do
+    Enum.flat_map(List.wrap(validations), fn
       {module, options} when module in [Validation.All, Validation.Any] ->
-        validation_presence_fields(options[:validations])
+        validated_fields(options[:validations])
 
       {Validation.Negate, options} ->
-        validation_presence_fields(options[:validation])
+        validated_fields(options[:validation])
+
+      {module, options} ->
+        for {key, {groups, _}} <- Behaviors.validation_field_options(module),
+            field <- List.wrap(options[key]),
+            is_atom(field) and not is_nil(field),
+            do: {{module, key, Atom.to_string(field)}, {field, groups}}
 
       _ ->
         []
     end)
   end
 
-  defp presence_entities(resource, action, entries, generated_file) do
+  defp validation_field_entities(resource, action, entries, generated_file) do
     type = if Map.get(action, :soft?), do: :update, else: action.type
 
     global_behaviors =

@@ -6514,6 +6514,69 @@ defmodule Ash.SparkFile.DiagnosticsTest do
              ])
   end
 
+  test "built-in validation warnings distinguish fields, relationships, and literal options" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.ValidationOperands.Post do
+      domain SparkDiagnostics.ValidationOperands
+      storage ets
+      @typo :confirmaton
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string
+      end
+      relationships do
+        belongs_to :owner, __MODULE__
+      end
+      actions do
+        create :publish do
+          argument :confirmation, :string
+          validate confirm(:title, :confirmation)
+          validate confirm(:titel, @typo)
+          validate string_length(:titl, min: 2)
+          validate one_of(:title, [:literal, :values])
+          validate one_of(:missing, [:another_literal])
+          validate changing(:owner)
+          validate changing(:onwer)
+        end
+        read :search do
+          argument :term, :string
+          validate all([byte_size(:temr, min: 1), match(:title, regex("^[A-Z]"))])
+          validate match(:term, regex("^[A-Z]"))
+        end
+      end
+    end
+    """
+
+    lines = String.split(source, "\n")
+
+    spans =
+      for diagnostic <- Diagnostics.check([{"validation_operands.spark", source}]) do
+        assert %{
+                 file: "validation_operands.spark",
+                 severity: :warning,
+                 line: line,
+                 column: first,
+                 end_column: last
+               } =
+                 diagnostic
+
+        token = lines |> Enum.at(line - 1) |> binary_part(first, last - first)
+        {token, diagnostic.message}
+      end
+
+    assert Enum.sort(spans) ==
+             Enum.sort([
+               {":titel", "Unknown attribute or argument :titel in action :publish."},
+               {"@typo", "Unknown attribute or argument :confirmaton in action :publish."},
+               {":titl", "Unknown attribute or argument :titl in action :publish."},
+               {":missing", "Unknown attribute or argument :missing in action :publish."},
+               {":onwer", "Unknown attribute or relationship :onwer in action :publish."},
+               {":temr", "Unknown argument :temr in action :search."},
+               {":title", "Unknown argument :title in action :search."}
+             ])
+  end
+
   test "native pipeline argument validation follows each caller" do
     source = """
     spark 1

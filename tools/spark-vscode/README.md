@@ -424,13 +424,14 @@ the resource that needs it and underlines the name or the constant that supplies
 it. When the resource's declarations are available,
 `increment(...)` underlines unknown attributes and attributes whose type
 cannot be incremented, even in an unused pipeline.
-Presence validations such as `present([:title, :reason])` warn on field names
-missing from their applicable actions, including within nested validations and
-`where` guards. On read and generic actions, `present`
-and `absent` complete action arguments. In a pipeline, completion offers names
-every known caller can supply. Resource-wide validations use `on` and action
-guards such as `action_is(:search)` to select the applicable actions. The
-attribute-only variants use resource attributes.
+Built-in validations such as `present`, `confirm`, `one_of`, `string_length`,
+`byte_size`, and `match` use action arguments on read and generic actions.
+On write actions they also accept resource attributes. The editor completes
+those inputs and warns on unknown names in nested validations and `where`
+guards. `changing` checks attributes and relationships.
+In a pipeline, completion offers names every known caller can supply.
+Resource-wide validations use `on` and action guards such as
+`action_is(:search)` to select the applicable actions.
 When a resource and an attached fragment declare the same pipeline, the warning
 points to the later declaration. For a pipeline supplied by a compiled
 fragment, it points to the Spark attachment that brought in the fragment.

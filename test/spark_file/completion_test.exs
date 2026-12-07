@@ -3646,7 +3646,7 @@ defmodule Ash.SparkFile.CompletionTest do
              [":body", ":owner", ":owner_id", ":title"]
   end
 
-  test "presence validations complete the inputs of their action type" do
+  test "built-in validations complete the inputs of their action type" do
     prefix = """
     spark 1
     resource Example.Article do
@@ -3661,7 +3661,15 @@ defmodule Ash.SparkFile.CompletionTest do
           {"action :search, :string", [":term"]},
           {"create :search", [":term", ":title"]}
         ],
-        helper <- ["present(", "absent([:"] do
+        helper <- [
+          "present(",
+          "absent([:",
+          "confirm(:term, ",
+          "string_length(",
+          "byte_size(",
+          "one_of(",
+          "match("
+        ] do
       source =
         prefix <>
           "    #{declaration} do\n      argument :term, :string\n      validate " <> helper

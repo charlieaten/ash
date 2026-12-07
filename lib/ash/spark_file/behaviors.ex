@@ -5,6 +5,7 @@
 defmodule Ash.SparkFile.Behaviors do
   @moduledoc false
 
+  alias Ash.Resource.Validation
   alias Ash.SparkFile.Identifier
 
   @kinds %{
@@ -403,6 +404,28 @@ defmodule Ash.SparkFile.Behaviors do
     not is_nil(module) && String.starts_with?(name, inspect(module) <> ".")
   end
 
+  @validation_fields %{
+    "present" => {Validation.Present, attributes: {[:action_inputs], :list}},
+    "absent" => {Validation.Present, attributes: {[:action_inputs], :list}},
+    "attributes_present" => {Validation.AttributesPresent, attributes: {[:attributes], :list}},
+    "attributes_absent" => {Validation.AttributesPresent, attributes: {[:attributes], :list}},
+    "confirm" =>
+      {Validation.Confirm,
+       field: {[:action_inputs], :single}, confirmation: {[:action_inputs], :single}},
+    "changing" => {Validation.Changing, field: {[:attributes, :relationships], :single}},
+    "one_of" => {Validation.OneOf, attribute: {[:action_inputs], :single}},
+    "string_length" => {Validation.StringLength, attribute: {[:action_inputs], :single}},
+    "byte_size" => {Validation.ByteSize, attribute: {[:action_inputs], :single}},
+    "match" => {Validation.Match, attribute: {[:action_inputs], :single}}
+  }
+
+  @validation_fields_by_module Map.new(@validation_fields, fn {_name, {module, fields}} ->
+                                 {module, fields}
+                               end)
+
+  def validation_field_spec(name), do: Map.get(@validation_fields, name)
+  def validation_field_options(module), do: Map.get(@validation_fields_by_module, module, [])
+
   def builtin_field_argument(kind, name, index) do
     name =
       name
@@ -412,25 +435,16 @@ defmodule Ash.SparkFile.Behaviors do
     kind |> builtin_field_arguments(name) |> Enum.at(index)
   end
 
-  def presence_inputs(type) when type in [:read, :action, "read", "action"], do: [:arguments]
-  def presence_inputs(_type), do: [:attributes, :arguments]
+  def action_inputs(type) when type in [:read, :action, "read", "action"], do: [:arguments]
+  def action_inputs(_type), do: [:attributes, :arguments]
 
-  defp builtin_field_arguments(:validation, name) when name in ~w(present absent),
-    do: [{[:presence], :list}]
+  defp builtin_field_arguments(:validation, name) when is_map_key(@validation_fields, name) do
+    {_module, fields} = validation_field_spec(name)
+    Keyword.values(fields)
+  end
 
-  defp builtin_field_arguments(:validation, name)
-       when name in ~w(attributes_present attributes_absent),
-       do: [{[:attributes], :list}]
-
-  defp builtin_field_arguments(:validation, "confirm"),
-    do: List.duplicate({[:attributes, :arguments], :single}, 2)
-
-  defp builtin_field_arguments(:validation, "changing"),
-    do: [{[:attributes, :relationships], :single}]
-
-  defp builtin_field_arguments(:validation, name)
-       when name in ~w(one_of string_length byte_size numericality compare match),
-       do: [{[:attributes, :arguments], :single}]
+  defp builtin_field_arguments(:validation, name) when name in ~w(numericality compare),
+    do: [{[:attributes, :arguments], :single}]
 
   defp builtin_field_arguments(:validation, name)
        when name in ~w(attribute_equals attribute_does_not_equal attribute_in data_one_of),

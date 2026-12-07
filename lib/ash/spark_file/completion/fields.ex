@@ -914,12 +914,12 @@ defmodule Ash.SparkFile.Completion.Fields do
                               &Atom.to_string/1
                             )
 
-  defp behavior_field_items(root, path, [:presence], selected, sources, extensions, bindings) do
+  defp behavior_field_items(root, path, [:action_inputs], selected, sources, extensions, bindings) do
     path = Enum.reject(path, &(&1.name == "dsl"))
 
     case path do
       [%Node{name: "pipelines"}, %Node{name: "pipeline", arguments: [name]}, step | _] ->
-        presence_field_items(
+        validation_input_items(
           root,
           {:pipeline, field_name(name), step},
           selected,
@@ -929,11 +929,11 @@ defmodule Ash.SparkFile.Completion.Fields do
         )
 
       [%Node{name: "validations"}, %Node{name: "validate"} = step | _] ->
-        presence_field_items(root, {:global, step}, selected, sources, extensions, bindings)
+        validation_input_items(root, {:global, step}, selected, sources, extensions, bindings)
 
       _ ->
         type = path |> argument_owner() |> then(&(&1 && &1.name))
-        groups = Behaviors.presence_inputs(type)
+        groups = Behaviors.action_inputs(type)
         behavior_field_items(root, path, groups, selected, sources, extensions, bindings)
     end
   end
@@ -995,7 +995,7 @@ defmodule Ash.SparkFile.Completion.Fields do
     |> Enum.sort_by(& &1.label)
   end
 
-  defp presence_field_items(root, scope, selected, sources, extensions, bindings) do
+  defp validation_input_items(root, scope, selected, sources, extensions, bindings) do
     project = Parser.project_declarations(sources.())
     {modules, schemas} = field_inventory(root, project, extensions, bindings)
 
@@ -1020,7 +1020,7 @@ defmodule Ash.SparkFile.Completion.Fields do
                 do: {consumer, action.type, action.arguments}
 
           fallback? =
-            types != [] && Enum.all?(types, &(:attributes in Behaviors.presence_inputs(&1)))
+            types != [] && Enum.all?(types, &(:attributes in Behaviors.action_inputs(&1)))
 
           {callers, fallback?}
       end
@@ -1028,13 +1028,13 @@ defmodule Ash.SparkFile.Completion.Fields do
     candidates =
       case callers do
         [] when fallback? ->
-          presence_attributes(root, modules, schemas)
+          validation_attributes(root, modules, schemas)
 
         callers ->
           available =
             for {consumer, type, arguments} <- callers do
-              if :attributes in Behaviors.presence_inputs(type),
-                do: arguments ++ presence_attributes(consumer, modules, schemas),
+              if :attributes in Behaviors.action_inputs(type),
+                do: arguments ++ validation_attributes(consumer, modules, schemas),
                 else: arguments
             end
 
@@ -1045,7 +1045,7 @@ defmodule Ash.SparkFile.Completion.Fields do
     for name <- candidates, not MapSet.member?(omitted, name), do: symbol_item(name)
   end
 
-  defp presence_attributes(root, modules, schemas) do
+  defp validation_attributes(root, modules, schemas) do
     with {:ok, module} <- resource_name(root) do
       fields = fields_for(module, modules, schemas, MapSet.new(), :filter)
       for {name, %{section: "attributes"}} <- Enum.sort(fields), do: name

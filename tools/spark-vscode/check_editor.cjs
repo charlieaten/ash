@@ -151,6 +151,7 @@ async function run() {
       '    pipeline :fragment, description: "The local declaration."', "  end",
       "  use_options fragments: [EditorSmoke.PipelineDefaults]",
       "  actions do", "    create :test do", "      argument :guard_field, :string",
+      "      argument :confirmation, :string", "      validate confirm(:guard_field, :confirmation)",
       "      pipe_through [:test, :fragment]", "      validate present([:version])",
       "      validate present(:version), where: all([present(:version), absent(:guard_field)])",
       "    end",
