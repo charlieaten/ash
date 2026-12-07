@@ -581,7 +581,8 @@ values that do not match the option's declared type, including literal lists,
 maps, tuples, and references to fields with known types. The editor also checks
 declared `arg(...)` values and the return types of helpers whose Ash signatures
 determine the result. Value completion includes compatible fields and finite
-literals. The same checks use the signatures of registered Ash custom
+literals. Inside `arg(...)` and `arg.name`, it uses the expected option type
+to filter arguments declared on the action or calculation. The same checks use the signatures of registered Ash custom
 expressions and functions from the active data layer. Inside a relationship
 `exists(...)` body they follow the related resource, and `parent(...)`
 restores the enclosing resource's function schema. Resource targets written

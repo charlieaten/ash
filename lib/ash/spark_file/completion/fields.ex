@@ -725,25 +725,29 @@ defmodule Ash.SparkFile.Completion.Fields do
         do: %{label: name, kind: 10, insertText: name <> ": "}
   end
 
-  defp argument_items(root, [%Node{name: "dsl"} | path], sources, spelling),
-    do: argument_items(root, path, sources, spelling)
+  defp argument_items(root, path, sources, spelling, type_context \\ :untyped)
+
+  defp argument_items(root, [%Node{name: "dsl"} | path], sources, spelling, type_context),
+    do: argument_items(root, path, sources, spelling, type_context)
 
   defp argument_items(
          root,
          [%Node{name: "pipelines"}, %Node{name: "pipeline", arguments: [name]}, step | _],
          sources,
-         spelling
+         spelling,
+         type_context
        ) do
     root
     |> pipeline_argument_names(
       field_name(name),
       step,
-      Parser.project_declarations(sources.())
+      Parser.project_declarations(sources.()),
+      type_context
     )
     |> Enum.flat_map(&argument_item(&1, spelling))
   end
 
-  defp argument_items(root, path, sources, spelling) do
+  defp argument_items(root, path, sources, spelling, type_context) do
     with {:ok, module} <- resource_name(root),
          %Node{} = owner <- argument_owner(path) do
       declarations = Parser.project_declarations(sources.())
@@ -758,8 +762,9 @@ defmodule Ash.SparkFile.Completion.Fields do
         end)
 
       [owner, matching]
-      |> Enum.flat_map(&argument_names/1)
-      |> Enum.uniq()
+      |> Enum.flat_map(&argument_fields/1)
+      |> Enum.uniq_by(&elem(&1, 0))
+      |> argument_names_for_type(type_context)
       |> Enum.sort()
       |> Enum.flat_map(&argument_item(&1, spelling))
     else
@@ -767,10 +772,10 @@ defmodule Ash.SparkFile.Completion.Fields do
     end
   end
 
-  defp pipeline_argument_names(root, pipeline, step, project) do
+  defp pipeline_argument_names(root, pipeline, step, project, type_context) do
     root
     |> pipeline_callers(pipeline, step, project)
-    |> Enum.map(fn {_, _, arguments} -> arguments end)
+    |> Enum.map(fn {_, _, arguments} -> argument_names_for_type(arguments, type_context) end)
     |> common_names()
   end
 
@@ -821,7 +826,7 @@ defmodule Ash.SparkFile.Completion.Fields do
           name <- reference_names(names),
           do: name
 
-    {action_name, type, names, argument_names(action)}
+    {action_name, type, names, argument_fields(action)}
   end
 
   defp pipeline_action(%{type: type, arguments: arguments} = action) do
@@ -833,7 +838,8 @@ defmodule Ash.SparkFile.Completion.Fields do
           name <- names,
           do: Atom.to_string(name)
 
-    {action.name, Atom.to_string(type), names, Enum.map(arguments, &Atom.to_string(&1.name))}
+    {action.name, Atom.to_string(type), names,
+     Enum.map(arguments, &{Atom.to_string(&1.name), &1})}
   end
 
   defp reference_names({:list, values}), do: reference_names(values)
@@ -866,16 +872,28 @@ defmodule Ash.SparkFile.Completion.Fields do
 
   defp argument_owner_at(_, _owner), do: nil
 
-  defp argument_names(%Node{children: children} = owner) do
-    explicit =
-      for %Node{name: "argument", arguments: [name | _]} <- children || [],
-          name = field_name(name),
-          do: name
+  defp argument_names(owner), do: argument_names_for_type(argument_fields(owner), :untyped)
 
-    Enum.uniq(explicit ++ read_lookup_fields(owner))
+  defp argument_fields(%Node{children: children} = owner) do
+    explicit =
+      for %Node{name: "argument", arguments: [name | rest]} = argument <- children || [] do
+        metadata = %{type: List.first(rest), constraints: option(argument, "constraints", [])}
+        {field_name(name), metadata}
+      end
+
+    Enum.uniq_by(explicit ++ Enum.map(read_lookup_fields(owner), &{&1, %{}}), &elem(&1, 0))
   end
 
-  defp argument_names(_), do: []
+  defp argument_fields(_), do: []
+
+  defp argument_names_for_type(arguments, :untyped), do: Enum.map(arguments, &elem(&1, 0))
+
+  defp argument_names_for_type(arguments, {types, catalog}) do
+    arguments
+    |> Map.new()
+    |> filter_argument_fields(types, catalog)
+    |> Map.keys()
+  end
 
   defp read_lookup_fields(%Node{name: "read"} = action) do
     values =
@@ -1002,7 +1020,11 @@ defmodule Ash.SparkFile.Completion.Fields do
     {callers, fallback?} =
       case scope do
         {:pipeline, name, step} ->
-          {pipeline_callers(root, name, step, project), true}
+          callers =
+            for {consumer, type, fields} <- pipeline_callers(root, name, step, project),
+                do: {consumer, type, argument_names_for_type(fields, :untyped)}
+
+          {callers, true}
 
         {:global, step} ->
           validation = complete_declaration(root, step, project)
@@ -2314,6 +2336,9 @@ defmodule Ash.SparkFile.Completion.Fields do
             {:ok, items} ->
               items
 
+            {:value, {:argument, spelling}, types, _literals} ->
+              argument_items(root, path, sources, spelling, {types, catalog})
+
             {:value, :symbol, _types, literals} ->
               literals
 
@@ -2331,6 +2356,10 @@ defmodule Ash.SparkFile.Completion.Fields do
 
             :unknown ->
               []
+
+            :positional when is_tuple(field_path) and elem(field_path, 0) == :argument ->
+              {:argument, spelling} = field_path
+              argument_items(root, path, sources, spelling, {types, catalog})
 
             :positional ->
               literals = expression_argument_literals(types, field_path)

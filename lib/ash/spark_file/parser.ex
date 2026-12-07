@@ -3061,6 +3061,7 @@ defmodule Ash.SparkFile.Parser do
     Enum.find_value(entries, fn
       {:option, key, value} ->
         case expression_argument_path(value) do
+          {:argument, _} = target -> {:keyword_value, option_key(key), target}
           path when path == :symbol or is_list(path) -> {:keyword_value, option_key(key), path}
           _ -> nil
         end
@@ -3071,6 +3072,16 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp expression_argument_path({:symbol, @completion_marker}), do: :symbol
+
+  defp expression_argument_path({:reference, ["arg", @completion_marker]}),
+    do: {:argument, :dot}
+
+  defp expression_argument_path({:call, "arg", [_]} = argument) do
+    case field_cursor(argument) do
+      [{:argument, _} = target] -> target
+      _ -> nil
+    end
+  end
 
   defp expression_argument_path({:reference, _} = argument) do
     with path when is_list(path) <- field_cursor(argument),
@@ -3084,6 +3095,7 @@ defmodule Ash.SparkFile.Parser do
   defp expression_argument_path({:call, name, [value]})
        when name in ["parent", "source", "parent_expr"] do
     case expression_argument_path(value) do
+      {:argument, _} = target -> target
       path when is_list(path) -> [:parent | path]
       _ -> nil
     end

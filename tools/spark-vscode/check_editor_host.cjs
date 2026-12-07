@@ -252,6 +252,20 @@ exports.run = async () => {
       "expression keyword helper type warning to clear after correction");
     outcome.expressionOptionWarnings = ["trm?", ":unknown", compoundValue, "title", computedOption];
 
+    const argumentCall = "arg(:keep)";
+    const argumentStart = document.getText().indexOf(argumentCall);
+    assert(argumentStart >= 0);
+    const argumentCursor = document.positionAt(argumentStart + "arg(:".length);
+    const argumentItems = await until(async () => {
+      const result = await vscode.commands.executeCommand("vscode.executeCompletionItemProvider",
+        document.uri, argumentCursor);
+      return result?.items.some(item => item.label === "keep") && result.items;
+    }, "typed calculation argument in an expression option");
+    const keep = argumentItems.find(item => item.label === "keep");
+    assert.equal(keep.insertText, ":keep");
+    assert(!argumentItems.some(item => item.label === "contents"));
+    outcome.typedExpressionArgument = keep.label;
+
     const pipelineDocument = await open("pipeline.spark");
     const pipelineEditor = await vscode.window.showTextDocument(pipelineDocument);
     const sectionEnd = pipelineDocument.getText().indexOf("  end\n  use_options");

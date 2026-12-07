@@ -404,6 +404,8 @@ defmodule Ash.SparkFile.CompletionTest do
     assert labels.("    validate argument_equals(") == [":common"]
     assert labels.("    change manage_relationship(") == [":common", ":writer_only"]
     assert labels.("    prepare build(filter: expr(arg(:") == ["common", "reader_only"]
+    assert labels.(~s|    prepare build(filter: expr(string_split(title, " ", trim?: arg(:|) == []
+    assert labels.("    prepare build(filter: expr(string_length(arg(:") == ["common"]
     assert labels.("    validate argument_in(") == [":common"]
 
     prefix =
@@ -1222,6 +1224,46 @@ defmodule Ash.SparkFile.CompletionTest do
 
     source = prefix <> ~s|    calculate :matched, :boolean, expr(contains(title, |
     refute Enum.any?(Completion.items(source), &(&1.label == "trim?"))
+  end
+
+  test "argument completion uses the surrounding expression type and declaration scope" do
+    source = """
+    spark 1
+    resource Example.TypedArguments do
+      attributes do
+        attribute :title, :string
+      end
+      actions do
+        read :find do
+          argument :bool, :boolean
+          argument :word, :string
+          filter expr(string_split(title, " ", trim?: arg(:bool)) != [])
+        end
+      end
+      calculations do
+        calculate :words, {:array, :string}, expr(string_split(title, " ", trim?: arg(:keep))) do
+          argument :keep, :boolean
+          argument :ignore, :integer
+        end
+      end
+    end
+    """
+
+    labels = fn prefix ->
+      Completion.items(prefix, [], %{}, fn -> [source] end, source)
+      |> Enum.map(& &1.label)
+    end
+
+    [action, _] = String.split(source, "arg(:bool)", parts: 2)
+    assert labels.(action <> "arg(:") == ["bool"]
+    assert labels.(action <> "arg.") == ["bool"]
+    assert labels.(action <> ~s(arg(:")) == ["bool"]
+
+    [calculation, _] = String.split(source, "arg(:keep)", parts: 2)
+    assert labels.(calculation <> "arg(:") == ["keep"]
+
+    [unconstrained, _] = String.split(source, "string_split(title,", parts: 2)
+    assert labels.(unconstrained <> "arg(:") == ["bool", "word"]
   end
 
   test "expression arguments complete enums and constrained literals in direct and piped calls" do

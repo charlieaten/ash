@@ -136,6 +136,10 @@ async function run() {
       "    end", "  end",
       "  calculations do",
       '    calculate :words, {:array, :string}, expr(string_split(title, " ", trim?: true))',
+      '    calculate :typed_words, {:array, :string}, expr(string_split(title, " ", trim?: arg(:keep))) do',
+      "      argument :keep, :boolean",
+      "      argument :contents, :string",
+      "    end",
       "  end", "end", ""
     ].join("\n"));
     await fs.writeFile(path.join(workspace, "pipeline_fragment.spark"), [
