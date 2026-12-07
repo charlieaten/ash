@@ -65,6 +65,10 @@ Domain policies use the domain's explicit, inferred, and inherited resource
 registrations for action-name completion. A `resource(...)` condition narrows
 that scope. Unknown action names are underlined in the policy.
 
+Signal mappings complete their keys and values in both keyword and tuple
+form. Errors in `previous(...)` point to the field name, or to the helper if
+the action cannot use it.
+
 Hover shows Ash expression function signatures and documentation, including
 functions available through a relationship path or the active data layer.
 Nested calls retain their own hover information inside typed arguments.

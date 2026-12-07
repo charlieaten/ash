@@ -181,6 +181,19 @@ async function run() {
       "      validate present(:search_term)", "    end", "  end",
       "  validations do", "    validate absent(:search_term), on: :read", "  end", "end", ""
     ].join("\n"));
+    await fs.writeFile(path.join(workspace, "signal_mappings.spark"), [
+      "spark 1", "signals EditorSmoke.MappingEvents do",
+      "  signals do", "    signal :renamed do",
+      "      argument :title, :string", "      argument :old_title, :string",
+      "    end", "  end", "end",
+      "resource EditorSmoke.MappingSource do", "  domain EditorSmoke", "  storage ets",
+      "  attributes do", "    uuid_primary_key :id", "    attribute :title, :string, public?: true", "  end",
+      "  actions do", "    update :rename do", "      accept [:title]",
+      "      emit EditorSmoke.MappingEvents, :renamed do",
+      "        fields [{:title, :title}]",
+      "        values [old_title: previous(:titl)]", "      end",
+      "    end", "  end", "end", ""
+    ].join("\n"));
     await fs.writeFile(path.join(workspace, "dotted_scope.spark"), [
       "spark 1", "resource EditorSmoke.DottedScopePost do", "  domain EditorSmoke", "  storage ets",
       "  attributes do", "    uuid_primary_key :id", "    attribute :title, :string", "  end",

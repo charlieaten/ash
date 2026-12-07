@@ -2930,10 +2930,10 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert tokens == [":before_action", ":before_action", "emit"]
   end
 
-  test "invalid previous signal values report native errors at the emit declaration" do
-    for {action, field, expected} <- [
-          {"create", "title", "only for update and destroy actions"},
-          {"update", "missing", "is not an attribute of the resource"}
+  test "invalid previous signal values locate the native warning in inline emit options" do
+    for {action, field, token, expected} <- [
+          {"create", "title", "previous", "only for update and destroy actions"},
+          {"update", "missing", ":missing", "is not an attribute of the resource"}
         ] do
       resource = "SparkDiagnostics.Previous#{String.capitalize(action)}"
       signals = resource <> ".Events"
@@ -2970,13 +2970,16 @@ defmodule Ash.SparkFile.DiagnosticsTest do
                %{
                  file: "previous.spark",
                  line: 15,
-                 column: 6,
+                 column: first,
+                 end_column: last,
                  severity: :warning,
                  message: message
                }
              ] =
                Task.await(Task.async(fn -> Diagnostics.check([{"previous.spark", source}]) end))
 
+      line = source |> String.split("\n") |> Enum.at(14)
+      assert binary_part(line, first, last - first) == token
       assert message =~ expected
     end
   end
@@ -3087,6 +3090,67 @@ defmodule Ash.SparkFile.DiagnosticsTest do
 
       assert warning.message =~ message
 
+      line = source |> String.split("\n") |> Enum.at(warning.line - 1)
+      {first, length} = :binary.match(line, token)
+      assert warning.column == Ash.SparkFile.Parser.utf16_length(binary_part(line, 0, first))
+      assert warning.end_column == warning.column + length
+    end
+  end
+
+  test "previous signal values report the helper or its field argument" do
+    template = """
+    spark 1
+    signals SparkDiagnostics.PreviousSignal.Events do
+      signals do
+        signal :renamed do
+          argument :title, :string
+          argument :old_title, :string
+        end
+      end
+    end
+
+    resource SparkDiagnostics.PreviousSignal.Post do
+      domain SparkDiagnostics.PreviousSignal
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string
+      end
+      actions do
+        ACTION :rename do
+          emit SparkDiagnostics.PreviousSignal.Events, :renamed OPTIONS
+        end
+      end
+    end
+    """
+
+    on_exit(fn ->
+      for module <- [
+            SparkDiagnostics.PreviousSignal,
+            SparkDiagnostics.PreviousSignal.Events,
+            SparkDiagnostics.PreviousSignal.Events.Renamed,
+            Ash.Signals.Registry.index_module(SparkDiagnostics.PreviousSignal.Events),
+            SparkDiagnostics.PreviousSignal.Post
+          ] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    for {action, options, token, reason} <- [
+          {"update", ~s|, values: [title: "🧭", old_title: previous(:titl)]|, ":titl",
+           "is not an attribute of the resource"},
+          {"destroy", " do\n        values [old_title: previous(\n          :titl)]\n      end",
+           ":titl", "is not an attribute of the resource"},
+          {"create", ", values: [old_title: previous(:title)]", "previous",
+           "only for update and destroy actions"}
+        ] do
+      source = template |> String.replace("ACTION", action) |> String.replace(" OPTIONS", options)
+
+      assert [%{severity: :warning, file: "previous_signal.spark"} = warning] =
+               Diagnostics.check([{"previous_signal.spark", source}])
+
+      assert warning.message =~ reason
       line = source |> String.split("\n") |> Enum.at(warning.line - 1)
       {first, length} = :binary.match(line, token)
       assert warning.column == Ash.SparkFile.Parser.utf16_length(binary_part(line, 0, first))

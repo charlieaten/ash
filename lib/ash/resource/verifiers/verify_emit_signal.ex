@@ -61,7 +61,9 @@ defmodule Ash.Resource.Verifiers.VerifyEmitSignal do
   end
 
   defp verify_payload(emit, action, signal, context, dsl_state) do
-    previous = Ash.Signals.Emitter.previous_fields(values: emit.values)
+    previous =
+      for {{_, {:_previous, field}}, index} <- Enum.with_index(emit.values), do: {field, index}
+
     signal_fields = Enum.map(signal.arguments, & &1.name)
 
     for {option, mapping} <- [fields: emit.fields, values: emit.values],
@@ -75,9 +77,7 @@ defmodule Ash.Resource.Verifiers.VerifyEmitSignal do
     end
 
     if action.type == :action do
-      if previous != [] do
-        raise_error(context, "`previous/1` is only for update and destroy actions.")
-      end
+      verify_previous_action(previous, context)
     else
       for {{_name, field}, index} <- Enum.with_index(emit.fields),
           !Ash.Resource.Info.attribute(dsl_state, field) do
@@ -88,13 +88,15 @@ defmodule Ash.Resource.Verifiers.VerifyEmitSignal do
         )
       end
 
-      for field <- previous, !Ash.Resource.Info.attribute(dsl_state, field) do
-        raise_error(context, "`previous(#{inspect(field)})` is not an attribute of the resource.")
+      for {field, index} <- previous, !Ash.Resource.Info.attribute(dsl_state, field) do
+        raise_error(
+          context,
+          "`previous(#{inspect(field)})` is not an attribute of the resource.",
+          [:values, index, :previous_argument]
+        )
       end
 
-      if previous != [] and action.type == :create do
-        raise_error(context, "`previous/1` is only for update and destroy actions.")
-      end
+      if action.type == :create, do: verify_previous_action(previous, context)
     end
 
     explicit = Keyword.keys(emit.fields) ++ Keyword.keys(emit.values)
@@ -112,6 +114,16 @@ defmodule Ash.Resource.Verifiers.VerifyEmitSignal do
         "Signal `#{inspect(signal.name)}` requires `#{inspect(name)}`, which is not #{source}. Set it with `fields` or `values`."
       )
     end
+  end
+
+  defp verify_previous_action([], _context), do: :ok
+
+  defp verify_previous_action([{_, index} | _], context) do
+    raise_error(context, "`previous/1` is only for update and destroy actions.", [
+      :values,
+      index,
+      :value
+    ])
   end
 
   defp default_source?(%{type: :action} = action, name, _dsl_state),

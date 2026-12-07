@@ -461,6 +461,26 @@ exports.run = async () => {
       resourceArgumentPosition);
     assert(await pipelineEditor.edit(edit => edit.replace(partialArgumentRange, ":search_term")));
 
+    const mappingDocument = await open("signal_mappings.spark");
+    const mappingEditor = await vscode.window.showTextDocument(mappingDocument);
+    const previousWarning = () => vscode.languages.getDiagnostics(mappingDocument.uri).find(item =>
+      item.severity === vscode.DiagnosticSeverity.Warning && item.message.includes("previous(:titl)"));
+    const previousDiagnostic = await until(previousWarning, "warning on the previous field in a signal mapping");
+    assert.equal(mappingDocument.getText(previousDiagnostic.range), ":titl");
+    assert(await mappingEditor.edit(edit => edit.replace(previousDiagnostic.range, ":title")));
+    await until(() => !previousWarning(), "the previous-field warning to clear on edit");
+
+    const tuple = "fields [{:title, :";
+    const tupleOffset = mappingDocument.getText().indexOf(tuple);
+    assert(tupleOffset >= 0);
+    const mappingFields = await until(async () => {
+      const result = await vscode.commands.executeCommand("vscode.executeCompletionItemProvider",
+        mappingDocument.uri, mappingDocument.positionAt(tupleOffset + tuple.length));
+      return result?.items.some(item => item.label === ":title") && result.items.map(item => item.label);
+    }, "source fields in a signal mapping tuple");
+    assert.deepEqual(mappingFields, [":id", ":title"]);
+    outcome.signalMappingRanges = true;
+
     const dottedScopeDocument = await open("dotted_scope.spark");
     for (const [prefix, expected] of [
       ["parent(ref(:", ":title"], [")), ref(:", ":name"], ["author.if(ref(:", ":active?"]

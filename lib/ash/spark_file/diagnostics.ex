@@ -799,6 +799,7 @@ defmodule Ash.SparkFile.Diagnostics do
 
   defp mapping_side("key"), do: :key
   defp mapping_side("value"), do: :value
+  defp mapping_side("previous_argument"), do: :previous_argument
   defp mapping_side(_side), do: nil
 
   defp location_at(locations, line) do

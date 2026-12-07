@@ -428,8 +428,12 @@ defmodule Ash.SparkFile.Completion do
             Fields.listener_mapping_names(root, listener, key, sources, extensions, bindings) --
               selected
 
-          signal_key_items(names, spelling) ++
-            (names |> Enum.filter(&(&1 in signal_fields)) |> Enum.map(&signal_symbol_item/1))
+          if spelling == :tuple_key do
+            Enum.map(names, &signal_symbol_item/1)
+          else
+            signal_key_items(names, spelling) ++
+              (names |> Enum.filter(&(&1 in signal_fields)) |> Enum.map(&signal_symbol_item/1))
+          end
         else
           []
         end
@@ -441,7 +445,8 @@ defmodule Ash.SparkFile.Completion do
           names = Signals.argument_names(module, signal, catalog) -- selected
 
           fields =
-            if key == "fields" && action in ["create", "update", "destroy"] do
+            if spelling != :tuple_key && key == "fields" &&
+                 action in ["create", "update", "destroy"] do
               symbols =
                 MapSet.new(names, fn name ->
                   ":" <> if(Identifier.field?(name), do: name, else: Jason.encode!(name))
@@ -909,6 +914,7 @@ defmodule Ash.SparkFile.Completion do
     end
   end
 
+  defp signal_key_items(names, :tuple_key), do: Enum.map(names, &signal_symbol_item/1)
   defp signal_key_items(_names, :symbol), do: []
 
   defp dsl_path(path), do: Enum.reject(path, &(&1.name == "dsl"))

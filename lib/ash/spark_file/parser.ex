@@ -1348,15 +1348,16 @@ defmodule Ash.SparkFile.Parser do
          path
        )
        when key in ["inputs", "args", "get_by"] and is_list(entries) do
-    case Enum.split_with(entries, &cursor_placeholder?/1) do
-      {[cursor | _], selected} ->
-        selected = for entry <- selected, name = signal_payload_key(entry), do: name
-        spelling = if match?({:symbol, _}, cursor), do: :symbol, else: :entry
+    case signal_mapping_key_cursor(entries) do
+      {:ok, spelling, selected} ->
         {{:listener_mapping_keys, module, signal, key, listener, spelling, selected}, path}
 
-      {[], entries} ->
+      :error ->
         Enum.find_value(entries, fn
           {:option, _key, value} ->
+            if cursor_placeholder?(value), do: {{:listener_signal_fields, module, signal}, path}
+
+          {:tuple, [_, value]} ->
             if cursor_placeholder?(value), do: {{:listener_signal_fields, module, signal}, path}
 
           _ ->
@@ -1388,26 +1389,46 @@ defmodule Ash.SparkFile.Parser do
          path
        )
        when key in ["fields", "values"] and is_list(entries) do
-    {cursors, selected} = Enum.split_with(entries, &cursor_placeholder?/1)
-
-    case cursors do
-      [cursor | _] ->
-        selected =
-          for entry <- selected, name = signal_payload_key(entry), do: name
-
-        spelling = if match?({:symbol, _}, cursor), do: :symbol, else: :entry
+    case signal_mapping_key_cursor(entries) do
+      {:ok, spelling, selected} ->
         {{:signal_payload_keys, module, signal, key, action, spelling, selected}, path}
 
-      [] ->
+      :error ->
         Enum.find_value(entries, &signal_payload_value(key, &1, action, path))
     end
   end
 
   defp signal_payload_cursor(_key, _value, _emit, _action, _path), do: nil
 
+  defp signal_mapping_key_cursor(entries) do
+    case Enum.split_with(entries, &signal_key_placeholder?/1) do
+      {[cursor | _], selected} ->
+        selected = for entry <- selected, name = signal_payload_key(entry), do: name
+
+        spelling =
+          case cursor do
+            {:tuple, _} -> :tuple_key
+            {:symbol, _} -> :symbol
+            _ -> :entry
+          end
+
+        {:ok, spelling, selected}
+
+      {[], _} ->
+        :error
+    end
+  end
+
+  defp signal_key_placeholder?({:tuple, [key | _]}), do: cursor_placeholder?(key)
+  defp signal_key_placeholder?(entry), do: cursor_placeholder?(entry)
+
   defp signal_payload_key({:option, key, _}), do: option_key(key)
+  defp signal_payload_key({:tuple, [key, _]}), do: signal_payload_key(key)
   defp signal_payload_key({:symbol, name}), do: name
   defp signal_payload_key(_value), do: nil
+
+  defp signal_payload_value("fields", {:tuple, [key, value]}, action, path),
+    do: signal_payload_value("fields", {:option, key, value}, action, path)
 
   defp signal_payload_value("fields", {:option, _key, value}, action, path)
        when action in ["create", "update", "destroy"] do
@@ -5160,12 +5181,23 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp mapping_entry({"{", _}, [key | _] = entry),
-    do: %{key: key, value: List.first(skip_lines(next_list_entry(entry, [])))}
+    do: mapping_locations(key, next_list_entry(entry, []))
 
-  defp mapping_entry(key, [{":", _} | rest]),
-    do: %{key: key, value: List.first(skip_lines(rest))}
+  defp mapping_entry(key, [{":", _} | rest]), do: mapping_locations(key, rest)
 
   defp mapping_entry(token, _rest), do: %{key: token, value: token}
+
+  defp mapping_locations(key, tokens) do
+    tokens = skip_lines(tokens)
+    locations = %{key: key, value: List.first(tokens)}
+
+    with [{"previous", _}, {"(", _} | arguments] <- tokens,
+         [argument | _] <- skip_lines(arguments) do
+      Map.put(locations, :previous_argument, argument)
+    else
+      _ -> locations
+    end
+  end
 
   defp default_action_tokens("defaults", [{_, _, position}], tokens, file) do
     case at_position(tokens, position) do
