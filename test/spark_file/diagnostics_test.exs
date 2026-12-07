@@ -5299,6 +5299,33 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            |> Enum.sort() == ~w(:bad_load :bad_select :bad_sort bad_filter select)
   end
 
+  test "native enum list errors underline the invalid atom in either option form" do
+    for define <- [
+          "define :index, action: :read, functions: [:action, :typo]",
+          "define :index do\naction :read\nfunctions [:action, :typo]\nend"
+        ] do
+      source = """
+      spark 1
+      resource SparkDiagnostics.InterfaceFunctions.Post do
+        domain SparkDiagnostics.InterfaceFunctions
+        storage ets
+        attributes do uuid_primary_key :id end
+        actions do defaults [read] end
+        code_interface do
+          #{define}
+        end
+      end
+      """
+
+      assert [%{severity: :error, line: line, column: first, end_column: last, message: message}] =
+               Diagnostics.check([{"functions.spark", source}])
+
+      assert message =~ "expected one of"
+      text = source |> String.split("\n") |> Enum.at(line - 1)
+      assert binary_part(text, first, last - first) == ":typo"
+    end
+  end
+
   test "an unresolved lookup identity is reported on the code interface option" do
     source = """
     spark 1

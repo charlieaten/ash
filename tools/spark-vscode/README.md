@@ -518,6 +518,9 @@ key. A named zero-arity host implementation can supply dynamic defaults.
 Within a default query, completion for sorts, filters, loads, and selected
 fields follows the interface's target resource. Invalid references are
 underlined even when the interface is declared on a domain.
+Lists with schema-defined choices suggest the values that have yet to be
+entered. This includes interface `functions`, nested bulk strategies, and
+registered behavior arguments.
 In a resource or domain code interface, `define` completes action names and
 `define_calculation` completes calculation names from the target resource and
 its attached fragments. In `args` lists, action interfaces suggest inputs

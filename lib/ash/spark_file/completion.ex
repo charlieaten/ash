@@ -97,9 +97,10 @@ defmodule Ash.SparkFile.Completion do
                 document
               )
 
-            if keyword_option_containers(container, path, count) == [],
-              do: {fallback, nil},
-              else: {candidate, container}
+            if keyword_option_containers(container, path, count) == [] or
+                 schema_list_available?(container, path, fallback),
+               do: {fallback, nil},
+               else: {candidate, container}
           end
 
         context ->
@@ -113,6 +114,9 @@ defmodule Ash.SparkFile.Completion do
       {:behavior_argument, kind, name, position} ->
         registered_behavior_argument_items(registry, kind, name, position)
 
+      {:behavior_list_argument, kind, name, position, list} ->
+        registered_behavior_list_items(registry, kind, name, position, list)
+
       {:state_machine_targets, name, position, targets} ->
         registered_behavior_argument_items(registry, :change, name, position) ++
           Enum.map(targets, &state_target_item/1)
@@ -125,6 +129,9 @@ defmodule Ash.SparkFile.Completion do
             Atom.to_string(key) == name,
             item <- value_items([definition[:type]]),
             do: item
+
+      {:builtin_options, schema, {:list, name, list}} ->
+        nested_list_items(schema, name, list)
 
       {:behavior_binding, kind, name, position, spelling, path} ->
         registered_behavior_binding_items(
@@ -190,6 +197,9 @@ defmodule Ash.SparkFile.Completion do
 
           {:behavior_argument, kind, name, position} ->
             registered_behavior_argument_items(registry, kind, name, position)
+
+          {:behavior_list_argument, kind, name, position, list} ->
+            registered_behavior_list_items(registry, kind, name, position, list)
 
           {:behavior_binding, kind, name, position, spelling, path} ->
             registered_behavior_binding_items(
@@ -576,6 +586,9 @@ defmodule Ash.SparkFile.Completion do
                 {:behavior_argument, kind, name, position} ->
                   registered_behavior_argument_items(registry, kind, name, position)
 
+                {:behavior_list_argument, kind, name, position, list} ->
+                  registered_behavior_list_items(registry, kind, name, position, list)
+
                 {:behavior_binding, kind, name, position, spelling, path} ->
                   registered_behavior_binding_items(
                     registry,
@@ -617,6 +630,18 @@ defmodule Ash.SparkFile.Completion do
               end
             else
               []
+            end
+
+          :list_or_keys ->
+            case List.pop_at(keys, -1) do
+              {nil, []} ->
+                builtin_option_items(schema, [])
+
+              {{name, _}, parents} ->
+                case nested_list_items(nested_default_schema(schema, parents), name, detail) do
+                  [] -> builtin_option_items(nested_default_schema(schema, keys), [])
+                  items -> items
+                end
             end
 
           :keys ->
@@ -666,6 +691,38 @@ defmodule Ash.SparkFile.Completion do
           extensions,
           bindings
         )
+
+      {{:schema_list_element, position, {_spelling, selected} = list}, [root | path]} ->
+        normalized = dsl_path(path)
+
+        container =
+          declaration_container(
+            scope(root),
+            root,
+            normalized,
+            extensions,
+            bindings,
+            sources,
+            document
+          )
+
+        types = slot_types(container, normalized, position)
+
+        case list_value_items(types, list) do
+          [] ->
+            Fields.attribute_items(
+              root,
+              path,
+              position,
+              selected,
+              fn -> sources.() ++ List.wrap(document) end,
+              extensions,
+              bindings
+            )
+
+          items ->
+            expand_project_names(items, prefix, root, sources, compiled_names)
+        end
 
       {{:list_element, position, selected}, [root | path]} ->
         Fields.attribute_items(
@@ -733,11 +790,18 @@ defmodule Ash.SparkFile.Completion do
 
   defp dsl_path(path), do: Enum.reject(path, &(&1.name == "dsl"))
 
+  defp schema_list_available?(container, path, {{:schema_list_element, position, list}, _}) do
+    container |> slot_types(path, position) |> list_value_items(list) != []
+  end
+
+  defp schema_list_available?(_container, _path, _fallback), do: false
+
   defp positional_list?(
          {{:keyword_option_keys, _, []}, _},
-         {{:list_element, position, _}, _},
+         {{kind, position, _}, _},
          path
-       ),
+       )
+       when kind in [:list_element, :schema_list_element],
        do: Fields.attribute_list_mode(path, position) != nil
 
   defp positional_list?(_candidate, {{kind, _}, _path}, _current_path)
@@ -1014,8 +1078,16 @@ defmodule Ash.SparkFile.Completion do
         end
 
       matching ->
-        entities = for %{entity: entity} <- matching, do: entity
-        Map.get(Behaviors.entity_schema_types(entities), position, [])
+        case position do
+          {:option, key} ->
+            matching
+            |> option_definitions(key)
+            |> Enum.map(&Behaviors.definition_type/1)
+
+          _ ->
+            entities = for %{entity: entity} <- matching, do: entity
+            Map.get(Behaviors.entity_schema_types(entities), position, [])
+        end
     end
   end
 
@@ -1421,6 +1493,31 @@ defmodule Ash.SparkFile.Completion do
     end
   end
 
+  defp registered_behavior_list_items(registry, kind, name, position, list) do
+    case behavior_argument_definition(registry, kind, name, position) do
+      {_key, definition} ->
+        types = [Behaviors.definition_type(definition)]
+
+        case list_value_items(types, list) do
+          [] ->
+            types
+            |> Behaviors.list_binding_types()
+            |> Behaviors.kind_for_types()
+            |> Behaviors.active_kind(registry)
+            |> case do
+              nil -> []
+              nested_kind -> behavior_name_items(registry, nested_kind)
+            end
+
+          items ->
+            items
+        end
+
+      nil ->
+        []
+    end
+  end
+
   defp behavior_parameter_items(registry, definition) do
     type = Behaviors.definition_type(definition)
 
@@ -1510,6 +1607,39 @@ defmodule Ash.SparkFile.Completion do
         text = Atom.to_string(key),
         text not in used do
       item(text, 10, text <> ": ", definition[:doc])
+    end
+  end
+
+  defp nested_list_items(schema, name, list) do
+    types =
+      for {key, definition} <- schema,
+          Atom.to_string(key) == name,
+          do: Behaviors.definition_type(definition)
+
+    list_value_items(types, list)
+  end
+
+  defp list_value_items(types, {spelling, selected}) do
+    selected = MapSet.new(selected, &selected_literal_text/1)
+
+    types
+    |> Behaviors.list_binding_types()
+    |> value_items()
+    |> Enum.filter(fn
+      %{insertText: text} ->
+        (spelling != :symbol or String.starts_with?(text, ":")) and
+          not MapSet.member?(selected, text)
+
+      {:modules, _group} ->
+        spelling != :symbol
+    end)
+    |> Enum.uniq()
+  end
+
+  defp selected_literal_text(value) do
+    case Literal.argument_value(value) do
+      {:reference, parts} -> Literal.text({:symbol, Enum.join(parts, ".")})
+      literal -> Literal.text(literal)
     end
   end
 

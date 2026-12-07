@@ -129,6 +129,7 @@ defmodule Ash.SparkFile.NativeParityTest do
     end
 
     code_interface do
+      define :bang_only, action: :read, functions: [:action!]
       define :host_top, action: :read, default_options: &__MODULE__.top_options/0
       define :top, action: :read, default_options: [query: [sort: [locale: :desc], limit: 1]]
       define :find, action: :read, get_by: [:slug, :locale]
@@ -163,6 +164,10 @@ defmodule Ash.SparkFile.NativeParityTest do
         attribute :visible, :boolean
       end
       code_interface do
+        define :bang_only do
+          action :read
+          functions [:action!]
+        end
         define :host_top, action: :read, default_options: implementation(top_options)
         define :top do
           action :read
@@ -228,6 +233,11 @@ defmodule Ash.SparkFile.NativeParityTest do
                |> Ash.Query.for_read(:lookup, %{slug: "home", locale: "fr"})
                |> Ash.read_one!()
              )
+
+      assert function_exported?(resource, :bang_only!, 0)
+      refute function_exported?(resource, :bang_only, 0)
+      refute function_exported?(resource, :can_bang_only?, 1)
+      assert Enum.sort(Enum.map(apply(resource, :bang_only!, []), & &1.locale)) == ~w(en fr)
 
       assert {:ok, [%{locale: "fr"}]} = apply(resource, :top, [])
       assert {:ok, [%{locale: "fr"}]} = apply(resource, :host_top, [])

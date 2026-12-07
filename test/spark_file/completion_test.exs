@@ -4190,6 +4190,28 @@ defmodule Ash.SparkFile.CompletionTest do
     end
   end
 
+  test "finite list options complete from the native schema and skip supplied values" do
+    resource = """
+    spark 1
+    resource Example.Functions do
+      storage ets
+      attributes do uuid_primary_key :id end
+      actions do defaults [read, update: []] end
+      code_interface do
+    """
+
+    labels = fn suffix ->
+      Completion.items(resource <> suffix) |> Enum.map(& &1.label) |> Enum.sort()
+    end
+
+    assert labels.("define :read, functions: [") == ~w(:action :action! :can :can? :subject)
+    assert labels.("define :read do\nfunctions [:action, :") == ~w(:action! :can :can? :subject)
+    assert labels.("define :read do\nfunctions [action, :") == ~w(:action! :can :can? :subject)
+
+    assert labels.("define :update do\ndefault_options [bulk_options: [strategy: [:atomic, :") ==
+             ~w(:atomic_batches :stream)
+  end
+
   test "code interfaces complete implicit actions of embedded resources" do
     prefix = """
     spark 1

@@ -176,7 +176,10 @@ defmodule Ash.SparkFile.Diagnostics do
                     (owner && owner.location) ||
                     List.first(locations).location
 
-                [exception_range(error, location)]
+                [
+                  native_list_error_range(error, location, owner) ||
+                    exception_range(error, location)
+                ]
 
               ranges ->
                 ranges
@@ -1439,6 +1442,25 @@ defmodule Ash.SparkFile.Diagnostics do
   end
 
   defp association_declaration?(_entry, _association), do: false
+
+  defp native_list_error_range(%Spark.Error.DslError{message: message}, location, owner) do
+    with [key, ":" <> _ = spelling] <-
+           Regex.run(
+             ~r/invalid list in :([\w!?]+) option: invalid value for list element at position \d+: expected one of .*?, got: (:[^\r\n]+)\s*\z/,
+             message,
+             capture: :all_but_first
+           ),
+         {:symbol, name} <-
+           Parser.symbol!(spelling, location.file, {location.line, location.column}) do
+      entries = if owner, do: owner.entries, else: []
+      setter = Enum.find(entries, &(&1.name == key and &1.parent == location.scope))
+      option_reference_range(setter || location, key, [name])
+    end
+  rescue
+    Ash.SparkFile.Parser.Error -> nil
+  end
+
+  defp native_list_error_range(_error, _location, _owner), do: nil
 
   defp exception_range(
          %Spark.Error.DslError{path: [:actions, _, _, :pipe_through, name]},

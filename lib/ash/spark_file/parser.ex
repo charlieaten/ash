@@ -693,9 +693,9 @@ defmodule Ash.SparkFile.Parser do
       cursor = constraint_cursor(value, position, path) ->
         {{:type_constraints, cursor}, path}
 
-      is_list(value) and Enum.any?(value, &cursor_placeholder?/1) ->
+      list = literal_list_cursor(value) ->
         if List.last(path).name not in ["use_options", "new_type", "enum"],
-          do: {{:list_element, position, Enum.reject(value, &cursor_placeholder?/1)}, path}
+          do: {{:schema_list_element, position, list}, path}
 
       spelling = array_element_cursor(value) ->
         case position do
@@ -847,7 +847,8 @@ defmodule Ash.SparkFile.Parser do
             do: {{:interface_args, kind, target, definition, :transform_target, []}, cursor}
 
         "default_options" when kind == :actions ->
-          case interface_default_query_cursor(value, []) || constraint_entries(value, []) do
+          case interface_default_query_cursor(value, []) ||
+                 constraint_entries(value, [], :defaults) do
             nil -> nil
             context -> {{:interface_defaults, target, definition, context}, cursor}
           end
@@ -1029,6 +1030,9 @@ defmodule Ash.SparkFile.Parser do
         cond do
           cursor_placeholder?(value) ->
             {:behavior_argument, kind, name, position}
+
+          list = literal_list_cursor(value) ->
+            {:behavior_list_argument, kind, name, position, list}
 
           match?({:call, _, _}, value) && behavior_cursor(value, nil) ->
             {:nested_behavior, kind, name, position, value, []}
@@ -1463,6 +1467,19 @@ defmodule Ash.SparkFile.Parser do
 
   defp upsert_field_cursor(_value, _position, _path), do: nil
 
+  @doc false
+  def literal_list_cursor({:list, values}), do: literal_list_cursor(values)
+
+  def literal_list_cursor(values) when is_list(values) do
+    case Enum.split_with(values, &cursor_placeholder?/1) do
+      {[{:symbol, @completion_marker} | _], selected} -> {:symbol, selected}
+      {[_ | _], selected} -> {:bare, selected}
+      {[], _} -> nil
+    end
+  end
+
+  def literal_list_cursor(_value), do: nil
+
   defp field_list_cursor({:list, values}, position, path),
     do: field_list_cursor(values, position, path)
 
@@ -1721,25 +1738,34 @@ defmodule Ash.SparkFile.Parser do
 
   defp constraint_cursor(_value, _position, _path), do: nil
 
-  defp constraint_entries(values, path) when is_list(values) do
+  defp constraint_entries(value, path, mode \\ :constraints)
+
+  defp constraint_entries(values, path, mode) when is_list(values) do
     entries = for {:option, key, value} <- values, do: {option_key(key), value}
 
-    if @completion_marker in values || List.keymember?(entries, @completion_marker, 0) do
-      used = for {key, _} <- entries, key != @completion_marker, do: key
-      {:keys, Enum.reverse(path), used}
-    else
-      Enum.find_value(entries, fn {key, value} ->
-        case {value, array_element_cursor(value)} do
-          {@completion_marker, _} -> {:value, Enum.reverse(path), {key, :bare}}
-          {{:symbol, @completion_marker}, _} -> {:value, Enum.reverse(path), {key, :symbol}}
-          {_, nil} -> constraint_entries(value, [constraint_step(key, entries) | path])
-          {_, spelling} -> {:array_element, Enum.reverse(path), {key, spelling}}
-        end
-      end)
+    list = if mode == :defaults and entries == [], do: literal_list_cursor(values)
+
+    cond do
+      list ->
+        {:list_or_keys, Enum.reverse(path), list}
+
+      @completion_marker in values || List.keymember?(entries, @completion_marker, 0) ->
+        used = for {key, _} <- entries, key != @completion_marker, do: key
+        {:keys, Enum.reverse(path), used}
+
+      true ->
+        Enum.find_value(entries, fn {key, value} ->
+          case {value, array_element_cursor(value)} do
+            {@completion_marker, _} -> {:value, Enum.reverse(path), {key, :bare}}
+            {{:symbol, @completion_marker}, _} -> {:value, Enum.reverse(path), {key, :symbol}}
+            {_, nil} -> constraint_entries(value, [constraint_step(key, entries) | path], mode)
+            {_, spelling} -> {:array_element, Enum.reverse(path), {key, spelling}}
+          end
+        end)
     end
   end
 
-  defp constraint_entries(_value, _path), do: nil
+  defp constraint_entries(_value, _path, _mode), do: nil
 
   defp constraint_step("constraints" = key, entries), do: {key, List.keyfind(entries, "type", 0)}
 
@@ -2228,7 +2254,16 @@ defmodule Ash.SparkFile.Parser do
                    reference_operand_cursor?(value) do
                 :comparison_reference
               else
-                if cursor_placeholder?(value), do: {:builtin_options, schema, {:value, key}}
+                cond do
+                  cursor_placeholder?(value) ->
+                    {:builtin_options, schema, {:value, key}}
+
+                  list = literal_list_cursor(value) ->
+                    {:builtin_options, schema, {:list, key, list}}
+
+                  true ->
+                    nil
+                end
               end
 
             _ ->

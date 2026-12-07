@@ -1461,6 +1461,27 @@ defmodule Ash.SparkFile.BehaviorsTest do
     assert binary_part(text, first, last - first) == ":invalid"
   end
 
+  test "registered argument lists complete allowed literals and omit supplied values" do
+    source = """
+    spark 1
+    resource SparkExamples.LabelList do
+      calculations do
+        calculate :label, :string, choose_label(labels: ["ready",
+    """
+
+    behaviors = [
+      calculation: [
+        choose_label: [
+          implementation: DisplayLabel,
+          arguments: [labels: [type: {:list, {:in, ["ready", "waiting"]}}, required: true]]
+        ]
+      ]
+    ]
+
+    assert [%{label: ~s("waiting")}] =
+             Completion.items(source, [], %{}, fn -> [] end, nil, fn -> %{} end, behaviors)
+  end
+
   test "each invalid custom aggregate reference inside an expression has its own diagnostic" do
     source = """
     spark 1
