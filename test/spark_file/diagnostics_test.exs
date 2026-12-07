@@ -7801,6 +7801,12 @@ defmodule Ash.SparkFile.DiagnosticsTest do
         calculate :qualified_count, :integer, expr(comments.count(post, filter: expr(
           scope_value(title, root?: true) == parent(scope_value(text, width: 12))
         )))
+        calculate :explicit_related, :string, expr(call(:comments.scope_value, text, width: "related"))
+        calculate :literal_dotted, :string, expr(call(:"comments.scope_value", title, root?: []))
+        calculate :explicit_piped, :string, expr(title |> call(:scope_value, roott?: true))
+        calculate :explicit_aggregate, :integer, expr(comments |> call(:count, filter: expr(
+          call(:"scope_value", text, width: "explicit") == text
+        )))
       end
       actions do
         read :find do
@@ -7867,6 +7873,14 @@ defmodule Ash.SparkFile.DiagnosticsTest do
              {:warning, "wdith", "Unknown option `wdith` for expression function `scope_value`."},
              {:warning, ~s("piped"),
               "Option `width` for expression function `scope_value` expects :integer."},
+             {:warning, ~s("related"),
+              "Option `width` for expression function `scope_value` expects :integer."},
+             {:warning, "[]",
+              "Option `root?` for expression function `comments.scope_value` expects :boolean."},
+             {:warning, "roott?",
+              "Unknown option `roott?` for expression function `scope_value`."},
+             {:warning, ~s("explicit"),
+              "Option `width` for expression function `scope_value` expects :integer."},
              {:warning, "widht", "Unknown option `widht` for expression function `scope_value`."},
              {:warning, "rooot?",
               "Unknown option `rooot?` for expression function `scope_value`."},
@@ -7903,6 +7917,11 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert "width" in suggest.(~s(width: "piped"))
     refute "root?" in suggest.(~s(width: "piped"))
     assert "width" in suggest.(~s(width: "exists"))
+    assert "width" in suggest.(~s(width: "related"))
+    assert "root?" in suggest.("root?: []")
+    refute "width" in suggest.("root?: []")
+    assert "root?" in suggest.("roott?: true")
+    assert "width" in suggest.(~s(width: "explicit"))
   end
 
   test "upsert conditions locate unknown calls in block and inline expressions" do

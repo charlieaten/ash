@@ -99,8 +99,7 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
 
   defp keyword_warnings(source, resource, parents) do
     for entry <- [source | List.wrap(Map.get(source, :children))],
-        {scopes, {callee, arity, slots}} <- Map.get(entry, :expression_keyword_calls, []),
-        {path, [name]} = callee |> String.split(".") |> Enum.split(-1),
+        {scopes, {{path, name}, arity, slots}} <- Map.get(entry, :expression_keyword_calls, []),
         [scope | _] <- [Enum.reduce(scopes, [resource | parents], &keyword_resource_scope/2)],
         target = Info.related(scope, path),
         signatures = keyword_call_signatures(name, arity, target),

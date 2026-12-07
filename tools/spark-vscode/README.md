@@ -586,7 +586,9 @@ with an alias or a `__MODULE__` prefix use the same schema as fully qualified
 module names. Inline aggregate filters and query options use the aggregate
 target's schema. Each join filter uses the resource at the end of its own
 relationship path. Passing a resource or relationship path into an aggregate
-or `exists(...)` with `|>` uses the same scope.
+or `exists(...)` with `|>` uses the same scope. Explicit calls such as
+`call(:string_split, title, " ", trim?: true)` use the named function's option
+schema.
 
 Defaults for attributes and action arguments suggest finite values from the
 declared type, including enums, booleans, and constrained atoms. Completion

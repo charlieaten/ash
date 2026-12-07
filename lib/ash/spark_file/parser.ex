@@ -2694,20 +2694,26 @@ defmodule Ash.SparkFile.Parser do
   defp field_cursor({:call, name, [target | options]}) when name in @inline_aggregates,
     do: aggregate_target_cursor(target) || aggregate_call_cursor(name, target, options)
 
-  defp field_cursor({:call, "call", [{kind, name} | arguments]})
+  defp field_cursor({:call, "call", [{kind, name} = target | arguments]})
        when kind in [:symbol, :quoted_call_target] do
     if name == @completion_marker do
       [:query_calculations]
     else
-      {relationships, name} =
-        if kind == :quoted_call_target and not Identifier.field?(name),
-          do: {[], name},
-          else: call_path(name)
+      {relationships, name} = explicit_expression_path(target)
 
-      fallback =
-        calculation_call_cursor(name, relationships, arguments) || field_cursor(arguments)
+      case {relationships, name} do
+        {[], helper} when helper in ["parent", "source", "parent_expr"] ->
+          field_cursor({:call, helper, arguments})
 
-      expression_argument_cursor(name, relationships, arguments, fallback) || fallback
+        {path, helper} when helper in ["exists" | @inline_aggregates] ->
+          field_cursor({:call, Enum.join(path ++ [helper], "."), arguments})
+
+        _ ->
+          fallback =
+            calculation_call_cursor(name, relationships, arguments) || field_cursor(arguments)
+
+          expression_argument_cursor(name, relationships, arguments, fallback) || fallback
+      end
     end
   end
 
@@ -4372,22 +4378,24 @@ defmodule Ash.SparkFile.Parser do
     scopes = Enum.filter(scopes, fn {_first, last, _scope} -> position <= last end)
     history = [opener, callee | preceding]
 
-    if Identifier.path?(name) do
-      active =
-        for {first, _last, transitions} <- Enum.reverse(scopes),
-            first <= position,
-            transition <- transitions,
-            do: transition
+    case keyword_call_target(name, arguments, file) do
+      {target, operands} ->
+        active =
+          for {first, _last, transitions} <- Enum.reverse(scopes),
+              first <= position,
+              transition <- transitions,
+              do: transition
 
-      # A piped call receives the left-hand operand before its authored arguments.
-      pipe = skip_lines(preceding)
-      offset = if match?([{"|>", _} | _], pipe), do: 1, else: 0
-      call = keyword_call(name, arguments, offset, file)
-      scopes = keyword_call_scope(name, arguments, pipe, file) ++ scopes
-      remaining = expression_keyword_calls(arguments, history, scopes, file)
-      if call, do: [{active, call} | remaining], else: remaining
-    else
-      expression_keyword_calls(arguments, history, scopes, file)
+        # A piped call receives the left-hand operand before its authored arguments.
+        pipe = skip_lines(preceding)
+        offset = if match?([{"|>", _} | _], pipe), do: 1, else: 0
+        call = keyword_call(target, operands, offset, file)
+        scopes = keyword_call_scope(target, operands, pipe, file) ++ scopes
+        remaining = expression_keyword_calls(arguments, history, scopes, file)
+        if call, do: [{active, call} | remaining], else: remaining
+
+      nil ->
+        expression_keyword_calls(arguments, history, scopes, file)
     end
   end
 
@@ -4396,8 +4404,19 @@ defmodule Ash.SparkFile.Parser do
 
   defp expression_keyword_calls([], _preceding, _scopes, _file), do: []
 
-  defp keyword_call_scope(name, arguments, preceding, file) do
-    case call_path(name) do
+  defp keyword_call_target("call", arguments, file) do
+    case explicit_expression_target(skip_lines(arguments), file) do
+      {target, _token, operands} -> {target, operands}
+      nil -> nil
+    end
+  end
+
+  defp keyword_call_target(name, arguments, _file) do
+    if Identifier.path?(name), do: {call_path(name), arguments}
+  end
+
+  defp keyword_call_scope(target, arguments, preceding, file) do
+    case target do
       {[], name} when name in ["parent", "source", "parent_expr"] ->
         keyword_body_scope(arguments, ")", [:parent])
 
@@ -4561,7 +4580,7 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
-  defp keyword_call(name, arguments, offset, file) do
+  defp keyword_call(target, arguments, offset, file) do
     {positional, inline_options} =
       arguments
       |> call_argument_entries()
@@ -4577,8 +4596,8 @@ defmodule Ash.SparkFile.Parser do
 
     case inline_options do
       [] when explicit == [] -> nil
-      [] -> {name, count, explicit}
-      entries -> {name, count + 1, explicit ++ [{count, keyword_call_options(entries, file)}]}
+      [] -> {target, count, explicit}
+      entries -> {target, count + 1, explicit ++ [{count, keyword_call_options(entries, file)}]}
     end
   end
 
@@ -4726,20 +4745,11 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
-  defp expression_input_call("call", _callee, [{":" <> _ = text, pos} = target | rest], file)
-       when text != ":" do
-    {:symbol, name} = symbol!(text, file, pos)
-
-    name =
-      if String.starts_with?(text, ~s(:")), do: name, else: List.last(String.split(name, "."))
-
-    arguments =
-      case skip_lines(rest) do
-        [{",", _} | rest] -> skip_lines(rest)
-        rest -> rest
-      end
-
-    {name, target, expression_input_keys(arguments)}
+  defp expression_input_call("call", _callee, arguments, file) do
+    case explicit_expression_target(arguments, file) do
+      {{_path, name}, token, operands} -> {name, token, expression_input_keys(operands)}
+      nil -> nil
+    end
   end
 
   defp expression_input_call(name, token, arguments, _file) do
@@ -4747,6 +4757,28 @@ defmodule Ash.SparkFile.Parser do
       {List.last(String.split(name, ".")), token, expression_input_keys(arguments)}
     end
   end
+
+  defp explicit_expression_target([{":" <> text = spelling, position} = token | rest], file)
+       when text != "" do
+    {:symbol, name} = symbol!(spelling, file, position)
+
+    target =
+      case text do
+        <<quote, _::binary>> when quote in [?', ?"] -> {:quoted_call_target, name}
+        _ -> {:symbol, name}
+      end
+
+    case skip_lines(rest) do
+      [{",", _} | operands] -> {explicit_expression_path(target), token, skip_lines(operands)}
+      [{")", _} | _] = operands -> {explicit_expression_path(target), token, operands}
+      _ -> nil
+    end
+  end
+
+  defp explicit_expression_target(_tokens, _file), do: nil
+
+  defp explicit_expression_path({:quoted_call_target, name}), do: {[], name}
+  defp explicit_expression_path({:symbol, name}), do: call_path(name)
 
   defp expression_input_keys([{"[", _} | rest]), do: expression_input_keys(skip_lines(rest), "]")
   defp expression_input_keys(arguments), do: expression_input_keys(arguments, ")")
