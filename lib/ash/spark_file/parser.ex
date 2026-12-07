@@ -5136,12 +5136,16 @@ defmodule Ash.SparkFile.Parser do
         behavior_list_call_tokens(entries, rest, path, locations)
 
       {{:option, _, value}, [key_token, {":", _} | rest]} ->
-        behavior_call_tokens(
-          value,
-          rest,
-          [1 | path],
-          Map.put_new(locations, [:key | path], key_token)
-        )
+        locations = Map.put_new(locations, [:key | path], key_token)
+
+        case skip_lines(rest) do
+          [first | _] = value_tokens ->
+            locations = Map.put_new(locations, [:value | path], argument_range(first, first))
+            behavior_call_tokens(value, value_tokens, [1 | path], locations)
+
+          [] ->
+            locations
+        end
 
       {{kind, key, value}, tokens} when kind in [:entry, :map_entry] ->
         locations = behavior_call_tokens(key, tokens, [0 | path], locations)

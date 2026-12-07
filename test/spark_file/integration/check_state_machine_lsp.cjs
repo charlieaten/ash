@@ -849,6 +849,20 @@ async function check() {
   assert.deepEqual(await labels(guardedComparison, "greater_than: {:ref, :"),
     [":floor", ":minimum", ":search_only"]);
 
+  const unavailableOperands = guardedComparison.replace(
+    "compare(:minimum, greater_than: {:ref, :floor})",
+    "compare(:points, greater_than: {:ref, :points})");
+  change(unavailableOperands, 80);
+  const unavailableWarnings = await diagnostics();
+  assert.equal(unavailableWarnings.length, 2, JSON.stringify(unavailableWarnings));
+  const operandTokens = unavailableWarnings.sort((a, b) => a.range.start.character - b.range.start.character);
+  assert(operandTokens.every(item => item.severity === 2 &&
+    item.message === "Unknown argument :points in action :search." &&
+    highlight(unavailableOperands, item) === ":points"));
+  assert.notDeepEqual(operandTokens[0].range, operandTokens[1].range);
+  change(guardedComparison, 81);
+  assert.deepEqual(await diagnostics(), []);
+
   await ask("shutdown");
   send({method: "exit"});
 }

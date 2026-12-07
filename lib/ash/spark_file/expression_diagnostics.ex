@@ -24,6 +24,7 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
   alias Ash.Resource.{Aggregate, Calculation, Change, Info, Preparation, Validation}
   alias Ash.Resource.Actions.{Action, Create, Destroy, Emit, PipeThrough, Read, Update}
   alias Ash.Resource.Preparation.Build
+  alias Ash.Resource.Validation.Compare
   alias Ash.SparkFile.{ActionGuards, Aliases, Behaviors, Expression, Literal, Parser, Types}
   alias Ash.SparkFile.Parser.Node
   alias Spark.Dsl.Entity
@@ -707,19 +708,24 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
       |> String.replace_prefix("Elixir.", "")
       |> String.replace_prefix("Ash.Resource.Validation.Builtins.", "")
 
-    if helper in ~w(all any negate) do
-      validation_call_field_ranges(value, tokens, [0 | path])
-    else
-      case Behaviors.validation_field_spec(helper) do
-        {module, fields} ->
-          for {{option, {_, shape}}, index} <- Enum.with_index(fields),
-              {name, location} <-
-                validation_operand_ranges(Enum.at(arguments, index), tokens, path, index, shape),
-              do: {module, option, name, location}
+    cond do
+      helper in ~w(all any negate) ->
+        validation_call_field_ranges(value, tokens, [0 | path])
 
-        nil ->
-          []
-      end
+      helper in ~w(compare numericality) ->
+        comparison_operand_ranges(value, arguments, tokens, path)
+
+      true ->
+        case Behaviors.validation_field_spec(helper) do
+          {module, fields} ->
+            for {{option, {_, shape}}, index} <- Enum.with_index(fields),
+                {name, location} <-
+                  validation_operand_ranges(Enum.at(arguments, index), tokens, path, index, shape),
+                do: {module, option, name, location}
+
+          nil ->
+            []
+        end
     end
   end
 
@@ -733,6 +739,48 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
   end
 
   defp validation_call_field_ranges(_value, _tokens, _path), do: []
+
+  defp comparison_operand_ranges(value, arguments, tokens, path) do
+    subject =
+      for {name, range} <- validation_operand_ranges(value, tokens, path, 0, :single),
+          do: {Compare, :attribute, name, range}
+
+    options = Map.new(Compare.comparison_options(), &{Atom.to_string(&1), &1})
+
+    references =
+      for {key, operand, option_path} <- comparison_options(arguments, path),
+          option = options[key],
+          {name, range} <- comparison_option_range(operand, tokens, option_path),
+          do: {Compare, option, name, range}
+
+    subject ++ references
+  end
+
+  defp comparison_options(arguments, path) do
+    arguments
+    |> Enum.with_index()
+    |> Enum.flat_map(fn
+      {{:option, key, value}, index} ->
+        key = if is_tuple(key), do: elem(key, 1), else: key
+        [{key, value, [1, index | path]}]
+
+      {{:list, options}, index} ->
+        comparison_options(options, [index | path])
+
+      _ ->
+        []
+    end)
+  end
+
+  defp comparison_option_range({:tuple, [{:symbol, "ref"}, value]}, tokens, path) do
+    validation_operand_ranges(value, tokens, path, 1, :single)
+  end
+
+  defp comparison_option_range(value, tokens, [1 | path]) do
+    for {:symbol, name} <- validation_field_values(value),
+        range = tokens[[:value | path]],
+        do: {name, range}
+  end
 
   defp validation_operand_ranges(value, tokens, path, index, :list) do
     for {member, offset} <- Enum.with_index(validation_field_values(value)),
@@ -778,12 +826,13 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
         kind = Enum.map_join(groups, " or ", &validation_field_kind/1)
 
         location = %{file: source.file, line: line, column: column, end_column: end_column}
-        {{field, kind, location}, {action.name, exists?}}
+        {{module, field, kind, location}, {action.name, exists?}}
       end
 
-    for {{field, kind, location}, actions} <-
+    for {{module, field, kind, location}, actions} <-
           Enum.group_by(references, &elem(&1, 0), &elem(&1, 1)),
-        not Enum.any?(actions, &elem(&1, 1)) do
+        actions = missing_validation_actions(module, actions),
+        actions != [] do
       names = actions |> Enum.map(&elem(&1, 0)) |> Enum.uniq() |> Enum.sort()
       description = Enum.map_join(names, ", ", &inspect/1)
       scope = if length(names) == 1, do: "action", else: "actions"
@@ -793,6 +842,12 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
         message: "Unknown #{kind} #{inspect(field)} in #{scope} #{description}."
       })
     end
+  end
+
+  defp missing_validation_actions(Compare, actions), do: Enum.reject(actions, &elem(&1, 1))
+
+  defp missing_validation_actions(_module, actions) do
+    if Enum.any?(actions, &elem(&1, 1)), do: [], else: actions
   end
 
   defp validation_field_exists?(:attributes, resource, _action, field),
@@ -815,6 +870,12 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
 
       {Validation.Negate, options} ->
         validated_fields(options[:validation])
+
+      {Compare, options} ->
+        for {key, value} <- Keyword.take(options, [:attribute | Compare.comparison_options()]),
+            field = if(key == :attribute, do: value, else: Compare.reference_operand(value)),
+            is_atom(field) and not is_nil(field),
+            do: {{Compare, key, Atom.to_string(field)}, {field, [:action_inputs]}}
 
       {module, options} ->
         for {key, {groups, _}} <- Behaviors.validation_field_options(module),

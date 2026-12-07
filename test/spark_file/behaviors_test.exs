@@ -1874,6 +1874,33 @@ defmodule Ash.SparkFile.BehaviorsTest do
 
     assert binary_part(text, warning.column, warning.end_column - warning.column) ==
              ":credit_limt"
+
+    unavailable =
+      String.replace(
+        source,
+        "numericality(:minimum, less_than: :maximum)",
+        "numericality(:amount, less_than: {:ref, :credit_limit})"
+      )
+
+    lines = String.split(unavailable, "\n")
+
+    diagnostics = Diagnostics.check([{"compare.spark", unavailable}], bindings: bindings)
+    assert Enum.all?(diagnostics, &(&1.severity == :warning))
+
+    warnings =
+      for warning <- Enum.sort_by(diagnostics, &{&1.line, &1.column}) do
+        token =
+          lines
+          |> Enum.at(warning.line - 1)
+          |> binary_part(warning.column, warning.end_column - warning.column)
+
+        {token, warning.message}
+      end
+
+    assert warnings == [
+             {":amount", "Unknown argument :amount in action :check."},
+             {":credit_limit", "Unknown argument :credit_limit in action :check."}
+           ]
   end
 
   def acknowledge(_input, _context), do: :ok

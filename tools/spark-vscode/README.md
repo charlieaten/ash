@@ -744,8 +744,9 @@ Options with a fixed set of values also offer those values, such as `true`,
 For `compare(...)` and `numericality(...)`, both the field being checked and
 a reference operand such as `{:ref, :field}` use the action's inputs for
 completion. A shared pipeline or resource-wide validation suggests the inputs
-available to every applicable action. Native validation warnings underline
-unknown field references.
+available to every applicable action. Warnings underline operands that an
+action cannot access and name the affected actions. A comparison against a
+literal such as `{:value, :published}` requires no field or argument.
 Through paths such as `through [:post_tags, :tag]` offer the next
 relationships from the resource reached by the preceding hops. Native
 relationship feedback points to the missing hop, destination module, join

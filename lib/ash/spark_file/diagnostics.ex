@@ -142,7 +142,7 @@ defmodule Ash.SparkFile.Diagnostics do
             Ash.SparkFile.ExpressionDiagnostics.check(Enum.map(locations, & &1.expression_scope)) ++
             Ash.SparkFile.ExpressionDiagnostics.behavior_errors(locations, generated) ++
             Ash.SparkFile.ExpressionDiagnostics.validation_action_warnings(locations, generated) ++
-            Ash.SparkFile.ExpressionDiagnostics.validation_field_warnings(locations, generated) ++
+            validation_field_warnings(locations, generated, diagnostics) ++
             Ash.SparkFile.ResourceReferences.compiled_diagnostics(locations, generated) ++
             Ash.SparkFile.ResourceReferences.publication_diagnostics(locations, generated) ++
             relationship_read_warnings(locations, generated) ++
@@ -482,22 +482,10 @@ defmodule Ash.SparkFile.Diagnostics do
   defp comparison_range(%{expression_reference_tokens: tokens} = location, path) do
     case Enum.take(path, -3) do
       ["compare", option, field] ->
-        tokens =
-          if option == "attribute",
-            do: tokens,
-            else: tokens |> Enum.drop_while(&(elem(&1, 0) != option)) |> Enum.drop(1)
-
-        Enum.find_value(tokens, location, fn
-          {":" <> _ = spelling, position} = token ->
-            if Parser.symbol!(spelling, location.file, position) == {:symbol, field},
-              do: token_range(location, token)
-
-          {^field, _position} = token ->
-            token_range(location, token)
-
-          _ ->
-            nil
-        end)
+        case comparison_operand_locations(location, option, field) do
+          [range] -> Map.merge(location, range)
+          _ -> comparison_token_range(location, tokens, option, field)
+        end
 
       _ ->
         location
@@ -505,6 +493,45 @@ defmodule Ash.SparkFile.Diagnostics do
   end
 
   defp comparison_range(location, _path), do: location
+
+  defp comparison_operand_locations(location, option, field) do
+    for {_, Ash.Resource.Validation.Compare, key, ^field, {line, column, end_column}} <-
+          Map.get(location, :validation_field_ranges, []),
+        Atom.to_string(key) == option,
+        uniq: true,
+        do: %{line: line, column: column, end_column: end_column}
+  end
+
+  defp comparison_token_range(location, tokens, option, field) do
+    tokens =
+      if option == "attribute",
+        do: tokens,
+        else: tokens |> Enum.drop_while(&(elem(&1, 0) != option)) |> Enum.drop(1)
+
+    Enum.find_value(tokens, location, fn
+      {":" <> _ = spelling, position} = token ->
+        if Parser.symbol!(spelling, location.file, position) == {:symbol, field},
+          do: token_range(location, token)
+
+      {^field, _position} = token ->
+        token_range(location, token)
+
+      _ ->
+        nil
+    end)
+  end
+
+  defp validation_field_warnings(locations, generated, native_diagnostics) do
+    ranges =
+      for %{message: message} = diagnostic <- native_diagnostics,
+          String.contains?(message, "`compare` refers to"),
+          into: MapSet.new(),
+          do: Map.take(diagnostic, [:file, :line, :column, :end_column])
+
+    locations
+    |> Ash.SparkFile.ExpressionDiagnostics.validation_field_warnings(generated)
+    |> Enum.reject(&MapSet.member?(ranges, Map.take(&1, [:file, :line, :column, :end_column])))
+  end
 
   defp validation_reference_range(%{expression_call_tokens: calls} = location, message) do
     with true <-

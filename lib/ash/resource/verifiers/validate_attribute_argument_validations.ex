@@ -176,7 +176,7 @@ defmodule Ash.Resource.Verifiers.ValidateAttributeArgumentValidations do
   defp check_refs({Compare, opts}, argument_names, path, location, context) do
     operands =
       for {option, value} <- Keyword.take(opts, Compare.comparison_options()),
-          field = comparison_reference(value),
+          field = Compare.reference_operand(value),
           do: {option, field}
 
     for {option, field} <- [{:attribute, opts[:attribute]} | operands],
@@ -195,13 +195,6 @@ defmodule Ash.Resource.Verifiers.ValidateAttributeArgumentValidations do
 
   defp check_refs(ref, argument_names, path, location, context),
     do: List.wrap(check_ref(ref, argument_names, path, location, context))
-
-  defp comparison_reference({:ref, field}) when is_atom(field), do: field
-
-  defp comparison_reference(field) when is_atom(field) and field not in [true, false, nil],
-    do: field
-
-  defp comparison_reference(_value), do: nil
 
   defp check_ref({module, opts}, argument_names, path, location, context) do
     cond do

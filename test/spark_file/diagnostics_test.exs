@@ -7476,6 +7476,82 @@ defmodule Ash.SparkFile.DiagnosticsTest do
              ])
   end
 
+  test "comparison warnings use runtime action inputs and point at each authored operand" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.ComparisonOperands.Post do
+      domain SparkDiagnostics.ComparisonOperands
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :points, :integer
+        attribute :ceiling, :integer
+        attribute :floor, :integer
+      end
+      validations do
+        validate numericality(:minimum, less_than: {:ref, :ceiling}), on: :read
+      end
+      pipelines do
+        pipeline :checks do
+          validate all([compare(:minimum, [greater_than: {:ref, :floor}]), compare(:points, is_nil: false)])
+        end
+      end
+      actions do
+        read :search do
+          argument :minimum, :integer
+          argument :ceiling, :integer
+          argument :points, :integer
+          argument :floor, :integer
+          pipe_through :checks
+        end
+        read :browse do
+          argument :minimum, :integer
+          pipe_through :checks
+          validate compare(:points, greater_than: :floor)
+        end
+        create :publish do
+          argument :minimum, :integer
+          pipe_through :checks
+        end
+      end
+    end
+    """
+
+    assert comparison_diagnostics(source) == [
+             {12, ":ceiling", "Unknown argument :ceiling in action :browse."},
+             {16, ":floor", "Unknown argument :floor in action :browse."},
+             {16, ":points", "Unknown argument :points in action :browse."},
+             {30, ":points", "Unknown argument :points in action :browse."},
+             {30, ":floor", "Unknown argument :floor in action :browse."}
+           ]
+
+    guarded =
+      String.replace(source, "on: :read", "on: :read, where: action_is(:search)")
+      |> String.replace(
+        "argument :minimum, :integer\n      pipe_through :checks\n      validate compare(:points, greater_than: :floor)",
+        "argument :minimum, :integer\n      pipe_through :checks, where: action_is(:search)\n      validate compare(:minimum, greater_than: {:value, :floor})"
+      )
+
+    assert comparison_diagnostics(guarded) == []
+  end
+
+  defp comparison_diagnostics(source) do
+    lines = String.split(source, "\n")
+
+    diagnostics = Diagnostics.check([{"comparison_operands.spark", source}])
+    assert Enum.all?(diagnostics, &(&1.severity == :warning))
+
+    for %{file: "comparison_operands.spark"} = warning <-
+          Enum.sort_by(diagnostics, &{&1.line, &1.column}) do
+      token =
+        lines
+        |> Enum.at(warning.line - 1)
+        |> binary_part(warning.column, warning.end_column - warning.column)
+
+      {warning.line, token, warning.message}
+    end
+  end
+
   test "native pipeline argument validation follows each caller" do
     source = """
     spark 1

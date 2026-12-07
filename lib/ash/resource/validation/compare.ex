@@ -64,6 +64,14 @@ defmodule Ash.Resource.Validation.Compare do
   @doc false
   def comparison_options, do: @comparison_options
 
+  @doc false
+  def reference_operand({:ref, field}) when is_atom(field), do: field
+
+  def reference_operand(field) when is_atom(field) and field not in [true, false, nil],
+    do: field
+
+  def reference_operand(_value), do: nil
+
   opt_schema = @opt_schema
 
   defmodule Opts do
