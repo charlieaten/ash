@@ -741,9 +741,11 @@ its fragments. Native warnings underline an unknown tenant attribute or the
 strategy value when the data layer or configuration cannot use it.
 Options with a fixed set of values also offer those values, such as `true`,
 `false`, and `:by_default` for `countable`.
-For `compare(...)` and `numericality(...)`, completion suggests attributes
-and arguments as comparison operands, including inside `{:ref, :field}`.
-Native validation warnings underline unknown field references.
+For `compare(...)` and `numericality(...)`, both the field being checked and
+a reference operand such as `{:ref, :field}` use the action's inputs for
+completion. A shared pipeline or resource-wide validation suggests the inputs
+available to every applicable action. Native validation warnings underline
+unknown field references.
 Through paths such as `through [:post_tags, :tag]` offer the next
 relationships from the resource reached by the preceding hops. Native
 relationship feedback points to the missing hop, destination module, join

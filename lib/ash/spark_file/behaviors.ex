@@ -528,7 +528,7 @@ defmodule Ash.SparkFile.Behaviors do
   end
 
   defp builtin_field_arguments(:validation, name) when name in ~w(numericality compare),
-    do: [{[:attributes, :arguments], :single}]
+    do: [{[:action_inputs], :single}]
 
   defp builtin_field_arguments(:validation, name)
        when name in ~w(attribute_equals attribute_does_not_equal attribute_in data_one_of),

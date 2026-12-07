@@ -5140,7 +5140,11 @@ defmodule Ash.SparkFile.CompletionTest do
           "string_length(",
           "byte_size(",
           "one_of(",
-          "match("
+          "match(",
+          "compare(",
+          "numericality(",
+          "compare(:term, is_equal: :",
+          "numericality(:term, less_than: {:ref, :"
         ] do
       source =
         prefix <>
@@ -5150,7 +5154,7 @@ defmodule Ash.SparkFile.CompletionTest do
     end
   end
 
-  test "presence validation in a shared pipeline completes fields that each caller can supply" do
+  test "shared pipeline validation operands complete fields that each caller can supply" do
     fragment = """
     spark 1
     fragment Example.SharedCheck for resource do
@@ -5191,11 +5195,18 @@ defmodule Ash.SparkFile.CompletionTest do
     end
     """
 
-    [prefix, suffix] = String.split(fragment, "CURSOR")
-    document = prefix <> suffix
+    for {call, expected} <- [
+          {"present([:shared, :CURSOR])", [":visible"]},
+          {"compare(:CURSOR, is_equal: true)", [":shared", ":visible"]},
+          {"numericality(:shared, is_not_equal: {:ref, :CURSOR})", [":shared", ":visible"]},
+          {"compare(:shared, is_equal: :CURSOR)", [":shared", ":visible"]}
+        ] do
+      [prefix, suffix] =
+        fragment |> String.replace("present([:shared, :CURSOR])", call) |> String.split("CURSOR")
 
-    assert Completion.items(prefix, [], %{}, fn -> [resources] end, document)
-           |> Enum.map(& &1.label) == [":visible"]
+      assert Completion.items(prefix, [], %{}, fn -> [resources] end, prefix <> suffix)
+             |> Enum.map(& &1.label) == expected
+    end
   end
 
   test "resource-wide presence completion follows action types, guards, and skipped validations" do
@@ -5243,10 +5254,20 @@ defmodule Ash.SparkFile.CompletionTest do
           {", on: :destroy, where: action_is(:archive)", [":archival_reason", ":title"]},
           {", on: :action", []}
         ] do
-      [prefix, suffix] = source |> String.replace("OPTIONS", options) |> String.split("CURSOR")
+      for call <- [
+            "present(:CURSOR)",
+            "compare(:CURSOR, is_nil: false)",
+            "numericality(:common, greater_than: {:ref, :CURSOR})"
+          ] do
+        [prefix, suffix] =
+          source
+          |> String.replace("present(:CURSOR)", call)
+          |> String.replace("OPTIONS", options)
+          |> String.split("CURSOR")
 
-      assert Completion.items(prefix, [], %{}, fn -> [] end, prefix <> suffix)
-             |> Enum.map(& &1.label) == expected
+        assert Completion.items(prefix, [], %{}, fn -> [] end, prefix <> suffix)
+               |> Enum.map(& &1.label) == expected
+      end
     end
   end
 

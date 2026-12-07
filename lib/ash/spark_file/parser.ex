@@ -2533,7 +2533,7 @@ defmodule Ash.SparkFile.Parser do
 
               if Behaviors.comparison_operand?(kind, name, key) &&
                    reference_operand_cursor?(value) do
-                :comparison_reference
+                {:behavior_fields, [:action_inputs], []}
               else
                 cond do
                   cursor_placeholder?(value) ->

@@ -1135,19 +1135,6 @@ defmodule Ash.SparkFile.Completion do
             {:builtin_schema_binding, type, spelling} ->
               {:typed_binding, [type], spelling, :value}
 
-            :comparison_reference ->
-              groups =
-                case path do
-                  [%Parser.Node{name: "actions"}, %Parser.Node{name: action} | _]
-                  when action in ["read", "action"] ->
-                    [:arguments]
-
-                  _ ->
-                    [:attributes, :arguments]
-                end
-
-              {{:expression, [{:behavior_fields, groups, []}]}, [root | path]}
-
             {:behavior_fields, _, _} = context when kind == :policy_check ->
               {{:policy_completion, [context]}, [root | path]}
 

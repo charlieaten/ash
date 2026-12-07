@@ -820,6 +820,35 @@ async function check() {
   change(correctedDestroy, 76);
   assert.deepEqual(await diagnostics(), []);
 
+  const comparisons = [
+    "spark 1", "resource SparkExamples.Integration.Comparisons do",
+    "  domain SparkExamples.Integration", "  storage ets",
+    "  attributes do", "    uuid_primary_key :id", "    attribute :points, :integer", "  end",
+    "  validations do",
+    "    validate compare(:minimum, greater_than: {:ref, :floor}), on: :read",
+    "  end", "  actions do", "    read :search do",
+    "      argument :minimum, :integer", "      argument :floor, :integer",
+    "      argument :search_only, :integer",
+    "    end", "    read :browse do",
+    "      argument :minimum, :integer", "      argument :floor, :integer",
+    "    end", "  end", "end", ""
+  ].join("\n");
+  change(comparisons, 77);
+  assert.deepEqual(await diagnostics(), []);
+  assert.deepEqual(await labels(comparisons, "compare(:"), [":floor", ":minimum"]);
+  assert.deepEqual(await labels(comparisons, "greater_than: {:ref, :"), [":floor", ":minimum"]);
+
+  const invalidComparison = comparisons.replace(":ref, :floor", ":ref, :flor");
+  change(invalidComparison, 78);
+  assert.deepEqual((await diagnostics()).map(item => [item.severity, highlight(invalidComparison, item)]),
+    [[2, ":flor"]]);
+
+  const guardedComparison = comparisons.replace("on: :read", "on: :read, where: action_is(:search)");
+  change(guardedComparison, 79);
+  assert.deepEqual(await diagnostics(), []);
+  assert.deepEqual(await labels(guardedComparison, "greater_than: {:ref, :"),
+    [":floor", ":minimum", ":search_only"]);
+
   await ask("shutdown");
   send({method: "exit"});
 }
