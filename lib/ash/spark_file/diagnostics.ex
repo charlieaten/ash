@@ -5,6 +5,7 @@
 defmodule Ash.SparkFile.Diagnostics do
   @moduledoc false
 
+  alias Ash.SparkFile.Declarations
   alias Ash.SparkFile.Parser
   alias Reactor.Error.Internal.{ComposeError, PlanError}
   alias Spark.Dsl.Entity
@@ -219,30 +220,65 @@ defmodule Ash.SparkFile.Diagnostics do
            path: [:field_policies],
            message: "Invalid field reference(s) in field policy: " <> details
          },
-         %{entries: local, fragments: fragments},
+         %{entries: _, fragments: _} = owner,
          locations
        ) do
     [fields | _] = String.split(details, "\n\n", parts: 2)
 
     with {:ok, fields} when is_list(fields) <-
            Code.string_to_quoted(fields, existing_atoms_only: true) do
-      inherited =
-        for %{module: module, entries: entries} <- locations, module in fragments, do: entries
+      authored =
+        for %{name: kind} = entry <- field_policy_source_entries(owner, locations),
+            kind in ["field_policy", "field_policy_bypass"],
+            field when is_atom(field) <- fields,
+            tokens = positional_reference_tokens(entry, 0),
+            range = reference_token_range(tokens, [Atom.to_string(field)], entry),
+            range != entry,
+            uniq: true,
+            do: range
 
-      for %{name: kind} = entry <- local ++ List.flatten(inherited),
-          kind in ["field_policy", "field_policy_bypass"],
-          field when is_atom(field) <- fields,
-          tokens = positional_reference_tokens(entry, 0),
-          range = reference_token_range(tokens, [Atom.to_string(field)], entry),
-          range != entry,
-          uniq: true,
-          do: range
+      authored ++ compiled_field_policy_attachments(owner, locations, fields)
     else
       _ -> []
     end
   end
 
+  defp field_policy_error_ranges(
+         %Spark.Error.DslError{
+           path: [:field_policies],
+           message: "Missing field reference(s) in field policies: " <> _
+         },
+         %{entries: _, fragments: _} = owner,
+         locations
+       ) do
+    authored =
+      Enum.find(field_policy_source_entries(owner, locations), &(&1.name == "field_policies"))
+
+    List.wrap(authored || List.last(compiled_field_policy_attachments(owner, locations, :any)))
+  end
+
   defp field_policy_error_ranges(_error, _owner, _locations), do: []
+
+  defp field_policy_source_entries(%{entries: local, fragments: fragments}, locations) do
+    inherited =
+      for module <- Enum.reverse(fragments), %{module: ^module, entries: entries} <- locations do
+        entries
+      end
+
+    Enum.concat([local | inherited])
+  end
+
+  defp compiled_field_policy_attachments(owner, locations, fields) do
+    authored_modules = MapSet.new(locations, & &1.module)
+
+    for {module, range} <- owner.fragment_attachments,
+        not MapSet.member?(authored_modules, inspect(module)),
+        Declarations.loaded_fragment?(module, Ash.Resource),
+        policy <- Spark.Dsl.Extension.get_entities(module.spark_dsl_config(), [:field_policies]),
+        fields == :any or Enum.any?(policy.fields, &(&1 in fields)),
+        uniq: true,
+        do: range
+  end
 
   defp failed_module(%ComposeError{outer_reactor: %{id: module}}, line, locations) do
     name = inspect(module)

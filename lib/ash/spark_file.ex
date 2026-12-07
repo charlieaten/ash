@@ -771,7 +771,7 @@ defmodule Ash.SparkFile do
         source = render_form(form)
         size = length(:binary.matches(source, "\n")) + 1
         parsed = Code.string_to_quoted!(source, line: first, token_metadata: true)
-        {:defmodule, _, [module, _]} = form
+        {:defmodule, metadata, [module, _]} = form
 
         location = %{
           first: first,
@@ -800,6 +800,7 @@ defmodule Ash.SparkFile do
               definition: node.name,
               reactor_fragments: reactor_fragment_names(node, form),
               fragments: Enum.map(fragments, &inspect/1),
+              fragment_attachments: Keyword.get(metadata, :spark_fragment_attachments, []),
               entries: entries,
               signal_locations: Ash.SparkFile.Signals.source_locations(node),
               expression_scope:
@@ -1460,7 +1461,9 @@ defmodule Ash.SparkFile do
           end
         end)
 
-      {options, statements, extensions} = emit_prepared_sections(fragment.sections, config, node)
+      {options, statements, extensions, _} =
+        emit_prepared_sections(fragment.sections, config, node)
+
       {expanded_attachments, options} = Keyword.pop(options, :fragments, [])
       attachments = Enum.filter(attachments, &(&1 in expanded_attachments))
 
@@ -1762,7 +1765,7 @@ defmodule Ash.SparkFile do
 
     module = declaration_module!(resource)
 
-    {options, body, extensions} =
+    {options, body, extensions, fragment_attachments} =
       :resource
       |> prepare_unwrapped_sections(nodes, config, storage)
       |> emit_prepared_sections(Map.put(config, :resource_module, module), resource)
@@ -1782,7 +1785,11 @@ defmodule Ash.SparkFile do
 
     body = prepend_diagnostics(body, duplicate_errors ++ storage_errors)
     resource_use = use(Ash.Resource, Keyword.put(options, :domain, domain), extensions)
-    form = block(:defmodule, [module], [resource_use | body])
+
+    form =
+      :defmodule
+      |> block([module], [resource_use | body])
+      |> annotate(:spark_fragment_attachments, fragment_attachments)
 
     %{
       node: resource,
@@ -1930,9 +1937,12 @@ defmodule Ash.SparkFile do
   defp emit_sections(scope, declaration, config) do
     nodes = if declaration, do: declaration.children, else: []
 
-    scope
-    |> prepare_sections(nodes, config, [])
-    |> emit_prepared_sections(config, declaration)
+    {options, body, extensions, _} =
+      scope
+      |> prepare_sections(nodes, config, [])
+      |> emit_prepared_sections(config, declaration)
+
+    {options, body, extensions}
   end
 
   defp prepare_sections(scope, nodes, config, options) do
@@ -1981,6 +1991,7 @@ defmodule Ash.SparkFile do
          declaration
        ) do
     sections = config.sections
+    attachments = List.wrap(options[:fragments])
 
     {extensions, custom_body} =
       Enum.map(custom, fn node ->
@@ -2004,7 +2015,20 @@ defmodule Ash.SparkFile do
         declaration
       )
 
-    {options, prepend_diagnostics(body ++ quoted_body, diagnostics), extensions}
+    fragment_attachments =
+      if scope == :resource and config.check_declarations? do
+        Declarations.fragment_attachment_locations(
+          List.wrap(options[:fragments]),
+          attachments,
+          fragment_sources,
+          config.fragments
+        )
+      else
+        []
+      end
+
+    {options, prepend_diagnostics(body ++ quoted_body, diagnostics), extensions,
+     fragment_attachments}
   end
 
   defp use(module, options, []) do

@@ -71,3 +71,13 @@ end
 Application.put_env(:ash, :spark_file_extensions,
   resource: [SparkExamples.Integration.SearchIndex, SparkExamples.Integration.IndexAudit]
 )
+
+defmodule SparkExamples.Integration.CompiledFieldPolicies do
+  use Spark.Dsl.Fragment, of: Ash.Resource, authorizers: [Ash.Policy.Authorizer]
+
+  field_policies do
+    field_policy :secret do
+      authorize_if always()
+    end
+  end
+end

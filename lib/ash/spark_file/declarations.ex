@@ -345,7 +345,7 @@ defmodule Ash.SparkFile.Declarations do
           config.catalogs.types,
           options[:data_layer],
           {config.resource_module,
-           &pipeline_attachment_source(&1, attachments, sources, config.fragments)}
+           &fragment_attachment_source(&1, attachments, sources, config.fragments)}
         )
     end
   end
@@ -361,13 +361,20 @@ defmodule Ash.SparkFile.Declarations do
        ),
        do: []
 
-  defp pipeline_attachment_source(module, attachments, sources, known) do
+  def fragment_attachment_locations(fragments, attachments, sources, known) do
+    for module <- fragments,
+        source = fragment_attachment_source(module, attachments, sources, known) do
+      {module, Map.take(source, [:file, :line, :column, :end_column])}
+    end
+  end
+
+  defp fragment_attachment_source(module, attachments, sources, known) do
     attachment = Enum.find(attachments, &(module in expand_fragments([&1], :resource, known)))
 
     nested =
       case Map.get(known, attachment) do
         %{attachments: children, fragment_sources: sources} when attachment != module ->
-          pipeline_attachment_source(module, children, sources, known)
+          fragment_attachment_source(module, children, sources, known)
 
         _ ->
           nil

@@ -420,6 +420,37 @@ async function check() {
   assert(fieldErrors.every(item => item.message.includes("Invalid field reference(s) in field policy")));
   assert.deepEqual(fieldErrors.map(item => highlight(invalidFields, item)).sort(), [":id", ":id", ":typo", ":typo"]);
 
+  const missingCoverage = policies.replace('    field_policy :* do\n      authorize_if always()\n    end\n', "");
+  assert.notEqual(missingCoverage, policies);
+  change(missingCoverage, 34);
+  const coverageErrors = (await diagnostics()).filter(item => item.severity === 1);
+  assert.equal(coverageErrors.length, 2, JSON.stringify(coverageErrors));
+  assert(coverageErrors.every(item => item.message.includes("Missing field reference(s) in field policies: [:title]")));
+  assert(coverageErrors.every(item => highlight(missingCoverage, item) === "field_policies"));
+
+  change(policies, 35);
+  assert.deepEqual(await diagnostics(), []);
+
+  const compiledFragment = "SparkExamples.Integration.CompiledFieldPolicies";
+  const compiledCoverage = [
+    "spark 1", "resource SparkExamples.Integration.CompiledCoverage do",
+    "  domain SparkExamples.Integration", "  storage ets",
+    "  attributes do", "    uuid_primary_key :id", "    attribute :secret, :string, public?: true",
+    "  end", "  actions do defaults [read] end",
+    "  use_options fragments: [" + compiledFragment + "]", "end", ""
+  ].join("\n");
+  change(compiledCoverage, 36);
+  assert.deepEqual(await diagnostics(), []);
+  const missingCompiled = compiledCoverage.replace(
+    "    attribute :secret", "    attribute :title, :string, public?: true\n    attribute :secret");
+  change(missingCompiled, 37);
+  const compiledErrors = (await diagnostics()).filter(item => item.severity === 1);
+  assert.equal(compiledErrors.length, 1, JSON.stringify(compiledErrors));
+  assert.match(compiledErrors[0].message, /Missing field reference\(s\) in field policies: \[:title\]/);
+  assert.equal(highlight(missingCompiled, compiledErrors[0]), compiledFragment);
+  change(compiledCoverage, 38);
+  assert.deepEqual(await diagnostics(), []);
+
   await ask("shutdown");
   send({method: "exit"});
 }

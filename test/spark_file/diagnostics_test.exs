@@ -7,6 +7,16 @@ defmodule Ash.SparkFile.DiagnosticsTest do
 
   alias Ash.SparkFile.Diagnostics
 
+  defmodule CompiledFieldPolicies do
+    use Spark.Dsl.Fragment, of: Ash.Resource, authorizers: [Ash.Policy.Authorizer]
+
+    field_policies do
+      field_policy :secret do
+        authorize_if always()
+      end
+    end
+  end
+
   defmodule HostRange do
     use Ash.Type.NewType, subtype_of: :range
 
@@ -6884,6 +6894,106 @@ defmodule Ash.SparkFile.DiagnosticsTest do
                diagnostic.end_column - diagnostic.column
              )
            end) == %{":id" => 2, ":typo" => 2}
+  end
+
+  test "missing field coverage points to the local or inherited field policies section" do
+    path = Path.join([__DIR__, "fixtures", "shared_policies.spark"])
+    original = File.read!(path)
+
+    broken =
+      original
+      |> String.replace("SparkExamples.SharedPolicy", "SparkDiagnostics.FieldCoverage")
+      |> String.replace("    field_policy :* do\n      authorize_if always()\n    end\n", "")
+
+    [resources, fragments] = String.split(broken, "\nfragment ", parts: 2)
+
+    local = """
+      field_policies do
+        private_fields :show
+      end
+    """
+
+    resources =
+      String.replace(resources, "\nend\n\nresource", "\n" <> local <> "end\n\nresource",
+        global: false
+      )
+
+    sources = [
+      {"consumers.spark", resources},
+      {"policies.spark", "spark 1\nfragment " <> fragments}
+    ]
+
+    lines = Map.new(sources, fn {file, source} -> {file, String.split(source, "\n")} end)
+    diagnostics = Diagnostics.check(sources)
+
+    assert Enum.map(diagnostics, & &1.file) |> Enum.sort() == [
+             "consumers.spark",
+             "policies.spark"
+           ]
+
+    for diagnostic <- diagnostics do
+      assert diagnostic.severity == :error
+      assert diagnostic.message =~ "Missing field reference(s) in field policies: [:title]"
+
+      line = lines[diagnostic.file] |> Enum.at(diagnostic.line - 1)
+
+      assert binary_part(line, diagnostic.column, diagnostic.end_column - diagnostic.column) ==
+               "field_policies"
+    end
+
+    assert [] = Diagnostics.check([{"repaired.spark", original}])
+  end
+
+  test "field coverage from a compiled fragment points to the authored attachment" do
+    fragment = inspect(CompiledFieldPolicies)
+
+    source = """
+    spark 1
+    resource SparkDiagnostics.CompiledCoverage.Post do
+      domain SparkDiagnostics.CompiledCoverage
+      storage ets
+      use_options fragments: [SparkDiagnostics.CompiledCoverage.Wrapper]
+
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string, public?: true
+        attribute :secret, :string, public?: true
+      end
+
+      actions do
+        defaults [read]
+      end
+    end
+    """
+
+    wrapper = """
+    spark 1
+    fragment SparkDiagnostics.CompiledCoverage.Wrapper for resource do
+      use_options fragments: [SparkDiagnostics.CompiledCoverage.Empty, #{fragment}]
+    end
+
+    fragment SparkDiagnostics.CompiledCoverage.Empty for resource do
+    end
+    """
+
+    assert [%{file: "wrapper.spark", severity: :error} = error] =
+             Diagnostics.check([{"resource.spark", source}, {"wrapper.spark", wrapper}])
+
+    assert error.message =~ "Missing field reference(s) in field policies: [:title]"
+    line = wrapper |> String.split("\n") |> Enum.at(error.line - 1)
+    assert binary_part(line, error.column, error.end_column - error.column) == fragment
+
+    invalid_source = String.replace(source, "attribute :secret, :string, public?: true", "")
+
+    assert [%{file: "wrapper.spark", severity: :error} = error] =
+             Diagnostics.check([{"resource.spark", invalid_source}, {"wrapper.spark", wrapper}])
+
+    assert error.message =~ "Invalid field reference(s) in field policy: [:secret]"
+    line = wrapper |> String.split("\n") |> Enum.at(error.line - 1)
+    assert binary_part(line, error.column, error.end_column - error.column) == fragment
+
+    repaired = String.replace(source, "attribute :title, :string, public?: true", "")
+    assert [] = Diagnostics.check([{"resource.spark", repaired}, {"wrapper.spark", wrapper}])
   end
 
   test "expression diagnostics locate native and registered action behavior options" do
