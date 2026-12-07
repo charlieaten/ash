@@ -150,6 +150,7 @@ defmodule Ash.SparkFile.Completion.Compiled do
         attribute_type: type,
         attribute_writable?: writable?,
         attribute_public?: public?,
+        primary_key?: primary_key?,
         public?: relationship_public?
       },
       fields
@@ -162,6 +163,7 @@ defmodule Ash.SparkFile.Completion.Compiled do
         info =
           Map.merge(attribute(writable?, true, public?, true), %{
             type: type,
+            primary_key?: primary_key?,
             belongs_to_key?: true
           })
 
@@ -183,6 +185,7 @@ defmodule Ash.SparkFile.Completion.Compiled do
            attribute.filterable?
          )
          |> Map.put(:type, attribute.type)
+         |> Map.put(:primary_key?, attribute.primary_key?)
          |> Map.put(:constraints, attribute.constraints)
          |> Map.put(:description, attribute.description)}
       end

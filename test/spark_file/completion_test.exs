@@ -5696,6 +5696,49 @@ defmodule Ash.SparkFile.CompletionTest do
     refute "note_only" in fields
   end
 
+  test "field policy selectors complete the allowed field categories and skip primary keys" do
+    source = """
+    spark 1
+    resource Example.FieldPolicyPost do
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string, public?: true
+        attribute :private_note, :string
+      end
+      calculations do
+        calculate :caption, :string, expr(title), public?: true
+      end
+      aggregates do
+        count :comment_count, :comments, public?: true
+      end
+      relationships do
+        has_many :comments, Example.Comment, public?: true
+      end
+      field_policies do
+    """
+
+    for entity <- ["field_policy", "field_policy_bypass"] do
+      labels = fn suffix -> Completion.items(source <> suffix) |> Enum.map(& &1.label) end
+
+      assert labels.("    #{entity} :") == ~w(:* :caption :comment_count :title)
+      assert labels.("    #{entity} [:title, :") == ~w(:* :caption :comment_count)
+      assert labels.("    #{entity} [:*, :") == []
+
+      assert labels.("    private_fields :include\n    #{entity} :") ==
+               ~w(:* :caption :comment_count :private_note :title)
+    end
+  end
+
+  test "field policy selectors in an attached fragment use fields common to its consumers" do
+    project = File.read!(Path.join([__DIR__, "fixtures", "shared_policies.spark"]))
+    [prefix, _] = String.split(project, "    field_policy_bypass", parts: 2)
+
+    for entity <- ["field_policy", "field_policy_bypass"] do
+      items = Completion.items(prefix <> "    #{entity} [:title, :", [], %{}, fn -> [project] end)
+      assert Enum.map(items, & &1.label) == ~w(:* :secret)
+    end
+  end
+
   test "build completes native query options and selects resource attributes" do
     prefix = """
     spark 1

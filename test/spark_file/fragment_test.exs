@@ -124,7 +124,13 @@ defmodule Ash.SparkFile.FragmentTest do
         assert %{title: ^title} = Ash.create!(resource, %{title: title}, actor: %{role: :admin})
       end
 
-      assert [%{title: "visible"}] = Ash.read!(resource, actor: %{role: :member})
+      assert [%{title: "visible", secret: %Ash.ForbiddenField{field: :secret}}] =
+               Ash.read!(resource, actor: %{role: :member})
+
+      for role <- [:moderator, :admin] do
+        assert [%{title: "visible", secret: "internal"}] =
+                 Ash.read!(resource, actor: %{role: role})
+      end
     end
   end
 

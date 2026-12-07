@@ -409,6 +409,17 @@ async function check() {
   assert.match(policyErrors[0].message, /no action :preview on SparkExamples.SharedPolicy.Note/);
   assert.equal(highlight(missingPolicyAction, policyErrors[0]), ":preview");
 
+  change(policies, 32);
+  assert.deepEqual(await diagnostics(), []);
+  assert.deepEqual(await labels(policies, "field_policy_bypass :"), [":*", ":secret", ":title"]);
+
+  const invalidFields = policies.replace("field_policy :secret", "field_policy [:id, :typo]");
+  change(invalidFields, 33);
+  const fieldErrors = (await diagnostics()).filter(item => item.severity === 1);
+  assert.equal(fieldErrors.length, 4, JSON.stringify(fieldErrors));
+  assert(fieldErrors.every(item => item.message.includes("Invalid field reference(s) in field policy")));
+  assert.deepEqual(fieldErrors.map(item => highlight(invalidFields, item)).sort(), [":id", ":id", ":typo", ":typo"]);
+
   await ask("shutdown");
   send({method: "exit"});
 }
@@ -417,7 +428,7 @@ const timer = setTimeout(() => {
   console.error("Timed out waiting for the packaged language server", queue);
   server.kill();
   process.exitCode = 1;
-}, 60000);
+}, 120000);
 
 check().then(() => {
   console.log("Packaged LSP verified active AshStateMachine helpers, arguments, expression completion, and precise diagnostics. Registered extension and Reactor middleware section hover, completion, diagnostics, registration conflicts, and interface aggregate filters, pagination, expression sorts, and calculations passed.");

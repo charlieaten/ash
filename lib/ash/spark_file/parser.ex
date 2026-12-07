@@ -555,6 +555,7 @@ defmodule Ash.SparkFile.Parser do
       identity_completion(@completion_marker, {:argument, 0}, path) ||
       interface_completion(@completion_marker, {:argument, 0}, path) ||
       publication_completion(@completion_marker, {:argument, 0}, path) ||
+      field_policy_completion(@completion_marker, {:argument, 0}, path) ||
       declaration_load_completion(@completion_marker, {:argument, 0}, path) ||
       multitenancy_attribute_completion(@completion_marker, {:argument, 0}, path) ||
       relationship_attribute_completion(@completion_marker, {:argument, 0}, path) ||
@@ -812,6 +813,9 @@ defmodule Ash.SparkFile.Parser do
       publication = publication_completion(value, position, path) ->
         publication
 
+      fields = field_policy_completion(value, position, path) ->
+        fields
+
       load = declaration_load_completion(value, position, path) ->
         load
 
@@ -941,6 +945,22 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp publication_value(_key, _value, _publication, _path), do: nil
+
+  defp field_policy_completion(value, {:argument, 0}, path) do
+    case Enum.reverse(path) do
+      [%Node{name: name}, %Node{name: "field_policies"} | _]
+      when name in ["field_policy", "field_policy_bypass"] ->
+        case literal_list_cursor(value) do
+          {_spelling, selected} -> {{:field_policy_fields, selected}, path}
+          nil -> if cursor_placeholder?(value), do: {{:field_policy_fields, []}, path}
+        end
+
+      _ ->
+        nil
+    end
+  end
+
+  defp field_policy_completion(_value, _position, _path), do: nil
 
   defp publication_topic_cursor(values, nested?) do
     Enum.reduce_while(values, nil, fn value, _ ->

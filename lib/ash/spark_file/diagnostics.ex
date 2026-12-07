@@ -173,7 +173,7 @@ defmodule Ash.SparkFile.Diagnostics do
           reactor_owner = Enum.find(reactors, &(&1.module == failed_module))
 
           ranges =
-            case plan_ranges do
+            case plan_ranges ++ field_policy_error_ranges(error, owner, locations) do
               [] ->
                 location =
                   reactor_return_range(error, reactor_owner, error_line) ||
@@ -213,6 +213,36 @@ defmodule Ash.SparkFile.Diagnostics do
        do: message
 
   defp compiler_error_message(error), do: Exception.message(error)
+
+  defp field_policy_error_ranges(
+         %Spark.Error.DslError{
+           path: [:field_policies],
+           message: "Invalid field reference(s) in field policy: " <> details
+         },
+         %{entries: local, fragments: fragments},
+         locations
+       ) do
+    [fields | _] = String.split(details, "\n\n", parts: 2)
+
+    with {:ok, fields} when is_list(fields) <-
+           Code.string_to_quoted(fields, existing_atoms_only: true) do
+      inherited =
+        for %{module: module, entries: entries} <- locations, module in fragments, do: entries
+
+      for %{name: kind} = entry <- local ++ List.flatten(inherited),
+          kind in ["field_policy", "field_policy_bypass"],
+          field when is_atom(field) <- fields,
+          tokens = positional_reference_tokens(entry, 0),
+          range = reference_token_range(tokens, [Atom.to_string(field)], entry),
+          range != entry,
+          uniq: true,
+          do: range
+    else
+      _ -> []
+    end
+  end
+
+  defp field_policy_error_ranges(_error, _owner, _locations), do: []
 
   defp failed_module(%ComposeError{outer_reactor: %{id: module}}, line, locations) do
     name = inspect(module)

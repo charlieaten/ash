@@ -363,6 +363,15 @@ defmodule Ash.SparkFile.Completion do
           compiled_names
         )
 
+      {{:field_policy_fields, selected}, [root | _path]} ->
+        Fields.field_policy_items(
+          root,
+          selected,
+          fn -> sources.() ++ [document || prefix] end,
+          extensions,
+          bindings
+        )
+
       {:policy_source_resource, [root | _path]} ->
         [{:modules, :resource}]
         |> expand_project_names(document || prefix, root, sources, compiled_names)

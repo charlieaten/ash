@@ -6859,6 +6859,33 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "invalid field policy selectors point to the field tokens in a shared fragment" do
+    fixture = Path.join([__DIR__, "fixtures", "shared_policies.spark"])
+
+    source =
+      fixture
+      |> File.read!()
+      |> String.replace("SparkExamples.SharedPolicy", "SparkDiagnostics.FieldSelectors")
+      |> String.replace("field_policy :secret", "field_policy [:id, :typo]")
+
+    diagnostics = Diagnostics.check([{"field_selectors.spark", source}])
+    lines = String.split(source, "\n")
+
+    assert length(diagnostics) == 4
+
+    assert Enum.frequencies_by(diagnostics, fn diagnostic ->
+             assert diagnostic.message =~ "Invalid field reference(s) in field policy"
+             assert diagnostic.file == "field_selectors.spark"
+             assert diagnostic.severity == :error
+
+             binary_part(
+               Enum.at(lines, diagnostic.line - 1),
+               diagnostic.column,
+               diagnostic.end_column - diagnostic.column
+             )
+           end) == %{":id" => 2, ":typo" => 2}
+  end
+
   test "expression diagnostics locate native and registered action behavior options" do
     source = """
     spark 1

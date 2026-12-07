@@ -846,6 +846,46 @@ defmodule Ash.SparkFile.Completion.Fields do
 
   def policy_resource_contexts(root, _selected, _sources), do: [root]
 
+  def field_policy_items(root, selected, sources, extensions, bindings) do
+    selected = reference_names(selected)
+    {modules, schemas} = field_inventory(root, sources, extensions, bindings)
+    project = Map.values(modules)
+
+    names =
+      for host <- resource_contexts(root, modules),
+          {:ok, name} <- [resource_name(host)] do
+        include_private? = private_policy_fields?(host, project)
+
+        for {name, %{section: section, public?: public?} = field} <-
+              fields_for(name, modules, schemas, MapSet.new(), :expression),
+            section in ["attributes", "calculations", "aggregates"],
+            public? || include_private?,
+            !Map.get(field, :primary_key?, false),
+            do: name
+      end
+
+    if "*" in selected do
+      []
+    else
+      ["*" | common_names(names)]
+      |> Enum.reject(&(&1 in selected))
+      |> Enum.map(&symbol_item/1)
+    end
+  end
+
+  defp private_policy_fields?(host, project) do
+    values =
+      resource_declarations(host, project, "field_policies", "private_fields", fn config ->
+        List.wrap(Spark.Dsl.Extension.get_opt(config, [:field_policies], :private_fields, nil))
+      end)
+
+    case List.last(values) do
+      %Node{arguments: [value]} -> field_name(value) == "include"
+      nil -> Ash.Policy.Info.private_fields_policy(%{}) == :include
+      value -> value == :include
+    end
+  end
+
   defp pipeline_action(%Node{name: type} = action) do
     action_name = action.arguments |> List.first() |> field_name()
 
@@ -2637,6 +2677,8 @@ defmodule Ash.SparkFile.Completion.Fields do
     end)
   end
 
+  defp symbol_item("*"), do: %{label: ":*", kind: 5, insertText: ":*"}
+
   defp symbol_item(name) do
     symbol = if Identifier.field?(name), do: ":" <> name, else: ":" <> Jason.encode!(name)
     %{label: symbol, kind: 5, insertText: symbol}
@@ -3880,6 +3922,10 @@ defmodule Ash.SparkFile.Completion.Fields do
         filterable?(node, options)
       )
       |> Map.put(:type, List.first(args) || option(node, "type", options[:type][:default]))
+      |> Map.put(
+        :primary_key?,
+        option(node, "primary_key?", options[:primary_key?][:default]) in [true, "true"]
+      )
       |> Map.put(:constraints, option(node, "constraints", nil))
       |> Map.put(:node, node)
 
@@ -3919,6 +3965,8 @@ defmodule Ash.SparkFile.Completion.Fields do
         attribute(writable not in ["false", false], true, public?, true)
         |> Map.merge(%{
           type: option(node, "attribute_type", options[:attribute_type][:default]),
+          primary_key?:
+            option(node, "primary_key?", options[:primary_key?][:default]) in [true, "true"],
           belongs_to_key?: true
         })
       )

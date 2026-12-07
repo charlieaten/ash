@@ -36,7 +36,8 @@ end
 fragment SparkExamples.SharedPolicy.Access for resource do
   attributes do
     uuid_primary_key :id
-    attribute :title, :string
+    attribute :title, :string, public?: true
+    attribute :secret, :string, public?: true, default: "internal"
   end
 
   policies do
@@ -46,6 +47,20 @@ fragment SparkExamples.SharedPolicy.Access for resource do
 
     policy action(:read) do
       authorize_if expr(not contains(title, "hidden"))
+    end
+  end
+
+  field_policies do
+    field_policy_bypass :secret do
+      authorize_if actor_attribute_equals(:role, :moderator)
+    end
+
+    field_policy :secret do
+      authorize_if actor_attribute_equals(:role, :admin)
+    end
+
+    field_policy :* do
+      authorize_if always()
     end
   end
 end
