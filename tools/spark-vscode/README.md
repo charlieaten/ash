@@ -521,7 +521,8 @@ underlined even when the interface is declared on a domain.
 Type constraint lists suggest the remaining choices from the underlying type.
 For example, after `signs: [:positive, :` on a duration attribute, the editor
 offers `:negative` and `:zero`. This also works in array item constraints and
-union branches. Invalid duration list atoms are underlined in attributes.
+union branches. Invalid duration list atoms are underlined in attributes and in
+`new_type` declarations, including types that no resource uses yet.
 Lists with schema-defined choices suggest the values that have yet to be
 entered. This includes interface `functions`, nested bulk strategies, and
 registered behavior arguments.

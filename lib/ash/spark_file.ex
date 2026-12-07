@@ -1671,12 +1671,13 @@ defmodule Ash.SparkFile do
     if config.check_declarations? && node.name == "new_type" do
       {name, meta, arguments} = declaration
 
-      {name,
-       Keyword.put(
-         meta,
-         :spark_diagnostics,
-         Types.diagnostics(node, [:new_type], config.catalogs.types)
-       ), arguments}
+      catalog = config.catalogs.types
+
+      diagnostics =
+        Types.diagnostics(node, [:new_type], catalog) ++
+          Types.new_type_list_diagnostics(node, options[:constraints], catalog)
+
+      {name, Keyword.put(meta, :spark_diagnostics, diagnostics), arguments}
     else
       declaration
     end

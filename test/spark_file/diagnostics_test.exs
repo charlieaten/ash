@@ -5358,6 +5358,60 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "new type list constraints are checked at their declaration even without consumers" do
+    for {subtype, constraints, member} <- [
+          {":duration", "[signs: [:positive, :unknown]]", ":unknown"},
+          {":duration", "[units: [:day, :fortnight]]", ":fortnight"},
+          {"{:array, :duration}", "[items: [signs: [:positive, :unknown]]]", ":unknown"}
+        ],
+        used? <- [false, true] do
+      source = """
+      spark 1
+      new_type SparkDiagnostics.NewTypeList.Elapsed do
+        subtype_of #{subtype}
+        constraints #{constraints}
+      end
+      """
+
+      source =
+        if used? do
+          source <>
+            """
+            resource SparkDiagnostics.NewTypeList.Post do
+              domain SparkDiagnostics.NewTypeList
+              storage ets
+              attributes do
+                uuid_primary_key :id
+                attribute :elapsed, SparkDiagnostics.NewTypeList.Elapsed
+              end
+            end
+            """
+        else
+          source
+        end
+
+      assert [%{severity: :error, line: 4, column: first, end_column: last, message: message}] =
+               Diagnostics.check([{"new_type_lists.spark", source}])
+
+      assert message =~ "expected one of"
+
+      assert source |> String.split("\n") |> Enum.at(3) |> binary_part(first, last - first) ==
+               member
+    end
+  end
+
+  test "new type list constraints accept scalar shorthand and list values from the subtype schema" do
+    source = """
+    spark 1
+    new_type SparkDiagnostics.NewTypeList.ValidElapsed do
+      subtype_of :duration
+      constraints [units: :day_time, signs: [:positive, :zero]]
+    end
+    """
+
+    assert [] == Diagnostics.check([{"valid_new_type_lists.spark", source}])
+  end
+
   test "an unresolved lookup identity is reported on the code interface option" do
     source = """
     spark 1
