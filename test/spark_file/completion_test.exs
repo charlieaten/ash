@@ -1219,11 +1219,31 @@ defmodule Ash.SparkFile.CompletionTest do
       assert Completion.items(source <> "trim?: author.") |> Enum.map(& &1.label) ==
                ["strip_spaces"]
 
+      assert Completion.items(source <> "trim?: ref(:") |> Enum.map(& &1.label) == [":strip"]
+
+      assert Completion.items(source <> "trim?: ref([:author], :") |> Enum.map(& &1.label) ==
+               [":strip_spaces"]
+
+      assert Completion.items(source <> "trim?: ref([:") |> Enum.map(& &1.label) ==
+               [":author"]
+
       refute Enum.any?(Completion.items(source <> "trim?: true, "), &(&1.label == "trim?"))
     end
 
     source = prefix <> ~s|    calculate :matched, :boolean, expr(contains(title, |
     refute Enum.any?(Completion.items(source), &(&1.label == "trim?"))
+
+    source = prefix <> "    calculate :size, :integer, expr(string_length(ref(:"
+    assert Enum.map(Completion.items(source), & &1.label) == [":title"]
+
+    actions = String.replace(prefix, "  calculations do", "  actions do")
+    source = actions <> ~s|    read :matches do
+      filter expr(exists(author, string_split(display_name, " ", trim?: parent(ref(:|
+    assert Enum.map(Completion.items(source), & &1.label) == [":strip"]
+
+    source = actions <> ~s|    update :split do
+      change atomic_update(:title, expr(string_split(title, " ", trim?: atomic_ref(:|
+    assert Enum.map(Completion.items(source), & &1.label) == [":strip"]
   end
 
   test "argument completion uses the surrounding expression type and declaration scope" do

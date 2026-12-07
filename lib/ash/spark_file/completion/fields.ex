@@ -402,8 +402,8 @@ defmodule Ash.SparkFile.Completion.Fields do
           :calculation ->
             {:expression, ["calculations"]}
 
-          :reference_field ->
-            {:expression, ["attributes", "calculations", "aggregates"]}
+          purpose when purpose in [:reference_field, :atomic_reference_field] ->
+            {:expression, reference_field_sections(purpose)}
 
           :attribute_field ->
             {:attributes, ["attributes"]}
@@ -413,9 +413,6 @@ defmodule Ash.SparkFile.Completion.Fields do
 
           :load ->
             {:filter, @field_sections}
-
-          :atomic_reference_field ->
-            {:expression, ["attributes"]}
         end
 
       fields =
@@ -2339,6 +2336,11 @@ defmodule Ash.SparkFile.Completion.Fields do
             {:value, {:argument, spelling}, types, _literals} ->
               argument_items(root, path, sources, spelling, {types, catalog})
 
+            {:value, {:field_reference, purpose, relative_path}, types, _literals} ->
+              [module]
+              |> fields_at(call_scope ++ relative_path, modules, schemas)
+              |> typed_reference_items(purpose, types, catalog)
+
             {:value, :symbol, _types, literals} ->
               literals
 
@@ -2360,6 +2362,13 @@ defmodule Ash.SparkFile.Completion.Fields do
             :positional when is_tuple(field_path) and elem(field_path, 0) == :argument ->
               {:argument, spelling} = field_path
               argument_items(root, path, sources, spelling, {types, catalog})
+
+            :positional when is_tuple(field_path) and elem(field_path, 0) == :field_reference ->
+              {:field_reference, purpose, relative_path} = field_path
+
+              [module]
+              |> fields_at(call_scope ++ relative_path, modules, schemas)
+              |> typed_reference_items(purpose, types, catalog)
 
             :positional ->
               literals = expression_argument_literals(types, field_path)
@@ -2466,6 +2475,20 @@ defmodule Ash.SparkFile.Completion.Fields do
         uniq: true,
         do: Enum.at(signature, index)
   end
+
+  defp typed_reference_items(fields, purpose, types, catalog) do
+    sections = reference_field_sections(purpose)
+    fields = filter_argument_fields(fields, types, catalog)
+
+    for {name, %{section: section}} <- Enum.sort(fields),
+        section in sections,
+        do: symbol_item(name)
+  end
+
+  defp reference_field_sections(:atomic_reference_field), do: ["attributes"]
+
+  defp reference_field_sections(:reference_field),
+    do: ["attributes", "calculations", "aggregates"]
 
   defp filter_argument_fields(fields, :var_args, _catalog), do: fields
 

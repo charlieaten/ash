@@ -3062,6 +3062,7 @@ defmodule Ash.SparkFile.Parser do
       {:option, key, value} ->
         case expression_argument_path(value) do
           {:argument, _} = target -> {:keyword_value, option_key(key), target}
+          {:field_reference, _, _} = target -> {:keyword_value, option_key(key), target}
           path when path == :symbol or is_list(path) -> {:keyword_value, option_key(key), path}
           _ -> nil
         end
@@ -3083,6 +3084,23 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
+  defp expression_argument_path({:call, name, _} = argument)
+       when name in ["ref", "atomic_ref"] do
+    case field_cursor(argument) do
+      [_ | _] = path ->
+        case List.pop_at(path, -1) do
+          {purpose, scope} when purpose in [:reference_field, :atomic_reference_field] ->
+            {:field_reference, purpose, scope}
+
+          _ ->
+            nil
+        end
+
+      _ ->
+        nil
+    end
+  end
+
   defp expression_argument_path({:reference, _} = argument) do
     with path when is_list(path) <- field_cursor(argument),
          true <- Enum.all?(path, &is_binary/1) do
@@ -3096,6 +3114,7 @@ defmodule Ash.SparkFile.Parser do
        when name in ["parent", "source", "parent_expr"] do
     case expression_argument_path(value) do
       {:argument, _} = target -> target
+      {:field_reference, purpose, scope} -> {:field_reference, purpose, [:parent | scope]}
       path when is_list(path) -> [:parent | path]
       _ -> nil
     end

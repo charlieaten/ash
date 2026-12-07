@@ -266,6 +266,18 @@ exports.run = async () => {
     assert(!argumentItems.some(item => item.label === "contents"));
     outcome.typedExpressionArgument = keep.label;
 
+    assert(await editor.edit(edit => edit.replace(typedValueRange, "ref(:trim_blanks)")));
+    const referenceCursor = trimValue.translate(0, "ref(:".length);
+    const referenceItems = await until(async () => {
+      const result = await vscode.commands.executeCommand("vscode.executeCompletionItemProvider",
+        document.uri, referenceCursor);
+      return result?.items.some(item => item.label === ":trim_blanks") && result.items;
+    }, "typed field reference in an expression option");
+    const referenceField = referenceItems.find(item => item.label === ":trim_blanks");
+    assert.equal(referenceField.insertText, ":trim_blanks");
+    assert(!referenceItems.some(item => item.label === ":title"));
+    outcome.typedExpressionReference = referenceField.label;
+
     const pipelineDocument = await open("pipeline.spark");
     const pipelineEditor = await vscode.window.showTextDocument(pipelineDocument);
     const sectionEnd = pipelineDocument.getText().indexOf("  end\n  use_options");

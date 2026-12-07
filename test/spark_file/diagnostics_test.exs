@@ -7665,6 +7665,12 @@ defmodule Ash.SparkFile.DiagnosticsTest do
         uuid_primary_key :id
         attribute :title, :string
         attribute :trim, :boolean
+        attribute :words, {:array, :string}
+      end
+      actions do
+        update :split do
+          change atomic_update(:words, expr(string_split(title, " ", trim?: atomic_ref(:title))))
+        end
       end
 
       relationships do
@@ -7736,6 +7742,8 @@ defmodule Ash.SparkFile.DiagnosticsTest do
              {:warning, "author.bio",
               "Option `trim?` for expression function `string_split` expects :boolean."},
              {:warning, "ref([:author], :bio)",
+              "Option `trim?` for expression function `string_split` expects :boolean."},
+             {:warning, "atomic_ref(:title)",
               "Option `trim?` for expression function `string_split` expects :boolean."}
            ]
   end

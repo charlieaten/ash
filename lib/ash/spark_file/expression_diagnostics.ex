@@ -264,6 +264,19 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
   defp keyword_reference({:call, "ref", [{:symbol, name}]}, {[resource | _], _arguments}),
     do: keyword_field_reference(resource, [name])
 
+  defp keyword_reference({:call, "atomic_ref", [{:symbol, name}]}, {[resource | _], _arguments}) do
+    case Info.attribute(resource, name) do
+      nil -> :unknown
+      attribute -> %Ash.Query.Ref{attribute: attribute}
+    end
+  end
+
+  defp keyword_reference(
+         {:call, "ref", [{:list, []}, {:symbol, name}]},
+         {[resource | _], _arguments}
+       ),
+       do: keyword_field_reference(resource, [name])
+
   defp keyword_reference(
          {:call, "ref", [{:list, _} = path, {:symbol, name}]},
          {[resource | _], _arguments}
