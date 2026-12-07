@@ -201,6 +201,30 @@ exports.run = async () => {
     }, "boolean expression keyword values");
     outcome.expressionOption = {name: trimOption.label, values: booleanOptions};
 
+    const typedValueRange = new vscode.Range(trimValue, trimValue.translate(0, "true".length));
+    assert(await editor.edit(edit => edit.replace(typedValueRange, ":unknown")));
+    const invalidOptionValue = await until(() => diagnostics().find(item =>
+      item.severity === vscode.DiagnosticSeverity.Warning &&
+        item.message.includes("expression function `string_split` expects :boolean")
+    ), "expression keyword value warning");
+    assert.equal(document.getText(invalidOptionValue.range), ":unknown");
+
+    assert(await editor.edit(edit => edit.replace(trimOption.range, "trm?")));
+    const unknownOption = await until(() => diagnostics().find(item =>
+      item.severity === vscode.DiagnosticSeverity.Warning && item.message.startsWith("Unknown option `trm?`")
+    ), "misspelled expression keyword warning");
+    assert(document.isDirty);
+    assert.equal(document.getText(unknownOption.range), "trm?");
+    const unknownValue = document.positionAt(document.getText().indexOf("trm?: ") + "trm?: ".length);
+    const unknownValueRange = new vscode.Range(unknownValue, unknownValue.translate(0, ":unknown".length));
+    assert(await editor.edit(edit => {
+      edit.replace(unknownOption.range, "trim?");
+      edit.replace(unknownValueRange, "true");
+    }));
+    await until(() => !diagnostics().some(item => item.message === unknownOption.message ||
+      item.message === invalidOptionValue.message), "expression keyword warnings to clear after correction");
+    outcome.expressionOptionWarnings = ["trm?", ":unknown"];
+
     const pipelineDocument = await open("pipeline.spark");
     const pipelineEditor = await vscode.window.showTextDocument(pipelineDocument);
     const sectionEnd = pipelineDocument.getText().indexOf("  end\n  use_options");

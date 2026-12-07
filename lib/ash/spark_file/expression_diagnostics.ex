@@ -49,13 +49,13 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
         {node, owner} <- sourced_nodes(resource, nodes, attachments, fragments),
         node.name != "base_filter" or owner == base_filter_owner(resource, attachments),
         {node, expression, target, parents} <- expressions(node, resource),
-        diagnostic = check_expression(node, expression, target, parents),
+        diagnostic <- check_expression(node, expression, target, parents),
         uniq: true,
         do: diagnostic
   end
 
   def check_expression(source, expression, resource, parents \\ []) do
-    expression_diagnostic(source, expression, resource, parents, true)
+    expression_diagnostics(source, expression, resource, parents, true)
   end
 
   def behavior_errors(locations, generated_file) do
@@ -65,7 +65,7 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
         entity <- behavior_entities(resource),
         {slot, expression, target, parents} <- behavior_expressions(entity, resource),
         source = behavior_expression_source(entity, slot, entries, generated_file),
-        diagnostic = check_authored_expression(source, expression, target, parents),
+        diagnostic <- check_authored_expression(source, expression, target, parents),
         uniq: true,
         do: diagnostic
   end
@@ -84,10 +84,117 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
 
   def check_authored_expression(source, expression, resource, parents \\ [])
 
-  def check_authored_expression(nil, _expression, _resource, _parents), do: nil
+  def check_authored_expression(nil, _expression, _resource, _parents), do: []
 
   def check_authored_expression(source, expression, resource, parents) do
-    expression_diagnostic(source, expression, resource, parents, false)
+    expression_diagnostics(source, expression, resource, parents, false)
+  end
+
+  defp expression_diagnostics(nil, _expression, _resource, _parents, _fallback?), do: []
+
+  defp expression_diagnostics(source, expression, resource, parents, fallback?) do
+    errors = List.wrap(expression_diagnostic(source, expression, resource, parents, fallback?))
+    errors ++ keyword_warnings(source, resource)
+  end
+
+  defp keyword_warnings(source, resource) do
+    for entry <- [source | List.wrap(Map.get(source, :children))],
+        {callee, arity, slots} <- Map.get(entry, :expression_keyword_calls, []),
+        {path, [name]} = callee |> String.split(".") |> Enum.split(-1),
+        target = keyword_call_resource(resource, path),
+        signatures = keyword_call_signatures(name, arity, target),
+        {index, options} <- slots,
+        schemas = Enum.map(signatures, &keyword_fields(Enum.at(&1, index))),
+        schemas != [] and Enum.all?(schemas, &(&1 != [])),
+        {key, key_range, literal, value_range} <- options,
+        {location, message} <-
+          keyword_warning(name, key, literal, key_range, value_range, schemas) do
+      {line, column, last} = location
+
+      %{
+        file: source.file,
+        line: line,
+        column: column,
+        end_column: last,
+        severity: :warning,
+        message: message
+      }
+    end
+  end
+
+  defp keyword_call_resource(resource, []), do: resource
+
+  defp keyword_call_resource(resource, path) do
+    Enum.reduce_while(path, resource, fn segment, current ->
+      case current && Info.relationship(current, segment) do
+        %{destination: destination} -> {:cont, destination}
+        _ -> {:halt, nil}
+      end
+    end)
+  end
+
+  defp keyword_call_signatures(_name, _arity, nil), do: []
+
+  defp keyword_call_signatures(name, arity, target) do
+    # Custom expressions may dispatch a different signature. A one-argument
+    # keyword call can also resolve to a resource calculation ahead of a function.
+    with nil <- Ash.Filter.custom_expression_module(name),
+         false <- arity == 1 and not is_nil(Info.calculation(target, name)),
+         module when not is_nil(module) <- Ash.Filter.get_function(name, target, false),
+         signatures when is_list(signatures) <- Ash.Query.Function.argument_signatures(module) do
+      Enum.filter(signatures, &(length(&1) == arity))
+    else
+      _ -> []
+    end
+  end
+
+  defp keyword_fields({:keyword, constraints}), do: Keyword.get(constraints, :fields, [])
+  defp keyword_fields(_type), do: []
+
+  defp keyword_warning(name, key, literal, key_range, value_range, schemas) do
+    definitions =
+      for schema <- schemas,
+          {field, definition} <- schema,
+          Atom.to_string(field) == key,
+          do: definition
+
+    case definitions do
+      [] ->
+        [{key_range, "Unknown option `#{key}` for expression function `#{name}`."}]
+
+      definitions ->
+        types = Enum.map(definitions, & &1[:type]) |> Enum.uniq()
+
+        if Enum.all?(definitions, &invalid_keyword_value?(literal, &1)) do
+          expected = Enum.map_join(types, " or ", &inspect/1)
+
+          [
+            {value_range,
+             "Option `#{key}` for expression function `#{name}` expects #{expected}."}
+          ]
+        else
+          []
+        end
+    end
+  end
+
+  defp invalid_keyword_value?({:literal, nil}, definition), do: definition[:allow_nil?] == false
+
+  defp invalid_keyword_value?({:literal, value}, definition),
+    do: not valid_keyword_type?(value, definition)
+
+  defp invalid_keyword_value?({:symbol, name}, definition) do
+    not valid_keyword_type?(String.to_existing_atom(name), definition)
+  rescue
+    ArgumentError -> (definition[:type] || :any) not in [:any, :atom]
+  end
+
+  defp invalid_keyword_value?(:dynamic, _definition), do: false
+
+  defp valid_keyword_type?(value, definition) do
+    type = definition[:type] || :any
+    constraints = definition[:constraints] || []
+    Ash.Query.Type.try_cast(value, type, constraints) == {:ok, value}
   end
 
   defp expression_diagnostic(source, expression, resource, parents, fallback?) do

@@ -576,7 +576,8 @@ by its constraint uses, including nested constraints and `new_type` uses.
 Expression functions suggest keyword options declared in their Ash signatures.
 For example, `string_split(title, " ", trim?: true)` offers `trim?` with its
 description, then `true` and `false` for the value. Options also complete in an
-explicit keyword list.
+explicit keyword list. The editor warns on unknown option names and static
+values that do not match the option's declared type.
 
 Defaults for attributes and action arguments suggest finite values from the
 declared type, including enums, booleans, and constrained atoms. Completion

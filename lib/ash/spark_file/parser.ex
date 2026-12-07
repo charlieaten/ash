@@ -44,6 +44,7 @@ defmodule Ash.SparkFile.Parser do
       signal_mapping_tokens: %{},
       expression_call_tokens: [],
       expression_input_tokens: [],
+      expression_keyword_calls: [],
       sort_input_string_tokens: [],
       expression_reference_tokens: [],
       aggregate_pagination_errors: [],
@@ -3840,7 +3841,8 @@ defmodule Ash.SparkFile.Parser do
         _ -> []
       end
 
-    {expression_calls, expression_references, expression_inputs, sort_input_strings} =
+    {expression_calls, expression_references, expression_inputs, expression_keyword_calls,
+     sort_input_strings} =
       expression_tokens(located_arguments, tokens, children, rest, file)
 
     constraint_locations = constraint_locations(name, located_arguments, tokens, file)
@@ -3880,6 +3882,7 @@ defmodule Ash.SparkFile.Parser do
       signal_mapping_tokens: signal_mapping_tokens(name, located_arguments, tokens, children),
       expression_call_tokens: expression_calls,
       expression_input_tokens: expression_inputs,
+      expression_keyword_calls: expression_keyword_calls,
       sort_input_string_tokens: sort_input_strings,
       expression_reference_tokens: expression_references,
       aggregate_pagination_errors:
@@ -4239,7 +4242,11 @@ defmodule Ash.SparkFile.Parser do
   defp aggregate_options(:expression, arguments, _file), do: [next_list_entry(arguments, [])]
 
   defp aggregate_keyword_entries(tokens, file) do
-    for [{spelling, position} = token, {":", _} | value] <- keyword_entries(tokens),
+    decode_keyword_entries(keyword_entries(tokens), file)
+  end
+
+  defp decode_keyword_entries(entries, file) do
+    for [{spelling, position} = token, {":", _} | value] <- entries,
         is_binary(spelling) do
       key =
         case spelling do
@@ -4264,13 +4271,7 @@ defmodule Ash.SparkFile.Parser do
         entries -> entries
       end
 
-    Stream.unfold(tokens, fn remaining ->
-      case skip_lines(remaining) do
-        [] -> nil
-        [{close, _} | _] when close in [")", "]", "}"] -> nil
-        entry -> {entry, next_list_entry(entry, [])}
-      end
-    end)
+    call_argument_entries(tokens)
   end
 
   defp static_pagination_value([_ | _] = tokens, file) do
@@ -4286,7 +4287,7 @@ defmodule Ash.SparkFile.Parser do
 
   defp static_pagination_value([], _file), do: :error
 
-  defp expression_tokens([], _tokens, _children, _rest, _file), do: {[], [], [], []}
+  defp expression_tokens([], _tokens, _children, _rest, _file), do: {[], [], [], [], []}
 
   defp expression_tokens(_arguments, tokens, children, rest, file) do
     # Only scan the declaration header. Calls in nested DSL declarations belong
@@ -4327,8 +4328,89 @@ defmodule Ash.SparkFile.Parser do
     end)
     |> then(fn {calls, references} ->
       {Enum.reverse(calls), Enum.reverse(references), expression_inputs(header, file),
-       sort_input_strings(header)}
+       expression_keyword_calls(header, file), sort_input_strings(header)}
     end)
+  end
+
+  defp expression_keyword_calls(tokens, file) do
+    expression_keyword_calls(tokens, nil, file)
+  end
+
+  defp expression_keyword_calls([{name, _}, {"(", _} | arguments], previous, file)
+       when is_binary(name) do
+    call =
+      if Identifier.path?(name) do
+        # A piped call receives the left-hand operand before its authored arguments.
+        offset = if previous == "|>", do: 1, else: 0
+        keyword_call(name, arguments, offset, file)
+      end
+
+    remaining = expression_keyword_calls(arguments, "(", file)
+    if call, do: [call | remaining], else: remaining
+  end
+
+  defp expression_keyword_calls([{:end_line, _} | rest], previous, file),
+    do: expression_keyword_calls(rest, previous, file)
+
+  defp expression_keyword_calls([{token, _} | rest], _previous, file),
+    do: expression_keyword_calls(rest, token, file)
+
+  defp expression_keyword_calls([], _previous, _file), do: []
+
+  defp keyword_call(name, arguments, offset, file) do
+    {positional, inline_options} =
+      arguments
+      |> call_argument_entries()
+      |> Enum.split_while(&(not keyword_entry?(&1)))
+
+    count = length(positional) + offset
+
+    explicit =
+      for {[{"[", _} | entries], index} <- Enum.with_index(positional, offset),
+          options = keyword_call_options(call_argument_entries(entries), file),
+          options != [],
+          do: {index, options}
+
+    case inline_options do
+      [] when explicit == [] -> nil
+      [] -> {name, count, explicit}
+      entries -> {name, count + 1, explicit ++ [{count, keyword_call_options(entries, file)}]}
+    end
+  end
+
+  defp call_argument_entries(tokens) do
+    Stream.unfold(tokens, fn tokens ->
+      case skip_lines(tokens) do
+        [] -> nil
+        [{close, _} | _] when close in [")", "]", "}"] -> nil
+        tokens -> {tokens, next_list_entry(tokens, [])}
+      end
+    end)
+  end
+
+  defp keyword_entry?([{key, _}, {":", _} | _]), do: is_binary(key)
+  defp keyword_entry?(_), do: false
+
+  defp keyword_call_options(entries, file) do
+    for {key, token, value_tokens} <- decode_keyword_entries(entries, file),
+        [{spelling, position} = first | _] = value <- [skip_lines(value_tokens)],
+        is_binary(spelling) do
+      {last, _rest} = scan_to_separator(value, [], ",", nil)
+      value_range = constraint_token_range(first, last || first)
+      key_range = constraint_token_range(token, token)
+      literal = if last == first, do: keyword_literal(value, file, position), else: :dynamic
+      {String.normalize(key, :nfc), key_range, literal, value_range}
+    end
+  end
+
+  defp keyword_literal(value, file, position) do
+    case Expression.parse_inline!(value, file, position) do
+      {{:call, "expr", [{:literal, literal}]}, _} -> {:literal, literal}
+      {{:call, "expr", [{:symbol, name}]}, _} -> {:symbol, name}
+      _ -> :dynamic
+    end
+  rescue
+    _ in Error -> :dynamic
   end
 
   defp sort_input_strings(tokens) do

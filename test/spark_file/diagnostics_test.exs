@@ -60,7 +60,7 @@ defmodule Ash.SparkFile.DiagnosticsTest do
 
   defmodule PlainDataLayerFunction do
     use Ash.Query.Function, name: :layer_value
-    def args, do: [[]]
+    def args, do: [[], [:string, {:keyword, fields: [width: [type: :integer]]}]]
   end
 
   defmodule FunctionDataLayer do
@@ -7653,6 +7653,74 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     refute "fake_ilike" in suggest.(switched_prefix, switched)
     [switched_filter, _] = String.split(switched, "filter expr(", parts: 2)
     refute "fake_ilike" in suggest.(switched_filter <> "filter [title: [", switched)
+  end
+
+  test "expression keyword warnings identify each misspelling and invalid static value" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.KeywordOptions.Post do
+      domain SparkDiagnostics.KeywordOptions
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string
+        attribute :trim, :boolean
+      end
+
+      calculations do
+        calculate :inline, {:array, :string}, expr(string_split(title, " ", trm?: true, trim?: "false"))
+        calculate :explicit, {:array, :string}, expr(string_split(title, " ", [
+          trim?:
+            :unknown
+        ]))
+        calculate :piped, {:array, :string}, expr(title |> string_split(" ", trimme?: true))
+        calculate :valid, {:array, :string}, expr(string_split(title, " ", trim?: true))
+        calculate :dynamic, {:array, :string}, expr(string_split(title, " ", trim?: trim))
+      end
+    end
+    """
+
+    diagnostics = Diagnostics.check([{"expression_keywords.spark", source}])
+
+    assert Enum.map(diagnostics, fn warning ->
+             token = source |> String.split("\n") |> Enum.at(warning.line - 1)
+             span = binary_part(token, warning.column, warning.end_column - warning.column)
+             {warning.severity, span, warning.message}
+           end) == [
+             {:warning, "trm?", "Unknown option `trm?` for expression function `string_split`."},
+             {:warning, ~s("false"),
+              "Option `trim?` for expression function `string_split` expects :boolean."},
+             {:warning, ":unknown",
+              "Option `trim?` for expression function `string_split` expects :boolean."},
+             {:warning, "trimme?",
+              "Unknown option `trimme?` for expression function `string_split`."}
+           ]
+  end
+
+  test "option diagnostics use the active data layer's function signature" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.KeywordOptions.CustomLayer do
+      domain SparkDiagnostics.KeywordOptions
+      use_options data_layer: Ash.SparkFile.DiagnosticsTest.FunctionDataLayer
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string
+      end
+
+      calculations do
+        calculate :custom, :string, expr(layer_value(title, widht: 4))
+        calculate :bad_width, :string, expr(layer_value(title, width: true))
+        calculate :valid, :string, expr(layer_value(title, width: 4))
+      end
+    end
+    """
+
+    assert [%{severity: :warning, message: unknown}, %{severity: :warning, message: invalid}] =
+             Diagnostics.check([{"layer_expression_options.spark", source}])
+
+    assert unknown == "Unknown option `widht` for expression function `layer_value`."
+    assert invalid == "Option `width` for expression function `layer_value` expects :integer."
   end
 
   test "upsert conditions locate unknown calls in block and inline expressions" do

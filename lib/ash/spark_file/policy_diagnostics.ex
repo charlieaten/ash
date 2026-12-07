@@ -503,7 +503,7 @@ defmodule Ash.SparkFile.PolicyDiagnostics do
         policy <- Spark.Dsl.Extension.get_entities(owner, section),
         {annotation, expression, mode} <- policy_expressions(policy, resource),
         source = ExpressionDiagnostics.expression_source(annotation, entries, generated_file),
-        diagnostic = policy_expression_error(source, expression, resource, mode),
+        diagnostic <- policy_expression_error(source, expression, resource, mode),
         uniq: true,
         do: diagnostic
   end
