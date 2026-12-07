@@ -15,7 +15,7 @@ const projects = new Map();
 const backends = new Map();
 const completions = new Map();
 let shutdown = false;
-let mix = "mix";
+let defaultMixPath = "mix";
 
 function projectRoot(file) {
   let directory = path.dirname(file);
@@ -75,9 +75,9 @@ function schedule(root) {
   project.timeout = setTimeout(() => check(root, project), 300);
 }
 
-async function runMix(root, args, signal, extraEnv = {}) {
+async function runMix(executable, root, args, signal, extraEnv = {}) {
   function execute(env) {
-    const execution = run(mix, args, {cwd: root, env, signal, timeout: 60000});
+    const execution = run(executable, args, {cwd: root, env, signal, timeout: 60000});
     execution.child.stdin?.end();
     return execution;
   }
@@ -101,6 +101,7 @@ async function check(root, project) {
   const revision = project.revision;
   const open = [...documents].filter(([, document]) => document.root === root);
   if (!open.length || shutdown) return;
+  const [[, {mixPath}]] = open;
 
   project.controller = new AbortController();
   let directory;
@@ -111,7 +112,7 @@ async function check(root, project) {
     const input = path.join(directory, "buffers.json");
     const buffers = Object.fromEntries(open.map(([, {file, text}]) => [file, text]));
     await fs.writeFile(input, JSON.stringify(buffers));
-    await runMix(root, ["ash.spark.diagnostics", "--input", input, "--output", result],
+    await runMix(mixPath, root, ["ash.spark.diagnostics", "--input", input, "--output", result],
       project.controller.signal, {ASH_SPARK_EXPRESSION_CATALOG: catalogPath});
     const catalog = existsSync(catalogPath) ? JSON.parse(await fs.readFile(catalogPath, "utf8")) : null;
     const diagnostics = JSON.parse(await fs.readFile(result, "utf8"));
@@ -279,7 +280,7 @@ async function complete(id, params, hoverContext) {
       await fs.writeFile(catalogPath, JSON.stringify(catalog));
       completionEnv.ASH_SPARK_EXPRESSION_CATALOG = catalogPath;
     }
-    await runMix(document.root, args, controller.signal, completionEnv);
+    await runMix(document.mixPath, document.root, args, controller.signal, completionEnv);
     const suggestions = JSON.parse(await fs.readFile(output, "utf8"));
     if (controller.signal.aborted || shutdown) return;
     if (hoverContext) return send({id, result: hoverResult(suggestions, hoverContext)});
@@ -317,7 +318,7 @@ async function complete(id, params, hoverContext) {
 function receive({id, method, params}) {
   switch (method) {
     case "initialize":
-      mix = params?.initializationOptions?.mixPath || "mix";
+      defaultMixPath = params?.initializationOptions?.mixPath || "mix";
       send({id, result: {capabilities: {
         textDocumentSync: {openClose: true, change: 1, save: {includeText: true}},
         hoverProvider: true,
@@ -333,8 +334,9 @@ function receive({id, method, params}) {
       if (!root) break;
       const backend = backendFor(root);
       if (backend === null) break;
-      documents.set(uri, {file, root, text, backend});
-      if (backend) backend.notify(method, params);
+      const mixPath = params.ashSparkMixPath || defaultMixPath;
+      documents.set(uri, {file, root, text, backend, mixPath});
+      if (backend) backend.notify(method, {textDocument: params.textDocument});
       else schedule(root);
       break;
     }

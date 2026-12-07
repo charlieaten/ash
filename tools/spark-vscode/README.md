@@ -83,7 +83,8 @@ When no extension supplies the section, the editor flags `graphql` at its name
 and the generator reports the same error. If the source selects a provider,
 completion uses that provider's schema, including providers selected through
 attached fragments. Build project dependencies first so Mix can load Ash and the host
-modules used by the DSL. Set `ashSpark.mixPath` to the absolute path to Mix when the editor cannot find it on PATH, then reload the window.
+modules used by the DSL. Set `ashSpark.mixPath` to the absolute path to Mix when the editor cannot find it on PATH, then reload the window. In a multi-folder
+workspace, you can set this separately in each folder's settings.
 The server runs Mix non-interactively. When Mix cannot find Hex and Hex is
 already installed under `~/.mix/archives`, it retries with that archive path.
 Compiler startup failures appear in the **Ash Spark** output channel.

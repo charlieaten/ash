@@ -2,7 +2,7 @@
   "name": "ash-spark",
   "displayName": "Ash Spark",
   "description": "Syntax highlighting, autocomplete, and diagnostics for Ash .spark files.",
-  "version": "0.1.268",
+  "version": "0.1.269",
   "publisher": "ash-local",
   "license": "MIT",
   "engines": {
@@ -33,6 +33,7 @@
       "properties": {
         "ashSpark.mixPath": {
           "type": "string",
+          "scope": "resource",
           "default": "mix",
           "description": "Mix executable used for Spark compiler diagnostics."
         }

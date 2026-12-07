@@ -121,7 +121,9 @@ function activate(context) {
     }
 
     function open(document) {
-      notify("didOpen", document, {languageId: document.languageId, version: document.version, text: document.getText()});
+      notify("didOpen", document, {languageId: document.languageId, version: document.version, text: document.getText()}, {
+        ashSparkMixPath: vscode.workspace.getConfiguration("ashSpark", document.uri).get("mixPath")
+      });
     }
 
     server.on("exit", () => {

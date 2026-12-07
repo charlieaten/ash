@@ -95,6 +95,8 @@ async function run() {
   const temporary = path.join(project, "tmp");
   await fs.mkdir(temporary, {recursive: true});
   const workspace = await fs.mkdtemp(path.join(temporary, "editor-smoke-"));
+  const workspaceFile = path.join(root, "smoke.code-workspace");
+  const otherFolder = path.join(root, "other");
   const profile = path.join(root, "profile");
   const extensions = path.join(root, "extensions");
   const host = path.join(root, "host");
@@ -105,6 +107,14 @@ async function run() {
   let output = "";
 
   try {
+    const mix = spawnSync("/bin/sh", ["-c", "command -v mix"], {encoding: "utf8"});
+    assert.equal(mix.status, 0, "Mix must be on PATH to run the editor test");
+    await fs.mkdir(otherFolder);
+    await fs.mkdir(path.join(workspace, ".vscode"));
+    await fs.writeFile(path.join(workspace, ".vscode", "settings.json"), JSON.stringify({
+      "ashSpark.mixPath": mix.stdout.trim()
+    }));
+    await fs.writeFile(workspaceFile, JSON.stringify({folders: [{path: workspace}, {path: otherFolder}]}));
     await fs.mkdir(path.join(profile, "User"), {recursive: true});
     await fs.writeFile(path.join(profile, "User", "settings.json"), JSON.stringify({
       "security.workspace.trust.enabled": false,
@@ -114,6 +124,7 @@ async function run() {
       "editor.semanticHighlighting.enabled": false,
       "workbench.colorTheme": "Default Dark Modern",
       "editor.colorDecorators": false,
+      "ashSpark.mixPath": path.join(root, "missing-mix"),
       "window.restoreWindows": "none"
     }));
     await fs.mkdir(host);
@@ -189,7 +200,7 @@ async function run() {
       ...location, "--skip-welcome", "--skip-release-notes", "--disable-updates", "--disable-workspace-trust",
       ...renderFlags,
       "--extensionDevelopmentPath=" + host, "--extensionTestsPath=" + path.join(host, "run.cjs"),
-      workspace
+      workspaceFile
     ], {stdio: ["ignore", "pipe", "pipe"]});
     exit = new Promise(resolve => {
       child.on("error", error => { output += error.message; resolve(1); });
