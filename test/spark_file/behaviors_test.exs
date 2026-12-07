@@ -1364,6 +1364,77 @@ defmodule Ash.SparkFile.BehaviorsTest do
     assert binary_part(text, first, last - first) == ":invalid"
   end
 
+  test "built-in calculations resolve inside preparations and interface query defaults" do
+    source = """
+    spark 1
+    resource SparkExamples.NativeQueryCalculation.Post do
+      domain SparkExamples.NativeQueryCalculation
+      storage ets
+      ets do private? true end
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string
+        attribute :subtitle, :string
+      end
+      actions do
+        defaults [:read, create: [:title, :subtitle]]
+        read :labeled do
+          prepare build(calculate: {:label, :string, concat([:title, :subtitle], " - ")})
+        end
+      end
+      code_interface do
+        define :with_label do
+          action :read
+          default_options [query: [calculate: {:label, :string, concat([:title, :subtitle], " / ")}]]
+        end
+      end
+    end
+    """
+
+    assert [] = Diagnostics.check([{"native_query_calculation.spark", source}])
+
+    resource = SparkExamples.NativeQueryCalculation.Post
+
+    on_exit(fn ->
+      for module <- [resource, SparkExamples.NativeQueryCalculation] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    Ash.create!(resource, %{title: "Spark", subtitle: "Ash"})
+    assert [%{calculations: %{label: "Spark - Ash"}}] = Ash.read!(resource, action: :labeled)
+    assert {:ok, [%{calculations: %{label: "Spark / Ash"}}]} = apply(resource, :with_label, [])
+
+    for position <- ["prepare build", "default_options [query:"] do
+      {start, _} = :binary.match(source, position)
+
+      {offset, length} =
+        :binary.match(binary_part(source, start, byte_size(source) - start), "concat([:title, ")
+
+      prefix = binary_part(source, 0, start + offset + length) <> ":"
+
+      items = Completion.items(prefix, [], %{}, fn -> [source] end, source)
+      labels = Enum.map(items, & &1.label)
+
+      assert ":subtitle" in labels, "missing :subtitle in #{position}: #{inspect(labels)}"
+      refute ":title" in labels
+    end
+
+    malformed = String.replace(source, ~s|concat([:title, :subtitle], " - ")|, "concat()")
+
+    assert [%{severity: :error, message: message, line: line, column: first, end_column: last}] =
+             Diagnostics.check([{"malformed_builtin.spark", malformed}])
+
+    assert message =~ "concat expected 1 or 2 arguments, got 0"
+
+    assert malformed
+           |> String.split("\n")
+           |> Enum.at(line - 1)
+           |> binary_part(first, last - first) ==
+             "concat"
+  end
+
   test "interface query defaults resolve and complete registered calculations and host bindings" do
     source = """
     spark 1

@@ -127,9 +127,12 @@ async function run() {
     }));
     await fs.writeFile(path.join(workspace, "build.spark"), [
       "spark 1", "resource EditorSmoke.Prepared do", "  domain EditorSmoke", "  storage ets",
-      "  attributes do", "    uuid_primary_key :id", '    attribute :title, :string, description: "Title shown in the feed."', "  end",
+      "  attributes do", "    uuid_primary_key :id", '    attribute :title, :string, description: "Title shown in the feed."',
+      "    attribute :subtitle, :string", "  end",
       "  actions do", "    read :list do", "      primary? true", "      argument :page, :integer",
-      "      prepare build(limt: 1, select: [:title])", "    end", "  end", "end", ""
+      "      prepare build(limt: 1, select: [:title])",
+      '      prepare build(calculate: {:heading, :string, concat([:title, :subtitle], " - ")})',
+      "    end", "  end", "end", ""
     ].join("\n"));
     await fs.writeFile(path.join(workspace, "pipeline_fragment.spark"), [
       "spark 1", "fragment EditorSmoke.PipelineDefaults for resource do", "  pipelines do",

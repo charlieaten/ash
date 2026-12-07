@@ -57,6 +57,16 @@ exports.run = async () => {
     assert(warning.range.start.line >= 9 && warning.range.start.line <= 12);
     outcome.warning = warning.message.split("\n")[0];
 
+    const concatField = document.positionAt(document.getText().indexOf("concat([:title, :subtitle") +
+      "concat([:title, :sub".length);
+    const concatCompletion = await until(async () => {
+      const items = await vscode.commands.executeCommand("vscode.executeCompletionItemProvider",
+        document.uri, concatField);
+      return items?.items.find(item => item.label === ":subtitle" && item.range instanceof vscode.Range);
+    }, "built-in calculation field completion in query preparation");
+    assert.equal(document.getText(concatCompletion.range), ":subtitle");
+    outcome.concatFieldCompletion = concatCompletion.label;
+
     const helper = document.positionAt(document.getText().indexOf("build(") + 1);
     const hover = await until(async () => {
       const results = await vscode.commands.executeCommand("vscode.executeHoverProvider", document.uri, helper);

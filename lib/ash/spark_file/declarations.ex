@@ -2139,7 +2139,7 @@ defmodule Ash.SparkFile.Declarations do
         [condition] = arguments
         types = [{:wrap_list, Ash.Resource.Validation.validation_type()}]
         argument = emit_schema_value!(condition, node, [0 | path], bindings, types, kind)
-        declaration_call!(name, [argument], node)
+        native_behavior_call!(kind, name, [argument], behavior_call_node(node, path))
 
       Behaviors.builtin?(kind, name) || Behaviors.qualified_builtin_namespace?(kind, name) ->
         behavior_builtin!(kind, value, behavior_call_node(node, path), path, bindings)
@@ -2159,11 +2159,14 @@ defmodule Ash.SparkFile.Declarations do
 
   defp behavior_value!(value, node, _path, bindings, _kind), do: value!(value, node, bindings)
 
-  defp behavior_builtin!({:extension, _, module}, {:call, name, args}, node, _path, bindings) do
-    function = String.replace_prefix(name, inspect(module) <> ".", "")
+  defp behavior_builtin!({:extension, _, _} = kind, {:call, name, args}, node, _path, bindings) do
     arguments = declaration_arguments!(name, args, node, bindings)
-    builtin_module_call!(module, function, name, arguments, node)
+    native_behavior_call!(kind, name, arguments, node)
   end
+
+  defp behavior_builtin!(kind, {:call, "expr", _} = value, node, _path, bindings)
+       when kind in [:policy_check, :calculation],
+       do: value!(value, node, bindings)
 
   defp behavior_builtin!(:policy_check, {:call, name, [_] = args}, node, _path, bindings)
        when name in [
@@ -2175,7 +2178,7 @@ defmodule Ash.SparkFile.Declarations do
 
     case policy_action_type_errors(argument, node) do
       [] ->
-        declaration_call!(name, [argument], node)
+        native_behavior_call!(:policy_check, name, [argument], node)
 
       errors when node.collect_diagnostics? ->
         diagnostic_form(Enum.map(errors, &Ash.SparkFile.compile_error_diagnostic/1))
@@ -2185,32 +2188,39 @@ defmodule Ash.SparkFile.Declarations do
     end
   end
 
-  defp behavior_builtin!(kind, {:call, name, args} = value, node, path, bindings) do
+  defp behavior_builtin!(kind, {:call, name, args}, node, path, bindings) do
     validate_builtin_bindings!(kind, name, args, node, path, bindings)
     callback = builtin_callback(kind, name)
     schema = Behaviors.builtin_options(kind, name, :diagnostics)
 
-    if callback || schema do
-      arguments = builtin_arguments!(kind, name, args, node, path, bindings)
+    arguments = builtin_arguments!(kind, name, args, node, path, bindings)
 
-      if callback do
-        {index, arity} = callback
-        validate_hook_arity!("#{node.name} #{name}", Enum.at(arguments, index), arity, node)
-      end
-
-      case builtin_option_errors(name, schema, arguments, node, path) do
-        [] ->
-          declaration_call!(name, arguments, node)
-
-        errors when node.collect_diagnostics? ->
-          diagnostic_form(Enum.map(errors, &Ash.SparkFile.compile_error_diagnostic/1))
-
-        [error | _] ->
-          raise error
-      end
-    else
-      value!(value, node, bindings)
+    if callback do
+      {index, arity} = callback
+      validate_hook_arity!("#{node.name} #{name}", Enum.at(arguments, index), arity, node)
     end
+
+    case builtin_option_errors(name, schema, arguments, node, path) do
+      [] ->
+        native_behavior_call!(kind, name, arguments, node)
+
+      errors when node.collect_diagnostics? ->
+        diagnostic_form(Enum.map(errors, &Ash.SparkFile.compile_error_diagnostic/1))
+
+      [error | _] ->
+        raise error
+    end
+  end
+
+  defp native_behavior_call!(kind, name, arguments, node) do
+    module = Behaviors.builtins_module(kind)
+
+    function =
+      name
+      |> String.replace_prefix("Elixir.", "")
+      |> String.replace_prefix(inspect(module) <> ".", "")
+
+    builtin_module_call!(module, function, name, arguments, node)
   end
 
   defp validate_builtin_bindings!(kind, name, arguments, node, path, bindings) do

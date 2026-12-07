@@ -1001,15 +1001,16 @@ defmodule Ash.SparkFile.Parser do
           "query" ->
             arguments = List.wrap(value)
 
-            cond do
-              context = query_build_behavior_cursor(arguments) ->
-                {:resource_behavior, path, context}
-
-              segments = query_build_cursor(arguments) ->
+            case query_build_behavior_cursor(arguments) do
+              {:behavior_scope, segments} ->
                 {:resource_options, path, segments}
 
-              true ->
-                nil
+              nil ->
+                if segments = query_build_cursor(arguments),
+                  do: {:resource_options, path, segments}
+
+              context ->
+                {:resource_behavior, path, context}
             end
 
           "load" ->
@@ -2288,6 +2289,15 @@ defmodule Ash.SparkFile.Parser do
               "Elixir.Ash.Resource.Change.Builtins.ensure_selected"
             ] do
     if segments = query_fields_cursor(fields, :selection), do: {:behavior_scope, segments}
+  end
+
+  defp builtin_argument_cursor(name, [{:list, _} = fields | _], :calculation)
+       when name in [
+              "concat",
+              "Ash.Resource.Calculation.Builtins.concat",
+              "Elixir.Ash.Resource.Calculation.Builtins.concat"
+            ] do
+    if segments = query_fields_cursor(fields, :load), do: {:behavior_scope, segments}
   end
 
   defp builtin_argument_cursor(name, arguments, :preparation)

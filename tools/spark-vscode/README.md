@@ -449,6 +449,11 @@ type in `publish_all` exclusions. Native PubSub warnings underline the
 referenced action or calculation. On a typed publication, completion also
 suggests constraints for the declared `returns` type.
 
+A calculation inside `prepare build(calculate: ...)` or a code-interface
+default query uses the same built-in helpers as a `calculations` block.
+For example, `concat([:title, :subtitle], " - ")` completes resource field
+names and reports a wrong argument count on the helper name.
+
 ## Hover information
 
 Hover over a recognized DSL declaration, option, type, or helper to see its
