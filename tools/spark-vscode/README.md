@@ -660,8 +660,9 @@ explicit keyword list. The editor warns on unknown option names and static
 values that do not match the option's declared type, including literal lists,
 maps, tuples, and references to fields with known types. The editor also checks
 declared `arg(...)` values and the return types of helpers whose Ash signatures
-determine the result. Value completion includes compatible fields and finite
-literals. Inside `arg(...)` and `arg.name`, it uses the expected option type
+determine the result. A positional argument with an incompatible known type
+gets a warning on the argument expression. Value completion includes
+compatible fields and finite literals. Inside `arg(...)` and `arg.name`, it uses the expected option type
 to filter arguments declared on the action or calculation, including those
 Ash generates from `get_by` fields. `ref(...)` and
 `atomic_ref(...)` also use the expected type to filter field suggestions

@@ -45,9 +45,9 @@ defmodule Ash.Query.Function.StringSplit do
 
   def returns,
     do: [
-      :string,
-      :string,
-      :string,
+      {:array, :string},
+      {:array, :string},
+      {:array, :string},
       :ci_string,
       :ci_string,
       :ci_string,

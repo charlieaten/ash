@@ -7,6 +7,13 @@ defmodule Ash.Query.Function.StringSplitTest do
 
   import Ash.Expr
 
+  test "declares the list returned for ordinary strings" do
+    assert {_, {:array, :string}} =
+             Ash.Expr.determine_types(Ash.Query.Function.StringSplit, ["a b", " "])
+
+    assert "a-b" = eval!(expr(string_join(string_split("a b", " "), "-")))
+  end
+
   test "strings are split on the separator" do
     assert ["fo", "ar"] = eval!(expr(string_split("foo-bar", "o-b")))
   end

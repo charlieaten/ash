@@ -9704,4 +9704,59 @@ defmodule Ash.SparkFile.DiagnosticsTest do
              {:warning, ~s|"sufix"|, "Undefined argument `sufix` in calculation :caption."}
            ]
   end
+
+  test "positional expression arguments report incompatible declared and computed types" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.PositionalArguments.Post do
+      domain SparkDiagnostics.PositionalArguments
+      storage ets
+      use_options primary_read_warning?: false
+
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string
+        attribute :points, :float
+      end
+
+      calculations do
+        calculate :from_argument, :float, expr(round(points, arg(:precision))) do
+          argument :precision, :string
+        end
+        calculate :from_result, :float, expr(round(points, string_downcase(title)))
+        calculate :from_pipe, :float, expr(string_downcase(title) |> round(2))
+        calculate :valid, :float, expr(round(points, string_length(title)))
+        calculate :coercible_literal, :float, expr(round(points, "2"))
+        calculate :rejoined, :string, expr(string_join(string_split(title, " "), "-"))
+      end
+
+      actions do
+        read :matching do
+          argument :precision, :string
+          filter expr(round(points, arg.precision) > 1.0)
+        end
+      end
+    end
+    """
+
+    lines = String.split(source, "\n")
+
+    assert Enum.map(Diagnostics.check([{"positional.spark", source}]), fn issue ->
+             assert issue.file == "positional.spark"
+             assert issue.severity == :warning
+
+             {binary_part(
+                Enum.at(lines, issue.line - 1),
+                issue.column,
+                issue.end_column - issue.column
+              ), issue.message}
+           end) == [
+             {"arg(:precision)", "Argument 2 to expression function `round` expects :integer."},
+             {"string_downcase(title)",
+              "Argument 2 to expression function `round` expects :integer."},
+             {"string_downcase(title)",
+              "Argument 1 to expression function `round` expects :float or :decimal or :integer."},
+             {"arg.precision", "Argument 2 to expression function `round` expects :integer."}
+           ]
+  end
 end

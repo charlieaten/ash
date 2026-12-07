@@ -694,6 +694,30 @@ async function check() {
   assert.equal(unfinishedCaption.split("\n")[draft.textEdit.range.end.line]
     [draft.textEdit.range.end.character], ")");
 
+  const typedArguments = [
+    "spark 1", "resource SparkExamples.Integration.TypedArguments do",
+    "  domain SparkExamples.Integration", "  storage ets",
+    "  attributes do", "    uuid_primary_key :id", "    attribute :points, :float",
+    "    attribute :title, :string", "  end", "  calculations do",
+    "    calculate :formatted, :float, expr(round(points, arg(:precision))) do",
+    "      argument :precision, :string", "    end",
+    "    calculate :nested, :float, expr(round(points, string_downcase(title)))",
+    '    calculate :rejoined, :string, expr(string_join(string_split(title, " "), "-"))',
+    "  end", "end", ""
+  ].join("\n");
+  change(typedArguments, 65);
+  const typeWarnings = await diagnostics();
+  assert.deepEqual(typeWarnings.map(item => [item.severity, highlight(typedArguments, item), item.message]), [
+    [2, "arg(:precision)", "Argument 2 to expression function `round` expects :integer."],
+    [2, "string_downcase(title)", "Argument 2 to expression function `round` expects :integer."]
+  ]);
+
+  const correctedArguments = typedArguments
+    .replace("argument :precision, :string", "argument :precision, :integer")
+    .replace("string_downcase(title)", "string_length(title)");
+  change(correctedArguments, 66);
+  assert.deepEqual(await diagnostics(), []);
+
   await ask("shutdown");
   send({method: "exit"});
 }

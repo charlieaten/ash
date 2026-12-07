@@ -51,7 +51,7 @@ defmodule Ash.SparkFile.Aliases do
     node =
       %{node | arguments: arguments}
       |> expand_constraint_locations(aliases, mode)
-      |> expand_expression_keyword_scopes(aliases)
+      |> expand_expression_argument_scopes(aliases)
       |> record_scope(aliases, mode)
 
     case node do
@@ -130,7 +130,7 @@ defmodule Ash.SparkFile.Aliases do
         children: expand(node.children, aliases, mode)
     }
     |> expand_constraint_locations(aliases, mode)
-    |> expand_expression_keyword_scopes(aliases)
+    |> expand_expression_argument_scopes(aliases)
     |> record_scope(aliases, mode)
   end
 
@@ -175,11 +175,11 @@ defmodule Ash.SparkFile.Aliases do
     %{node | constraint_locations: locations}
   end
 
-  defp expand_expression_keyword_scopes(node, aliases) when map_size(aliases) == 0, do: node
+  defp expand_expression_argument_scopes(node, aliases) when map_size(aliases) == 0, do: node
 
-  defp expand_expression_keyword_scopes(node, aliases) do
+  defp expand_expression_argument_scopes(node, aliases) do
     calls =
-      Enum.map(node.expression_keyword_calls, fn {scopes, call} ->
+      Enum.map(node.expression_argument_calls, fn {scopes, call} ->
         scopes =
           Enum.map(scopes, fn
             {:module, name} -> {:module, replace_prefix(name, aliases)}
@@ -189,7 +189,7 @@ defmodule Ash.SparkFile.Aliases do
         {scopes, call}
       end)
 
-    %{node | expression_keyword_calls: calls}
+    %{node | expression_argument_calls: calls}
   end
 
   def completion_names(module, aliases) do

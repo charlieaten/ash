@@ -137,35 +137,25 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
 
   defp expression_diagnostics(source, expression, resource, parents, fallback?) do
     errors = List.wrap(expression_diagnostic(source, expression, resource, parents, fallback?))
-    errors ++ keyword_warnings(source, resource, parents)
+
+    errors ++ argument_warnings(source, resource, parents, errors == [])
   end
 
-  defp keyword_warnings(source, resource, parents) do
+  defp argument_warnings(source, resource, parents, check_positional?) do
     arguments = Map.get(source, :expression_arguments, [])
 
     for entry <- [source | List.wrap(Map.get(source, :children))],
-        {scopes, {{path, name}, arity, slots}} <- Map.get(entry, :expression_keyword_calls, []),
+        {scopes, {{path, name}, arity, slots, operands}} <-
+          Map.get(entry, :expression_argument_calls, []),
         [scope | ancestors] <- [
           Enum.reduce(scopes, [resource | parents], &keyword_resource_scope/2)
         ],
         target = Info.related(scope, path),
-        signatures = keyword_call_signatures(name, arity, target),
-        {index, options} <- slots,
-        schemas = Enum.map(signatures, &keyword_fields(Enum.at(&1, index))),
-        schemas != [] and Enum.all?(schemas, &(&1 != [])),
-        {key, key_range, literal, value_range} <- options,
-        {location, message} <-
-          keyword_warning(
-            name,
-            key,
-            literal,
-            key_range,
-            value_range,
-            schemas,
-            {[target | ancestors], arguments}
-          ) do
-      {line, column, last} = location
-
+        signatures = call_signatures(name, arity, target),
+        signatures != [],
+        context = {[target | ancestors], arguments},
+        {{line, column, last}, message} <-
+          call_warnings(name, slots, operands, signatures, context, check_positional?) do
       %{
         file: source.file,
         line: line,
@@ -175,6 +165,44 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
         message: message
       }
     end
+  end
+
+  defp call_warnings(name, slots, operands, signatures, context, check_positional?) do
+    keyword =
+      for {index, options} <- slots,
+          schemas = Enum.map(signatures, &keyword_fields(Enum.at(&1, index))),
+          Enum.all?(schemas, &(&1 != [])),
+          {key, key_range, literal, value_range} <- options,
+          warning <- keyword_warning(name, key, literal, key_range, value_range, schemas, context),
+          do: warning
+
+    if check_positional? do
+      keyword_positions = MapSet.new(slots, &elem(&1, 0))
+      keyword ++ positional_warnings(name, operands, signatures, keyword_positions, context)
+    else
+      keyword
+    end
+  end
+
+  defp positional_warnings(name, operands, signatures, keyword_positions, context) do
+    for {{operand, range}, index} <- Enum.with_index(operands),
+        not is_nil(range) and not MapSet.member?(keyword_positions, index),
+        value = keyword_value(operand, context),
+        value != :unknown,
+        types = signatures |> Enum.map(&Enum.at(&1, index)) |> Enum.uniq(),
+        not Enum.any?(types, &cast_positional_argument?(&1, value)) do
+      expected = Enum.map_join(types, " or ", &inspect/1)
+      {range, "Argument #{index + 1} to expression function `#{name}` expects #{expected}."}
+    end
+  end
+
+  defp cast_positional_argument?(type, {:literal, value}),
+    do: cast_positional_argument?(type, value)
+
+  defp cast_positional_argument?(type, value) do
+    not is_nil(
+      Ash.Query.Function.try_cast_arguments([type], [value], validate_expression_types?: true)
+    )
   end
 
   defp keyword_resource_scope(:parent, [_current | parents]), do: parents
@@ -202,9 +230,9 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
 
   defp keyword_resource_scope(_scope, _stack), do: []
 
-  defp keyword_call_signatures(_name, _arity, nil), do: []
+  defp call_signatures(_name, _arity, nil), do: []
 
-  defp keyword_call_signatures(name, arity, target) do
+  defp call_signatures(name, arity, target) do
     # A single keyword list may resolve to a resource calculation first.
     if arity != 1 or is_nil(Info.calculation(target, name)) do
       custom =
@@ -409,7 +437,10 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
 
   defp keyword_function_result(function, values) do
     case Ash.Expr.determine_types(function, values) do
-      {_, {type, constraints}} ->
+      {_, {:array, _} = type} ->
+        %Ash.Query.Ref{attribute: %{type: Ash.Type.get_type(type), constraints: []}}
+
+      {_, {type, constraints}} when is_list(constraints) ->
         %Ash.Query.Ref{attribute: %{type: type, constraints: constraints}}
 
       _ ->
@@ -1223,22 +1254,30 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
           Map.put(scoped, key, selected)
         end
       )
-      |> Map.put(:expression_keyword_calls, option_keyword_calls(source, start, finish))
+      |> Map.put(:expression_argument_calls, option_argument_calls(source, start, finish))
       |> Map.put(:children, [])
     else
       _ -> source
     end
   end
 
-  defp option_keyword_calls(source, start, finish) do
-    for {_scope, {_target, _arity, slots}} = call <-
-          Map.get(source, :expression_keyword_calls, []),
-        Enum.any?(slots, fn {_index, options} ->
-          Enum.any?(options, fn {_key, {line, column, _}, _value, _range} ->
-            option_position?({line, column}, start, finish)
-          end)
-        end),
+  defp option_argument_calls(source, start, finish) do
+    for {_scope, {_target, _arity, slots, operands}} = call <-
+          Map.get(source, :expression_argument_calls, []),
+        argument_call_in_option?(slots, operands, start, finish),
         do: call
+  end
+
+  defp argument_call_in_option?(slots, operands, start, finish) do
+    Enum.any?(operands, fn
+      {_value, {line, column, _}} -> option_position?({line, column}, start, finish)
+      {_value, nil} -> false
+    end) or
+      Enum.any?(slots, fn {_index, options} ->
+        Enum.any?(options, fn {_key, {line, column, _}, _value, _range} ->
+          option_position?({line, column}, start, finish)
+        end)
+      end)
   end
 
   defp option_position?(position, start, finish),

@@ -895,7 +895,7 @@ defmodule Ash.SparkFile do
           pipeline_reference_tokens: original_meta[:spark_pipeline_references] || [],
           expression_call_tokens: original_meta[:spark_expression_calls] || [],
           expression_input_tokens: original_meta[:spark_expression_inputs] || [],
-          expression_keyword_calls: original_meta[:spark_expression_keyword_calls] || [],
+          expression_argument_calls: original_meta[:spark_expression_argument_calls] || [],
           sort_input_string_tokens: original_meta[:spark_sort_input_strings] || [],
           expression_reference_tokens: original_meta[:spark_expression_references] || [],
           validation_action_tokens: original_meta[:spark_validation_action_tokens] || [],

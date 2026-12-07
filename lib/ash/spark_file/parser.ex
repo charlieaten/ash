@@ -46,7 +46,7 @@ defmodule Ash.SparkFile.Parser do
       publication_tokens: %{},
       expression_call_tokens: [],
       expression_input_tokens: [],
-      expression_keyword_calls: [],
+      expression_argument_calls: [],
       sort_input_string_tokens: [],
       expression_reference_tokens: [],
       aggregate_pagination_errors: [],
@@ -3574,8 +3574,8 @@ defmodule Ash.SparkFile.Parser do
       node
       | arguments: resolve_local_module(arguments, module),
         children: resolve_local_module(children, module),
-        expression_keyword_calls:
-          resolve_local_keyword_scopes(node.expression_keyword_calls, module)
+        expression_argument_calls:
+          resolve_local_argument_scopes(node.expression_argument_calls, module)
     }
 
   defp resolve_local_module({:local_module, relative_name}, module),
@@ -3594,7 +3594,7 @@ defmodule Ash.SparkFile.Parser do
 
   defp resolve_local_module(value, _module), do: value
 
-  defp resolve_local_keyword_scopes(calls, module) do
+  defp resolve_local_argument_scopes(calls, module) do
     Enum.map(calls, fn {scopes, call} ->
       scopes =
         Enum.map(scopes, fn
@@ -4069,7 +4069,7 @@ defmodule Ash.SparkFile.Parser do
         _ -> []
       end
 
-    {expression_calls, expression_references, expression_inputs, expression_keyword_calls,
+    {expression_calls, expression_references, expression_inputs, expression_argument_calls,
      sort_input_strings} =
       expression_tokens(located_arguments, tokens, children, rest, file)
 
@@ -4112,7 +4112,7 @@ defmodule Ash.SparkFile.Parser do
       publication_tokens: publication_tokens(name, located_arguments, tokens, file),
       expression_call_tokens: expression_calls,
       expression_input_tokens: expression_inputs,
-      expression_keyword_calls: expression_keyword_calls,
+      expression_argument_calls: expression_argument_calls,
       sort_input_string_tokens: sort_input_strings,
       expression_reference_tokens: expression_references,
       aggregate_pagination_errors:
@@ -4601,15 +4601,15 @@ defmodule Ash.SparkFile.Parser do
     end)
     |> then(fn {calls, references} ->
       {Enum.reverse(calls), Enum.reverse(references), expression_inputs(header, file),
-       expression_keyword_calls(header, file), sort_input_strings(header)}
+       expression_argument_calls(header, file), sort_input_strings(header)}
     end)
   end
 
-  defp expression_keyword_calls(tokens, file) do
-    expression_keyword_calls(tokens, [], [], file)
+  defp expression_argument_calls(tokens, file) do
+    expression_argument_calls(tokens, [], [], file)
   end
 
-  defp expression_keyword_calls(
+  defp expression_argument_calls(
          [{name, position} = callee, {"(", _} = opener | arguments],
          preceding,
          scopes,
@@ -4629,21 +4629,26 @@ defmodule Ash.SparkFile.Parser do
 
         # A piped call receives the left-hand operand before its authored arguments.
         pipe = skip_lines(preceding)
-        offset = if match?([{"|>", _} | _], pipe), do: 1, else: 0
-        call = keyword_call(target, operands, offset, file)
+
+        receiver =
+          case pipe do
+            [{"|>", _} | preceding] -> [pipe_receiver_tokens(preceding, [], [])]
+            _ -> []
+          end
+
+        call = expression_call_arguments(target, operands, receiver, file)
         scopes = keyword_call_scope(target, operands, pipe, file) ++ scopes
-        remaining = expression_keyword_calls(arguments, history, scopes, file)
-        if call, do: [{active, call} | remaining], else: remaining
+        [{active, call} | expression_argument_calls(arguments, history, scopes, file)]
 
       nil ->
-        expression_keyword_calls(arguments, history, scopes, file)
+        expression_argument_calls(arguments, history, scopes, file)
     end
   end
 
-  defp expression_keyword_calls([token | rest], preceding, scopes, file),
-    do: expression_keyword_calls(rest, [token | preceding], scopes, file)
+  defp expression_argument_calls([token | rest], preceding, scopes, file),
+    do: expression_argument_calls(rest, [token | preceding], scopes, file)
 
-  defp expression_keyword_calls([], _preceding, _scopes, _file), do: []
+  defp expression_argument_calls([], _preceding, _scopes, _file), do: []
 
   defp keyword_call_target("call", arguments, file) do
     case explicit_expression_target(skip_lines(arguments), file) do
@@ -4821,24 +4826,41 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
-  defp keyword_call(target, arguments, offset, file) do
+  defp expression_call_arguments(target, arguments, receiver, file) do
     {positional, inline_options} =
       arguments
       |> call_argument_entries()
       |> Enum.split_while(&(not keyword_entry?(&1)))
 
-    count = length(positional) + offset
+    count = length(positional) + length(receiver)
 
     explicit =
-      for {[{"[", _} | entries], index} <- Enum.with_index(positional, offset),
+      for {[{"[", _} | entries], index} <- Enum.with_index(positional, length(receiver)),
           options = keyword_call_options(call_argument_entries(entries), file),
           options != [],
           do: {index, options}
 
+    operands = Enum.map(receiver ++ positional, &positional_call_argument(&1, file))
+
     case inline_options do
-      [] when explicit == [] -> nil
-      [] -> {target, count, explicit}
-      entries -> {target, count + 1, explicit ++ [{count, keyword_call_options(entries, file)}]}
+      [] ->
+        {target, count, explicit, operands}
+
+      entries ->
+        {target, count + 1, explicit ++ [{count, keyword_call_options(entries, file)}], operands}
+    end
+  end
+
+  defp positional_call_argument(tokens, file) do
+    case skip_lines(tokens) do
+      [{spelling, position} = first | _] = tokens when is_binary(spelling) ->
+        {last, _rest} = scan_to_separator(tokens, [], ",", nil)
+
+        {authored_expression_value(tokens, file, position),
+         constraint_token_range(first, last || first)}
+
+      _ ->
+        {:dynamic, nil}
     end
   end
 
@@ -4862,13 +4884,16 @@ defmodule Ash.SparkFile.Parser do
       {last, _rest} = scan_to_separator(value, [], ",", nil)
       value_range = constraint_token_range(first, last || first)
       key_range = constraint_token_range(token, token)
-      literal = keyword_literal(value, file, position)
+      literal = authored_expression_value(value, file, position)
       {String.normalize(key, :nfc), key_range, literal, value_range}
     end
   end
 
-  defp keyword_literal(value, file, position) do
+  defp authored_expression_value(value, file, position) do
     case Expression.parse_inline!(value, file, position) do
+      {{:call, "expr", [value]}, []} ->
+        value
+
       {{:call, "expr", [value]}, [{separator, _} | _]}
       when separator in [",", ")", "]", "}", :end_line] ->
         value
