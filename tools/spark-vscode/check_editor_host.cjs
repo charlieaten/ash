@@ -78,6 +78,20 @@ exports.run = async () => {
     await until(() => !diagnostics().some(item => item.message === concatError.message),
       "concat diagnostic to clear after correcting the field");
 
+    const fieldList = "[:title, :subtitle]";
+    const fieldListOffset = document.getText().indexOf("concat(" + fieldList) + "concat(".length;
+    const fieldListRange = new vscode.Range(document.positionAt(fieldListOffset),
+      document.positionAt(fieldListOffset + fieldList.length));
+    assert(await editor.edit(edit => edit.replace(fieldListRange, ":title")));
+    const scalarError = await until(() => diagnostics().find(item =>
+      item.severity === vscode.DiagnosticSeverity.Error &&
+      item.message === "Expected a list of field names in concat, got: :title."
+    ), "concat field-list diagnostic");
+    assert.equal(document.getText(scalarError.range), ":title");
+    outcome.concatInvalidArgumentToken = document.getText(scalarError.range);
+    assert(await editor.edit(edit => edit.replace(scalarError.range, fieldList)));
+    await until(() => !diagnostics().some(item => item.message === scalarError.message),
+      "concat diagnostic to clear after restoring the field list");
 
     const helper = document.positionAt(document.getText().indexOf("build(") + 1);
     const hover = await until(async () => {

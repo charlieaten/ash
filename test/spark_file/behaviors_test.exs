@@ -1435,6 +1435,56 @@ defmodule Ash.SparkFile.BehaviorsTest do
              "concat"
   end
 
+  test "concat validates literal field arguments before Ash runs a query" do
+    source = """
+    spark 1
+    resource SparkExamples.InvalidConcatArguments.Post do
+      domain SparkExamples.InvalidConcatArguments
+      storage ets
+      @bad_fields ["title"]
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string
+      end
+      calculations do
+        calculate :heading, :string, concat([:title, "title", 42])
+      end
+      actions do
+        defaults [:read]
+        read :with_heading do
+          prepare build(calculate: {:label, :string, concat(:title)})
+        end
+      end
+      code_interface do
+        define :with_label do
+          action :read
+          default_options [query: [calculate: {:label, :string, concat(@bad_fields)}]]
+        end
+      end
+    end
+    """
+
+    expected = [
+      {~s("title"), ~s(Expected a field name in concat, got: "title".)},
+      {"42", "Expected a field name in concat, got: 42."},
+      {":title", "Expected a list of field names in concat, got: :title."},
+      {"@bad_fields", ~s(Expected a field name in concat, got: "title".)}
+    ]
+
+    actual =
+      for diagnostic <- Diagnostics.check([{"invalid_concat.spark", source}]) do
+        %{severity: :error, line: line, column: first, end_column: last} = diagnostic
+        text = source |> String.split("\n") |> Enum.at(line - 1)
+        {binary_part(text, first, last - first), diagnostic.message}
+      end
+
+    assert Enum.sort(actual) == Enum.sort(expected)
+
+    assert_raise CompileError, ~r/Expected a field name in concat/, fn ->
+      SparkFile.compile!([{"invalid_concat.spark", source}])
+    end
+  end
+
   test "concat diagnostics identify the field token in declarations, preparations, and interface queries" do
     resource = SparkExamples.ConcatFields.Post
 

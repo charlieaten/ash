@@ -2201,7 +2201,11 @@ defmodule Ash.SparkFile.Declarations do
       validate_hook_arity!("#{node.name} #{name}", Enum.at(arguments, index), arity, node)
     end
 
-    case builtin_option_errors(name, schema, arguments, node, path) do
+    errors =
+      builtin_positional_errors(kind, name, arguments, node, path) ++
+        builtin_option_errors(name, schema, arguments, node, path)
+
+    case errors do
       [] ->
         native_behavior_call!(kind, name, arguments, node)
 
@@ -2374,6 +2378,67 @@ defmodule Ash.SparkFile.Declarations do
   defp query_build_option!(_key, value, node, _path, bindings),
     do: call_arg!(value, node, bindings)
 
+  defp builtin_positional_errors(:calculation, name, [keys | rest], node, path)
+       when length(rest) <= 1 and
+              name in [
+                "concat",
+                "Ash.Resource.Calculation.Builtins.concat",
+                "Elixir.Ash.Resource.Calculation.Builtins.concat"
+              ] do
+    if Macro.quoted_literal?(keys) do
+      {keys, _bindings} = Code.eval_quoted(keys)
+
+      case Ash.Resource.Calculation.Concat.init(keys: keys) do
+        {:ok, _} ->
+          []
+
+        {:error, _} when is_list(keys) ->
+          for {key, index} <- Enum.with_index(keys), not is_atom(key) do
+            builtin_argument_error(
+              node,
+              [{:argument, index}, 0 | path],
+              [{:argument, 0} | path],
+              "Expected a field name in concat, got: #{inspect(key)}."
+            )
+          end
+
+        {:error, _} ->
+          [
+            builtin_argument_error(
+              node,
+              [{:argument, 0} | path],
+              path,
+              "Expected a list of field names in concat, got: #{inspect(keys)}."
+            )
+          ]
+      end
+    else
+      []
+    end
+  end
+
+  defp builtin_positional_errors(_kind, _name, _arguments, _node, _path), do: []
+
+  defp builtin_argument_error(node, position, fallback, message) do
+    location =
+      Map.get(node.behavior_call_tokens, position) || Map.get(node.behavior_call_tokens, fallback)
+
+    {line, column, end_column} =
+      case location do
+        {_, _, _} = range -> range
+        {token, {line, column}} -> {line, column, column + Parser.utf16_length(token)}
+        nil -> {node.line, node.column, node.end_column}
+      end
+
+    Parser.Error.exception(
+      file: node.file,
+      line: line,
+      column: column,
+      end_column: end_column,
+      description: message
+    )
+  end
+
   defp builtin_option_errors(_name, nil, _arguments, _node, _path), do: []
 
   defp builtin_option_errors(name, {positional, schema}, arguments, node, path) do
@@ -2385,20 +2450,12 @@ defmodule Ash.SparkFile.Declarations do
       for {key, value} <- options,
           {location, message} <- List.wrap(builtin_option_error(schema, key, value)) do
         key = Atom.to_string(key)
-        token = Map.get(node.behavior_call_tokens, [{:option, key, location} | path])
 
-        {line, column, end_column} =
-          case token do
-            {text, {line, column}} -> {line, column, column + Parser.utf16_length(text)}
-            nil -> {node.line, node.column, node.end_column}
-          end
-
-        Parser.Error.exception(
-          file: node.file,
-          line: line,
-          column: column,
-          end_column: end_column,
-          description: "#{name}: #{message}"
+        builtin_argument_error(
+          node,
+          [{:option, key, location} | path],
+          path,
+          "#{name}: #{message}"
         )
       end
     else
