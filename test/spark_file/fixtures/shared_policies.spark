@@ -1,0 +1,51 @@
+spark 1
+
+resource SparkExamples.SharedPolicy.Article do
+  domain SparkExamples.SharedPolicy
+  storage ets
+  use_options fragments: [SparkExamples.SharedPolicy.Wrapper]
+
+  attributes do
+    attribute :article_only, :string
+  end
+
+  actions do
+    defaults [read, create: [:title]]
+    read :preview
+  end
+end
+
+resource SparkExamples.SharedPolicy.Note do
+  domain SparkExamples.SharedPolicy
+  storage ets
+  use_options fragments: [SparkExamples.SharedPolicy.Wrapper]
+
+  attributes do
+    attribute :note_only, :string
+  end
+
+  actions do
+    defaults [read, create: [:title]]
+  end
+end
+
+fragment SparkExamples.SharedPolicy.Wrapper for resource do
+  use_options fragments: [SparkExamples.SharedPolicy.Access]
+end
+
+fragment SparkExamples.SharedPolicy.Access for resource do
+  attributes do
+    uuid_primary_key :id
+    attribute :title, :string
+  end
+
+  policies do
+    policy action(:create) do
+      authorize_if actor_attribute_equals(:role, :admin)
+    end
+
+    policy action(:read) do
+      authorize_if expr(not contains(title, "hidden"))
+    end
+  end
+end

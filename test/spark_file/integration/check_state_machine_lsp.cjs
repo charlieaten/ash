@@ -390,6 +390,25 @@ async function check() {
   assert.match(sharedErrors[0].message, /SharedInterface.Note refers to a non-existent action articles/);
   assert.equal(highlight(incompatible, sharedErrors[0]), ":articles");
 
+  const policies = readFileSync(path.join(__dirname, "../fixtures/shared_policies.spark"), "utf8");
+  change(policies, 30);
+  assert.deepEqual(await diagnostics(), []);
+  assert.deepEqual(await labels(policies, "policy action(:"), [":create", ":read"]);
+  const policyFields = await labels(policies, "authorize_if expr(not contains(");
+  assert(policyFields.includes("title"));
+  assert(!policyFields.includes("article_only") && !policyFields.includes("note_only"));
+  const policyHover = await hover(policies, "contains");
+  assert.equal(highlight(policies, policyHover), "contains");
+  assert(policyHover.contents.some(item =>
+    (typeof item === "string" ? item : item.value).includes("first string contains the second")));
+
+  const missingPolicyAction = policies.replace("policy action(:read)", "policy action(:preview)");
+  change(missingPolicyAction, 31);
+  const policyErrors = (await diagnostics()).filter(item => item.severity === 1);
+  assert.equal(policyErrors.length, 1, JSON.stringify(policyErrors));
+  assert.match(policyErrors[0].message, /no action :preview on SparkExamples.SharedPolicy.Note/);
+  assert.equal(highlight(missingPolicyAction, policyErrors[0]), ":preview");
+
   await ask("shutdown");
   send({method: "exit"});
 }

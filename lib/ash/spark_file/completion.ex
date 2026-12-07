@@ -1197,10 +1197,11 @@ defmodule Ash.SparkFile.Completion do
   end
 
   defp policy_items(root, path, segments, sources, extensions, bindings, compiled_names) do
+    selected = Ash.SparkFile.PolicyDiagnostics.selected_resources(path)
+
     if scope(root) == :domain do
       selected =
-        Ash.SparkFile.PolicyDiagnostics.selected_resources(path) ||
-          domain_policy_resources(root, segments, sources, extensions, bindings)
+        selected || domain_policy_resources(root, segments, sources, extensions, bindings)
 
       if selected do
         selected
@@ -1213,7 +1214,12 @@ defmodule Ash.SparkFile.Completion do
         []
       end
     else
-      Fields.items(root, path, segments, sources, extensions, bindings, compiled_names)
+      root
+      |> Fields.policy_resource_contexts(selected, sources)
+      |> Enum.map(
+        &Fields.items(&1, path, segments, sources, extensions, bindings, compiled_names)
+      )
+      |> common_items()
     end
   end
 

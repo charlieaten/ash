@@ -824,6 +824,28 @@ defmodule Ash.SparkFile.Completion.Fields do
 
   defp resource_consumers(root, _project), do: [root]
 
+  def policy_resource_contexts(
+        %Node{name: "fragment", arguments: [_, "for", "resource"]} = root,
+        selected,
+        sources
+      ) do
+    case resource_consumers(root, Parser.project_declarations(sources.())) do
+      [] when not is_nil(selected) ->
+        Enum.sort(selected)
+
+      [] ->
+        [root]
+
+      consumers ->
+        for consumer <- Enum.sort_by(consumers, & &1.arguments),
+            {:ok, module} <- [resource_name(consumer)],
+            is_nil(selected) || MapSet.member?(selected, module),
+            do: consumer
+    end
+  end
+
+  def policy_resource_contexts(root, _selected, _sources), do: [root]
+
   defp pipeline_action(%Node{name: type} = action) do
     action_name = action.arguments |> List.first() |> field_name()
 

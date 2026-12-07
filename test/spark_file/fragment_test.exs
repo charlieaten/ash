@@ -98,6 +98,36 @@ defmodule Ash.SparkFile.FragmentTest do
     end
   end
 
+  test "nested resource policy fragments authorize writes and filter reads on each consumer" do
+    path = Path.join([__DIR__, "fixtures", "shared_policies.spark"])
+    resources = [SparkExamples.SharedPolicy.Article, SparkExamples.SharedPolicy.Note]
+
+    modules =
+      [{path, File.read!(path)}]
+      |> Ash.SparkFile.compile!()
+      |> Code.compile_string("generated_shared_policies.ex")
+
+    on_exit(fn ->
+      Enum.each(resources, &Ash.DataLayer.Ets.stop/1)
+
+      for {module, _binary} <- modules do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    for resource <- resources do
+      assert {:error, %Ash.Error.Forbidden{}} =
+               Ash.create(resource, %{title: "denied"}, actor: %{role: :member})
+
+      for title <- ["visible", "hidden"] do
+        assert %{title: ^title} = Ash.create!(resource, %{title: title}, actor: %{role: :admin})
+      end
+
+      assert [%{title: "visible"}] = Ash.read!(resource, actor: %{role: :member})
+    end
+  end
+
   test "nested domain fragments can namespace interfaces for implicitly registered resources" do
     fixture = Path.join([__DIR__, "fixtures", "domain_interfaces.spark"])
 

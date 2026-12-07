@@ -5675,6 +5675,27 @@ defmodule Ash.SparkFile.CompletionTest do
     assert labels.(compiled <> "can_read(:users, action: ") == [":read"]
   end
 
+  test "shared resource policies complete actions and fields from their consuming resources" do
+    project = File.read!(Path.join([__DIR__, "fixtures", "shared_policies.spark"]))
+    [prefix, _] = String.split(project, "    policy action(:create)", parts: 2)
+
+    labels = fn snippet ->
+      Completion.items(prefix <> snippet, [], %{}, fn -> [project] end)
+      |> Enum.map(& &1.label)
+    end
+
+    assert labels.("    policy action(:") == [":create", ":read"]
+    assert "title" in labels.("    policy action(:read) do\n      authorize_if expr(")
+    refute "article_only" in labels.("    policy action(:read) do\n      authorize_if expr(")
+    refute "note_only" in labels.("    policy action(:read) do\n      authorize_if expr(")
+
+    narrowed = "    policy_group resource(SparkExamples.SharedPolicy.Article) do\n      "
+    assert labels.(narrowed <> "policy action(:") == [":create", ":preview", ":read"]
+    fields = labels.(narrowed <> "policy action(:read) do\n        authorize_if expr(")
+    assert "article_only" in fields
+    refute "note_only" in fields
+  end
+
   test "build completes native query options and selects resource attributes" do
     prefix = """
     spark 1
