@@ -5237,7 +5237,8 @@ defmodule Ash.SparkFile.Parser do
 
   defp mapping_locations(key, tokens) do
     tokens = skip_lines(tokens)
-    locations = %{key: key, value: List.first(tokens)}
+    value = if tokens != [], do: helper_argument_token(tokens)
+    locations = %{key: key, value: value}
 
     with [{"previous", _}, {"(", _} | arguments] <- tokens,
          [argument | _] <- skip_lines(arguments) do

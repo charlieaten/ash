@@ -504,6 +504,15 @@ exports.run = async () => {
     assert.deepEqual(mappingFields, [":id", ":title"]);
     outcome.signalMappingRanges = true;
 
+    const invalidPayload = () => vscode.languages.getDiagnostics(mappingDocument.uri).find(item =>
+      item.severity === vscode.DiagnosticSeverity.Warning &&
+      item.message.includes("payload field :attempts"));
+    const payloadWarning = await until(invalidPayload, "warning on a literal signal payload");
+    assert.equal(mappingDocument.getText(payloadWarning.range), '"invalid-count"');
+    assert(await mappingEditor.edit(edit => edit.replace(payloadWarning.range, "2")));
+    await until(() => !invalidPayload(), "the signal payload warning to clear on edit");
+    outcome.signalPayloadWarning = true;
+
     const pubSubWarning = () => vscode.languages.getDiagnostics(mappingDocument.uri).find(item =>
       item.severity === vscode.DiagnosticSeverity.Warning && item.message.includes("Unknown PubSub topic field"));
     const pubSubDiagnostic = await until(pubSubWarning, "warning on a PubSub topic field");

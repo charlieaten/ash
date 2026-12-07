@@ -3097,6 +3097,67 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "literal signal values use Ash payload constraints and leave templates for runtime" do
+    source = """
+    spark 1
+    signals SparkDiagnostics.TypedPayload.Events do
+      signals do
+        signal :published do
+          argument :count, :integer, allow_nil?: false, constraints: [min: 1]
+          argument :label, :string, allow_nil?: false
+        end
+      end
+    end
+    resource SparkDiagnostics.TypedPayload.Post do
+      domain SparkDiagnostics.TypedPayload
+      storage ets
+      @empty nil
+      attributes do uuid_primary_key :id end
+      actions do
+        create :publish do
+          emit SparkDiagnostics.TypedPayload.Events, :published,
+            values: [count: 0, label: @empty]
+        end
+        create :coerced do
+          emit SparkDiagnostics.TypedPayload.Events, :published,
+            values: [count: "2", label: "ok"]
+        end
+        create :dynamic do
+          argument :count, :integer
+          emit SparkDiagnostics.TypedPayload.Events, :published,
+            values: [count: arg(:count), label: actor(:name)]
+        end
+      end
+    end
+    """
+
+    on_exit(fn ->
+      for module <- [
+            SparkDiagnostics.TypedPayload,
+            SparkDiagnostics.TypedPayload.Events,
+            SparkDiagnostics.TypedPayload.Events.Published,
+            Ash.Signals.Registry.index_module(SparkDiagnostics.TypedPayload.Events),
+            SparkDiagnostics.TypedPayload.Post
+          ] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    assert [count, label] =
+             Diagnostics.check([{"typed_signal.spark", source}]) |> Enum.sort_by(& &1.column)
+
+    for {warning, token, expected} <- [
+          {count, "0", "must be greater than or equal to 1"},
+          {label, "@empty", "value must not be nil"}
+        ] do
+      assert warning.severity == :warning
+      assert warning.message =~ expected
+      line = source |> String.split("\n") |> Enum.at(warning.line - 1)
+      assert binary_part(line, warning.column, warning.end_column - warning.column) == token
+    end
+  end
+
   test "previous signal values report the helper or its field argument" do
     template = """
     spark 1

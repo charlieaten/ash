@@ -5,7 +5,9 @@
 defmodule Ash.SparkFile.Signals do
   @moduledoc false
 
-  alias Ash.SparkFile.{Aliases, Declarations, Parser}
+  alias Ash.SparkFile.{Aliases, Declarations, ExpressionDiagnostics, Parser}
+  alias Ash.Type.CompositeTypeHelpers
+  alias Spark.Dsl.Entity
 
   @phase_schema Ash.Signals.Signal.schema()[:phase]
   @default_phase @phase_schema[:default]
@@ -77,6 +79,60 @@ defmodule Ash.SparkFile.Signals do
         type = module <> "." <> Macro.camelize(signal),
         Parser.module_name?(type) do
       {type, module, signal, metadata[:node]}
+    end
+  end
+
+  def payload_diagnostics(locations, generated_file) do
+    entries = Map.new(Enum.flat_map(locations, & &1.entries), &{&1.first, &1})
+
+    for %{expression_scope: {:resource, resource, _, _}} <- locations,
+        action <- Ash.Resource.Info.actions(resource),
+        %{dynamic?: false, values: [_ | _]} = emit <- Map.get(action, :emits, []),
+        source =
+          ExpressionDiagnostics.expression_source(Entity.anno(emit), entries, generated_file),
+        Code.ensure_loaded?(emit.signal_module) && Spark.Dsl.is?(emit.signal_module, Ash.Signals),
+        signal = Ash.Signals.Info.signal(emit.signal_module, emit.signal),
+        {{key, value}, index} <- effective_values(emit.values),
+        token = get_in(source.signal_mapping_tokens, ["values", index, :value]),
+        not runtime_value?(value),
+        field = Ash.TypedStruct.Info.field(signal.struct, key),
+        reason <- invalid_value_reasons(field, value),
+        uniq: true do
+      message =
+        "Invalid value for signal #{inspect(emit.signal)} payload field #{inspect(key)}. #{reason}"
+
+      %{diagnostic(source, token, message) | severity: :warning}
+    end
+  end
+
+  defp effective_values(values) do
+    # Ash builds the payload with Map.new/2, so later entries replace earlier ones.
+    values
+    |> Enum.with_index()
+    |> Enum.reverse()
+    |> Enum.uniq_by(fn {{key, _value}, _index} -> key end)
+    |> Enum.reverse()
+  end
+
+  defp runtime_value?(value) do
+    Ash.Expr.expr?(value) or
+      Ash.Expr.template_references?(value, fn
+        :_tenant -> true
+        {:_previous, _} -> true
+        _ -> false
+      end)
+  end
+
+  defp invalid_value_reasons(field, value) do
+    config = [type: field.type, constraints: field.constraints, allow_nil?: field.allow_nil?]
+
+    case CompositeTypeHelpers.check_field(field.name, value, config) do
+      {:ok, _} ->
+        []
+
+      {:error, errors} ->
+        {:error, errors} = CompositeTypeHelpers.convert_errors_to_invalid_attributes(errors)
+        Enum.map(List.wrap(errors), &(Exception.message(&1) |> String.trim()))
     end
   end
 
