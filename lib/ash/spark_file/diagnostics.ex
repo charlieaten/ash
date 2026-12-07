@@ -776,26 +776,88 @@ defmodule Ash.SparkFile.Diagnostics do
       Entity.property_anno(relationship, :read_action_arguments) || Entity.anno(relationship)
 
     source = Ash.SparkFile.ExpressionDiagnostics.expression_source(annotation, entries, generated)
-    skip = List.wrap(read.skip_unknown_inputs)
-    accepted = MapSet.new(for argument <- read.arguments, argument.public?, do: argument.name)
 
-    with %{relationship_read_inputs: locations} when map_size(locations) > 0 <- source,
-         false <- :* in skip do
-      for {key, _} <- Map.get(relationship, :read_action_arguments, %{}),
+    with %{relationship_read_inputs: locations} when map_size(locations) > 0 <- source do
+      arguments =
+        Map.new(for argument <- read.arguments, argument.public?, do: {argument.name, argument})
+
+      skip = List.wrap(read.skip_unknown_inputs)
+      query = %Ash.Query{resource: relationship.destination, action: read}
+
+      for {key, value} <- Map.get(relationship, :read_action_arguments, %{}),
           is_atom(key),
-          key not in skip,
-          not MapSet.member?(accepted, key),
-          token = Map.get(locations, Atom.to_string(key), locations[:constant]),
-          token != nil do
-        diagnostic(
-          token_range(source, token),
-          :warning,
-          "Unknown argument #{inspect(key)} for read action #{inspect(read.name)} on #{inspect(relationship.destination)}."
-        )
+          {range, message} <-
+            read_input_warnings(key, value, Map.get(arguments, key), locations, skip, query) do
+        diagnostic(token_range(source, range), :warning, message)
       end
     else
       _ -> []
     end
+  end
+
+  defp read_input_warnings(key, _value, nil, locations, skip, query) do
+    token = Map.get(locations, Atom.to_string(key), locations[:constant])
+
+    if token && :* not in skip && key not in skip do
+      [
+        {token,
+         "Unknown argument #{inspect(key)} for read action #{inspect(query.action.name)} on #{inspect(query.resource)}."}
+      ]
+    else
+      []
+    end
+  end
+
+  defp read_input_warnings(key, value, argument, locations, _skip, query) do
+    token = Map.get(locations, {:value, Atom.to_string(key)}, locations[:constant])
+
+    if token && check_static_read_input?(argument.type, argument.constraints) do
+      checked = Ash.Query.set_argument(query, key, value)
+
+      reasons =
+        case checked.errors do
+          [] ->
+            if !argument.allow_nil? && is_nil(Ash.Query.get_argument(checked, key)) do
+              error =
+                Ash.Error.Query.Required.exception(
+                  resource: query.resource,
+                  field: key,
+                  type: :argument
+                )
+
+              [Exception.message(error)]
+            else
+              []
+            end
+
+          errors ->
+            Enum.map(errors, &Exception.message/1)
+        end
+
+      for reason <- reasons do
+        {token,
+         "Invalid value for argument #{inspect(key)} of read action #{inspect(query.action.name)} on #{inspect(query.resource)}. #{reason}"}
+      end
+    else
+      []
+    end
+  end
+
+  defp check_static_read_input?({:array, type}, constraints),
+    do: check_static_read_input?(type, constraints[:items] || [])
+
+  defp check_static_read_input?(Ash.Type.Range, constraints) do
+    check_static_read_input?(
+      Ash.Type.get_type(constraints[:inner_type]),
+      constraints[:inner_constraints] || []
+    )
+  end
+
+  # These types can delegate casting to host code whose behavior may depend
+  # on an actor, tenant, or other runtime context.
+  defp check_static_read_input?(type, constraints) do
+    Ash.Type.builtin?(type) && type not in [Ash.Type.File, Ash.Type.Struct, Ash.Type.Union] &&
+      is_nil(constraints[:fields])
   end
 
   defp option_reference_range(
@@ -921,6 +983,9 @@ defmodule Ash.SparkFile.Diagnostics do
   end
 
   defp managed_relationship_range(location, _message), do: location
+
+  defp token_range(location, {line, column, end_column}),
+    do: %{location | line: line, column: column, end_column: end_column}
 
   defp token_range(location, {token, {line, column}}) do
     %{location | line: line, column: column, end_column: column + Parser.utf16_length(token)}

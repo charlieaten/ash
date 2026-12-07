@@ -5233,20 +5233,32 @@ defmodule Ash.SparkFile.Parser do
   defp read_input_tokens([{"%", opening}, {"{", _} | tokens], file) do
     {entries, _rest} = located_values(tokens, "}", file, opening, [], nil)
 
-    Map.new(
-      for {entry, spelling, position} <- entries, key = read_input_key(entry) do
-        token = {spelling, position}
+    Enum.reduce(entries, %{}, fn {entry, spelling, position}, locations ->
+      token = {spelling, position}
 
-        case key do
-          {:invalid_key, _} ->
-            {last, _rest} = scan_to_separator(at_position(tokens, position), [], "=>", nil)
-            {key, constraint_token_range(token, last || token)}
+      case read_input_key(entry) do
+        {:invalid_key, _} = key ->
+          {last, _rest} = scan_to_separator(at_position(tokens, position), [], "=>", nil)
+          Map.put(locations, key, constraint_token_range(token, last || token))
 
-          _ ->
-            {key, token}
-        end
+        key when is_binary(key) ->
+          separator = if match?({:option, _, _}, entry), do: ":", else: "=>"
+          {_last, rest} = scan_to_separator(at_position(tokens, position), [], separator, nil)
+          locations = Map.put(locations, key, token)
+
+          case skip_lines(rest) do
+            [first | _] = value ->
+              {last, _rest} = scan_to_separator(value, [], ",", nil)
+              Map.put(locations, {:value, key}, argument_range(first, last))
+
+            [] ->
+              locations
+          end
+
+        nil ->
+          locations
       end
-    )
+    end)
   end
 
   defp read_input_tokens([{"@", _} | _] = tokens, _file),

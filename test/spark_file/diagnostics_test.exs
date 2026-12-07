@@ -4119,9 +4119,14 @@ defmodule Ash.SparkFile.DiagnosticsTest do
         read :filtered do
           argument :minimum, :integer, allow_nil?: false
           argument :internal, :integer, public?: false
+          argument :scores, {:array, :integer}, constraints: [items: [min: 1]]
+          argument :host_count, Ash.SparkFile.DiagnosticsTest.HostConstrainedInteger
           skip_unknown_inputs [:legacy]
         end
-        read :permissive, skip_unknown_inputs: [:*]
+        read :permissive do
+          skip_unknown_inputs [:*]
+          argument :threshold, :integer, constraints: [min: 1]
+        end
       end
     end
 
@@ -4129,11 +4134,12 @@ defmodule Ash.SparkFile.DiagnosticsTest do
       domain SparkDiagnostics.ReadInputs
       storage ets
       @input %{misspelled: 1}
+      @invalid_count "many"
       attributes do uuid_primary_key :id end
       relationships do
         has_many :comments, SparkDiagnostics.ReadInputs.Comment,
           read_action: :filtered,
-          read_action_arguments: %{minimum: 1, legacy: 2, minimun: 4}
+          read_action_arguments: %{minimum: "2", legacy: 2, minimun: 4, host_count: "host-only"}
 
         has_many :filtered, SparkDiagnostics.ReadInputs.Comment do
           read_action :filtered
@@ -4142,7 +4148,15 @@ defmodule Ash.SparkFile.DiagnosticsTest do
 
         has_many :all, SparkDiagnostics.ReadInputs.Comment, read_action_arguments: @input
         has_many :permissive, SparkDiagnostics.ReadInputs.Comment,
-          read_action: :permissive, read_action_arguments: %{ignored: true}
+          read_action: :permissive, read_action_arguments: %{ignored: true, threshold: 0}
+
+        has_many :invalid_value, SparkDiagnostics.ReadInputs.Comment do
+          read_action :filtered
+          read_action_arguments %{:minimum => @invalid_count, scores: [1, 0]}
+        end
+
+        has_many :null_value, SparkDiagnostics.ReadInputs.Comment,
+          read_action: :filtered, read_action_arguments: %{minimum: nil}
 
         has_many :delegated, SparkDiagnostics.ReadInputs.Comment,
           through: [:comments], read_action_arguments: %{unused: true}
@@ -4169,6 +4183,17 @@ defmodule Ash.SparkFile.DiagnosticsTest do
       |> Enum.sort_by(&{&1.line, &1.column})
 
     assert Enum.all?(diagnostics, &(&1.severity == :warning))
+
+    {value_diagnostics, diagnostics} =
+      Enum.split_with(diagnostics, &String.starts_with?(&1.message, "Invalid value for argument"))
+
+    assert Enum.map(value_diagnostics, fn item ->
+             line = source |> String.split("\n") |> Enum.at(item.line - 1)
+             binary_part(line, item.column, item.end_column - item.column)
+           end) == ["0", "@invalid_count", "[1, 0]", "nil"]
+
+    assert Enum.map(value_diagnostics, & &1.message) |> Enum.at(3) =~
+             "argument minimum is required"
 
     assert Enum.map(diagnostics, fn item ->
              line = source |> String.split("\n") |> Enum.at(item.line - 1)
