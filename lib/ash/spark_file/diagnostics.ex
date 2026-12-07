@@ -144,6 +144,7 @@ defmodule Ash.SparkFile.Diagnostics do
             Ash.SparkFile.ExpressionDiagnostics.validation_field_warnings(locations, generated) ++
             Ash.SparkFile.ResourceReferences.compiled_diagnostics(locations, generated) ++
             Ash.SparkFile.ResourceReferences.publication_diagnostics(locations, generated) ++
+            relationship_read_warnings(locations, generated) ++
             Ash.SparkFile.Signals.payload_diagnostics(locations, generated) ++
             Ash.SparkFile.StateMachine.diagnostics(locations, generated) ++
             Ash.SparkFile.ExpressionDiagnostics.interface_query_errors(locations, generated) ++
@@ -713,6 +714,28 @@ defmodule Ash.SparkFile.Diagnostics do
   end
 
   defp positional_reference_tokens(_location, _index), do: []
+
+  defp relationship_read_warnings(locations, generated) do
+    entries = Map.new(Enum.flat_map(locations, & &1.entries), &{&1.first, &1})
+
+    for %{expression_scope: {:resource, resource, _, _}} <- locations,
+        %{name: name, read_action: action, destination: destination} = relationship <-
+          Ash.Resource.Info.relationships(resource),
+        not is_nil(action),
+        Ash.Resource.Info.resource?(destination),
+        not match?(%{type: :read}, Ash.Resource.Info.action(destination, action)),
+        annotation = Entity.property_anno(relationship, :read_action) || Entity.anno(relationship),
+        source =
+          Ash.SparkFile.ExpressionDiagnostics.expression_source(annotation, entries, generated),
+        range = option_reference_range(source, "read_action", [Atom.to_string(action)]),
+        uniq: true do
+      diagnostic(
+        range,
+        :warning,
+        "Relationship #{inspect(name)} has no read action #{inspect(action)} on #{inspect(destination)}."
+      )
+    end
+  end
 
   defp option_reference_range(
          %{name: declaration, option_locations: options} = location,

@@ -73,6 +73,10 @@ resource SparkExamples.OrderedTags.Post do
         has_many :post_tags, SparkExamples.OrderedTags.PostTag do
             sort [position]
         end
+        has_many :late_post_tags, SparkExamples.OrderedTags.PostTag do
+            read_action :by_position
+            read_action_arguments %{minimum: 2}
+        end
         has_many :priority_post_tags, SparkExamples.OrderedTags.PostTag do
             manual priority_tags(1)
         end
@@ -136,5 +140,9 @@ resource SparkExamples.OrderedTags.PostTag do
     actions do
         defaults [read, destroy, create: [post_id, tag_id, position]]
         read :ordered
+        read :by_position do
+            argument :minimum, :integer, allow_nil?: false
+            filter expr(position >= ^arg(:minimum))
+        end
     end
 end

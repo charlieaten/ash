@@ -1475,6 +1475,47 @@ defmodule Ash.SparkFile.Completion.Fields do
     end
   end
 
+  def relationship_read_items(root, relationship, selection, sources, extensions, bindings) do
+    with {:ok, module} <- resource_name(root),
+         {modules, schemas} <- field_inventory(root, sources, extensions, bindings),
+         target when is_binary(target) <-
+           relationship_attribute_target(:destination, relationship, module, modules, schemas) do
+      target = canonical_module_name(target)
+      {actions, _} = interface_action_candidates(target, modules, extensions, bindings)
+      reads = Enum.filter(actions, &(&1.type == "read"))
+
+      case selection do
+        :actions ->
+          reads |> Enum.map(& &1.name) |> Enum.uniq() |> Enum.sort() |> Enum.map(&symbol_item/1)
+
+        {:arguments, selected} ->
+          declaration = relationship_declaration(Map.fetch!(modules, module), relationship)
+
+          name =
+            field_name(
+              option(relationship, "read_action", option(declaration, "read_action", nil))
+            )
+
+          name =
+            name ||
+              if !(relationship.name in ["has_one", "has_many"] and
+                     option(declaration, "through", nil)) do
+                case Enum.find(reads, & &1.primary?) do
+                  %{name: name} -> name
+                  nil -> nil
+                end
+              end
+
+          case Enum.find(read_actions_for(target, modules, MapSet.new()), &(&1.name == name)) do
+            %{inputs: inputs} -> calculation_input_items(inputs, selected)
+            nil -> []
+          end
+      end
+    else
+      _ -> []
+    end
+  end
+
   def interface_target_items(target, kind, sources, extensions, bindings) do
     with {:ok, module} <- resource_name(target) do
       {modules, schemas} = field_inventory(target, sources, extensions, bindings)

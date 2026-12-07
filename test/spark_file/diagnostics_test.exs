@@ -4035,6 +4035,7 @@ defmodule Ash.SparkFile.DiagnosticsTest do
       domain SparkDiagnostics.RelationPaths
       storage ets
       attributes do uuid_primary_key :id end
+      actions do defaults [:read, :create] end
       relationships do
         belongs_to :point, Point
         belongs_to :owner, SparkDiagnostics.RelationPaths.Owner
@@ -4055,6 +4056,10 @@ defmodule Ash.SparkFile.DiagnosticsTest do
           through [:links, :typo]
         end
         has_many :wrong_target, Point, through: [:links]
+        has_many :missing_read, SparkDiagnostics.RelationPaths.Link, read_action: :missing
+        has_many :wrong_type, SparkDiagnostics.RelationPaths.Link do
+          read_action :create
+        end
         has_many :invalid, SparkDiagnostics.RelationPaths.Link, destination_attribute: :owenr_id
         has_one :incompatible, Point, source_attribute: :external_id, destination_attribute: :id
         many_to_many :invalid_join, Point do
@@ -4090,6 +4095,8 @@ defmodule Ash.SparkFile.DiagnosticsTest do
              ":ponit",
              ":typo",
              "Point",
+             ":missing",
+             ":create",
              ":owenr_id",
              ":external_id",
              ":owner_iid",

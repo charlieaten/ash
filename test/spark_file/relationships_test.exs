@@ -532,6 +532,8 @@ defmodule Ash.SparkFile.RelationshipsTest do
              %{first_tags: [%{label: "Apple"}], top_tag: %{label: "Apple"}, all_tags: second_all}
            ] = Ash.load!([post, other_post], [:first_tags, :top_tag, :all_tags])
 
+    assert %{late_post_tags: [%{position: 2}]} = Ash.load!(post, :late_post_tags)
+
     for tags <- [first_all, second_all] do
       assert Enum.sort(Enum.map(tags, & &1.label)) == ["Apple", "Zebra"]
     end

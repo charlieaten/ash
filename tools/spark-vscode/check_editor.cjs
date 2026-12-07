@@ -181,6 +181,19 @@ async function run() {
       "      validate present(:search_term)", "    end", "  end",
       "  validations do", "    validate absent(:search_term), on: :read", "  end", "end", ""
     ].join("\n"));
+    await fs.writeFile(path.join(workspace, "relationship_reads.spark"), [
+      "spark 1", "resource EditorSmoke.ReadPost do", "  domain EditorSmoke", "  storage ets",
+      "  attributes do uuid_primary_key :id end",
+      "  relationships do",
+      "    has_many :comments, EditorSmoke.ReadComment do",
+      "      read_action :recnt", "      read_action_arguments %{minimum: 4}", "    end",
+      "  end", "end",
+      "resource EditorSmoke.ReadComment do", "  domain EditorSmoke", "  storage ets",
+      "  attributes do uuid_primary_key :id end",
+      "  relationships do belongs_to :read_post, EditorSmoke.ReadPost end",
+      "  actions do", "    defaults [:read, :create]", "    read :recent do",
+      "      argument :minimum, :integer, allow_nil?: false", "    end", "  end", "end", ""
+    ].join("\n"));
     await fs.writeFile(path.join(workspace, "signal_mappings.spark"), [
       "spark 1", "signals EditorSmoke.MappingEvents do",
       "  signals do", "    signal :renamed do",

@@ -2240,6 +2240,68 @@ defmodule Ash.SparkFile.CompletionTest do
              []
   end
 
+  test "relationship read actions and arguments complete from the destination" do
+    project = """
+    spark 1
+    resource Example.Comment do
+      use_options fragments: [Example.CommentReads]
+      actions do
+        create :save
+        read :all do
+          primary? true
+          argument :default_limit, :integer
+        end
+      end
+    end
+    fragment Example.CommentReads for resource do
+      actions do
+        read :recent do
+          argument :min_priority, :integer, allow_nil?: false
+          argument :tag, :string
+          argument :private_input, :integer, public?: false
+        end
+      end
+    end
+    """
+
+    prefix = """
+    spark 1
+    alias Example.Comment, as: Comment
+    resource Example.Post do
+      actions do read :local end
+      relationships do
+    """
+
+    labels = fn current, following ->
+      cursor = prefix <> current
+      document = cursor <> following <> "\n  end\nend"
+
+      Completion.items(cursor, [], %{}, fn -> [project] end, document)
+      |> Enum.map(& &1.label)
+    end
+
+    assert labels.("    has_many :comments, Comment, read_action: :", "recent") == [
+             ":all",
+             ":recent"
+           ]
+
+    assert labels.("    has_many :comments, Comment do\n      read_action ", ":recent\n    end") ==
+             [":all", ":recent"]
+
+    assert labels.(
+             "    has_many :comments, Comment, read_action: :recent, read_action_arguments: %{",
+             "}"
+           ) == ["min_priority", "tag"]
+
+    assert labels.(
+             "    has_many :comments, Comment do\n      read_action_arguments %{min_priority: 3, ",
+             "}\n      read_action :recent\n    end"
+           ) == ["tag"]
+
+    assert labels.("    has_many :comments, Comment, read_action_arguments: %{", "}") ==
+             ["default_limit"]
+  end
+
   test "listener mappings complete action inputs and signal fields in separate slots" do
     prefix = """
     spark 1

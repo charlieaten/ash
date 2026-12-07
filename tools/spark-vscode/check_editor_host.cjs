@@ -472,6 +472,32 @@ exports.run = async () => {
       resourceArgumentPosition);
     assert(await pipelineEditor.edit(edit => edit.replace(partialArgumentRange, ":search_term")));
 
+    const relationshipDocument = await open("relationship_reads.spark");
+    const relationshipEditor = await vscode.window.showTextDocument(relationshipDocument);
+    const unknownRelationshipRead = () => vscode.languages.getDiagnostics(relationshipDocument.uri)
+      .find(item => item.source === "Ash Spark" && item.message.includes("has no read action"));
+    const readWarning = await until(unknownRelationshipRead, "relationship read action warning");
+    assert.equal(readWarning.severity, vscode.DiagnosticSeverity.Warning);
+    assert.equal(relationshipDocument.getText(readWarning.range), ":recnt");
+    const readItems = await until(async () => {
+      const result = await vscode.commands.executeCommand("vscode.executeCompletionItemProvider",
+        relationshipDocument.uri, readWarning.range.start);
+      return result?.items.some(item => item.label === ":recent") && result.items;
+    }, "destination read action completion");
+    assert.deepEqual(readItems.map(item => item.label), [":read", ":recent"]);
+    assert(await relationshipEditor.edit(edit => edit.replace(readWarning.range, ":recent")));
+    await until(() => !unknownRelationshipRead(), "relationship warning to clear after choosing the action");
+    const argumentMap = "read_action_arguments %{";
+    const argumentMapOffset = relationshipDocument.getText().indexOf(argumentMap);
+    assert(argumentMapOffset >= 0);
+    const readInputs = await until(async () => {
+      const result = await vscode.commands.executeCommand("vscode.executeCompletionItemProvider",
+        relationshipDocument.uri, relationshipDocument.positionAt(argumentMapOffset + argumentMap.length));
+      return result?.items.some(item => item.label === "minimum") && result.items;
+    }, "destination read action argument completion");
+    assert.deepEqual(readInputs.map(item => item.label), ["minimum"]);
+    outcome.relationshipReadCompletion = [":recent", "minimum"];
+
     const mappingDocument = await open("signal_mappings.spark");
     const mappingEditor = await vscode.window.showTextDocument(mappingDocument);
     const emit = "emit EditorSmoke.MappingEvents, :renamed";

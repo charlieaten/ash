@@ -620,6 +620,16 @@ defmodule Ash.SparkFile.Completion do
           bindings
         )
 
+      {{:relationship_read, selection, relationship}, [root | _path]} ->
+        Fields.relationship_read_items(
+          root,
+          relationship,
+          selection,
+          fn -> sources.() ++ [document || prefix] end,
+          extensions,
+          bindings
+        )
+
       {:identity_names, [root | _path]} ->
         if scope(root) == :resource do
           project =
