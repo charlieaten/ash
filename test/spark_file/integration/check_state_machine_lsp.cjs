@@ -476,6 +476,13 @@ async function check() {
   assert.match(payloadErrors[0].message, /unknown calculation 'write_index_status'/);
   assert.equal(highlight(badTagPayload, payloadErrors[0]), "write_index_status");
 
+  const directHook = tagged.replace('{:caption, index_caption("Published")}', 'index_caption("Published")');
+  change(directHook, 42);
+  assert.deepEqual(await diagnostics(), []);
+  const directHelpers = await labels(directHook, "    hook ");
+  assert(directHelpers.includes("index_caption"));
+  assert(!directHelpers.includes("write_index_status"));
+
   await ask("shutdown");
   send({method: "exit"});
 }

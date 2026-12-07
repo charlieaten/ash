@@ -2035,17 +2035,27 @@ defmodule Ash.SparkFile.Declarations do
     end)
   end
 
-  defp emit_schema_value!({:tuple, values}, node, path, bindings, types, nil)
+  defp emit_schema_value!({:tuple, values} = value, node, path, bindings, types, kind)
        when types != [] do
-    values =
-      values
-      |> Enum.with_index()
-      |> Enum.map(fn {value, index} ->
-        types = child_types(types, Parser.structured_tuple_role(values, index))
-        emit_typed_value!(value, node, [index | path], bindings, types)
-      end)
+    role = Parser.structured_tuple_role(values, 1)
 
-    {:{}, [], values}
+    case Behaviors.tuple_types(types, length(values), role) do
+      [] when not is_nil(kind) ->
+        emit_schema_leaf!(value, node, path, bindings, types, kind)
+
+      tuple_types ->
+        types = if tuple_types == [], do: types, else: tuple_types
+
+        values =
+          values
+          |> Enum.with_index()
+          |> Enum.map(fn {value, index} ->
+            types = child_types(types, Parser.structured_tuple_role(values, index))
+            emit_typed_value!(value, node, [index | path], bindings, types)
+          end)
+
+        {:{}, [], values}
+    end
   end
 
   defp emit_schema_value!({:map, entries}, node, path, bindings, types, _kind)
@@ -2090,7 +2100,10 @@ defmodule Ash.SparkFile.Declarations do
     end)
   end
 
-  defp emit_schema_value!(value, node, path, bindings, types, kind) do
+  defp emit_schema_value!(value, node, path, bindings, types, kind),
+    do: emit_schema_leaf!(value, node, path, bindings, types, kind)
+
+  defp emit_schema_leaf!(value, node, path, bindings, types, kind) do
     call_node = behavior_call_node(node, path)
 
     diagnostic_value(call_node, fn ->

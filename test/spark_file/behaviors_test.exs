@@ -217,6 +217,13 @@ defmodule Ash.SparkFile.BehaviorsTest do
     @change {:spark_function_behaviour, Ash.Resource.Change, Ash.Resource.Change.Builtins,
              {Ash.Resource.Change.Function, 2}}
 
+    @tagged_hook {:or,
+                  [
+                    @validation,
+                    {:tagged_tuple, :check, @validation},
+                    {:tagged_tuple, :then, @change}
+                  ]}
+
     @rule %Spark.Dsl.Entity{
       name: :rule,
       args: [:check],
@@ -231,12 +238,9 @@ defmodule Ash.SparkFile.BehaviorsTest do
         gate: [type: {:wrap_list, @validation}],
         handler: [type: {:or, [@validation, @change]}],
         handlers: [type: {:list, {:or, [@validation, @change]}}],
-        hooks: [type: {:map, :atom, {:tuple, [@validation, @change]}}],
-        tagged_hooks: [
-          type:
-            {:list,
-             {:or, [{:tagged_tuple, :check, @validation}, {:tagged_tuple, :then, @change}]}}
-        ],
+        hooks: [type: {:map, :atom, {:or, [@change, {:tuple, [@validation, @change]}]}}],
+        tagged_hooks: [type: {:list, @tagged_hook}],
+        wrapped_hooks: [type: {:wrap_list, @tagged_hook}],
         review_options: [
           type: :keyword_list,
           keys: [
@@ -1880,6 +1884,7 @@ defmodule Ash.SparkFile.BehaviorsTest do
       review_rules do
         hooks %{
           confirm: {valid_tax_id(:tax_id), normalize_title(:title)},
+          standalone: normalize_title(:title),
           :preview => {valid_tax_id(:tax_id), normalize_title(:title)}
         }
       end
@@ -1900,13 +1905,18 @@ defmodule Ash.SparkFile.BehaviorsTest do
 
     expected = {{ValidTaxId, [field: :tax_id]}, {NormalizeTitle, [field: :title]}}
 
-    assert %{confirm: ^expected, preview: ^expected} =
+    assert %{
+             confirm: ^expected,
+             preview: ^expected,
+             standalone: {NormalizeTitle, [field: :title]}
+           } =
              Spark.Dsl.Extension.get_opt(module, [:review_rules], :hooks)
 
     for {marker, visible, hidden} <- [
           {"confirm: {", "valid_tax_id", "normalize_title"},
           {"confirm: {valid_tax_id(:tax_id), ", "normalize_title", "valid_tax_id"},
-          {":preview => {", "valid_tax_id", "normalize_title"}
+          {":preview => {", "valid_tax_id", "normalize_title"},
+          {"standalone: ", "normalize_title", "valid_tax_id"}
         ] do
       [prefix, _] = String.split(source, marker, parts: 2)
 
@@ -1929,11 +1939,11 @@ defmodule Ash.SparkFile.BehaviorsTest do
     invalid =
       String.replace(source, ":preview => {valid_tax_id", ":preview => {normalize_title")
 
-    assert [%{file: "nested_hooks.spark", line: 8, severity: :error, message: message} = error] =
+    assert [%{file: "nested_hooks.spark", line: 9, severity: :error, message: message} = error] =
              Diagnostics.check([{"nested_hooks.spark", invalid}], behaviors: @behaviors)
 
     assert message == "unknown validation 'normalize_title'"
-    line = invalid |> String.split("\n") |> Enum.at(7)
+    line = invalid |> String.split("\n") |> Enum.at(error.line - 1)
     assert binary_part(line, error.column, error.end_column - error.column) == "normalize_title"
   end
 
@@ -1942,7 +1952,12 @@ defmodule Ash.SparkFile.BehaviorsTest do
 
     @impl true
     def change(changeset, options, context) do
-      {:then, {change, change_options}} = Keyword.fetch!(options, :hook)
+      {change, change_options} =
+        case Keyword.fetch!(options, :hook) do
+          {:then, hook} -> hook
+          hook -> hook
+        end
+
       Ash.Resource.Change.change(change, changeset, change_options, context)
     end
   end
@@ -1976,9 +1991,14 @@ defmodule Ash.SparkFile.BehaviorsTest do
           accept [:title]
           change run_hook({:then, normalize_title(:title)})
         end
+        create :publish_direct do
+          accept [:title]
+          change run_hook(normalize_title(:title))
+        end
       end
       review_rules do
-        tagged_hooks [{:check, valid_tax_id(:tax_id)}, {:then, normalize_title(:title)}]
+        tagged_hooks [valid_tax_id(:tax_id), {:check, valid_tax_id(:tax_id)}, {:then, normalize_title(:title)}]
+        wrapped_hooks {:then, normalize_title(:title)}
       end
     end
     """
@@ -1987,7 +2007,12 @@ defmodule Ash.SparkFile.BehaviorsTest do
       implementation: RunTaggedHook,
       arguments: [
         hook: [
-          type: {:tagged_tuple, :then, {:spark_behaviour, Ash.Resource.Change}},
+          type:
+            {:or,
+             [
+               {:spark_behaviour, Ash.Resource.Change},
+               {:tagged_tuple, :then, {:spark_behaviour, Ash.Resource.Change}}
+             ]},
           required: true
         ]
       ]
@@ -2004,17 +2029,25 @@ defmodule Ash.SparkFile.BehaviorsTest do
     end)
 
     assert [
+             {ValidTaxId, [field: :tax_id]},
              {:check, {ValidTaxId, [field: :tax_id]}},
              {:then, {NormalizeTitle, [field: :title]}}
            ] = Spark.Dsl.Extension.get_opt(module, [:review_rules], :tagged_hooks)
+
+    assert [{:then, {NormalizeTitle, [field: :title]}}] =
+             Spark.Dsl.Extension.get_opt(module, [:review_rules], :wrapped_hooks)
 
     for resource <- [NativeTaggedHook, module] do
       assert %{title: "Spark"} = Ash.create!(resource, %{title: " Spark "}, action: :publish)
     end
 
+    assert %{title: "Spark"} = Ash.create!(module, %{title: " Spark "}, action: :publish_direct)
+
     for {marker, visible, hidden, argument} <- [
+          {"tagged_hooks [", "valid_tax_id", "normalize_title", ":tax_id"},
           {"{:check, ", "valid_tax_id", "normalize_title", ":tax_id"},
           {"}, {:then, ", "normalize_title", "valid_tax_id", "field"},
+          {"wrapped_hooks {:then, ", "normalize_title", "valid_tax_id", "field"},
           {"run_hook({:then, ", "normalize_title", "valid_tax_id", "field"}
         ] do
       [prefix, _] = String.split(source, marker, parts: 2)

@@ -29,6 +29,7 @@ defmodule SparkExamples.Integration.SearchIndex do
         type:
           {:or,
            [
+             {:spark_behaviour, Ash.Resource.Calculation},
              {:tagged_tuple, :write, {:spark_behaviour, Ash.Resource.Change}},
              {:tagged_tuple, :caption, {:spark_behaviour, Ash.Resource.Calculation}}
            ]}

@@ -129,6 +129,22 @@ defmodule Ash.SparkFile.Behaviors do
   defp list_binding_type(:any), do: [:any]
   defp list_binding_type(_type), do: []
 
+  def tuple_types(types, arity, role) do
+    Enum.flat_map(types, &tuple_type(&1, arity, role))
+  end
+
+  defp tuple_type({:or, types}, arity, role), do: tuple_types(types, arity, role)
+  defp tuple_type({:wrap_list, type}, arity, role), do: tuple_type(type, arity, role)
+
+  defp tuple_type({:tuple, members} = type, arity, _role) when length(members) == arity,
+    do: [type]
+
+  defp tuple_type({:tagged_tuple, _, _} = type, 2, role) do
+    if structured_binding_type(type, role) != [], do: [type], else: []
+  end
+
+  defp tuple_type(_type, _arity, _role), do: []
+
   def structured_binding_types(type, path) do
     Enum.reduce(path, [type], fn step, types ->
       Enum.flat_map(types, &structured_binding_type(&1, step))
@@ -139,6 +155,9 @@ defmodule Ash.SparkFile.Behaviors do
     do: Enum.flat_map(types, &structured_binding_type(&1, step))
 
   defp structured_binding_type(type, :list), do: list_binding_type(type)
+
+  defp structured_binding_type({:wrap_list, type}, role),
+    do: structured_binding_type(type, role)
 
   defp structured_binding_type({:tagged_tuple, tag, type}, {:tagged_tuple_payload, spelling}) do
     if Atom.to_string(tag) == spelling, do: [type], else: []
