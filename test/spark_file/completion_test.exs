@@ -1554,6 +1554,55 @@ defmodule Ash.SparkFile.CompletionTest do
            |> Enum.map(& &1.label) == ["{:valid_at, :contract_period}"]
   end
 
+  test "an earlier field reference narrows later expression argument completion" do
+    prefix = """
+    spark 1
+    alias Ash.Expr, as: E
+    resource Example.Post do
+      attributes do
+        attribute :title, :string
+        attribute :views, :integer
+      end
+      relationships do
+        belongs_to :author, Example.Author
+      end
+      actions do
+        read :list do
+          filter expr(
+    """
+
+    project = """
+    spark 1
+    resource Example.Author do
+      attributes do
+        attribute :name, :string
+        attribute :rating, :integer
+      end
+    end
+    """
+
+    fields = fn suffix ->
+      items = Completion.items(prefix <> suffix, [], %{}, fn -> [project] end)
+      for %{kind: 5, label: label} <- items, do: label
+    end
+
+    for bad_reference <- ["views", "ref(:views)", "^E.ref(:views)", "ref([:author], :rating)"] do
+      assert fields.("contains(" <> bad_reference <> ", ref(:") == []
+    end
+
+    assert fields.("contains(ref([:author], :name), ref(:") == [":title"]
+    assert fields.("contains(ref(:unknown), ref(:") == [":title"]
+    assert fields.("exists(author, contains(parent(ref(:views)), ref(:") == []
+    assert fields.("exists(author, contains(parent(ref(:title)), ref(:") == [":name"]
+
+    [root, _actions] = String.split(prefix, "  actions do", parts: 2)
+    update = root <> "  actions do\n    update :save do\n      change atomic_update(:title, expr("
+    assert Completion.items(update <> "contains(atomic_ref(:views), ref(:") == []
+
+    assert [%{label: ":title"}] =
+             Completion.items(update <> "contains(atomic_ref(:title), ref(:")
+  end
+
   test "aggregate completion uses the built-in and related result types" do
     resource = """
     spark 1

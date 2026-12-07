@@ -193,6 +193,8 @@ async function run() {
       "  end",
       "  calculations do",
       '    calculate :words, {:array, :string}, expr(string_split("note", " ", trim?: ref(:any_children)))',
+      '    calculate :valid_reference, :boolean, expr(contains(ref(:headline), ref(:headline)))',
+      '    calculate :invalid_reference, :boolean, expr(contains(ref(:visible), ref(:headline)))',
       "  end", "end", ""
     ].join("\n"));
     await fs.writeFile(path.join(workspace, "foreign_keys.spark"), [

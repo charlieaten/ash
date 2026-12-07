@@ -471,8 +471,35 @@ exports.run = async () => {
       return results?.items.some(item => item.label === ":any_children") && results.items;
     }, "aggregate result types in reference completion");
     const aggregateLabels = aggregateFields.map(item => item.label);
-    assert.deepEqual(aggregateLabels, [":any_children", ":first_visible", ":visible"]);
+    assert.deepEqual(aggregateLabels, [
+      ":any_children", ":first_visible", ":invalid_reference", ":valid_reference", ":visible"
+    ]);
     outcome.typedAggregateFields = aggregateLabels;
+
+    const argumentLabels = async first => {
+      const expression = "contains(ref(:" + first + "), ref(:";
+      const start = aggregateDocument.getText().indexOf(expression);
+      assert(start >= 0);
+      const items = await vscode.commands.executeCommand("vscode.executeCompletionItemProvider",
+        aggregateDocument.uri, aggregateDocument.positionAt(start + expression.length));
+      return items?.items
+        .filter(item => item.kind === vscode.CompletionItemKind.Field)
+        .map(item => item.label) ?? [];
+    };
+    const stringArguments = await until(async () => {
+      const labels = await argumentLabels("headline");
+      return labels.length && labels;
+    }, "compatible arguments after ref(:headline)");
+    assert.deepEqual(stringArguments, [":first_headline", ":headline"]);
+    assert.deepEqual(await argumentLabels("visible"), []);
+    const invalidCall = aggregateDocument.getText().indexOf("contains(ref(:visible)");
+    const referenceError = await until(() => vscode.languages.getDiagnostics(aggregateDocument.uri).find(item =>
+      item.severity === vscode.DiagnosticSeverity.Error &&
+      item.range.start.line === aggregateDocument.positionAt(invalidCall).line &&
+      item.message.includes("contains")
+    ), "type error for the incompatible first reference");
+    assert.equal(aggregateDocument.getText(referenceError.range), "contains");
+    outcome.referencesNarrowArguments = true;
 
     const foreignKeys = await open("foreign_keys.spark");
     const foreignLookupStart = foreignKeys.getText().indexOf("arg(:owner_flag)");

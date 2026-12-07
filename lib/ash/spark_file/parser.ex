@@ -2759,34 +2759,35 @@ defmodule Ash.SparkFile.Parser do
   defp field_cursor(_), do: nil
 
   defp comparison_cursor(reference, {spelling, selected}) do
-    if path = comparison_reference(reference),
+    if path = expression_reference_path(reference),
       do: [{:comparison_values, path, spelling, selected}]
   end
 
   defp comparison_cursor(_reference, nil), do: nil
 
-  defp comparison_reference({:reference, [first | _] = path})
-       when first not in ["actor", "arg", "context", @completion_marker],
-       do: path
+  @doc false
+  def expression_reference_path({:reference, [first | _] = path})
+      when first not in ["actor", "arg", "context", @completion_marker],
+      do: path
 
-  defp comparison_reference({:call, name, [{:symbol, field}]})
-       when name in ["ref", "atomic_ref"] and field != @completion_marker,
-       do: [field]
+  def expression_reference_path({:call, name, [{:symbol, field}]})
+      when name in ["ref", "atomic_ref"] and field != @completion_marker,
+      do: [field]
 
-  defp comparison_reference({:call, "ref", [{:list, _} = path, {:symbol, field}]})
-       when field != @completion_marker do
+  def expression_reference_path({:call, "ref", [{:list, _} = path, {:symbol, field}]})
+      when field != @completion_marker do
     case expression_target(path) do
       {:path, path} -> path ++ [field]
       _ -> nil
     end
   end
 
-  defp comparison_reference({:call, name, [value]})
-       when name in ["parent", "source", "parent_expr"] do
-    if path = comparison_reference(value), do: [:parent | path]
+  def expression_reference_path({:call, name, [value]})
+      when name in ["parent", "source", "parent_expr"] do
+    if path = expression_reference_path(value), do: [:parent | path]
   end
 
-  defp comparison_reference(_), do: nil
+  def expression_reference_path(_), do: nil
 
   defp comparison_literal(value) do
     case expression_argument_path(value) do

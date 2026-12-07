@@ -2375,7 +2375,8 @@ defmodule Ash.SparkFile.Completion.Fields do
           do: expression_scope,
           else: expression_scope ++ [{:enter, {:path, relationships}}]
 
-      target = resource_at([module], call_scope, modules, schemas, :expression)
+      stack = resource_stack_at([module], call_scope, modules, schemas, :expression)
+      target = List.first(stack)
 
       layer_functions =
         if target,
@@ -2391,7 +2392,7 @@ defmodule Ash.SparkFile.Completion.Fields do
               signatures,
               index,
               arguments,
-              target,
+              stack,
               {modules, schemas, catalog}
             )
 
@@ -2521,14 +2522,14 @@ defmodule Ash.SparkFile.Completion.Fields do
 
   defp calculation_argument_keys(_name, _path, _arguments, _target, _modules, _schemas), do: []
 
-  defp expression_argument_types(:var_args, _index, _arguments, _target, _inventory),
+  defp expression_argument_types(:var_args, _index, _arguments, _stack, _inventory),
     do: :var_args
 
-  defp expression_argument_types(signatures, index, arguments, target, inventory) do
+  defp expression_argument_types(signatures, index, arguments, stack, inventory) do
     known =
       for {argument, position} <- Enum.with_index(arguments),
           index != position,
-          {:ok, value} <- [known_expression_argument(argument, target, inventory)],
+          {:ok, value} <- [known_expression_argument(argument, stack, inventory)],
           do: {position, value}
 
     for signature <- signatures,
@@ -2661,26 +2662,28 @@ defmodule Ash.SparkFile.Completion.Fields do
     end
   end
 
-  defp known_expression_argument({:reference, parts}, target, {modules, schemas, catalog}) do
-    {name, path} = List.pop_at(parts, -1)
-
-    case Map.fetch(typed_fields_at([target], path, modules, schemas), name) do
-      {:ok, field} -> {:ok, typed_field_reference(field, catalog)}
-      :error -> :unknown
-    end
-  end
-
-  defp known_expression_argument({kind, value}, _target, _inventory)
+  defp known_expression_argument({kind, value}, _stack, _inventory)
        when kind in [:literal, :string],
        do: {:ok, value}
 
-  defp known_expression_argument({:symbol, name}, _target, _inventory) do
+  defp known_expression_argument({:symbol, name}, _stack, _inventory) do
     {:ok, String.to_existing_atom(name)}
   rescue
     ArgumentError -> :unknown
   end
 
-  defp known_expression_argument(_argument, _target, _inventory), do: :unknown
+  defp known_expression_argument(argument, stack, {modules, schemas, catalog}) do
+    with [_ | _] = reference <- Parser.expression_reference_path(argument),
+         {name, path} <- List.pop_at(reference, -1),
+         module when is_binary(module) <- resource_at(stack, path, modules, schemas, :expression),
+         {:ok, field} <-
+           Map.fetch(fields_for(module, modules, schemas, MapSet.new(), :expression), name) do
+      field = resolve_aggregate_type(field, module, name, modules, schemas, MapSet.new())
+      {:ok, typed_field_reference(field, catalog)}
+    else
+      _ -> :unknown
+    end
+  end
 
   defp typed_field_reference(field, catalog) do
     type = field |> Map.get(:type) |> Types.resolve(catalog) |> resolved_field_type()
@@ -3126,20 +3129,29 @@ defmodule Ash.SparkFile.Completion.Fields do
     end
   end
 
-  defp resource_at([_current, parent | ancestors], [:parent | rest], modules, schemas, mode),
-    do: resource_at([parent | ancestors], rest, modules, schemas, mode)
+  defp resource_at(stack, path, modules, schemas, mode),
+    do: List.first(resource_stack_at(stack, path, modules, schemas, mode))
 
-  defp resource_at([_current | _], [:parent | _], _modules, _schemas, _mode), do: nil
+  defp resource_stack_at(
+         [_current, parent | ancestors],
+         [:parent | rest],
+         modules,
+         schemas,
+         mode
+       ),
+       do: resource_stack_at([parent | ancestors], rest, modules, schemas, mode)
 
-  defp resource_at(stack, [{:enter, {:module, :self}} | rest], modules, schemas, mode) do
+  defp resource_stack_at([_current | _], [:parent | _], _modules, _schemas, _mode), do: []
+
+  defp resource_stack_at(stack, [{:enter, {:module, :self}} | rest], modules, schemas, mode) do
     # Query scopes change the current resource while __MODULE__ refers to the declaration.
-    resource_at([List.last(stack) | stack], rest, modules, schemas, mode)
+    resource_stack_at([List.last(stack) | stack], rest, modules, schemas, mode)
   end
 
-  defp resource_at(stack, [{:enter, {:module, target}} | rest], modules, schemas, mode),
-    do: resource_at([target | stack], rest, modules, schemas, mode)
+  defp resource_stack_at(stack, [{:enter, {:module, target}} | rest], modules, schemas, mode),
+    do: resource_stack_at([target | stack], rest, modules, schemas, mode)
 
-  defp resource_at(
+  defp resource_stack_at(
          [current | _] = stack,
          [{:enter, {:path, path}} | rest],
          modules,
@@ -3148,12 +3160,12 @@ defmodule Ash.SparkFile.Completion.Fields do
        ) do
     # Entering a relationship's query scope is separate from sorting through it.
     case related_module(current, path, modules, schemas, :expression) do
-      nil -> nil
-      destination -> resource_at([destination | stack], rest, modules, schemas, mode)
+      nil -> []
+      destination -> resource_stack_at([destination | stack], rest, modules, schemas, mode)
     end
   end
 
-  defp resource_at(
+  defp resource_stack_at(
          [current | _] = stack,
          [{:load_through, name, kind} | rest],
          modules,
@@ -3162,19 +3174,30 @@ defmodule Ash.SparkFile.Completion.Fields do
        ) do
     fields = fields_for(current, modules, schemas, MapSet.new(), :filter)
 
-    if destination = load_destination(Map.get(fields, name), kind, catalog) do
-      resource_at([destination | stack], rest, modules, schemas, mode)
+    case load_destination(Map.get(fields, name), kind, catalog) do
+      nil -> []
+      destination -> resource_stack_at([destination | stack], rest, modules, schemas, mode)
     end
   end
 
-  defp resource_at(stack, [{:load_through, name, :value} | rest], modules, schemas, mode),
-    do: resource_at(stack, [{:enter, {:path, [name]}} | rest], modules, schemas, mode)
+  defp resource_stack_at(stack, [{:load_through, name, :value} | rest], modules, schemas, mode),
+    do: resource_stack_at(stack, [{:enter, {:path, [name]}} | rest], modules, schemas, mode)
 
-  defp resource_at(_stack, [{:load_through, _name, :calculation} | _], _modules, _schemas, _mode),
-    do: nil
+  defp resource_stack_at(
+         _stack,
+         [{:load_through, _name, :calculation} | _],
+         _modules,
+         _schemas,
+         _mode
+       ),
+       do: nil
 
-  defp resource_at([current | _], path, modules, schemas, mode),
-    do: related_module(current, path, modules, schemas, mode)
+  defp resource_stack_at([current | ancestors], path, modules, schemas, mode) do
+    case related_module(current, path, modules, schemas, mode) do
+      nil -> []
+      target -> [target | ancestors]
+    end
+  end
 
   defp related_module(module, [segment | rest], modules, schemas, mode) do
     fields = fields_for(module, modules, schemas, MapSet.new(), sort_lookup_mode(mode))
