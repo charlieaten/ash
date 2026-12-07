@@ -32,14 +32,33 @@ defmodule Mix.Tasks.Ash.Spark.Complete do
 
     suggestions =
       case opts[:hover] && Hover.item(document, opts[:hover], project_sources) do
-        nil -> completion_items(prefix, config, project_sources, document)
-        item -> [item]
+        nil ->
+          case function_hover(opts, prefix, config, project_sources, document) do
+            [] -> completion_items(prefix, config, project_sources, document)
+            items -> items
+          end
+
+        item ->
+          [item]
       end
 
     File.write!(Keyword.fetch!(opts, :output), Jason.encode!(suggestions))
   end
 
-  defp completion_items(prefix, config, project_sources, document) do
+  defp function_hover(opts, prefix, config, project_sources, document) do
+    if opts[:hover] && System.get_env("ASH_SPARK_FUNCTION_HOVER") == "1" do
+      # Parse from inside the hovered call so an enclosing typed argument doesn't
+      # turn the hover request into a request for fields.
+      name = opts[:hover]
+
+      completion_items(prefix <> name <> "(", config, project_sources, document, name)
+      |> Enum.filter(&(&1.label == name and &1.kind == 3))
+    else
+      []
+    end
+  end
+
+  defp completion_items(prefix, config, project_sources, document, function_hover \\ nil) do
     Ash.SparkFile.Completion.items(
       prefix,
       config[:extensions],
@@ -47,7 +66,8 @@ defmodule Mix.Tasks.Ash.Spark.Complete do
       project_sources,
       document,
       &compiled_names/0,
-      config[:behaviors]
+      config[:behaviors],
+      function_hover
     )
   end
 

@@ -1584,6 +1584,42 @@ defmodule Ash.SparkFile.CompletionTest do
     end
   end
 
+  test "function hover resolves the inner call without changing typed keyword completion" do
+    prefix = """
+    spark 1
+    resource Example.Words do
+      attributes do
+        attribute :title, :string
+        attribute :trimmed?, :boolean
+      end
+      relationships do belongs_to :previous, __MODULE__ end
+      calculations do
+        calculate :words, {:array, :string}, expr(
+    """
+
+    keyword_value = prefix <> ~s|string_split(title, " ", trim?: |
+    keyword_items = Completion.items(keyword_value)
+    assert item_labels(keyword_items, 5) == ["previous", "trimmed?"]
+    assert item_labels(keyword_items, 3) == []
+
+    for receiver <- ["", "previous."] do
+      assert [%{label: "contains", detail: signatures, documentation: docs}] =
+               Completion.items(
+                 keyword_value <> receiver <> "contains(",
+                 [],
+                 %{},
+                 fn -> [] end,
+                 nil,
+                 fn -> %{} end,
+                 [],
+                 "contains"
+               )
+
+      assert signatures =~ "contains(:string, :string)"
+      assert docs =~ "first string contains the second"
+    end
+  end
+
   test "dotted expression calls preserve the enclosing query parent" do
     prefix = """
     spark 1

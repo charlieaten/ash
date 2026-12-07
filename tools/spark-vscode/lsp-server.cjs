@@ -274,7 +274,8 @@ async function complete(id, params, hoverContext) {
     const catalog = projects.get(document.root)?.expressionCatalog;
     const position = Buffer.byteLength(precedingLines + before);
     const completionEnv = {
-      ASH_SPARK_COMPLETION_CURSOR: JSON.stringify({file: document.file, end: cursorEnd, position})
+      ASH_SPARK_COMPLETION_CURSOR: JSON.stringify({file: document.file, end: cursorEnd, position}),
+      ASH_SPARK_FUNCTION_HOVER: hoverContext?.token.call ? "1" : "0"
     };
     if (catalog) {
       const catalogPath = path.join(directory, "expression-catalog.json");

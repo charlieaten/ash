@@ -40,7 +40,8 @@ defmodule Ash.SparkFile.Completion do
         sources \\ fn -> [] end,
         document \\ nil,
         compiled_names \\ fn -> %{} end,
-        behavior_registrations \\ []
+        behavior_registrations \\ [],
+        function_hover \\ nil
       ) do
     {document, cursor_end, cursor} =
       case document do
@@ -264,6 +265,20 @@ defmodule Ash.SparkFile.Completion do
             |> expand_project_names(prefix, root, sources, compiled_names)
             |> Enum.uniq_by(& &1.label)
             |> Enum.sort_by(& &1.label)
+
+          {:expression_argument, ^function_hover, relationships, _, _, _, _}
+          when is_binary(function_hover) ->
+            Fields.expression_function_hover(
+              root,
+              path,
+              Enum.drop(segments, -1),
+              relationships,
+              function_hover,
+              fn -> sources.() ++ [document || prefix] end,
+              extensions,
+              bindings,
+              compiled_names
+            )
 
           segment
           when elem(segment, 0) in [

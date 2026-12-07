@@ -67,6 +67,7 @@ that scope. Unknown action names are underlined in the policy.
 
 Hover shows Ash expression function signatures and documentation, including
 functions available through a relationship path or the active data layer.
+Nested calls retain their own hover information inside typed arguments.
 
 Expression completion uses the types of preceding arguments, including
 explicit `ref(...)` and `atomic_ref(...)` calls and parent fields. Dotted function calls use the related

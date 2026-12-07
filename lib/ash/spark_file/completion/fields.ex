@@ -2352,6 +2352,31 @@ defmodule Ash.SparkFile.Completion.Fields do
     end
   end
 
+  def expression_function_hover(
+        root,
+        path,
+        scope,
+        relationships,
+        name,
+        sources,
+        extensions,
+        bindings,
+        compiled_names
+      ) do
+    project = Parser.project_declarations(sources.())
+
+    with {:ok, [target | _], modules, _schemas} <-
+           expression_call_scope(root, path, scope, relationships, project, extensions, bindings) do
+      layer_functions =
+        data_layer_functions(target, modules, extensions, bindings, compiled_names)
+
+      expression_functions(upsert_condition?(path) and relationships == [], layer_functions)
+      |> Enum.filter(&(&1.label == name))
+    else
+      _ -> []
+    end
+  end
+
   defp expression_argument_items(
          root,
          path,
@@ -2362,21 +2387,10 @@ defmodule Ash.SparkFile.Completion.Fields do
          bindings,
          compiled_names
        ) do
-    with {:ok, module} <- resource_name(root),
-         {:ok, expression_scope} <- expression_scope(path, scope) do
-      project = Parser.project_declarations(sources.())
-      {modules, schemas} = field_inventory(root, project, extensions, bindings)
+    project = Parser.project_declarations(sources.())
 
-      # Dotted calls rebase the current resource without adding a query parent.
-      stack =
-        resource_stack_at(
-          [module],
-          expression_scope ++ relationships,
-          modules,
-          schemas,
-          :expression
-        )
-
+    with {:ok, stack, modules, schemas} <-
+           expression_call_scope(root, path, scope, relationships, project, extensions, bindings) do
       target = List.first(stack)
 
       layer_functions =
@@ -2472,6 +2486,25 @@ defmodule Ash.SparkFile.Completion.Fields do
       end
     else
       _ -> []
+    end
+  end
+
+  defp expression_call_scope(root, path, scope, relationships, project, extensions, bindings) do
+    with {:ok, module} <- resource_name(root),
+         {:ok, expression_scope} <- expression_scope(path, scope) do
+      {modules, schemas} = field_inventory(root, project, extensions, bindings)
+
+      # Dotted calls rebase the current resource without adding a query parent.
+      stack =
+        resource_stack_at(
+          [module],
+          expression_scope ++ relationships,
+          modules,
+          schemas,
+          :expression
+        )
+
+      {:ok, stack, modules, schemas}
     end
   end
 
