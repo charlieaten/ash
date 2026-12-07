@@ -351,7 +351,10 @@ Completion continues to offer the native built-in.
 When an extension schema declares behaviors inside a map or tuple, each
 nested slot resolves and completes its own helper. For example, a tuple of
 a validation and a change can use
-`{valid_tax_id(:tax_id), normalize_title(:title)}`.
+`{valid_tax_id(:tax_id), normalize_title(:title)}`. If a slot accepts either
+behavior, Spark resolves the helper by name and completes its arguments.
+When both behaviors offer the same name, use the registered qualifier or an
+explicit `implementation(name)` reference.
 
 Register module implementations for `manual` under `manual_read`, `manual_create`,
 `manual_update`, `manual_destroy`, or `manual_relationship`. The surrounding

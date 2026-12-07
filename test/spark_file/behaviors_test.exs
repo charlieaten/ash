@@ -229,6 +229,8 @@ defmodule Ash.SparkFile.BehaviorsTest do
       imports: [Ash.Resource.Validation.Builtins, Ash.Resource.Change.Builtins],
       schema: [
         gate: [type: {:wrap_list, @validation}],
+        handler: [type: {:or, [@validation, @change]}],
+        handlers: [type: {:list, {:or, [@validation, @change]}}],
         hooks: [type: {:map, :atom, {:tuple, [@validation, @change]}}],
         review_options: [
           type: :keyword_list,
@@ -2019,6 +2021,102 @@ defmodule Ash.SparkFile.BehaviorsTest do
       assert name in Enum.map(items.(""), & &1.label)
       assert argument in Enum.map(items.(name <> "("), & &1.label)
       refute "actor_is_admin" in Enum.map(items.(""), & &1.label)
+    end
+  end
+
+  test "extension slots with alternative behaviors resolve the helper and reject ambiguous names" do
+    registrations =
+      @behaviors
+      |> Keyword.update!(:validation, fn entries ->
+        Keyword.put(
+          entries,
+          :apply_rule,
+          Keyword.put(entries[:valid_tax_id], :qualifier, ValidTaxId)
+        )
+      end)
+      |> Keyword.update!(:change, fn entries ->
+        Keyword.put(
+          entries,
+          :apply_rule,
+          implementation: NormalizeTitle,
+          qualifier: NormalizeTitle,
+          arguments: [field: [type: {:in, [:title]}, required: true]]
+        )
+      end)
+
+    source = """
+    spark 1
+    resource SparkExamples.AlternativeExtensionHooks do
+      storage embedded
+      use_options extensions: [#{inspect(ReviewRules)}]
+      review_rules do
+        handler valid_tax_id(:tax_id)
+        handlers [
+          normalize_title(:title),
+          #{inspect(ValidTaxId)}.apply_rule(:tax_id),
+          #{inspect(NormalizeTitle)}.apply_rule(:title)
+        ]
+      end
+    end
+    """
+
+    module = SparkExamples.AlternativeExtensionHooks
+    file = "alternative_hooks.spark"
+
+    SparkFile.compile!([{file, source}], behaviors: registrations) |> Code.compile_string()
+
+    on_exit(fn ->
+      :code.purge(module)
+      :code.delete(module)
+    end)
+
+    check = {ValidTaxId, [field: :tax_id]}
+    change = {NormalizeTitle, [field: :title]}
+    assert ^check = Spark.Dsl.Extension.get_opt(module, [:review_rules], :handler)
+
+    assert [^change, ^check, ^change] =
+             Spark.Dsl.Extension.get_opt(module, [:review_rules], :handlers)
+
+    for marker <- ["handler ", "normalize_title(:title),\n      "] do
+      [prefix, _rest] = String.split(source, marker, parts: 2)
+
+      labels = fn suffix ->
+        Completion.items(
+          prefix <> marker <> suffix,
+          [],
+          %{},
+          fn -> [] end,
+          nil,
+          fn -> %{} end,
+          registrations
+        )
+        |> Enum.map(& &1.label)
+      end
+
+      names = labels.("")
+      assert "valid_tax_id" in names
+      assert "normalize_title" in names
+      assert "#{inspect(ValidTaxId)}.apply_rule" in names
+      refute "apply_rule" in names
+      refute "actor_is_admin" in names
+      assert ":tax_id" in labels.("valid_tax_id(")
+      refute ":tax_id" in labels.("normalize_title(")
+      assert ":title" in labels.("#{inspect(NormalizeTitle)}.apply_rule(")
+      assert labels.("apply_rule(") == []
+    end
+
+    for {helper, expected} <- [
+          {"apply_rule", "ambiguous helper 'apply_rule' for validation and change"},
+          {"actor_is_admin", "unknown validation or change helper 'actor_is_admin'"}
+        ] do
+      invalid = String.replace(source, "handler valid_tax_id", "handler " <> helper)
+
+      assert [%{file: ^file, severity: :error, message: message} = error] =
+               Diagnostics.check([{file, invalid}], behaviors: registrations)
+
+      assert message =~ expected
+      line = invalid |> String.split("\n") |> Enum.at(error.line - 1)
+      assert binary_part(line, error.column, error.end_column - error.column) == helper
     end
   end
 

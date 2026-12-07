@@ -1029,7 +1029,7 @@ defmodule Ash.SparkFile.Completion do
 
       types = slot_types(container, path, position)
       {value, types} = structured_behavior_slot(value, types)
-      kind = types |> Behaviors.kind_for_types() |> Behaviors.active_kind(registry)
+      kind = types |> Behaviors.slot_kind(registry) |> cursor_behavior_kind(value, registry)
 
       case {Parser.schema_binding_cursor(value), types} do
         {{spelling, form, depth}, [_ | _] = types} ->
@@ -1167,7 +1167,28 @@ defmodule Ash.SparkFile.Completion do
     end)
   end
 
+  defp cursor_behavior_kind({:alternatives, kinds} = alternatives, value, registry) do
+    case Parser.behavior_cursor(value, nil) do
+      {:behavior_names, nil} ->
+        alternatives
+
+      context when is_tuple(context) and tuple_size(context) >= 3 ->
+        case Behaviors.matching_kinds(kinds, registry, elem(context, 2)) do
+          [kind] -> kind
+          _ -> nil
+        end
+
+      _ ->
+        nil
+    end
+  end
+
+  defp cursor_behavior_kind(kind, _value, _registry), do: kind
+
   defp behavior_completion(nil, _value, _position, _fallback, _registry), do: nil
+
+  defp behavior_completion({:alternatives, _} = kind, _value, _position, _fallback, _registry),
+    do: {:behavior_names, kind}
 
   defp behavior_completion(kind, value, position, fallback, registry) do
     context = value |> Parser.behavior_cursor(kind) |> resolve_nested_behavior(registry)
@@ -1185,8 +1206,8 @@ defmodule Ash.SparkFile.Completion do
     with {_key, definition} <- behavior_argument_definition(registry, kind, name, position),
          types = Behaviors.structured_binding_types(Behaviors.definition_type(definition), path),
          nested_kind when not is_nil(nested_kind) <-
-           types |> Behaviors.kind_for_types() |> Behaviors.active_kind(registry) do
-      value |> Parser.behavior_cursor(nested_kind) |> resolve_nested_behavior(registry)
+           types |> Behaviors.slot_kind(registry) |> cursor_behavior_kind(value, registry) do
+      behavior_completion(nested_kind, value, nil, nil, registry)
     else
       _ -> nil
     end
@@ -1669,6 +1690,31 @@ defmodule Ash.SparkFile.Completion do
     end
   end
 
+  defp behavior_name_items(registry, {:alternatives, kinds}) do
+    for(kind <- kinds, suggestion <- behavior_name_items(registry, kind), do: {kind, suggestion})
+    |> Enum.group_by(fn {_kind, suggestion} -> suggestion.label end)
+    |> Enum.flat_map(fn
+      {_label, [{_kind, suggestion}]} ->
+        [suggestion]
+
+      {label, entries} ->
+        case Behaviors.matching_kinds(kinds, registry, label) do
+          [_kind] ->
+            [{_, suggestion} | _] = entries
+            [suggestion]
+
+          _ ->
+            for {kind, suggestion} <- entries,
+                qualified = Behaviors.qualified_helper(registry, kind, label) do
+              insert_text = String.replace_prefix(suggestion.insertText, label, qualified)
+              %{suggestion | label: qualified, insertText: insert_text}
+            end
+        end
+    end)
+    |> Enum.uniq_by(& &1.label)
+    |> Enum.sort_by(& &1.label)
+  end
+
   defp behavior_name_items(registry, kind) do
     zero_arity = Behaviors.zero_arity_builtins(kind)
     docs = builtin_hover_docs(Behaviors.builtins_module(kind))
@@ -1780,8 +1826,7 @@ defmodule Ash.SparkFile.Completion do
           [] ->
             types
             |> Behaviors.list_binding_types()
-            |> Behaviors.kind_for_types()
-            |> Behaviors.active_kind(registry)
+            |> Behaviors.slot_kind(registry)
             |> case do
               nil -> []
               nested_kind -> behavior_name_items(registry, nested_kind)
@@ -1799,7 +1844,7 @@ defmodule Ash.SparkFile.Completion do
   defp behavior_parameter_items(registry, definition) do
     type = Behaviors.definition_type(definition)
 
-    if kind = [type] |> Behaviors.kind_for_types() |> Behaviors.active_kind(registry),
+    if kind = Behaviors.slot_kind([type], registry),
       do: behavior_name_items(registry, kind),
       else: value_items([type])
   end

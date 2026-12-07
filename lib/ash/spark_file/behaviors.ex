@@ -72,6 +72,52 @@ defmodule Ash.SparkFile.Behaviors do
     end
   end
 
+  def slot_kind(types, registry) do
+    kinds =
+      types
+      |> Enum.flat_map(&slot_kinds/1)
+      |> Enum.uniq()
+      |> Enum.filter(&active_kind(&1, registry))
+
+    case kinds do
+      [] -> nil
+      [kind] -> kind
+      _ -> {:alternatives, kinds}
+    end
+  end
+
+  defp slot_kinds({:or, types}), do: Enum.flat_map(types, &slot_kinds/1)
+  defp slot_kinds({wrapper, type}) when wrapper in [:list, :wrap_list], do: slot_kinds(type)
+  defp slot_kinds(type), do: List.wrap(schema_kind(type))
+
+  def matching_kinds(kinds, registry, name) do
+    name = String.replace_prefix(name, "Elixir.", "")
+
+    Enum.flat_map(kinds, fn kind ->
+      cond do
+        resolve(registry, kind, name) -> [{{:registered, registry_key(kind)}, kind}]
+        builtin?(kind, name) -> [{{:builtin, builtins_module(kind)}, kind}]
+        true -> []
+      end
+    end)
+    |> Enum.uniq_by(&elem(&1, 0))
+    |> Enum.map(&elem(&1, 1))
+  end
+
+  def qualified_helper(registry, kind, name) do
+    case resolve(registry, kind, name) do
+      %{qualifier: nil} ->
+        nil
+
+      %{qualifier: qualifier} ->
+        inspect(qualifier) <> "." <> name
+
+      nil ->
+        module = builtins_module(kind)
+        if name in builtin_names(module), do: inspect(module) <> "." <> name
+    end
+  end
+
   def list_binding_types(types), do: Enum.flat_map(types, &list_binding_type/1)
 
   defp list_binding_type({wrapper, type}) when wrapper in [:list, :wrap_list], do: [type]
@@ -393,7 +439,12 @@ defmodule Ash.SparkFile.Behaviors do
 
   def builtin?(kind, name) do
     module = builtins_module(kind)
-    function = String.replace_prefix(name, inspect(module) <> ".", "")
+
+    function =
+      name
+      |> String.replace_prefix("Elixir.", "")
+      |> String.replace_prefix(inspect(module) <> ".", "")
+
     function in builtin_names(module)
   end
 

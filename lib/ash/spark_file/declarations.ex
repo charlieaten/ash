@@ -2022,7 +2022,7 @@ defmodule Ash.SparkFile.Declarations do
   end
 
   defp emit_typed_value!(value, node, path, bindings, types) do
-    kind = types |> Behaviors.kind_for_types() |> Behaviors.active_kind(node.behavior_registry)
+    kind = Behaviors.slot_kind(types, node.behavior_registry)
 
     emit_schema_value!(value, node, path, bindings, types, kind)
   end
@@ -2161,6 +2161,32 @@ defmodule Ash.SparkFile.Declarations do
        ),
        do: value!(value, node, bindings)
 
+  defp behavior_value!(
+         {:call, name, _arguments} = value,
+         node,
+         path,
+         bindings,
+         {:alternatives, kinds}
+       ) do
+    case Behaviors.matching_kinds(kinds, node.behavior_registry, name) do
+      [kind] ->
+        behavior_value!(value, node, path, bindings, kind)
+
+      [] ->
+        labels = Enum.map_join(kinds, " or ", &Behaviors.label/1)
+        behavior_error!(node, path, "unknown #{labels} helper '#{name}'")
+
+      matches ->
+        labels = matches |> Enum.map(&Behaviors.label/1) |> Enum.uniq() |> Enum.join(" and ")
+
+        behavior_error!(
+          node,
+          path,
+          "ambiguous helper '#{name}' for #{labels}. Use a qualified helper or implementation(name)."
+        )
+    end
+  end
+
   defp behavior_value!({:call, name, arguments} = value, node, path, bindings, kind) do
     cond do
       registration = Behaviors.resolve(node.behavior_registry, kind, name) ->
@@ -2213,6 +2239,15 @@ defmodule Ash.SparkFile.Declarations do
       true ->
         behavior_error!(node, path, "unknown #{Behaviors.label(kind)} '#{name}'")
     end
+  end
+
+  defp behavior_value!(name, node, path, bindings, {:alternatives, kinds})
+       when is_binary(name) do
+    if Behaviors.matching_kinds(kinds, node.behavior_registry, name) != [] do
+      behavior_error!(node, path, "write the '#{name}' helper call with parentheses")
+    end
+
+    value!(name, node, bindings)
   end
 
   defp behavior_value!(name, node, path, bindings, kind) when is_binary(name) do
