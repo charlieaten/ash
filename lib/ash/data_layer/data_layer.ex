@@ -134,6 +134,7 @@ defmodule Ash.DataLayer do
           | :upsert
           | :composite_primary_key
           | :through_relationship
+          | :through_relationship_ancestor_filters
           | :bulk_upsert_return_skipped
 
   @type lateral_join_link ::

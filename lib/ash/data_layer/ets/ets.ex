@@ -306,6 +306,7 @@ defmodule Ash.DataLayer.Ets do
   def can?(_, {:atomic, :upsert}), do: true
   def can?(_, {:atomic, :create}), do: true
   def can?(_, :through_relationship), do: true
+  def can?(_, :through_relationship_ancestor_filters), do: true
   def can?(_, _), do: false
 
   @doc false
@@ -765,11 +766,19 @@ defmodule Ash.DataLayer.Ets do
       ) do
     primary_key = Ash.Resource.Info.primary_key(source_query.resource)
 
+    follow =
+      if Enum.any?(rest, fn {query, _, _, _} ->
+           query.context[:data_layer][:through_ancestor_filters]
+         end) do
+        &follow_through_path_with_ancestors/4
+      else
+        &follow_through_path/4
+      end
+
     with {:ok, root_data} <-
            lateral_join_source(source_query, root_data, source_attribute, query.domain) do
       Enum.reduce_while(root_data, {:ok, []}, fn parent, {:ok, results} ->
-        with {:ok, records, last_hop} <-
-               follow_through_path(rest, [parent], first_hop, query.domain),
+        with {:ok, records, last_hop} <- follow.(rest, [parent], first_hop, query.domain),
              {:ok, filter} <- through_destination_filter(query, records, last_hop),
              {:ok, new_results} <-
                read_destination.(%{query | filter: filter}, first_hop.source, parent) do
@@ -785,6 +794,67 @@ defmodule Ash.DataLayer.Ets do
         end
       end)
     end
+  end
+
+  # When a through declaration spans several joins, keep the record that
+  # started that declaration until its filter has been applied.
+  defp follow_through_path_with_ancestors(path, records, hop, domain) do
+    case follow_ancestor_steps(path, Enum.map(records, &{&1, []}), hop, domain) do
+      {:ok, records, last_hop} ->
+        primary_key = Ash.Resource.Info.primary_key(last_hop.source)
+        records = records |> Enum.map(&elem(&1, 0)) |> Enum.uniq_by(&Map.take(&1, primary_key))
+        {:ok, records, last_hop}
+
+      {:error, error} ->
+        {:error, error}
+    end
+  end
+
+  defp follow_ancestor_steps([], records, hop, _domain), do: {:ok, records, hop}
+
+  defp follow_ancestor_steps([{query, _, _, next_hop} | rest], records, hop, domain) do
+    records
+    |> Enum.reduce_while({:ok, []}, fn {record, ancestors}, {:ok, acc} ->
+      with {:ok, related_query} <- apply_through_ancestor_filters(query, record, ancestors),
+           {:ok, related} <- read_through_step([record], hop, related_query, domain) do
+        {:cont, {:ok, Enum.map(related, &{&1, [record | ancestors]}) ++ acc}}
+      else
+        {:error, error} -> {:halt, {:error, error}}
+      end
+    end)
+    |> case do
+      {:ok, related} -> follow_ancestor_steps(rest, Enum.uniq(related), next_hop, domain)
+      {:error, error} -> {:error, error}
+    end
+  end
+
+  defp apply_through_ancestor_filters(query, record, ancestors) do
+    opts = Ash.Scope.to_opts(query.context, domain: query.domain, tenant: query.tenant)
+
+    query.context[:data_layer][:through_ancestor_filters]
+    |> List.wrap()
+    |> Enum.reduce_while({:ok, query}, fn {depth, filter}, {:ok, query} ->
+      ancestor = Enum.at(ancestors, depth - 1)
+
+      case Ash.Actions.Read.Relationships.resolve_parent_in_filter(
+             filter,
+             ancestor,
+             ancestor.__struct__,
+             opts
+           ) do
+        {:ok, filter} ->
+          query = Ash.Query.do_filter(query, filter, parent_stack: [record.__struct__])
+
+          if query.valid? do
+            {:cont, {:ok, query}}
+          else
+            {:halt, {:error, Ash.Error.to_ash_error(query.errors)}}
+          end
+
+        {:error, error} ->
+          {:halt, {:error, error}}
+      end
+    end)
   end
 
   defp follow_through_path([], records, hop, _domain), do: {:ok, records, hop}

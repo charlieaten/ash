@@ -441,7 +441,11 @@ defmodule Ash.Actions.Read.Relationships do
               {hop, {arriving, wrapper_filters}}, {:ok, acc} ->
                 arriving
                 |> through_step_query(source_query, related_query)
-                |> apply_through_step_wrapper_filters(wrapper_filters, [arriving.source])
+                |> apply_through_step_wrapper_filters(
+                  wrapper_filters,
+                  [arriving.source],
+                  related_query.resource
+                )
                 |> authorize_through_step(source_query, arriving.name)
                 |> case do
                   {:ok, step_query} ->
@@ -648,7 +652,11 @@ defmodule Ash.Actions.Read.Relationships do
           |> through_step_query(source_query, related_query,
             accessing_from: %{source: relationship.source, name: relationship.name}
           )
-          |> apply_through_step_wrapper_filters(step_filters, [last.source])
+          |> apply_through_step_wrapper_filters(
+            step_filters,
+            [last.source],
+            related_query.resource
+          )
           |> authorize_through_step(source_query, relationship.name)
           |> case do
             {:ok, step_query} -> {:ok, [{step_query, primary_key, primary_key, hop}]}
@@ -669,23 +677,44 @@ defmodule Ash.Actions.Read.Relationships do
 
   # Only the terminal query has the outer relationship's source as its parent.
   defp destination_wrapper_filters(wrapper_filters) do
-    Enum.filter(wrapper_filters, fn {wrapper, starts_at_root?, _single_hop?} ->
+    Enum.filter(wrapper_filters, fn {wrapper, starts_at_root?, _parent_depth} ->
       starts_at_root? || !Ash.Filter.has_parent_expr?(wrapper.filter)
     end)
   end
 
-  defp apply_through_step_wrapper_filters(query, wrapper_filters, parent_stack) do
-    case Enum.find(wrapper_filters, fn {wrapper, _starts_at_root?, single_hop?} ->
-           !single_hop? && Ash.Filter.has_parent_expr?(wrapper.filter)
-         end) do
-      {wrapper, _, _} ->
-        Ash.Query.add_error(
-          query,
-          "Cannot bind parent/1 in nested through filter #{inspect(wrapper.source)}.#{wrapper.name} across multiple hops."
-        )
+  defp apply_through_step_wrapper_filters(query, wrapper_filters, parent_stack, destination) do
+    {ancestor_filters, local_filters} =
+      Enum.split_with(wrapper_filters, fn {wrapper, _, parent_depth} ->
+        parent_depth > 0 && Ash.Filter.has_parent_expr?(wrapper.filter)
+      end)
 
-      nil ->
-        apply_through_wrapper_filters(query, wrapper_filters, parent_stack)
+    query = apply_through_wrapper_filters(query, local_filters, parent_stack)
+
+    case ancestor_filters do
+      [] ->
+        query
+
+      [{wrapper, _, _} | _] ->
+        if Ash.DataLayer.data_layer_can?(destination, :through_relationship_ancestor_filters) do
+          filters =
+            Enum.map(ancestor_filters, fn {wrapper, _, parent_depth} ->
+              filter =
+                RelatedAuthorization.trusted_filter(
+                  wrapper.destination,
+                  wrapper.filter,
+                  [wrapper.source]
+                )
+
+              {parent_depth, filter}
+            end)
+
+          Ash.Query.set_context(query, %{data_layer: %{through_ancestor_filters: filters}})
+        else
+          Ash.Query.add_error(
+            query,
+            "Cannot bind parent/1 in nested through filter #{inspect(wrapper.source)}.#{wrapper.name} across multiple hops."
+          )
+        end
     end
   end
 
@@ -2368,7 +2397,7 @@ defmodule Ash.Actions.Read.Relationships do
 
         filters =
           if not is_nil(relationship.filter) do
-            [{relationship, wrapper_at_root?, preceding == []} | filters]
+            [{relationship, wrapper_at_root?, length(preceding)} | filters]
           else
             filters
           end

@@ -1319,8 +1319,9 @@ defmodule Ash.SparkFile.RelationshipsTest do
       attributes do
         uuid_primary_key :id
         attribute :minimum, :integer
+        attribute :parent_id, :uuid
       end
-      actions do defaults [:read, create: [:minimum]] end
+      actions do defaults [:read, create: [:minimum, :parent_id]] end
       relationships do
         has_many :links, SparkExamples.ThroughMnesia.Link do
           destination_attribute :group_id
@@ -1346,6 +1347,11 @@ defmodule Ash.SparkFile.RelationshipsTest do
           filter expr(rank < 3)
         end
         has_many :low_rank_tags, SparkExamples.ThroughMnesia.Tag, through: [:low_rank_links, :tag]
+        has_many :strict_tag_owners, SparkExamples.ThroughMnesia.Group, through: [:strict_tags, :owner]
+        has_many :subgroups, SparkExamples.ThroughMnesia.Group, destination_attribute: :parent_id
+        has_many :subgroup_strict_tag_owners, SparkExamples.ThroughMnesia.Group do
+          through [:subgroups, :strict_tags, :owner]
+        end
       end
     end
 
@@ -1376,8 +1382,12 @@ defmodule Ash.SparkFile.RelationshipsTest do
       attributes do
         uuid_primary_key :id
         attribute :score, :integer
+        attribute :owner_id, :uuid
       end
-      actions do defaults [:read, create: [:score]] end
+      relationships do
+        belongs_to :owner, SparkExamples.ThroughMnesia.Group, define_attribute?: false
+      end
+      actions do defaults [:read, create: [:score, :owner_id]] end
       policies do
         policy action(:create) do
           authorize_if always()
@@ -1437,7 +1447,7 @@ defmodule Ash.SparkFile.RelationshipsTest do
              for %{tag: %{__struct__: ^tag, id: id}} <- row.links, do: id
            end) == expected
 
-    later_tag = Ash.create!(tag, %{score: 25})
+    later_tag = Ash.create!(tag, %{score: 25, owner_id: first.id})
     Ash.create!(link, %{group_id: first.id, tag_id: later_tag.id, rank: 2})
 
     assert [
@@ -1479,6 +1489,23 @@ defmodule Ash.SparkFile.RelationshipsTest do
     assert parents
            |> Ash.load!([tags: parent_filtered], authorize?: true)
            |> Enum.map(fn row -> Enum.map(row.tags, & &1.id) end) == expected
+
+    assert parents
+           |> Ash.load!([:strict_tag_owners], authorize?: true)
+           |> Enum.map(fn row -> Enum.map(row.strict_tag_owners, & &1.id) end) == [[first.id], []]
+
+    outer = Ash.create!(group, %{minimum: 100})
+    low = Ash.create!(group, %{minimum: 2, parent_id: outer.id})
+    high = Ash.create!(group, %{minimum: 3, parent_id: outer.id})
+
+    for subgroup <- [low, high] do
+      Ash.create!(link, %{group_id: subgroup.id, tag_id: later_tag.id, rank: 4})
+    end
+
+    assert %{subgroup_strict_tag_owners: [%{id: owner_id}]} =
+             Ash.load!(outer, :subgroup_strict_tag_owners, authorize?: true)
+
+    assert owner_id == first.id
   end
 
   defmodule NativeThroughChild do
