@@ -1324,10 +1324,21 @@ defmodule Ash.Filter do
     |> Enum.concat(aggregates)
     |> Enum.filter(& &1.authorize?)
     |> Enum.reduce_while({:ok, path_filters}, fn aggregate, {:ok, filters} ->
+      # A self-path aggregate authorizes its read action directly, without a relationship.
+      aggregate =
+        if aggregate.related? and aggregate.relationship_path == [] and
+             is_nil(aggregate.query.__validated_for_action__) do
+          Ash.Actions.Read.add_calc_context(aggregate, actor, authorize?, tenant, nil, domain,
+            source_context: query.context
+          )
+        else
+          aggregate
+        end
+
       aggregate_query = Ash.Query.set_context(aggregate.query, shared)
       aggregate = %{aggregate | query: aggregate_query}
 
-      if Map.get(aggregate, :related?, true) do
+      if aggregate.relationship_path != [] do
         aggregate.relationship_path
         |> :lists.droplast()
         |> Ash.Query.Aggregate.subpaths()
@@ -1368,8 +1379,8 @@ defmodule Ash.Filter do
           end
         end)
       else
-        # The result is shared by every unrelated aggregate over this resource and action, so it
-        # can only hold the authorization filter, not this aggregate's own filter.
+        # Aggregates without a relationship share the filter for this resource and action.
+        # Keep each aggregate's own filter out of the shared authorization filter.
         case Ash.can(Map.put(aggregate_query, :filter, nil), actor,
                run_queries?: false,
                pre_flight?: false,
@@ -1397,7 +1408,7 @@ defmodule Ash.Filter do
       end
       |> case do
         {:ok, filters} ->
-          if Map.get(aggregate, :related?, true) do
+          if aggregate.relationship_path != [] do
             last_relationship = last_relationship(aggregate.resource, aggregate.relationship_path)
 
             case relationship_filters(
@@ -1423,7 +1434,7 @@ defmodule Ash.Filter do
                 )
 
               {:error, error} ->
-                {:error, error}
+                {:halt, {:error, error}}
             end
           else
             case relationship_filters(
@@ -1444,7 +1455,7 @@ defmodule Ash.Filter do
           end
 
         {:error, error} ->
-          {:error, error}
+          {:halt, {:error, error}}
       end
     end)
   end

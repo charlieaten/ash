@@ -3446,7 +3446,7 @@ defmodule Ash.Actions.Read do
         opts
       ) do
     query =
-      if is_nil(agg.query.__validated_for_action__) && agg.relationship_path != [] do
+      if is_nil(agg.query.__validated_for_action__) && agg.related? do
         read_action =
           agg.read_action || Ash.Resource.Info.primary_action!(agg.query.resource, :read).name
 
@@ -4751,7 +4751,7 @@ defmodule Ash.Actions.Read do
       )
 
     additional_filter =
-      if Map.get(aggregate, :related?, true) do
+      if aggregate.relationship_path != [] do
         last_relationship = last_relationship(aggregate.resource, aggregate.relationship_path)
 
         case Map.fetch(
@@ -4848,7 +4848,7 @@ defmodule Ash.Actions.Read do
   defp authorize_aggregate_input_refs(aggregate, actor) do
     if has_input_filter_refs?(aggregate.query.filter) do
       query =
-        if Map.get(aggregate, :related?, true) do
+        if aggregate.relationship_path != [] do
           relationship = last_relationship(aggregate.resource, aggregate.relationship_path)
 
           Ash.Query.set_context(aggregate.query, %{

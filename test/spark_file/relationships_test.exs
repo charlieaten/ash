@@ -908,6 +908,71 @@ defmodule Ash.SparkFile.RelationshipsTest do
            end) == [{:error, ":limited"}, {:error, ":limited"}]
   end
 
+  test "empty-path aggregates authorize the selected action on the current record" do
+    source = """
+    spark 1
+    resource SparkExamples.SelfAggregate.Entry do
+      domain SparkExamples.SelfAggregate
+      storage ets
+      ets do private? true end
+
+      attributes do
+        uuid_primary_key :id
+        attribute :visible?, :boolean, public?: true
+      end
+
+      actions do
+        defaults [:read, create: [:visible?]]
+        read :visible
+        read :matching do
+          filter expr(count([], read_action: :visible) > 0)
+        end
+      end
+
+      aggregates do
+        count :visible_count, [], read_action: :visible
+      end
+
+      policies do
+        policy action([:read, :create, :matching]) do
+          authorize_if always()
+        end
+        policy action(:visible) do
+          authorize_if expr(visible?)
+        end
+      end
+    end
+    """
+
+    entry = SparkExamples.SelfAggregate.Entry
+
+    on_exit(fn ->
+      for module <- [entry, SparkExamples.SelfAggregate] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    assert [] = Ash.SparkFile.Diagnostics.check([{"self_aggregate.spark", source}])
+
+    visible = Ash.create!(entry, %{visible?: true})
+    hidden = Ash.create!(entry, %{visible?: false})
+
+    assert [%{id: id}] = Ash.read!(entry, action: :matching, authorize?: true)
+    assert id == visible.id
+
+    require Ash.Expr
+    native_filter = Ash.Expr.expr(count([], read_action: :visible) > 0)
+    assert [%{id: ^id}] = Ash.read!(Ash.Query.do_filter(entry, native_filter), authorize?: true)
+
+    assert %{visible_count: 1} = Ash.load!(visible, :visible_count, authorize?: true)
+    assert %{visible_count: 0} = Ash.load!(hidden, :visible_count, authorize?: true)
+
+    assert Ash.read!(entry, action: :matching, authorize?: false)
+           |> Enum.map(& &1.id)
+           |> Enum.sort() == Enum.sort([visible.id, hidden.id])
+  end
+
   test "through lists follow the configured intermediate relationships" do
     post_resource = SparkExamples.OrderedTags.Post
     tag_resource = SparkExamples.OrderedTags.Tag
