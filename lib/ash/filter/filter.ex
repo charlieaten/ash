@@ -3801,7 +3801,7 @@ defmodule Ash.Filter do
          BooleanExpression.optimized_new(:and, expression, %{
            exists
            | expr: result,
-             input?: context[:input?] || false
+             input?: exists.input? || context[:input?] || false
          })}
 
       {:error, error} ->
@@ -5535,9 +5535,14 @@ defmodule Ash.Filter do
 
     case validate_exists_paths(exists, context, at_path, path) do
       :ok ->
-        preserve_windows? =
-          !exists.input? && !context[:input?] &&
-            Ash.DataLayer.data_layer_can?(resource, :exists_through_relationship_windows)
+        feature =
+          if exists.input? || context[:input?] do
+            :authorized_exists_through_relationship_windows
+          else
+            :exists_through_relationship_windows
+          end
+
+        preserve_windows? = Ash.DataLayer.data_layer_can?(resource, feature)
 
         expanded_at_path = exists_path_names(resource, at_path, preserve_windows?)
 

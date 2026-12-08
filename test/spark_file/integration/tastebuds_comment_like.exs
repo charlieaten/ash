@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 
+require Ash.Expr
 import ExUnit.Assertions
 import Ash.Signals.Test, only: [assert_emits_signal: 4]
 
@@ -602,6 +603,59 @@ if Ash.DataLayer.data_layer_can?(group_resource, :through_relationship_windows) 
     end
 
     IO.puts("PostgreSQL evaluated Spark exists filters against the bounded through selection.")
+  end
+
+  if Ash.DataLayer.data_layer_can?(
+       group_resource,
+       :authorized_exists_through_relationship_windows
+     ) do
+    low_id = low.id
+    outer_id = outer.id
+
+    input_matches = fn score, options ->
+      group_resource
+      |> Ash.Query.filter_input(id: low_id)
+      |> Ash.Query.filter_input(
+        Ash.Expr.expr(exists(highest_scoring_tags_alias, score == ^score))
+      )
+      |> Ash.read!(options)
+    end
+
+    assert [%{id: ^low_id}] = input_matches.(25, authorize?: true)
+    assert [] == input_matches.(15, authorize?: true)
+    assert [] == input_matches.(80, authorize?: true)
+
+    assert [%{id: ^low_id}] =
+             input_matches.(15, authorize?: true, actor: %{max_authorized_score: 20})
+
+    assert [] == input_matches.(25, authorize?: true, actor: %{max_authorized_score: 20})
+    assert [] == input_matches.(25, authorize?: true, actor: %{deny_all_tags: true})
+    assert [%{id: ^low_id}] = input_matches.(80, authorize?: false)
+    assert [] == input_matches.(25, authorize?: false)
+
+    assert [%{id: ^low_id}] =
+             group_resource
+             |> Ash.Query.filter_input(id: low_id)
+             |> Ash.Query.filter_input(
+               Ash.Expr.expr(exists(highest_scoring_tags_alias.owner, minimum == 1))
+             )
+             |> Ash.read!(authorize?: true)
+
+    assert [%{id: ^outer_id}] =
+             group_resource
+             |> Ash.Query.filter_input(
+               Ash.Expr.expr(
+                 subgroups.exists(
+                   highest_scoring_tags_alias,
+                   score == 25 and parent(minimum) == 2
+                 )
+               )
+             )
+             |> Ash.read!(authorize?: true)
+
+    IO.puts(
+      "PostgreSQL authorized the bounded selection before matching Spark resource input filters."
+    )
   end
 
   if Ash.DataLayer.data_layer_can?(group_resource, :through_relationship_aggregate_windows) do

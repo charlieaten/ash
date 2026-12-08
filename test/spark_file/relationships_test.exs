@@ -1352,7 +1352,7 @@ defmodule Ash.SparkFile.RelationshipsTest do
           offset 1
           limit 1
         end
-        has_many :selected_tags_alias, SparkExamples.ThroughMnesia.Tag, through: [:selected_tags]
+        has_many :selected_tags_alias, SparkExamples.ThroughMnesia.Tag, through: [:selected_tags], public?: true
         has_many :selected_tag_owners, SparkExamples.ThroughMnesia.Group, through: [:selected_tags, :owner]
         has_many :strict_tags, SparkExamples.ThroughMnesia.Tag do
           through [:links, :tag]
@@ -1409,7 +1409,7 @@ defmodule Ash.SparkFile.RelationshipsTest do
       storage mnesia
       attributes do
         uuid_primary_key :id
-        attribute :score, :integer
+        attribute :score, :integer, public?: true
         attribute :owner_id, :uuid
       end
       relationships do
@@ -1421,7 +1421,7 @@ defmodule Ash.SparkFile.RelationshipsTest do
           authorize_if always()
         end
         policy action(:read) do
-          authorize_if expr(score >= 10)
+          authorize_if expr(score >= 10 and score != 99)
         end
       end
     end
@@ -1500,6 +1500,25 @@ defmodule Ash.SparkFile.RelationshipsTest do
 
     assert [%{selected_tag_count: 1}, %{selected_tag_count: 0}] =
              Ash.load!(parents, :selected_tag_count, authorize?: true)
+
+    require Ash.Expr
+
+    hidden_top = Ash.create!(tag, %{score: 99})
+    Ash.create!(link, %{group_id: first.id, tag_id: hidden_top.id, rank: 2})
+
+    assert [%{id: ^first_id}] =
+             group
+             |> Ash.Query.filter_input(Ash.Expr.expr(exists(selected_tags_alias, score == 20)))
+             |> Ash.read!(authorize?: true)
+
+    assert group
+           |> Ash.Query.filter_input(Ash.Expr.expr(exists(selected_tags_alias, score == 25)))
+           |> Ash.read!(authorize?: true) == []
+
+    assert [%{id: ^first_id}] =
+             group
+             |> Ash.Query.filter_input(Ash.Expr.expr(exists(selected_tags_alias, score == 25)))
+             |> Ash.read!(authorize?: false)
 
     assert [
              %{

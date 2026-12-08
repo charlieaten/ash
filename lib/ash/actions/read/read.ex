@@ -5415,7 +5415,7 @@ defmodule Ash.Actions.Read do
     filter_expr
     |> input_refs_outside_of_exists()
     |> Enum.map(& &1.relationship_path)
-    |> Enum.concat(input_exists_at_paths(filter_expr))
+    |> Enum.concat(input_exists_at_paths(filter_expr, resource))
     |> Enum.reject(&(&1 == []))
     |> Enum.uniq()
     |> Enum.reduce(authorize_exists(resource, filter_expr, path_filters), fn path, filter ->
@@ -5441,15 +5441,20 @@ defmodule Ash.Actions.Read do
 
         exists = %{exists | expr: exists_expr}
 
-        if exists.input? do
-          {:halt,
-           RelatedAuthorization.authorize_exists_path(
-             exists,
-             Ash.Resource.Info.related(resource, at_path),
-             path_filters
-           )}
-        else
-          {:halt, exists}
+        cond do
+          !exists.input? ->
+            {:halt, exists}
+
+          bounded_input_exists?(resource, exists) ->
+            {:halt, %{exists | selection_authorization: :required}}
+
+          true ->
+            {:halt,
+             RelatedAuthorization.authorize_exists_path(
+               exists,
+               Ash.Resource.Info.related(resource, at_path),
+               path_filters
+             )}
         end
 
       %Ash.Query.Exists{related?: false, expr: exists_expr, resource: unrelated_resource} =
@@ -5505,11 +5510,21 @@ defmodule Ash.Actions.Read do
     end)
   end
 
-  defp input_exists_at_paths(expr) do
+  defp input_exists_at_paths(expr, resource) do
     Ash.Filter.flat_map(expr, fn
-      %Ash.Query.Exists{related?: true, input?: true, at_path: at_path} -> [at_path]
-      _ -> []
+      %Ash.Query.Exists{related?: true, input?: true, at_path: at_path} = exists ->
+        if bounded_input_exists?(resource, exists), do: [], else: [at_path]
+
+      _ ->
+        []
     end)
+  end
+
+  # The data layer authorizes the named relationship while choosing the rows in
+  # its window. Expanding this path into policy-filtered hops loses that window.
+  defp bounded_input_exists?(resource, exists) do
+    Ash.DataLayer.data_layer_can?(resource, :authorized_exists_through_relationship_windows) &&
+      Ash.Resource.Relationships.Through.bounded_path?(resource, exists.at_path ++ exists.path)
   end
 
   defp last_relationship(resource, list) do

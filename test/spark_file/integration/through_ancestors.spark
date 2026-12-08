@@ -7,7 +7,7 @@ resource SparkExamples.ThroughPostgres.Group do
   end
   attributes do
     uuid_primary_key :id
-    attribute :minimum, :integer
+    attribute :minimum, :integer, public?: true
     attribute :parent_id, :uuid
   end
   actions do
@@ -69,6 +69,7 @@ resource SparkExamples.ThroughPostgres.Group do
     end
     has_many :highest_scoring_tags_alias, SparkExamples.ThroughPostgres.Tag do
       through [:highest_scoring_tags]
+      public? true
     end
     has_many :second_highest_scoring_tags, SparkExamples.ThroughPostgres.Tag do
       through [:links, :tag]
@@ -121,7 +122,7 @@ resource SparkExamples.ThroughPostgres.Group do
     has_many :strict_subgroup_tag_owners, SparkExamples.ThroughPostgres.Group do
       through [:strict_subgroup_tags, :owner]
     end
-    has_many :subgroups, SparkExamples.ThroughPostgres.Group, destination_attribute: :parent_id
+    has_many :subgroups, SparkExamples.ThroughPostgres.Group, destination_attribute: :parent_id, public?: true
     has_many :subgroup_strict_tag_owners, SparkExamples.ThroughPostgres.Group do
       through [:subgroups, :strict_tags, :owner]
     end
@@ -160,11 +161,11 @@ resource SparkExamples.ThroughPostgres.Tag do
   end
   attributes do
     uuid_primary_key :id
-    attribute :score, :integer
+    attribute :score, :integer, public?: true
     attribute :owner_id, :uuid
   end
   relationships do
-    belongs_to :owner, SparkExamples.ThroughPostgres.Group, define_attribute?: false
+    belongs_to :owner, SparkExamples.ThroughPostgres.Group, define_attribute?: false, public?: true
   end
   actions do
     defaults [:read, create: [:score, :owner_id]]
@@ -182,6 +183,7 @@ resource SparkExamples.ThroughPostgres.Tag do
     end
     policy action_type(:read) do
       authorize_unless actor_present()
+      forbid_if expr(actor(:deny_all_tags) == true)
       authorize_if expr(is_nil(actor(:max_authorized_score)) or score <= actor(:max_authorized_score))
     end
   end

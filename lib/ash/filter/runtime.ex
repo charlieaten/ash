@@ -42,7 +42,8 @@ defmodule Ash.Filter.Runtime do
       end
 
     with {:ok, filter} <- hydrated do
-      relationship_paths = Ash.Filter.relationship_paths(filter)
+      filter = bind_exists_authorization(filter, domain, opts)
+      relationship_paths = Ash.Filter.relationship_paths(without_authorized_exists(filter))
       opts = Keyword.put(opts, :parent, parent)
 
       # Relationships are loaded without authorization to evaluate the filter, so the
@@ -406,10 +407,96 @@ defmodule Ash.Filter.Runtime do
      {calculation.name, calculation.module, calculation.opts, calculation.context.arguments}}
   end
 
+  # Keep authorized exists loads separate from trusted loads of the same path.
+  defp bind_exists_authorization(filter, domain, opts) do
+    map_runtime_exists(filter, fn
+      %Ash.Query.Exists{selection_authorization: :required} = exists ->
+        %{exists | selection_authorization: {:runtime, domain, opts}}
+
+      exists ->
+        exists
+    end)
+  end
+
+  defp without_authorized_exists(filter) do
+    map_runtime_exists(filter, fn
+      %Ash.Query.Exists{selection_authorization: nil} = exists -> exists
+      %Ash.Query.Exists{} -> {:halt, true}
+    end)
+  end
+
+  defp map_runtime_exists(filter, fun) do
+    Ash.Filter.map(filter, fn
+      %Ash.Query.Exists{expr: expr} = exists ->
+        fun.(%{exists | expr: map_runtime_exists(expr, fun)})
+
+      %Ash.Query.Parent{expr: expr} = parent ->
+        %{parent | expr: map_runtime_exists(expr, fun)}
+
+      other ->
+        other
+    end)
+  end
+
+  defp resolve_authorized_exists(exists, record, parent, domain, opts) do
+    read_opts = [actor: opts[:actor], tenant: opts[:tenant], domain: domain, authorize?: true]
+
+    with {:ok, sources} <- load_authorized_path(record, exists.at_path, read_opts) do
+      any_matching_related(sources, fn source ->
+        with {:ok, related} <- load_authorized_path(source, exists.path, read_opts) do
+          case related do
+            [] ->
+              {:ok, false}
+
+            related ->
+              {related, parent} =
+                load_records_and_parent(
+                  related,
+                  domain,
+                  [source | List.wrap(parent)],
+                  exists.expr,
+                  opts
+                )
+
+              paths = Ash.Filter.relationship_paths(without_authorized_exists(exists.expr))
+
+              any_matching_related(related, fn row ->
+                matches(row, exists.expr, paths, Keyword.put(opts, :parent, parent))
+              end)
+          end
+        end
+      end)
+    end
+  end
+
+  defp load_authorized_path(record, [], _read_opts), do: {:ok, [record]}
+
+  defp load_authorized_path(%resource{} = record, path, read_opts) do
+    load = path_to_load(resource, path)
+
+    case Ash.load(record, load, read_opts) do
+      {:ok, loaded} -> {:ok, get_related(loaded, path, false)}
+      {:error, %Ash.Error.Forbidden{}} -> {:ok, []}
+      {:error, error} -> {:error, error}
+    end
+  end
+
+  defp any_matching_related(rows, fun) do
+    Enum.reduce_while(rows, {:ok, false}, fn row, {:ok, false} ->
+      case fun.(row) do
+        {:ok, value} when value in [nil, false] -> {:cont, {:ok, false}}
+        {:ok, _} -> {:halt, {:ok, true}}
+        other -> {:halt, other}
+      end
+    end)
+  end
+
   # Relationships referenced by refs are loaded along with the referenced field.
   # `exists/2` expressions whose inner expression contains no refs (e.g `exists(posts, true)`)
   # still need their relationship path loaded in order to be evaluated.
   defp paths_to_load(expression, resource, records) do
+    expression = without_authorized_exists(expression)
+
     ref_paths =
       expression
       |> Ash.Filter.list_refs(false, false, true)
@@ -656,6 +743,26 @@ defmodule Ash.Filter.Runtime do
   end
 
   defp resolve_expr(
+         %Ash.Query.Exists{selection_authorization: {:runtime, domain, opts}} = exists,
+         record,
+         parent,
+         _resource,
+         _unknown_on_unknown_refs?
+       ) do
+    resolve_authorized_exists(exists, record, parent, domain, opts)
+  end
+
+  # A bounded selection that requires authorization must have its authorization context.
+  defp resolve_expr(
+         %Ash.Query.Exists{selection_authorization: :required},
+         _record,
+         _parent,
+         _resource,
+         _unknown_on_unknown_refs?
+       ),
+       do: :unknown
+
+  defp resolve_expr(
          %Ash.Query.Exists{
            at_path: [],
            path: path,
@@ -678,25 +785,14 @@ defmodule Ash.Filter.Runtime do
           :unknown
 
         related ->
-          related
-          |> List.wrap()
-          |> Enum.reduce_while({:ok, false}, fn related, {:ok, false} ->
-            case resolve_expr(
-                   expr,
-                   related,
-                   [record | List.wrap(parent)],
-                   resource,
-                   unknown_on_unknown_refs?
-                 ) do
-              {:ok, falsy} when falsy in [nil, false] ->
-                {:cont, {:ok, false}}
-
-              {:ok, _} ->
-                {:halt, {:ok, true}}
-
-              other ->
-                {:halt, other}
-            end
+          any_matching_related(List.wrap(related), fn related ->
+            resolve_expr(
+              expr,
+              related,
+              [record | List.wrap(parent)],
+              resource,
+              unknown_on_unknown_refs?
+            )
           end)
       end
     else

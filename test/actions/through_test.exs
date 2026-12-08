@@ -249,7 +249,8 @@ defmodule Ash.Test.Actions.ThroughTest do
         through: [:selected_entries, :item]
 
       has_many :selected_entry_items_alias, Ash.Test.Actions.ThroughTest.Item,
-        through: [:selected_entry_items]
+        through: [:selected_entry_items],
+        public?: true
 
       has_many :limited_entries, Ash.Test.Actions.ThroughTest.Entry,
         through: [:media_set, :limited_entries],
@@ -422,6 +423,14 @@ defmodule Ash.Test.Actions.ThroughTest do
         authorize_if actor_present()
         authorize_if accessing_from(Ash.Test.Actions.ThroughTest.Product, :entries)
         authorize_if accessing_from(Ash.Test.Actions.ThroughTest.Product, :storefront_entries)
+      end
+
+      policy action_type(:read) do
+        authorize_unless actor_present()
+
+        authorize_if expr(
+                       is_nil(^actor(:minimum_position)) or position >= ^actor(:minimum_position)
+                     )
       end
     end
 
@@ -628,6 +637,32 @@ defmodule Ash.Test.Actions.ThroughTest do
       assert [%{name: "a"}] =
                Product
                |> Ash.Query.filter(exists(selected_entry_items_alias, name == "a2"))
+               |> Ash.read!(authorize?: false)
+    end
+
+    test "bounded input exists authorizes selection without changing trusted predicates" do
+      require Ash.Expr
+      require Ash.Query
+
+      create_products()
+      actor = %{minimum_position: 2}
+
+      selected = Ash.Expr.expr(exists(selected_entry_items_alias, name == "a3"))
+      excluded = Ash.Expr.expr(exists(selected_entry_items_alias, name == "a2"))
+
+      assert [%{name: "a"}] =
+               Product
+               |> Ash.Query.filter(^excluded)
+               |> Ash.Query.filter_input(selected)
+               |> Ash.read!(authorize?: true, actor: actor)
+
+      assert Product
+             |> Ash.Query.filter_input(excluded)
+             |> Ash.read!(authorize?: true, actor: actor) == []
+
+      assert [%{name: "a"}] =
+               Product
+               |> Ash.Query.filter_input(excluded)
                |> Ash.read!(authorize?: false)
     end
 

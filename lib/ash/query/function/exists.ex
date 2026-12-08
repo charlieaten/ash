@@ -7,7 +7,15 @@ defmodule Ash.Query.Exists do
   Determines if a given related entity exists.
   """
 
-  defstruct [:path, :expr, :resource, at_path: [], related?: true, input?: false]
+  defstruct [
+    :path,
+    :expr,
+    :resource,
+    :selection_authorization,
+    at_path: [],
+    related?: true,
+    input?: false
+  ]
 
   def new(path, expr, at_path \\ [])
 
