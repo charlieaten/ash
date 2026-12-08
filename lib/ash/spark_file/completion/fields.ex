@@ -857,7 +857,7 @@ defmodule Ash.SparkFile.Completion.Fields do
   end
 
   defp pipeline_callers(root, pipeline, step, project) do
-    step_guard = option(complete_declaration(root, step, project), "where", nil)
+    step_guard = completion_guard(complete_declaration(root, step, project), step)
 
     for consumer <- resource_consumers(root, project),
         action <-
@@ -987,7 +987,7 @@ defmodule Ash.SparkFile.Completion.Fields do
       |> option("on", Map.get(@default_behavior_types, step.name, []))
       |> reference_names()
 
-    guard = option(behavior, "where", nil)
+    guard = completion_guard(behavior, step)
     {modules, _schemas} = field_inventory(root, project, extensions, bindings)
     consumers = resource_consumers(root, project)
 
@@ -1006,6 +1006,11 @@ defmodule Ash.SparkFile.Completion.Fields do
       end
 
     {types, callers}
+  end
+
+  defp completion_guard(complete_step, cursor_step) do
+    index = cursor_step |> option("where", nil) |> Parser.where_cursor_index()
+    complete_step |> option("where", nil) |> ActionGuards.before_condition(index)
   end
 
   defp known_action_fragments?(resource, modules) do

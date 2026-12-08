@@ -20,6 +20,9 @@ defmodule Ash.SparkFile.ActionGuards do
     end)
   end
 
+  def before_condition(conditions, nil), do: conditions
+  def before_condition(conditions, index), do: conditions |> wrap_conditions() |> Enum.take(index)
+
   defp evaluate(nil, _action), do: true
   defp evaluate({:list, conditions}, action), do: evaluate(conditions, action)
 

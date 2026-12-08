@@ -5324,6 +5324,60 @@ defmodule Ash.SparkFile.CompletionTest do
     end
   end
 
+  test "shared validation completion follows the where guards preceding the cursor" do
+    source = """
+    spark 1
+    resource Example.OrderedArguments do
+      attributes do attribute :title, :string end
+      DECLARATION
+      actions do
+        read :search do
+          argument :shared, :string
+          argument :search_only, :string
+          INVOCATION
+        end
+        read :browse do
+          argument :shared, :string
+          BROWSE_INVOCATION
+        end
+      end
+    end
+    """
+
+    for {declaration, invocation, browse, expected} <- [
+          {"validations do validate present(:shared), where: [present(:CURSOR), action_is(:search)], on: :read end",
+           "", "", [":shared"]},
+          {"validations do validate present(:shared), where: [action_is(:search), present(:CURSOR)], on: :read end",
+           "", "", [":search_only", ":shared"]},
+          {"validations do validate present(:CURSOR), on: :read, where: action_is(:search) end",
+           "", "", [":search_only", ":shared"]},
+          {"preparations do prepare build(limit: 1), where: [all([action_is(:search), present(:CURSOR)])] end",
+           "", "", [":shared"]},
+          {"preparations do prepare build(limit: 1) do\n      where [action_is(:search), present(:CURSOR)]\n    end end",
+           "", "", [":search_only", ":shared"]},
+          {"pipelines do pipeline :checks do validate present(:shared), where: [present(:CURSOR), action_is(:search)] end end",
+           "pipe_through :checks", "pipe_through :checks", [":shared"]},
+          {"pipelines do pipeline :checks do validate present(:shared), where: [action_is(:search), present(:CURSOR)] end end",
+           "pipe_through :checks", "pipe_through :checks", [":search_only", ":shared"]},
+          {"pipelines do pipeline :checks do validate present(:shared), where: [present(:CURSOR), action_is(:search)] end end",
+           "pipe_through :checks", "pipe_through :checks, where: action_is(:search)",
+           [":search_only", ":shared"]}
+        ] do
+      [prefix, suffix] =
+        source
+        |> String.replace("DECLARATION", declaration)
+        |> String.replace("BROWSE_INVOCATION", browse)
+        |> String.replace("INVOCATION", invocation)
+        |> String.split("CURSOR")
+
+      labels =
+        Completion.items(prefix, [], %{}, fn -> [] end, prefix <> suffix)
+        |> Enum.map(& &1.label)
+
+      assert labels == expected
+    end
+  end
+
   test "resource-wide presence in a fragment uses actions from known hosts and compiled fragments" do
     fragment = """
     spark 1

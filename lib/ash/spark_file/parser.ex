@@ -337,6 +337,16 @@ defmodule Ash.SparkFile.Parser do
     end)
   end
 
+  @doc false
+  def where_cursor_index({:list, conditions}), do: where_cursor_index(conditions)
+
+  def where_cursor_index(conditions) when is_list(conditions),
+    do: Enum.find_index(conditions, &completion_marker?/1)
+
+  def where_cursor_index(condition) do
+    if completion_marker?(condition), do: 0
+  end
+
   defp completion_marker?(@completion_marker), do: true
 
   defp completion_marker?(values) when is_list(values),

@@ -890,6 +890,7 @@ async function check() {
   const guardWarnings = await diagnostics();
   assert.deepEqual(guardWarnings.map(item => [item.severity, highlight(guardedPreparation, item), item.message]),
     [[2, ":missing", "Unknown argument :missing in actions :browse, :search."]]);
+  assert.deepEqual(await labels(guardedPreparation, "where: [present(:"), [":floor", ":minimum"]);
 
   const reorderedPreparation = guardedPreparation.replace(
     "present(:missing), action_is(:search)", "action_is(:search), present(:missing)");
@@ -897,6 +898,8 @@ async function check() {
   const narrowedWarnings = await diagnostics();
   assert.deepEqual(narrowedWarnings.map(item => [item.severity, highlight(reorderedPreparation, item), item.message]),
     [[2, ":missing", "Unknown argument :missing in action :search."]]);
+  assert.deepEqual(await labels(reorderedPreparation, "action_is(:search), present(:"),
+    [":floor", ":minimum", ":search_only"]);
 
   await ask("shutdown");
   send({method: "exit"});
