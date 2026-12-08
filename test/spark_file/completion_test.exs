@@ -7348,6 +7348,57 @@ resource Example.Post do
     end
   end
 
+  test "constants supplying interface defaults complete only options shared by their consumers" do
+    for {constant, expected} <- [
+          {"@defaults [where_cursor]", :option_names},
+          {"@defaults [private_arguments: %{where_cursor}]", ["enabled"]},
+          {"@defaults [private_arguments: %{enabled: where_cursor}]", ~w(false true)},
+          {"@private %{enabled: where_cursor}\n  @defaults [private_arguments: @private]",
+           ~w(false true)}
+        ] do
+      source = """
+      spark 1
+      resource Example.PrivateConstantCompletion do
+        #{constant}
+        storage embedded
+        attributes do attribute :title, :string end
+        actions do
+          create :publish do
+            accept [:title]
+            argument :enabled, :boolean, public?: false
+            argument :publish_tag, :string, public?: false
+          end
+          create :schedule do
+            accept [:title]
+            argument :enabled, :boolean, public?: false
+            argument :schedule_tag, :string, public?: false
+          end
+        end
+        code_interface do
+          define :publish, default_options: @defaults
+          define :schedule do
+            default_options @defaults
+          end
+        end
+      end
+      """
+
+      [prefix, suffix] = String.split(source, "where_cursor")
+
+      items =
+        Completion.items(prefix, [], %{}, fn -> [] end, {prefix <> suffix, byte_size(prefix)})
+
+      labels = Enum.map(items, & &1.label)
+
+      if expected == :option_names do
+        assert "private_arguments" in labels
+        refute "stream?" in labels
+      else
+        assert labels == expected
+      end
+    end
+  end
+
   test "registered extensions provide the descriptions and values in their nested schema" do
     root = "spark 1\nresource Example.Record do\n"
     extensions = [resource: [LocalExtension]]

@@ -1025,6 +1025,16 @@ async function check() {
   change(correctedPrivateDefaults, 101);
   assert.deepEqual(await diagnostics(), []);
 
+  const reusableDefaults = correctedPrivateDefaults.replace(
+    /(^resource .+ do\n)/m,
+    '$1  @defaults [private_arguments: %{credential: "configured", enabled: true}]\n'
+  ).replace('default_options [private_arguments: %{credential: "configured", enabled: true}]',
+    'default_options @defaults');
+  change(reusableDefaults, 102);
+  assert.deepEqual(await diagnostics(), []);
+  assert.deepEqual(await labels(reusableDefaults, 'credential: "configured", en'), ["enabled"]);
+  assert.deepEqual(await labels(reusableDefaults, "enabled: "), ["false", "true"]);
+
   await ask("shutdown");
   send({method: "exit"});
 }

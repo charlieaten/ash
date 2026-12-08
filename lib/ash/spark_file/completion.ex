@@ -140,7 +140,8 @@ defmodule Ash.SparkFile.Completion do
           bindings,
           sources,
           document,
-          compiled_names
+          compiled_names,
+          registry
         )
 
       {:tuple_tags, tags} ->
@@ -695,131 +696,18 @@ defmodule Ash.SparkFile.Completion do
           bindings
         )
 
-      {{:interface_defaults, target, definition, {kind, keys, detail}}, [root | _path]} ->
-        declarations =
-          matching_declarations(root, completion_document_nodes(document, prefix, root))
-
-        {hosts, schema, private_arguments} =
-          Fields.interface_default_context(
-            target,
-            definition,
-            declarations,
-            fn -> sources.() ++ [document || prefix] end,
-            extensions,
-            bindings
-          )
-
-        case kind do
-          :private_arguments ->
-            if interface_default_key?(schema, keys) do
-              Fields.interface_private_argument_items(private_arguments, detail, fn ->
-                sources.() ++ [document || prefix]
-              end)
-            else
-              []
-            end
-
-          :resource_behavior ->
-            if interface_default_key?(schema, keys) do
-              container =
-                declaration_container(
-                  scope(root),
-                  root,
-                  [],
-                  extensions,
-                  bindings,
-                  sources,
-                  document
-                )
-
-              registry = scoped_behavior_registry(registry, container)
-
-              case resolve_nested_behavior(detail, registry) do
-                {:behavior_names, kind} ->
-                  behavior_name_items(registry, kind)
-
-                {:behavior_argument, kind, name, position} ->
-                  registered_behavior_argument_items(registry, kind, name, position)
-
-                {:behavior_list_argument, kind, name, position, list} ->
-                  registered_behavior_list_items(registry, kind, name, position, list)
-
-                {:behavior_binding, kind, name, position, spelling, path} ->
-                  registered_behavior_binding_items(
-                    registry,
-                    kind,
-                    name,
-                    position,
-                    bindings,
-                    spelling,
-                    path
-                  )
-
-                {:typed_binding, types, spelling, form} ->
-                  schema_binding_items(bindings, types, spelling, form)
-
-                _ ->
-                  []
-              end
-            else
-              []
-            end
-
-          :resource_options ->
-            if interface_default_key?(schema, keys) do
-              if detail == [:cast_type] do
-                type_items(:symbol)
-                |> expand_project_names(prefix, root, sources, compiled_names)
-                |> Enum.uniq_by(& &1.label)
-                |> Enum.sort_by(& &1.label)
-              else
-                hosts
-                |> Enum.map(fn host ->
-                  Fields.items(
-                    host,
-                    [],
-                    detail,
-                    fn -> sources.() ++ [document || prefix] end,
-                    extensions,
-                    bindings,
-                    compiled_names
-                  )
-                end)
-                |> common_items()
-              end
-            else
-              []
-            end
-
-          :list_or_keys ->
-            case List.pop_at(keys, -1) do
-              {nil, []} ->
-                builtin_option_items(schema, [])
-
-              {{name, _}, parents} ->
-                case nested_list_items(nested_default_schema(schema, parents), name, detail) do
-                  [] -> builtin_option_items(nested_default_schema(schema, keys), [])
-                  items -> items
-                end
-            end
-
-          :keys ->
-            builtin_option_items(nested_default_schema(schema, keys), detail)
-
-          :value ->
-            {name, _spelling} = detail
-
-            types =
-              for {key, config} <- nested_default_schema(schema, keys),
-                  Atom.to_string(key) == name,
-                  do: config[:type]
-
-            value_items(types)
-            |> expand_project_names(prefix, root, sources, compiled_names)
-
-          _ ->
-            []
-        end
+      {{:interface_defaults, _, _, _} = context, [root | _path]} ->
+        interface_default_items(
+          context,
+          root,
+          prefix,
+          extensions,
+          bindings,
+          sources,
+          document,
+          compiled_names,
+          registry
+        )
 
       {{:interface_lookup, target, definition, selected}, [root | _path]} ->
         declarations =
@@ -1557,20 +1445,35 @@ defmodule Ash.SparkFile.Completion do
          bindings,
          sources,
          document,
-         compiled_names
+         compiled_names,
+         registry
        ) do
     contexts
-    |> Enum.map(fn {mode, [root | path]} ->
-      path = dsl_path(path)
+    |> Enum.map(fn
+      {{:interface_defaults, _, _, _} = context, [root | _]} ->
+        interface_default_items(
+          context,
+          root,
+          prefix,
+          extensions,
+          bindings,
+          sources,
+          document,
+          compiled_names,
+          registry
+        )
 
-      container =
-        declaration_container(scope(root), root, path, extensions, bindings, sources, document)
+      {mode, [root | path]} ->
+        path = dsl_path(path)
 
-      container
-      |> scoped_items(root, path, mode, fn -> sources.() ++ [document] end)
-      |> expand_project_names(prefix, root, sources, compiled_names)
-      |> Map.new(&{&1.label, &1})
+        container =
+          declaration_container(scope(root), root, path, extensions, bindings, sources, document)
+
+        container
+        |> scoped_items(root, path, mode, fn -> sources.() ++ [document] end)
+        |> expand_project_names(prefix, root, sources, compiled_names)
     end)
+    |> Enum.map(&Map.new(&1, fn item -> {item.label, item} end))
     |> Enum.reduce(fn items, shared ->
       Map.intersect(shared, items, fn _, item, _ -> item end)
     end)
@@ -2087,6 +1990,143 @@ defmodule Ash.SparkFile.Completion do
         name = Atom.to_string(name),
         key in [name, {:symbol, name}, {:string, name}],
         do: config
+  end
+
+  defp interface_default_items(
+         {:interface_defaults, target, definition, {kind, keys, detail}},
+         root,
+         prefix,
+         extensions,
+         bindings,
+         sources,
+         document,
+         compiled_names,
+         registry
+       ) do
+    declarations =
+      matching_declarations(root, completion_document_nodes(document, prefix, root))
+
+    {hosts, schema, private_arguments} =
+      Fields.interface_default_context(
+        target,
+        definition,
+        declarations,
+        fn -> sources.() ++ [document || prefix] end,
+        extensions,
+        bindings
+      )
+
+    case kind do
+      :private_arguments ->
+        if interface_default_key?(schema, keys) do
+          Fields.interface_private_argument_items(private_arguments, detail, fn ->
+            sources.() ++ [document || prefix]
+          end)
+        else
+          []
+        end
+
+      :resource_behavior ->
+        if interface_default_key?(schema, keys) do
+          container =
+            declaration_container(
+              scope(root),
+              root,
+              [],
+              extensions,
+              bindings,
+              sources,
+              document
+            )
+
+          registry = scoped_behavior_registry(registry, container)
+
+          case resolve_nested_behavior(detail, registry) do
+            {:behavior_names, kind} ->
+              behavior_name_items(registry, kind)
+
+            {:behavior_argument, kind, name, position} ->
+              registered_behavior_argument_items(registry, kind, name, position)
+
+            {:behavior_list_argument, kind, name, position, list} ->
+              registered_behavior_list_items(registry, kind, name, position, list)
+
+            {:behavior_binding, kind, name, position, spelling, path} ->
+              registered_behavior_binding_items(
+                registry,
+                kind,
+                name,
+                position,
+                bindings,
+                spelling,
+                path
+              )
+
+            {:typed_binding, types, spelling, form} ->
+              schema_binding_items(bindings, types, spelling, form)
+
+            _ ->
+              []
+          end
+        else
+          []
+        end
+
+      :resource_options ->
+        if interface_default_key?(schema, keys) do
+          if detail == [:cast_type] do
+            type_items(:symbol)
+            |> expand_project_names(prefix, root, sources, compiled_names)
+            |> Enum.uniq_by(& &1.label)
+            |> Enum.sort_by(& &1.label)
+          else
+            hosts
+            |> Enum.map(fn host ->
+              Fields.items(
+                host,
+                [],
+                detail,
+                fn -> sources.() ++ [document || prefix] end,
+                extensions,
+                bindings,
+                compiled_names
+              )
+            end)
+            |> common_items()
+          end
+        else
+          []
+        end
+
+      :list_or_keys ->
+        case List.pop_at(keys, -1) do
+          {nil, []} ->
+            builtin_option_items(schema, [])
+
+          {{name, _}, parents} ->
+            case nested_list_items(nested_default_schema(schema, parents), name, detail) do
+              [] -> builtin_option_items(nested_default_schema(schema, keys), [])
+              items -> items
+            end
+        end
+
+      :keys ->
+        builtin_option_items(nested_default_schema(schema, keys), detail)
+
+      :value ->
+        {name, _spelling} = detail
+
+        types =
+          for {key, config} <- nested_default_schema(schema, keys),
+              Atom.to_string(key) == name,
+              do: config[:type]
+
+        value_items(types)
+        |> expand_project_names(prefix, root, sources, compiled_names)
+
+      _ ->
+        []
+    end
   end
 
   defp interface_default_key?(schema, keys) do

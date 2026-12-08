@@ -675,7 +675,9 @@ or invalid keys. For built-in types that can be checked at compile time, warning
 underline default values that fail the action argument's type or constraints. When a module
 attribute supplies a default map or key, the warning points to the affected
 value or attribute reference in the interface.
-Interface `default_options` completion follows the selected action. It also
+Interface `default_options` completion follows the selected action. Inside a
+module attribute reused by several interfaces, completion offers the options
+and values shared by their actions. The editor also
 offers keys inside declarative query, pagination, bulk, and stream options
 when the action supports them. Invalid defaults get a warning on the option
 key. A named zero-arity host implementation can supply dynamic defaults.

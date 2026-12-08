@@ -398,9 +398,32 @@ defmodule Ash.SparkFile.Parser do
             defaults
         end
 
-      contexts ++ defaults ++ collect_typed_contexts(List.wrap(node.children), [node | parents])
+      interface_defaults = constant_interface_defaults(node, path)
+
+      contexts ++
+        defaults ++
+        interface_defaults ++ collect_typed_contexts(List.wrap(node.children), [node | parents])
     end)
   end
+
+  defp constant_interface_defaults(%Node{name: "default_options", arguments: arguments}, path) do
+    value =
+      case arguments do
+        [value] -> value
+        values -> values
+      end
+
+    List.wrap(interface_completion(value, {:argument, 0}, path))
+  end
+
+  defp constant_interface_defaults(%Node{name: "define", arguments: arguments}, path) do
+    for {:option, key, value} <- Enum.flat_map(arguments, &List.wrap/1),
+        option_key(key) == "default_options",
+        context = interface_completion(value, {:option, "default_options"}, path),
+        do: context
+  end
+
+  defp constant_interface_defaults(_node, _path), do: []
 
   defp typed_context({{:type_constraints, _}, _} = context), do: context
   defp typed_context({{:typed_default, _, _, _}, _} = context), do: context
