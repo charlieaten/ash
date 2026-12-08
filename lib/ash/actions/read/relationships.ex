@@ -288,7 +288,10 @@ defmodule Ash.Actions.Read.Relationships do
   @doc false
   def related_query(relationship_name, records, related_query, query) do
     relationship = Ash.Resource.Info.relationship(query.resource, relationship_name)
-    {last_through_relationship, wrappers} = through_destination(relationship)
+    steps = through_steps(relationship)
+    {last_through_relationship, wrappers} = through_destination(steps)
+    steps = preserve_through_windows(steps, relationship)
+    {arriving, arriving_wrappers} = through_destination(steps)
 
     read_action_relationship =
       through_read_action_relationship(relationship, last_through_relationship, wrappers)
@@ -384,25 +387,28 @@ defmodule Ash.Actions.Read.Relationships do
       |> then(fn related_query ->
         # `parent/1` in this filter refers to the record the destination is reached from, not
         # the source record, so such a filter gets a step of its own in the lateral join.
-        if last_through_relationship &&
-             !Ash.Filter.has_parent_expr?(last_through_relationship.filter) do
+        if arriving &&
+             !Ash.Filter.has_parent_expr?(arriving.filter) do
           Ash.Query.do_filter(
             related_query,
             RelatedAuthorization.trusted_filter(
-              last_through_relationship.destination,
-              last_through_relationship.filter,
-              [last_through_relationship.source]
+              arriving.destination,
+              arriving.filter,
+              [arriving.source]
             ),
-            parent_stack: [last_through_relationship.source]
+            parent_stack: [arriving.source]
           )
         else
           related_query
         end
       end)
-      |> apply_through_wrapper_filters(destination_wrapper_filters(wrappers), parent_stack)
+      |> apply_through_wrapper_filters(
+        destination_wrapper_filters(arriving_wrappers),
+        parent_stack
+      )
       |> Ash.Query.set_context(relationship.context)
       |> hydrate_refs(query.context[:private][:actor], relationship.source, query.arguments)
-      |> with_lateral_join_query(query, relationship, records)
+      |> with_lateral_join_query(query, relationship, records, steps)
 
     if !related_query.context[:data_layer][:lateral_join_source] &&
          related_query.distinct not in [[], nil] do
@@ -412,14 +418,21 @@ defmodule Ash.Actions.Read.Relationships do
     {relationship, related_query}
   end
 
-  defp with_lateral_join_query(related_query, source_query, relationship, records) do
+  defp with_lateral_join_query(related_query, source_query, relationship, records, steps) do
     if lateral_join?(related_query, source_query, relationship, records) do
       lateral_join_source_path =
         cond do
+          Enum.any?(steps, &match?({%Ash.Resource.Relationships.Through.Window{}, _, _}, &1)) &&
+              !Ash.DataLayer.data_layer_can?(
+                related_query.resource,
+                :through_relationship_windows
+              ) ->
+            {:error,
+             "Cannot apply the limit or offset of a nested through relationship in #{inspect(relationship.source)}.#{relationship.name} with this data layer."}
+
           is_list(Map.get(relationship, :through)) ->
             {hops, arriving_relationships} =
-              relationship.source
-              |> expand_through_steps(relationship.through)
+              steps
               |> Enum.map(fn {hop, arriving, filters} -> {hop, {arriving, filters}} end)
               |> Enum.unzip()
 
@@ -461,7 +474,12 @@ defmodule Ash.Actions.Read.Relationships do
             end)
             |> case do
               {:ok, path} ->
-                case through_destination_steps(relationship, source_query, related_query) do
+                case through_destination_steps(
+                       relationship,
+                       source_query,
+                       related_query,
+                       List.last(steps)
+                     ) do
                   {:ok, steps} -> {:ok, path ++ steps}
                   {:error, error} -> {:error, error}
                 end
@@ -634,9 +652,7 @@ defmodule Ash.Actions.Read.Relationships do
   # each record the destination is reached from, so it gets a step that joins the destination to
   # itself by primary key. That step is authorized the way the destination is, so that a limit
   # keeps records that can be read.
-  defp through_destination_steps(relationship, source_query, related_query) do
-    {last, wrappers} = through_destination(relationship)
-
+  defp through_destination_steps(relationship, source_query, related_query, {_, last, wrappers}) do
     step_filters =
       Enum.filter(wrappers, fn {wrapper, starts_at_root?, _parent_depth} ->
         !starts_at_root? && Ash.Filter.has_parent_expr?(wrapper.filter)
@@ -2388,11 +2404,13 @@ defmodule Ash.Actions.Read.Relationships do
 
   # The last physical relationship and the wrappers that end there.
   defp through_destination(%{through: through} = relationship) when is_list(through) do
-    {_hop, last, wrappers} =
-      relationship.source
-      |> expand_through_steps(through)
-      |> List.last()
+    relationship
+    |> through_steps()
+    |> through_destination()
+  end
 
+  defp through_destination([_ | _] = steps) do
+    {_hop, last, wrappers} = List.last(steps)
     {last, wrappers}
   end
 
@@ -2441,16 +2459,44 @@ defmodule Ash.Actions.Read.Relationships do
     |> Enum.map(&elem(&1, 0))
   end
 
-  # A step contains a physical join, the arriving relationship, and the through
-  # declarations ending at that step in outside-in order.
-  defp expand_through_steps(resource, path) do
-    expand_through_steps(resource, path, [], true, [])
+  defp through_steps(relationship, preserve_windows? \\ false)
+
+  defp through_steps(%{through: through, source: source}, preserve_windows?)
+       when is_list(through),
+       do: expand_through_steps(source, through, preserve_windows?)
+
+  defp through_steps(_relationship, _preserve_windows?), do: []
+
+  defp preserve_through_windows(steps, relationship) do
+    if Enum.any?(steps, fn {_, _, wrappers} ->
+         Enum.any?(wrappers, fn {wrapper, _, _} -> bounded_through?(wrapper) end)
+       end) do
+      through_steps(relationship, true)
+    else
+      steps
+    end
   end
 
-  defp expand_through_steps(_resource, [], acc, _starts_at_root?, _ancestors),
+  defp bounded_through?(relationship),
+    do: relationship_limit(relationship) || Map.get(relationship, :offset)
+
+  # A step contains a physical join, the arriving relationship, and the through
+  # declarations ending at that step in outside-in order.
+  defp expand_through_steps(resource, path, preserve_windows? \\ false) do
+    expand_through_steps(resource, path, [], true, [], preserve_windows?)
+  end
+
+  defp expand_through_steps(_resource, [], acc, _starts_at_root?, _ancestors, _preserve_windows?),
     do: Enum.reverse(acc)
 
-  defp expand_through_steps(resource, [name | rest], acc, starts_at_root?, ancestors) do
+  defp expand_through_steps(
+         resource,
+         [name | rest],
+         acc,
+         starts_at_root?,
+         ancestors,
+         preserve_windows?
+       ) do
     relationship = Ash.Resource.Info.relationship(resource, name)
 
     if is_nil(relationship) do
@@ -2468,17 +2514,32 @@ defmodule Ash.Actions.Read.Relationships do
           raise ArgumentError, Ash.Resource.Relationships.Through.cycle_message(chain)
         end
 
-        nested = expand_through_steps(resource, through, [], wrapper_at_root?, [key | ancestors])
-        [{last_hop, arriving, nested_wrappers} | preceding] = Enum.reverse(nested)
+        nested =
+          if preserve_windows? && bounded_through?(relationship) do
+            [through_window_step(relationship)]
+          else
+            nested =
+              expand_through_steps(
+                resource,
+                through,
+                [],
+                wrapper_at_root?,
+                [key | ancestors],
+                preserve_windows?
+              )
 
-        wrappers = [{relationship, wrapper_at_root?, length(preceding)} | nested_wrappers]
+            [{last_hop, arriving, nested_wrappers} | preceding] = Enum.reverse(nested)
+            wrappers = [{relationship, wrapper_at_root?, length(preceding)} | nested_wrappers]
+            [{last_hop, arriving, wrappers} | preceding]
+          end
 
         expand_through_steps(
-          last_hop.destination,
+          elem(hd(nested), 0).destination,
           rest,
-          [{last_hop, arriving, wrappers} | preceding] ++ acc,
+          nested ++ acc,
           starts_at_root?,
-          ancestors
+          ancestors,
+          preserve_windows?
         )
 
       %{type: :many_to_many} ->
@@ -2508,7 +2569,8 @@ defmodule Ash.Actions.Read.Relationships do
           rest,
           [{join_hop, arriving, filters}, {join_relationship, join_relationship, []} | acc],
           starts_at_root?,
-          ancestors
+          ancestors,
+          preserve_windows?
         )
 
       _ ->
@@ -2517,9 +2579,31 @@ defmodule Ash.Actions.Read.Relationships do
           rest,
           [{relationship, relationship, []} | acc],
           starts_at_root?,
-          ancestors
+          ancestors,
+          preserve_windows?
         )
     end
+  end
+
+  # The bounded relationship is read as a whole, including filters and sort,
+  # before continuing from the selected records.
+  defp through_window_step(relationship) do
+    window = %Ash.Resource.Relationships.Through.Window{
+      name: relationship.name,
+      source: relationship.source,
+      destination: relationship.destination,
+      source_attribute: List.first(Ash.Resource.Info.primary_key(relationship.source)),
+      destination_attribute: List.first(Ash.Resource.Info.primary_key(relationship.destination))
+    }
+
+    arriving =
+      relationship
+      |> Map.replace(:filter, nil)
+      |> Map.replace(:limit, nil)
+      |> Map.replace(:offset, nil)
+      |> Map.replace(:from_many?, false)
+
+    {window, arriving, []}
   end
 
   defp load_has_parent_expr?(relationship, query) do

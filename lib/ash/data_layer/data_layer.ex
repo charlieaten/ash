@@ -134,6 +134,7 @@ defmodule Ash.DataLayer do
           | :upsert
           | :composite_primary_key
           | :through_relationship
+          | :through_relationship_windows
           | :through_relationship_ancestor_filters
           | :bulk_upsert_return_skipped
 
@@ -145,9 +146,16 @@ defmodule Ash.DataLayer do
   `{depth, filter}` pair applies to that query. Depth zero refers to the
   preceding record and each increment refers to one earlier record in the path.
   Bind `parent/1` to that record when compiling or evaluating the filter.
+
+  A data layer supporting `:through_relationship_windows` may receive a
+  `Ash.Resource.Relationships.Through.Window` link. Read the named relationship
+  for each source record with its own sort, offset, and limit before following
+  later links from the selected records.
   """
   @type lateral_join_link ::
-          {Ash.Resource.t(), atom, atom, Ash.Resource.Relationships.relationship()}
+          {Ash.Resource.t(), atom, atom,
+           Ash.Resource.Relationships.relationship()
+           | Ash.Resource.Relationships.Through.Window.t()}
 
   @callback functions(Ash.Resource.t()) :: [module]
   @callback combination_of(

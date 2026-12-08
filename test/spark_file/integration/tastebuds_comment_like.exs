@@ -502,6 +502,16 @@ assert %{raised_limit_tags: [%{id: ^shared_tag_id}]} =
 assert %{widened_links: [%{tag_id: ^shared_tag_id}]} =
          Ash.load!(low, :widened_links, authorize?: true)
 
+assert %{highest_scoring_tags: [%{id: ^shared_tag_id}]} =
+         Ash.load!(low, :highest_scoring_tags, authorize?: true)
+
+if !Ash.DataLayer.data_layer_can?(group_resource, :through_relationship_windows) do
+  assert {:error, error} = Ash.load(low, :owners_of_highest_scoring_tags, authorize?: true)
+
+  assert Exception.message(error) =~
+           "Cannot apply the limit or offset of a nested through relationship"
+end
+
 if Ash.DataLayer.data_layer_can?(group_resource, :through_relationship_ancestor_filters) do
   assert %{
            subgroup_strict_tag_owners: [%{id: ^owner_id}],

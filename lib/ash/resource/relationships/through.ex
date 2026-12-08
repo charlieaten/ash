@@ -5,6 +5,13 @@
 defmodule Ash.Resource.Relationships.Through do
   @moduledoc false
 
+  defmodule Window do
+    @moduledoc false
+    defstruct [:name, :source, :destination, :source_attribute, :destination_attribute]
+
+    @type t :: %__MODULE__{}
+  end
+
   def find_cycle(resource, name, path, lookup) do
     case walk(resource, path, [{resource, name}], MapSet.new(), lookup) do
       {:cycle, chain, step, index} -> {chain, step, index}

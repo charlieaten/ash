@@ -234,6 +234,16 @@ defmodule Ash.Test.Actions.ThroughTest do
         through: [:media_set, :sorted_entries],
         public?: true
 
+      has_many :selected_entries, Ash.Test.Actions.ThroughTest.Entry do
+        through [:media_sets, :entries]
+        sort position: :asc
+        offset 1
+        limit 2
+      end
+
+      has_many :selected_entry_items, Ash.Test.Actions.ThroughTest.Item,
+        through: [:selected_entries, :item]
+
       has_many :limited_entries, Ash.Test.Actions.ThroughTest.Entry,
         through: [:media_set, :limited_entries],
         public?: true
@@ -568,6 +578,25 @@ defmodule Ash.Test.Actions.ThroughTest do
       assert names_by_product(products, :entry_items) == [
                {"a", ["a1", "a2", "a3"]},
                {"b", ["b1", "b2", "b3"]}
+             ]
+    end
+
+    test "a bounded through step selects records across its whole path for each source" do
+      [product | _] = products = create_products()
+      set = Ash.create!(MediaSet, %{product_id: product.id}, authorize?: false)
+      item = Ash.create!(Item, %{name: "other"}, authorize?: false)
+
+      Ash.create!(Entry, %{set_id: set.id, item_id: item.id, position: 4}, authorize?: false)
+
+      assert products
+             |> Ash.load!(:selected_entries, authorize?: false)
+             |> positions_by_product(:selected_entries) == [{"a", [2, 3]}, {"b", [2, 3]}]
+
+      assert products
+             |> Ash.load!(:selected_entry_items, authorize?: false)
+             |> names_by_product(:selected_entry_items) == [
+               {"a", ["a2", "a3"]},
+               {"b", ["b2", "b3"]}
              ]
     end
 

@@ -1337,6 +1337,14 @@ defmodule Ash.SparkFile.RelationshipsTest do
           filter expr(score < 30)
         end
         has_many :nested_special_tags, SparkExamples.ThroughMnesia.Tag, through: [:special_tags]
+        has_many :selected_tags, SparkExamples.ThroughMnesia.Tag do
+          through [:links, :tag]
+          sort score: :desc
+          offset 1
+          limit 1
+        end
+        has_many :selected_tags_alias, SparkExamples.ThroughMnesia.Tag, through: [:selected_tags]
+        has_many :selected_tag_owners, SparkExamples.ThroughMnesia.Group, through: [:selected_tags, :owner]
         has_many :strict_tags, SparkExamples.ThroughMnesia.Tag do
           through [:links, :tag]
           filter expr(score > parent(minimum) * 10)
@@ -1431,7 +1439,7 @@ defmodule Ash.SparkFile.RelationshipsTest do
 
     first = Ash.create!(group, %{minimum: 2})
     second = Ash.create!(group, %{minimum: 3})
-    first_tag = Ash.create!(tag, %{score: 20})
+    first_tag = Ash.create!(tag, %{score: 20, owner_id: second.id})
     second_tag = Ash.create!(tag, %{score: 30})
     hidden_tag = Ash.create!(tag, %{score: 5})
 
@@ -1460,6 +1468,14 @@ defmodule Ash.SparkFile.RelationshipsTest do
 
     later_tag = Ash.create!(tag, %{score: 25, owner_id: first.id})
     Ash.create!(link, %{group_id: first.id, tag_id: later_tag.id, rank: 2})
+
+    assert %{selected_tags: [%{score: 20}]} =
+             Ash.load!(first, :selected_tags, authorize?: true)
+
+    second_id = second.id
+
+    assert %{selected_tags_alias: [%{score: 20}], selected_tag_owners: [%{id: ^second_id}]} =
+             Ash.load!(first, [:selected_tags_alias, :selected_tag_owners], authorize?: true)
 
     assert [
              %{

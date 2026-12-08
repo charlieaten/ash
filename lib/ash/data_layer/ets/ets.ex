@@ -50,6 +50,7 @@ defmodule Ash.DataLayer.Ets do
 
   alias Ash.Actions.Sort
   alias Ash.Error.Invalid.InvalidPrimaryKey
+  alias Ash.Resource.Relationships.Through.Window
 
   defmodule Query do
     @moduledoc false
@@ -306,6 +307,7 @@ defmodule Ash.DataLayer.Ets do
   def can?(_, {:atomic, :upsert}), do: true
   def can?(_, {:atomic, :create}), do: true
   def can?(_, :through_relationship), do: true
+  def can?(_, :through_relationship_windows), do: true
   def can?(_, :through_relationship_ancestor_filters), do: true
   def can?(_, _), do: false
 
@@ -613,6 +615,15 @@ defmodule Ash.DataLayer.Ets do
         query,
         root_data,
         _destination_resource,
+        [{_source_query, _, _, %Window{}}] = path
+      ) do
+    run_through_path(query, root_data, path, &run_query/3)
+  end
+
+  def run_query_with_lateral_join(
+        query,
+        root_data,
+        _destination_resource,
         [
           {source_query, source_attribute, destination_attribute, relationship}
         ]
@@ -867,8 +878,19 @@ defmodule Ash.DataLayer.Ets do
     end
   end
 
+  defp read_through_step(records, %Window{} = window, query, domain) do
+    Enum.reduce_while(records, {:ok, []}, fn record, {:ok, acc} ->
+      with {:ok, selected} <- load_through_relationship([record], window, query),
+           {:ok, selected} <- read_through_window(selected, record, query, domain) do
+        {:cont, {:ok, selected ++ acc}}
+      else
+        {:error, error} -> {:halt, {:error, error}}
+      end
+    end)
+  end
+
   defp read_through_step(records, %{manual: {_, _}} = hop, query, _domain) do
-    load_manual_through_step(records, hop, query)
+    load_through_relationship(records, hop, query)
   end
 
   defp read_through_step(records, hop, query, domain) do
@@ -888,19 +910,31 @@ defmodule Ash.DataLayer.Ets do
     end)
   end
 
+  defp read_through_window([], _parent, _query, _domain), do: {:ok, []}
+
+  defp read_through_window(selected, parent, query, domain) do
+    query =
+      query
+      |> resolve_parent(parent)
+      |> Ash.Query.as_of(query.as_of || Map.get(parent.__metadata__, :as_of))
+
+    with {:ok, filter} <- through_membership_filter(query, selected) do
+      %{query | filter: filter}
+      |> Ash.Query.set_context(%{private: %{internal?: true}})
+      |> Ash.Query.set_domain(domain)
+      |> Ash.read(authorize?: false)
+    end
+  end
+
+  defp through_destination_filter(query, records, %Window{} = window) do
+    with {:ok, related} <- load_through_relationship(records, window, query) do
+      through_membership_filter(query, related)
+    end
+  end
+
   defp through_destination_filter(query, records, %{manual: {_, _}} = hop) do
-    with {:ok, related} <- load_manual_through_step(records, hop, query) do
-      case {related, Ash.Resource.Info.primary_key(query.resource)} do
-        {[], _} ->
-          through_filter(query, false)
-
-        {_, []} ->
-          {:error,
-           "A through path ending in a manual relationship requires a destination primary key"}
-
-        {related, primary_key} ->
-          through_filter(query, or: Enum.map(related, &Map.take(&1, primary_key)))
-      end
+    with {:ok, related} <- load_through_relationship(records, hop, query) do
+      through_membership_filter(query, related)
     end
   end
 
@@ -914,18 +948,32 @@ defmodule Ash.DataLayer.Ets do
     through_filter(query, [{hop.destination_attribute, [in: values]}])
   end
 
+  defp through_membership_filter(query, []), do: through_filter(query, false)
+
+  defp through_membership_filter(query, related) do
+    case Ash.Resource.Info.primary_key(query.resource) do
+      [] ->
+        {:error,
+         "A through path with a manual or bounded step requires a destination primary key"}
+
+      primary_key ->
+        through_filter(query, or: Enum.map(related, &Map.take(&1, primary_key)))
+    end
+  end
+
   defp through_filter(%{filter: nil, resource: resource}, filter),
     do: Ash.Filter.parse(resource, filter)
 
   defp through_filter(query, filter), do: Ash.Filter.add_to_filter(query.filter, filter)
 
-  defp load_manual_through_step(records, hop, query) do
+  defp load_through_relationship(records, hop, query) do
     scope = Map.merge(query.context, query.context[:private] || %{})
 
     opts =
       Ash.Scope.to_opts(scope,
         domain: Ash.Resource.Info.domain(hop.source) || query.domain,
-        tenant: query.tenant
+        tenant: query.tenant,
+        as_of: Map.get(query, :as_of)
       )
 
     with {:ok, loaded} <- Ash.load(records, [hop.name], opts) do
