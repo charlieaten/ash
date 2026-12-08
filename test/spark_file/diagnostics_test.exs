@@ -10072,6 +10072,47 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "atomic verifier warnings underline the explicit update action name" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.AtomicUpdate do
+      domain nil
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :matrix, {:array, {:array, :integer}}, public?: true
+      end
+      actions do
+        update :edit do
+          require_atomic? true
+          accept [:matrix]
+        end
+        update :edit_without_atomicity do
+          require_atomic? false
+          accept [:matrix]
+        end
+      end
+    end
+    """
+
+    diagnostics = Diagnostics.check([{"atomic.spark", source}])
+
+    assert [
+             %{
+               severity: :warning,
+               file: "atomic.spark",
+               line: 10,
+               column: 11,
+               end_column: 16,
+               message: message
+             }
+           ] =
+             diagnostics
+
+    assert message =~ "`SparkDiagnostics.AtomicUpdate.edit` cannot be done atomically"
+    assert message =~ "the attributes `matrix` cannot be updated atomically"
+  end
+
   test "PubSub verifier warnings underline the action or transform in the publication" do
     source = """
     spark 1

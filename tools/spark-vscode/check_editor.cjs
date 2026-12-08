@@ -319,6 +319,14 @@ async function run() {
       "  actions do", "    read :published do",
       '      filter expr(status == :"published")', "    end", "  end", "end", ""
     ].join("\n"));
+    await fs.writeFile(path.join(workspace, "atomic.spark"), [
+      "spark 1", "resource EditorSmoke.Atomic do", "  domain nil", "  storage ets",
+      "  attributes do", "    uuid_primary_key :id",
+      "    attribute :matrix, {:array, {:array, :integer}}, public?: true",
+      "    attribute :label, :string, public?: true", "  end",
+      "  actions do", "    update :edit do", "      require_atomic? true",
+      "      accept [:matrix]", "    end", "  end", "end", ""
+    ].join("\n"));
     await fs.writeFile(path.join(workspace, "highlight.spark"), [
       "spark 1", "resource EditorSmoke.Highlight do", "  storage embedded", "  attributes do",
       '    attribute :title, :string, default: "Spark test string"', "  end", "end", ""

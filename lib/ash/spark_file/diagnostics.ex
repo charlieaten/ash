@@ -387,6 +387,7 @@ defmodule Ash.SparkFile.Diagnostics do
     |> identity_key_range(path)
     |> interface_argument_range(path)
     |> action_input_range(path)
+    |> atomic_action_range(path, message)
     |> reactor_run_range(path)
     |> section_option_range(path)
   end
@@ -803,6 +804,23 @@ defmodule Ash.SparkFile.Diagnostics do
   end
 
   defp action_input_range(location, _path), do: location
+
+  defp atomic_action_range(%{name: kind} = location, ["actions", name], message) do
+    if String.contains?(message, "` cannot be done atomically, because ") do
+      tokens =
+        if kind == "defaults" do
+          location.expression_reference_tokens
+        else
+          positional_reference_tokens(location, 0)
+        end
+
+      reference_token_range(tokens, [name], location)
+    else
+      location
+    end
+  end
+
+  defp atomic_action_range(location, _path, _message), do: location
 
   defp reactor_run_range(location, ["actions", "action", _name, "run"]),
     do: option_reference_range(location, "run", :first_reference) || location

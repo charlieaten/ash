@@ -141,10 +141,21 @@ defmodule Ash.Resource.Verifiers.VerifyActionsAtomic do
               ]
           end
 
-        warnings ++ change_warnings ++ notifier_warnings ++ attribute_warnings
+        annotation =
+          Spark.Dsl.Entity.anno(action) ||
+            if action.name == action.type do
+              Spark.Dsl.Extension.get_opt_anno(dsl, [:actions], :defaults)
+            end
+
+        Enum.map(
+          warnings ++ change_warnings ++ notifier_warnings ++ attribute_warnings,
+          fn warning ->
+            {Exception.message(warning), annotation}
+          end
+        )
       end)
 
-    {:warn, Enum.map(warnings, &Exception.message/1)}
+    {:warn, warnings}
   end
 
   defp data_layer_can_atomic?(resource, %{type: :update}) do

@@ -926,6 +926,22 @@ exports.run = async () => {
     assert.equal(atomCompletion.filterText, quotedAtom);
     outcome.quotedAtomCompletion = atomCompletion.label;
 
+    const atomicDocument = await open("atomic.spark");
+    const atomicEditor = await vscode.window.showTextDocument(atomicDocument);
+    const atomicWarning = () => vscode.languages.getDiagnostics(atomicDocument.uri).find(item =>
+      item.severity === vscode.DiagnosticSeverity.Warning &&
+      item.message.includes("the attributes `matrix` cannot be updated atomically"));
+    const nonAtomic = await until(atomicWarning, "native atomic action warning");
+    assert.equal(atomicDocument.getText(nonAtomic.range), ":edit");
+    outcome.atomicWarningToken = atomicDocument.getText(nonAtomic.range);
+    const accepted = atomicDocument.getText().indexOf("[:matrix]") + 1;
+    assert(accepted > 0);
+    assert(await atomicEditor.edit(edit => edit.replace(
+      new vscode.Range(atomicDocument.positionAt(accepted), atomicDocument.positionAt(accepted + ":matrix".length)),
+      ":label"
+    )));
+    await until(() => !atomicWarning(), "native atomic action warning to clear after editing the inputs");
+
     await vscode.window.showTextDocument(await open("highlight.spark"), {preview: false});
     await fs.writeFile(probe.result, JSON.stringify(outcome));
     await until(() => fs.stat(probe.release).catch(() => false), "renderer test");
