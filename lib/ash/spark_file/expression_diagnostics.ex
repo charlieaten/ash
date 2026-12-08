@@ -5,7 +5,7 @@
 defmodule Ash.SparkFile.ExpressionDiagnostics do
   @moduledoc false
 
-  alias Ash.Error.Invalid.{NoSuchInput, NoSuchResource}
+  alias Ash.Error.Invalid.{NoSuchAction, NoSuchInput, NoSuchResource}
 
   alias Ash.Error.Query.{
     InvalidCalculationArgument,
@@ -13,6 +13,7 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
     InvalidFilterReference,
     InvalidLoad,
     InvalidSortOrder,
+    NoReadAction,
     NoSuchAttribute,
     NoSuchField,
     NoSuchFilterPredicate,
@@ -1747,7 +1748,8 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
     end
   end
 
-  defp editor_error?(%NoSuchResource{}), do: true
+  defp editor_error?(%type{}) when type in [NoReadAction, NoSuchResource], do: true
+  defp editor_error?(%NoSuchAction{type: :read}), do: true
 
   defp editor_error?(%NoSuchInput{calculation: name}), do: is_atom(name) and not is_nil(name)
 
@@ -2125,7 +2127,16 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
     _error -> :unknown
   end
 
-  defp error_range(source, %NoSuchResource{resource: resource}) when is_atom(resource) do
+  defp error_range(source, %NoSuchAction{type: :read, action: action}),
+    do: unique_option_token(source, tokens(source, :expression_reference_tokens), action)
+
+  defp error_range(source, %NoReadAction{relationship_path: [_ | _] = path}) do
+    {prefix, [name]} = Enum.split(path, -1)
+    reference_range(source, name, prefix, :prefix)
+  end
+
+  defp error_range(source, %type{resource: resource})
+       when type in [NoReadAction, NoSuchResource] and is_atom(resource) do
     aliases = Map.get(source, :completion_aliases, %{})
 
     aliases =

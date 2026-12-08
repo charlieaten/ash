@@ -3556,57 +3556,43 @@ defmodule Ash.Query do
       end
 
     if can_do_aggregate? do
-      agg_query =
-        case agg_query do
-          [] ->
-            read_action = Ash.Resource.Info.primary_action!(related, :read).name
-
-            related
-            |> for_read(read_action)
-
-          options when is_list(options) ->
-            read_action = Ash.Resource.Info.primary_action!(related, :read).name
-
-            related
-            |> for_read(read_action)
-            |> Ash.Query.Aggregate.build_query(query.resource, options)
-
-          %Ash.Query{} = query ->
-            query
-        end
-
-      case Aggregate.new(
-             query.resource,
-             name,
-             kind,
-             Keyword.merge(
-               [
-                 path: actual_relationship,
-                 query: agg_query,
-                 field: field,
-                 default: default,
-                 filterable?: filterable?,
-                 sortable?: sortable?,
-                 sensitive?: sensitive?,
-                 include_nil?: include_nil?,
-                 type: type,
-                 constraints: constraints,
-                 implementation: implementation,
-                 uniq?: uniq?,
-                 read_action: read_action,
-                 authorize?: authorize?,
-                 join_filters: join_filters
-               ],
-               opts_with_resource
-             )
-           ) do
-        {:ok, aggregate} ->
-          new_aggregates = Map.put(query.aggregates, aggregate.name, aggregate)
-
-          %{query | aggregates: new_aggregates}
-
-        {:error, error} ->
-          add_error(query, :aggregate, error)
+      with {:ok, agg_query} <-
+             build_aggregate_query(
+               query.resource,
+               related,
+               actual_relationship,
+               agg_query,
+               read_action
+             ),
+           {:ok, aggregate} <-
+             Aggregate.new(
+               query.resource,
+               name,
+               kind,
+               Keyword.merge(
+                 [
+                   path: actual_relationship,
+                   query: agg_query,
+                   field: field,
+                   default: default,
+                   filterable?: filterable?,
+                   sortable?: sortable?,
+                   sensitive?: sensitive?,
+                   include_nil?: include_nil?,
+                   type: type,
+                   constraints: constraints,
+                   implementation: implementation,
+                   uniq?: uniq?,
+                   read_action: read_action,
+                   authorize?: authorize?,
+                   join_filters: join_filters
+                 ],
+                 opts_with_resource
+               )
+             ) do
+        %{query | aggregates: Map.put(query.aggregates, aggregate.name, aggregate)}
+      else
+        {:error, error} -> add_error(query, :aggregate, error)
       end
     else
       add_error(
@@ -3614,6 +3600,18 @@ defmodule Ash.Query do
         :aggregate,
         AggregatesNotSupported.exception(resource: query.resource, feature: "using #{kind}")
       )
+    end
+  end
+
+  defp build_aggregate_query(_resource, _target, _path, %__MODULE__{} = query, _action),
+    do: {:ok, query}
+
+  defp build_aggregate_query(resource, target, path, options, action) do
+    with {:ok, action, arguments} <- Aggregate.read_action_for(resource, path, target, action) do
+      query =
+        target |> for_read(action.name, arguments) |> Aggregate.build_query(resource, options)
+
+      {:ok, query}
     end
   end
 

@@ -36,7 +36,7 @@ defmodule Ash.Query.Aggregate do
   @kinds [:count, :first, :sum, :list, :max, :min, :avg, :exists, :custom]
   @type kind :: unquote(Enum.reduce(@kinds, &{:|, [], [&1, &2]}))
 
-  alias Ash.Error.Invalid.NoSuchResource
+  alias Ash.Error.Invalid.{NoSuchAction, NoSuchResource}
   alias Ash.Error.Query.{NoReadAction, NoSuchRelationship}
 
   @doc false
@@ -264,21 +264,10 @@ defmodule Ash.Query.Aggregate do
       end)
 
     with {:ok, %Opts{} = opts} <- Opts.validate(opts),
-         :ok <- validate_unrelated_target(opts.resource) do
+         :ok <- validate_unrelated_target(opts.resource),
+         {:ok, {target_resource, related?, query, read_action, read_action_arguments}} <-
+           aggregate_query(resource, opts) do
       agg_name = agg_name(opts)
-
-      {target_resource, related?} =
-        if opts.resource do
-          {opts.resource, false}
-        else
-          {Ash.Resource.Info.related(resource, opts.path), true}
-        end
-
-      query =
-        case opts.query || Ash.Query.new(target_resource) do
-          %Ash.Query{} = query -> query
-          build_opts -> build_query(target_resource, resource, build_opts)
-        end
 
       query =
         if opts.multitenancy == :bypass do
@@ -311,31 +300,6 @@ defmodule Ash.Query.Aggregate do
           constraints = opts.constraints
           implementation = opts.implementation
           uniq? = opts.uniq?
-
-          {read_action, read_action_arguments} =
-            if :read_action in opts.__set__ do
-              {opts.read_action, %{}}
-            else
-              if related? do
-                relationship = Ash.Resource.Info.relationship(resource, opts.path)
-
-                if relationship do
-                  {relationship.read_action, Map.get(relationship, :read_action_arguments, %{})}
-                else
-                  {nil, %{}}
-                end
-              else
-                {Ash.Resource.Info.primary_action!(opts.resource, :read).name, %{}}
-              end
-            end
-
-          query =
-            if read_action && !query.action do
-              action = Ash.Resource.Info.action(target_resource, read_action)
-              %{query | action: action}
-            else
-              query
-            end
 
           authorize? = opts.authorize?
           include_nil? = opts.include_nil?
@@ -445,7 +409,7 @@ defmodule Ash.Query.Aggregate do
             end
 
           with :ok <- validate_uniq(uniq?, kind),
-               :ok <- if(related?, do: validate_path(resource, relationship_path), else: :ok),
+               :ok <- validate_path(resource, relationship_path, read_action),
                {:ok, type, constraints} <-
                  get_type(kind, type, attribute_type, attribute_constraints, constraints),
                %{valid?: true} = query <- build_query(related, resource, query) do
@@ -494,6 +458,96 @@ defmodule Ash.Query.Aggregate do
         {:error, error} ->
           {:error, error}
       end
+    end
+  end
+
+  defp aggregate_query(resource, opts) do
+    target = opts.resource || Ash.Resource.Info.related(resource, opts.path)
+    related? = is_nil(opts.resource)
+
+    if is_nil(target) do
+      validate_path(resource, opts.path, opts.read_action)
+    else
+      query =
+        case opts.query || Ash.Query.new(target) do
+          %Ash.Query{} = query -> query
+          build_opts -> build_query(target, resource, build_opts)
+        end
+
+      path = if related?, do: opts.path, else: []
+
+      selected = if query.action, do: query.action.name
+      {requested, arguments} = read_action_selection(resource, path, opts.read_action)
+
+      with %{valid?: true} <- query,
+           {:ok, action, arguments} <-
+             resolve_read_action(target, path, requested, selected, arguments) do
+        # A related aggregate using the primary action implicitly defers that
+        # action's preparation to the relationship loader.
+        action = if related? and is_nil(selected || requested), do: nil, else: action
+        {:ok, {target, related?, %{query | action: action}, action && action.name, arguments}}
+      else
+        %{errors: errors} -> {:error, errors}
+        {:error, _} = error -> error
+      end
+    end
+  end
+
+  @doc false
+  def read_action_for(resource, path, target, action) do
+    {name, arguments} = read_action_selection(resource, path, action)
+    resolve_read_action(target, path, name, nil, arguments)
+  end
+
+  defp read_action_selection(resource, [_ | _] = path, nil) do
+    case Ash.Resource.Info.relationship(resource, path) do
+      %{read_action: read_action} = relationship ->
+        {read_action, Map.get(relationship, :read_action_arguments, %{})}
+
+      nil ->
+        {nil, %{}}
+    end
+  end
+
+  defp read_action_selection(_resource, _path, action), do: {action, %{}}
+
+  defp resolve_read_action(target, path, action, selected, arguments) do
+    arguments = if selected && action && selected != action, do: %{}, else: arguments
+
+    with {:ok, read_action} <- find_read_action(target, selected || action) do
+      {:ok, read_action, arguments}
+    else
+      {:error, %NoReadAction{} = error} ->
+        {:error, %{error | relationship_path: path}}
+
+      {:error, _} = error ->
+        error
+    end
+  end
+
+  defp find_read_action(resource, action) do
+    if Ash.Resource.Info.resource?(resource) do
+      read_action =
+        if is_nil(action),
+          do: Ash.Resource.Info.primary_action(resource, :read),
+          else: Ash.Resource.Info.action(resource, action)
+
+      cond do
+        match?(%{type: :read}, read_action) ->
+          {:ok, read_action}
+
+        action ->
+          {:error, NoSuchAction.exception(resource: resource, action: action, type: :read)}
+
+        true ->
+          {:error,
+           NoReadAction.exception(
+             resource: resource,
+             when: "aggregating without a primary read action"
+           )}
+      end
+    else
+      {:error, NoSuchResource.exception(resource: resource)}
     end
   end
 
@@ -562,41 +616,38 @@ defmodule Ash.Query.Aggregate do
     kind_to_type(kind, attribute_type, attribute_constraints || provided_constraints)
   end
 
-  defp validate_path(_, []), do: :ok
+  defp validate_path(_, [], _action), do: :ok
 
-  defp validate_path(resource, [relationship | rest]) do
-    case Ash.Resource.Info.relationship(resource, relationship) do
+  defp validate_path(resource, [name | rest], action) do
+    case Ash.Resource.Info.relationship(resource, name) do
       nil ->
-        {:error, NoSuchRelationship.exception(resource: resource, relationship: relationship)}
-
-      %{type: :many_to_many, through: through, destination: destination} ->
-        cond do
-          !Ash.Resource.Info.primary_action(through, :read) ->
-            {:error, NoReadAction.exception(resource: through, when: "aggregating")}
-
-          !Ash.Resource.Info.primary_action(destination, :read) ->
-            {:error, NoReadAction.exception(resource: destination, when: "aggregating")}
-
-          !Ash.DataLayer.data_layer(through) == Ash.DataLayer.data_layer(resource) ->
-            {:error, "Cannot cross data layer boundaries when building an aggregate"}
-
-          true ->
-            validate_path(destination, rest)
-        end
+        {:error, NoSuchRelationship.exception(resource: resource, relationship: name)}
 
       relationship ->
-        cond do
-          !Ash.Resource.Info.primary_action(relationship.destination, :read) ->
-            NoReadAction.exception(resource: relationship.destination, when: "aggregating")
+        action_for_hop = if rest == [], do: action, else: nil
 
-          !Ash.DataLayer.data_layer(relationship.destination) ==
-              Ash.DataLayer.data_layer(resource) ->
-            {:error, "Cannot cross data layer boundaries when building an aggregate"}
-
-          true ->
-            validate_path(relationship.destination, rest)
+        with :ok <- validate_aggregate_relationship(resource, relationship),
+             {:ok, _action, _arguments} <-
+               read_action_for(resource, [name], relationship.destination, action_for_hop) do
+          validate_path(relationship.destination, rest, action)
         end
     end
+  end
+
+  defp validate_aggregate_relationship(resource, %{type: :many_to_many, through: through})
+       when is_atom(through) do
+    with {:ok, _action} <- find_read_action(through, nil) do
+      validate_data_layer(resource, through)
+    end
+  end
+
+  defp validate_aggregate_relationship(resource, relationship),
+    do: validate_data_layer(resource, relationship.destination)
+
+  defp validate_data_layer(resource, target) do
+    if !Ash.DataLayer.data_layer(target) == Ash.DataLayer.data_layer(resource),
+      do: {:error, "Cannot cross data layer boundaries when building an aggregate"},
+      else: :ok
   end
 
   @doc false

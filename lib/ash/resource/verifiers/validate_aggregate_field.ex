@@ -75,25 +75,55 @@ defmodule Ash.Resource.Verifiers.ValidateAggregateField do
 
   defp field_error(_aggregate, _destination, _module), do: nil
 
-  defp read_action_error(%{read_action: action} = aggregate, destination, module)
-       when not is_nil(action) do
+  defp read_action_error(aggregate, destination, module) do
+    result =
+      Ash.Query.Aggregate.read_action_for(
+        module,
+        aggregate.relationship_path,
+        destination,
+        aggregate.read_action
+      )
+
     message =
-      case Info.action(destination, action) do
-        %{type: :read, arguments: arguments} ->
-          required = for arg <- arguments, !arg.allow_nil? and is_nil(arg.default), do: arg.name
+      case result do
+        {:ok, %{name: action, arguments: arguments}, supplied} ->
+          supplied = Map.new(supplied)
+
+          required =
+            for arg <- arguments,
+                not arg.allow_nil? and is_nil(arg.default) and
+                  not Map.has_key?(supplied, arg.name),
+                do: arg.name
 
           if required != [] do
-            "Read action #{inspect(action)} on #{inspect(destination)} requires arguments #{inspect(required)}. An aggregate's read action must accept an empty input."
+            "Read action #{inspect(action)} on #{inspect(destination)} requires arguments #{inspect(required)}. An aggregate's read action must accept an empty input or receive arguments from its relationship."
           end
 
-        _ ->
+        {:error, %Ash.Error.Invalid.NoSuchAction{action: action}} ->
           "No read action #{inspect(action)} exists on #{inspect(destination)} for aggregate #{inspect(aggregate.name)}."
+
+        {:error, error} ->
+          "Aggregate #{inspect(aggregate.name)}: #{Exception.message(error)}"
       end
 
-    if message, do: invalid_reference(module, aggregate, :read_action, action, message)
+    if message, do: read_action_location(module, aggregate, destination, message)
   end
 
-  defp read_action_error(_aggregate, _destination, _module), do: nil
+  defp read_action_location(module, %{read_action: action} = aggregate, _destination, message)
+       when not is_nil(action),
+       do: invalid_reference(module, aggregate, :read_action, action, message)
+
+  defp read_action_location(module, %{relationship_path: [_ | _] = path} = aggregate, _, message) do
+    DslError.exception(
+      module: module,
+      location: Entity.property_anno(aggregate, :relationship_path) || Entity.anno(aggregate),
+      message: message,
+      path: [:aggregates, aggregate.name, :relationship_path, List.last(path), length(path) - 1]
+    )
+  end
+
+  defp read_action_location(module, aggregate, destination, message),
+    do: invalid_reference(module, aggregate, :relationship_path, destination, message)
 
   defp join_filter_errors(aggregate, module) do
     for join <- aggregate.join_filters,

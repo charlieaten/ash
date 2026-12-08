@@ -4673,14 +4673,17 @@ defmodule Ash.Actions.Read do
         {related_resource, opts}
       end
 
-    read_action =
-      resource_aggregate.read_action ||
-        Ash.Resource.Info.primary_action!(related_resource, :read).name
-
     opts = query.context[:private] |> Map.take([:actor, :authorize?, :tenant]) |> Map.to_list()
 
-    with %{valid?: true} = aggregate_query <-
-           Ash.Query.for_read(related_resource, read_action, %{}, opts),
+    with {:ok, action, args} <-
+           Ash.Query.Aggregate.read_action_for(
+             resource,
+             resource_aggregate.relationship_path,
+             related_resource,
+             resource_aggregate.read_action
+           ),
+         %{valid?: true} = aggregate_query <-
+           Ash.Query.for_read(related_resource, action.name, args, opts),
          %{valid?: true} = aggregate_query <-
            Ash.Query.Aggregate.build_query(
              aggregate_query,
@@ -4702,7 +4705,7 @@ defmodule Ash.Actions.Read do
                  implementation: resource_aggregate.implementation,
                  include_nil?: resource_aggregate.include_nil?,
                  uniq?: resource_aggregate.uniq?,
-                 read_action: read_action,
+                 read_action: action.name,
                  authorize?: resource_aggregate.authorize?,
                  multitenancy: resource_aggregate.multitenancy,
                  join_filters:
@@ -5138,12 +5141,15 @@ defmodule Ash.Actions.Read do
         {agg_related_resource, opts_for_aggregate}
       end
 
-    read_action =
-      resource_aggregate.read_action ||
-        Ash.Resource.Info.primary_action!(agg_related_resource, :read).name
-
-    with %{valid?: true} = aggregate_query <-
-           Ash.Query.for_read(agg_related_resource, read_action, %{}, opts),
+    with {:ok, action, args} <-
+           Ash.Query.Aggregate.read_action_for(
+             resource,
+             resource_aggregate.relationship_path,
+             agg_related_resource,
+             resource_aggregate.read_action
+           ),
+         %{valid?: true} = aggregate_query <-
+           Ash.Query.for_read(agg_related_resource, action.name, args, opts),
          %{valid?: true} = aggregate_query <-
            Ash.Query.Aggregate.build_query(
              aggregate_query,
@@ -5166,7 +5172,7 @@ defmodule Ash.Actions.Read do
           include_nil?: resource_aggregate.include_nil?,
           implementation: resource_aggregate.implementation,
           uniq?: resource_aggregate.uniq?,
-          read_action: read_action,
+          read_action: action.name,
           authorize?: resource_aggregate.authorize?,
           multitenancy: resource_aggregate.multitenancy,
           join_filters:

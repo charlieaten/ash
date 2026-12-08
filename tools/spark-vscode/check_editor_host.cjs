@@ -1008,6 +1008,27 @@ exports.run = async () => {
     await until(() => targetIssues().length === 0, "aggregate target diagnostics to clear after fixing both targets");
     outcome.aggregateTargetRanges = true;
 
+    const aggregateRead = await open("aggregate_read_action.spark");
+    const aggregateReadEditor = await vscode.window.showTextDocument(aggregateRead);
+    const aggregateReadWarning = () => vscode.languages.getDiagnostics(aggregateRead.uri).find(item =>
+      item.message.includes("aggregating without a primary read action"));
+    const missingRead = await until(aggregateReadWarning, "aggregate target with no primary read");
+    assert.equal(missingRead.severity, vscode.DiagnosticSeverity.Warning);
+    assert.equal(aggregateRead.getText(missingRead.range), "EditorSmoke.AggregateReadTarget");
+    const option = ", read_action: ";
+    const position = missingRead.range.end;
+    assert(await aggregateReadEditor.edit(edit => edit.insert(position, option)));
+    const actionPosition = position.translate(0, option.length);
+    const available = await until(async () => {
+      const results = await vscode.commands.executeCommand(
+        "vscode.executeCompletionItemProvider", aggregateRead.uri, actionPosition);
+      return results?.items.some(item => item.label === ":selected") && results.items;
+    }, "non-primary aggregate read action completion");
+    assert.deepEqual(available.map(item => item.label).sort(), [":alternate", ":selected"]);
+    assert(await aggregateReadEditor.edit(edit => edit.insert(actionPosition, ":selected")));
+    await until(() => !aggregateReadWarning(), "aggregate read action warning to clear after selecting an explicit action");
+    outcome.aggregateReadActionRange = true;
+
     await vscode.window.showTextDocument(await open("highlight.spark"), {preview: false});
     await fs.writeFile(probe.result, JSON.stringify(outcome));
     await until(() => fs.stat(probe.release).catch(() => false), "renderer test");

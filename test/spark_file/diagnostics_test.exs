@@ -4095,6 +4095,7 @@ defmodule Ash.SparkFile.DiagnosticsTest do
         uuid_primary_key :id
         attribute :score, :integer
       end
+      actions do defaults [:read] end
       relationships do belongs_to :post, SparkDiagnostics.SortInputs.Post end
       calculations do
         calculate :rank, :integer, expr(score * arg(:weight)) do
@@ -9628,6 +9629,7 @@ defmodule Ash.SparkFile.DiagnosticsTest do
         )))
       end
       actions do
+        defaults [:read]
         read :find do
           filter expr(
             exists(comments, scope_value(text, width: 4) == text

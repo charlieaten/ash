@@ -3022,12 +3022,17 @@ defmodule Ash.Filter do
   end
 
   defp field_to_ref(resource, %Ash.Resource.Aggregate{} = aggregate) do
-    related = Ash.Resource.Info.related(resource, aggregate.relationship_path)
+    related =
+      aggregate.resource || Ash.Resource.Info.related(resource, aggregate.relationship_path)
 
-    read_action =
-      aggregate.read_action || Ash.Resource.Info.primary_action!(related, :read).name
-
-    with %{valid?: true} = aggregate_query <- Ash.Query.for_read(related, read_action),
+    with {:ok, action, args} <-
+           Aggregate.read_action_for(
+             resource,
+             aggregate.relationship_path,
+             related,
+             aggregate.read_action
+           ),
+         %{valid?: true} = aggregate_query <- Ash.Query.for_read(related, action.name, args),
          %{valid?: true} = aggregate_query <-
            Ash.Query.Aggregate.build_query(
              aggregate_query,
@@ -3041,6 +3046,7 @@ defmodule Ash.Filter do
              aggregate.kind,
              agg_name: aggregate.name,
              path: aggregate.relationship_path,
+             resource: aggregate.resource,
              query: aggregate_query,
              field: aggregate.field,
              default: aggregate.default,
@@ -3050,7 +3056,7 @@ defmodule Ash.Filter do
              include_nil?: aggregate.include_nil?,
              implementation: aggregate.implementation,
              uniq?: aggregate.uniq?,
-             read_action: read_action,
+             read_action: action.name,
              authorize?: aggregate.authorize?,
              multitenancy: aggregate.multitenancy,
              join_filters: Map.new(aggregate.join_filters, &{&1.relationship_path, &1.filter})
@@ -3060,11 +3066,14 @@ defmodule Ash.Filter do
           field_to_ref(resource, query_aggregate)
 
         {:error, error} ->
-          raise "Could not construct aggregate #{inspect(aggregate)}: #{inspect(error)}"
+          raise Ash.Error.to_error_class(error)
       end
     else
+      {:error, error} ->
+        raise Ash.Error.to_error_class(error)
+
       %{errors: errors} ->
-        raise "Could not construct aggregate #{inspect(aggregate)}: #{inspect(errors)}"
+        raise Ash.Error.to_error_class(errors)
     end
   end
 
@@ -3996,10 +4005,14 @@ defmodule Ash.Filter do
               {related, opts}
             end
 
-          read_action =
-            aggregate.read_action || Ash.Resource.Info.primary_action!(related, :read).name
-
-          with %{valid?: true} = aggregate_query <- Ash.Query.for_read(related, read_action),
+          with {:ok, action, args} <-
+                 Aggregate.read_action_for(
+                   context.resource,
+                   aggregate.relationship_path,
+                   related,
+                   aggregate.read_action
+                 ),
+               %{valid?: true} = aggregate_query <- Ash.Query.for_read(related, action.name, args),
                %{valid?: true} = aggregate_query <-
                  Ash.Query.Aggregate.build_query(
                    aggregate_query,
@@ -4025,7 +4038,7 @@ defmodule Ash.Filter do
                      constraints: aggregate.constraints,
                      implementation: aggregate.implementation,
                      uniq?: aggregate.uniq?,
-                     read_action: read_action,
+                     read_action: action.name,
                      authorize?: aggregate.authorize?,
                      multitenancy: aggregate.multitenancy,
                      join_filters:

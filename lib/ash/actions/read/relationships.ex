@@ -238,7 +238,7 @@ defmodule Ash.Actions.Read.Relationships do
           case related_query do
             %Ash.Query{action: %{name: name}, arguments: arguments} ->
               arguments =
-                if name == relationship_read_action_name(relationship) do
+                if uses_relationship_read_action?(relationship, name) do
                   relationship_read_action_arguments(relationship, arguments)
                 else
                   arguments
@@ -307,7 +307,7 @@ defmodule Ash.Actions.Read.Relationships do
       case related_query do
         %Ash.Query{action: read_action, arguments: arguments} when not is_nil(read_action) ->
           arguments =
-            if read_action.name == relationship_read_action_name(read_action_relationship) do
+            if uses_relationship_read_action?(read_action_relationship, read_action.name) do
               relationship_read_action_arguments(read_action_relationship, arguments)
             else
               arguments
@@ -1148,6 +1148,12 @@ defmodule Ash.Actions.Read.Relationships do
       end
     )
   end
+
+  defp uses_relationship_read_action?(%{read_action: nil, destination: destination}, name) do
+    match?(%{name: ^name}, Ash.Resource.Info.primary_action(destination, :read))
+  end
+
+  defp uses_relationship_read_action?(relationship, name), do: relationship.read_action == name
 
   defp relationship_read_action_name(relationship) do
     relationship.read_action ||

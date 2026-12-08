@@ -358,6 +358,14 @@ defmodule Ash.Actions.Aggregate do
 
     agg_opts = Keyword.merge(agg_opts, specified)
 
+    agg_opts =
+      if query.action && is_nil(agg_opts[:read_action]) &&
+           agg_opts[:resource] in [nil, query.resource] do
+        Keyword.put(agg_opts, :read_action, query.action.name)
+      else
+        agg_opts
+      end
+
     query =
       case agg_opts[:query] do
         %Ash.Query{} = agg_query ->

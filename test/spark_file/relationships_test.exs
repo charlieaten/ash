@@ -418,6 +418,143 @@ defmodule Ash.SparkFile.RelationshipsTest do
              Ash.load!(record, [:all_children, :public_children])
   end
 
+  test "aggregates resolve an explicit or inherited non-primary read action" do
+    source = """
+    spark 1
+    alias SparkExamples.AggregateActionChoice.Child, as: Child
+    resource SparkExamples.AggregateActionChoice.Parent do
+      domain SparkExamples.AggregateActionChoice
+      storage ets
+      ets do private? true end
+      attributes do uuid_primary_key :id end
+      actions do
+        defaults [:read, :create]
+        read :find_selected do
+          filter expr(chosen_related > 0)
+        end
+        read :find_missing do
+          filter expr(count(Child) > 0)
+        end
+        read :find_wrong do
+          filter expr(count(Child, read_action: :create) > 0)
+        end
+      end
+      relationships do
+        has_many :children, Child, destination_attribute: :parent_id
+        has_many :rated_children, Child do
+          destination_attribute :parent_id
+          read_action :rated
+          read_action_arguments %{minimum: 3}
+        end
+      end
+      aggregates do
+        count :missing_related, [:children]
+        count :missing_unrelated, Child
+        count :chosen_related, :children, read_action: :selected
+        count :chosen_unrelated, Child, read_action: :selected
+        count :inherited, :rated_children
+      end
+    end
+
+    resource SparkExamples.AggregateActionChoice.Child do
+      domain SparkExamples.AggregateActionChoice
+      storage ets
+      ets do private? true end
+      attributes do
+        uuid_primary_key :id
+        attribute :parent_id, :uuid
+        attribute :rating, :integer
+      end
+      actions do
+        defaults [create: [:parent_id, :rating]]
+        read :selected do
+          filter expr(rating >= 2)
+        end
+        read :rated do
+          argument :minimum, :integer, allow_nil?: false
+          filter expr(rating >= ^arg(:minimum))
+        end
+      end
+    end
+    """
+
+    parent = SparkExamples.AggregateActionChoice.Parent
+    child = SparkExamples.AggregateActionChoice.Child
+
+    on_exit(fn ->
+      for module <- [parent, child, SparkExamples.AggregateActionChoice] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    file = "aggregate_action_choice.spark"
+
+    {diagnostics, _output} =
+      ExUnit.CaptureIO.with_io(:stderr, fn ->
+        Ash.SparkFile.Diagnostics.check([{file, source}])
+      end)
+
+    assert Enum.map(Enum.sort_by(diagnostics, & &1.line), fn diagnostic ->
+             issue =
+               if diagnostic.message =~ "without a primary read action",
+                 do: :missing,
+                 else: :wrong
+
+             if issue == :wrong,
+               do: assert(diagnostic.message =~ "No such action :create of type :read")
+
+             line = Enum.at(String.split(source, "\n"), diagnostic.line - 1)
+
+             token =
+               binary_part(line, diagnostic.column, diagnostic.end_column - diagnostic.column)
+
+             {issue, diagnostic.severity, token}
+           end) == [
+             {:missing, :error, "Child"},
+             {:wrong, :error, ":create"},
+             {:missing, :warning, ":children"},
+             {:missing, :warning, "Child"}
+           ]
+
+    for name <- [:missing_related, :missing_unrelated] do
+      assert %Ash.Query{valid?: false, errors: [%Ash.Error.Query.NoReadAction{resource: ^child}]} =
+               Ash.Query.load(parent, name)
+    end
+
+    assert {:error, %Ash.Error.Query.NoReadAction{resource: ^child}} =
+             Ash.Query.Aggregate.new(parent, :without_read, :count, resource: child)
+
+    assert {:error, %Ash.Error.Invalid.NoSuchAction{resource: ^child, action: :create}} =
+             Ash.Query.Aggregate.new(parent, :wrong_action, :count,
+               resource: child,
+               read_action: :create
+             )
+
+    target_query = Ash.Query.for_read(child, :selected)
+
+    assert {:ok, %Ash.Query.Aggregate{read_action: :selected}} =
+             Ash.Query.Aggregate.new(parent, :prepared, :count,
+               resource: child,
+               query: target_query
+             )
+
+    record = Ash.create!(parent, %{})
+    for rating <- [1, 2, 3], do: Ash.create!(child, %{parent_id: record.id, rating: rating})
+    Ash.create!(child, %{rating: 4})
+
+    assert %{chosen_related: 2, chosen_unrelated: 3, inherited: 1} =
+             Ash.load!(record, [:chosen_related, :chosen_unrelated, :inherited])
+
+    assert [%{id: id}] = Ash.read!(parent, action: :find_selected)
+    assert id == record.id
+
+    assert [%{aggregates: %{selected: 3}}] =
+             parent
+             |> Ash.Query.aggregate(:selected, :count, child, read_action: :selected)
+             |> Ash.read!()
+  end
+
   test "manage_relationship runs both native forms with action arguments" do
     source = """
     spark 1
