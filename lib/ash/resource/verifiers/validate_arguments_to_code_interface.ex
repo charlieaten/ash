@@ -40,23 +40,36 @@ defmodule Ash.Resource.Verifiers.ValidateArgumentsToCodeInterface do
   @doc false
   def action_errors(interface, action, attributes, module) do
     attribute_names = MapSet.new(attributes, & &1.name)
-    action_arguments = MapSet.new(action.arguments, & &1.name)
+    {public, private} = Enum.split_with(action.arguments, & &1.public?)
+    action_arguments = MapSet.new(public, & &1.name)
     action_accepts = Map.get(action, :accept)
     accepted = MapSet.new(action_accepts || [])
+    native_inputs = MapSet.union(action_arguments, accepted)
+    private_only = private |> MapSet.new(& &1.name) |> MapSet.difference(native_inputs)
     custom_inputs = MapSet.new(interface.custom_inputs, & &1.name)
 
     positional_errors =
       for {arg, index} <- Enum.with_index(Enum.map(interface.args || [], &to_non_optional_arg/1)),
           error =
-            excluded_arg_error(arg, interface) ||
-              if(arg not in custom_inputs and arg not in action_arguments,
-                do: action_arg_error(arg, action, attribute_names, action_accepts, accepted)
-              ) do
+            (cond do
+               excluded = excluded_arg_error(arg, interface) ->
+                 excluded
+
+               arg in custom_inputs or arg in action_arguments ->
+                 nil
+
+               arg in private_only ->
+                 "#{inspect(arg)} is a private argument on action #{inspect(action.name)}."
+
+               true ->
+                 action_arg_error(arg, action, attribute_names, action_accepts, accepted)
+             end),
+          not is_nil(error) do
         invalid_argument(interface, module, index, error)
       end
 
     positional_errors ++
-      transform_errors(interface, MapSet.union(action_arguments, accepted), module) ++
+      transform_errors(interface, native_inputs, module, private_only) ++
       default_option_errors(interface, action, module)
   end
 
@@ -185,7 +198,7 @@ defmodule Ash.Resource.Verifiers.ValidateArgumentsToCodeInterface do
     end
   end
 
-  defp transform_errors(interface, inputs, module) do
+  defp transform_errors(interface, inputs, module, private_only \\ MapSet.new()) do
     declarations = Enum.map(interface.custom_inputs, &{&1.name, &1.transform && &1.transform.to})
 
     declared_inputs =
@@ -197,10 +210,15 @@ defmodule Ash.Resource.Verifiers.ValidateArgumentsToCodeInterface do
           Enum.zip(interface.custom_inputs, scopes),
         not is_nil(target) and not MapSet.member?(reachable, target) do
       reason =
-        if MapSet.member?(declared_inputs, target) do
-          "it cannot reach an input to the target action or calculation. Custom inputs are processed in declaration order."
-        else
-          "it is not an input to the target action or calculation."
+        cond do
+          target in private_only ->
+            "it is a private argument on the target action."
+
+          target in declared_inputs ->
+            "it cannot reach an input to the target action or calculation. Custom inputs are processed in declaration order."
+
+          true ->
+            "it is not an input to the target action or calculation."
         end
 
       DslError.exception(

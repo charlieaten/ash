@@ -1102,6 +1102,7 @@ defmodule Ash.SparkFile.Completion.Fields do
         metadata = %{
           type: List.first(rest),
           constraints: option(argument, "constraints", []),
+          public?: option(argument, "public?", true) not in [false, "false"],
           node: argument
         }
 
@@ -2005,7 +2006,10 @@ defmodule Ash.SparkFile.Completion.Fields do
             do: expand_listener_accept(action, default_accept, fields),
             else: []
 
-        names = action.arguments ++ attributes
+        public_arguments =
+          Enum.reject(action.arguments, &match?(%{public?: false}, action.argument_fields[&1]))
+
+        names = public_arguments ++ attributes
 
         case role do
           {:transform_target, input} ->

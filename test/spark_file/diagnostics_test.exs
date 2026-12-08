@@ -5843,6 +5843,72 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert Diagnostics.check([{"interface_order.spark", corrected}]) == []
   end
 
+  test "code interface warnings distinguish private action arguments from normal inputs" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.PrivateInterface.Post do
+      domain SparkDiagnostics.PrivateInterface
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string
+      end
+      actions do
+        create :publish do
+          accept [:title]
+          argument :credential, :string, public?: false, allow_nil?: false
+          change set_attribute(:title, arg(:credential))
+        end
+      end
+      code_interface do
+        define :via_position do
+          action :publish
+          args [:credential]
+        end
+        define :via_private_options do
+          action :publish
+          default_options [private_arguments: %{credential: "configured"}]
+        end
+      end
+    end
+    domain SparkDiagnostics.PrivateInterface do
+      resources do
+        resource SparkDiagnostics.PrivateInterface.Post do
+          define :via_transform do
+            action :publish
+            args [:body]
+            custom_input :body, :string do transform to: :credential end
+          end
+        end
+      end
+    end
+    """
+
+    diagnostics = Diagnostics.check([{"private_interface.spark", source}])
+    lines = String.split(source, "\n")
+
+    assert length(diagnostics) == 2
+
+    assert diagnostics
+           |> Enum.map(fn warning ->
+             assert warning.severity == :warning
+             assert warning.message =~ "private argument"
+             line = Enum.at(lines, warning.line - 1)
+
+             assert binary_part(line, warning.column, warning.end_column - warning.column) ==
+                      ":credential"
+
+             String.trim(line)
+           end)
+           |> Enum.sort() == [
+             "args [:credential]",
+             "custom_input :body, :string do transform to: :credential end"
+           ]
+
+    resource = SparkDiagnostics.PrivateInterface.Post
+    assert {:ok, %{title: "configured"}} = apply(resource, :via_private_options, [])
+  end
+
   test "invalid interface defaults underline the option keys in both declaration forms" do
     source = """
     spark 1

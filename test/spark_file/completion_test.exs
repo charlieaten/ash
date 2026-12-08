@@ -7271,6 +7271,37 @@ resource Example.Post do
     end
   end
 
+  test "action interface completion omits private arguments from its normal inputs" do
+    resource = """
+    spark 1
+    resource Example.PrivateInterface do
+      attributes do attribute :title, :string end
+      actions do
+        create :publish do
+          accept [:title]
+          argument :locale, :string
+          argument :credential, :string, public?: false
+        end
+      end
+    end
+    """
+
+    local = String.replace_suffix(resource, "end\n", "  code_interface do\n")
+
+    domain =
+      "spark 1\ndomain Example.Interfaces do resources do resource Example.PrivateInterface do\n"
+
+    for root <- [local, domain],
+        suffix <- [
+          "define :publish, args: [:",
+          "define :publish, exclude_inputs: [:",
+          "define :publish do\ncustom_input :body, :string do transform to: :"
+        ] do
+      assert Completion.items(root <> suffix, [], %{}, fn -> [resource] end)
+             |> Enum.map(& &1.label) == [":locale", ":title"]
+    end
+  end
+
   test "registered extensions provide the descriptions and values in their nested schema" do
     root = "spark 1\nresource Example.Record do\n"
     extensions = [resource: [LocalExtension]]

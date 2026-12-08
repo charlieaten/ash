@@ -945,6 +945,25 @@ async function check() {
   change(chainedInput, 90);
   assert.deepEqual(await diagnostics(), []);
 
+  const privateTransform = chainedInput
+    .replace("  actions do defaults [create: [:title]] end", [
+      "  actions do", "    create :create do", "      accept [:title]",
+      "      argument :credential, :string, public?: false", "    end", "  end"
+    ].join("\n"))
+    .replace("transform to: :stage end", "transform to: :credential end");
+  change(privateTransform, 91);
+  const privateWarnings = await diagnostics();
+  assert.deepEqual(privateWarnings.map(item => [item.severity, highlight(privateTransform, item)]),
+    [[2, ":credential"]]);
+  assert.match(privateWarnings[0].message, /private argument on the target action/);
+  assert.deepEqual(await labels(privateTransform, "custom_input :body, :string do transform to: :"),
+    [":stage", ":title"]);
+
+  const privateOptions = privateTransform.replace("transform to: :credential end", "transform to: :stage end")
+    .replace("      args [:body]", '      args [:body]\n      default_options [private_arguments: %{credential: "configured"}]');
+  change(privateOptions, 92);
+  assert.deepEqual(await diagnostics(), []);
+
   await ask("shutdown");
   send({method: "exit"});
 }
