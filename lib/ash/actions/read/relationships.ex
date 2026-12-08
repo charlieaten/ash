@@ -840,8 +840,8 @@ defmodule Ash.Actions.Read.Relationships do
       query.resource | Ash.Actions.Read.parent_stack_from_context(query.context)
     ]
 
-    # Check if we need per-record iteration (parent expressions without lateral join support)
-    has_parent_expr? = has_parent_expr?(relationship, query.context, query.domain)
+    # A supplied query can reference the parent even when the relationship has no filter.
+    has_parent_expr? = load_has_parent_expr?(relationship, related_query)
 
     through_resources =
       case Map.get(relationship, :through) do
@@ -1132,21 +1132,75 @@ defmodule Ash.Actions.Read.Relationships do
       last?,
       fn ->
         result =
-          related_query
-          |> select_destination_attribute(relationship)
-          |> Ash.Query.filter(^ref(relationship.destination_attribute) in ^destination_attributes)
-          |> Ash.Query.unset([:limit, :offset, :distinct, :distinct_sort, :page])
-          |> Ash.Query.set_context(%{
-            accessing_from: %{source: relationship.source, name: relationship.name},
-            parent_stack: parent_stack
-          })
-          |> Ash.Actions.Read.unpaginated_read(nil,
-            authorize_with: relationship.authorize_read_with
-          )
+          if Ash.Filter.has_parent_expr?(related_query.filter) do
+            read_attribute_relationship_by_parent(
+              records,
+              relationship,
+              related_query,
+              parent_stack
+            )
+          else
+            read_attribute_relationship(
+              related_query,
+              relationship,
+              destination_attributes,
+              parent_stack
+            )
+          end
 
         {relationship, related_query, result}
       end
     )
+  end
+
+  defp read_attribute_relationship(
+         related_query,
+         relationship,
+         destination_attributes,
+         parent_stack
+       ) do
+    related_query
+    |> select_destination_attribute(relationship)
+    |> Ash.Query.filter(^ref(relationship.destination_attribute) in ^destination_attributes)
+    |> Ash.Query.unset([:limit, :offset, :distinct, :distinct_sort, :page])
+    |> Ash.Query.set_context(%{
+      accessing_from: %{source: relationship.source, name: relationship.name},
+      parent_stack: parent_stack
+    })
+    |> Ash.Actions.Read.unpaginated_read(nil,
+      authorize_with: relationship.authorize_read_with
+    )
+  end
+
+  # There is no lateral join for this query. Keep each parent's results separate
+  # even when source records have the same value for the joining attribute.
+  defp read_attribute_relationship_by_parent(records, relationship, related_query, parent_stack) do
+    opts =
+      Ash.Scope.to_opts(related_query.context,
+        domain: related_query.domain,
+        tenant: related_query.tenant
+      )
+
+    records
+    |> Enum.reduce_while({:ok, []}, fn record, {:ok, groups} ->
+      with {:ok, filter} <-
+             resolve_parent_in_filter(related_query.filter, record, relationship.source, opts),
+           {:ok, related_records} <-
+             read_attribute_relationship(
+               %{related_query | filter: filter},
+               relationship,
+               [Map.get(record, relationship.source_attribute)],
+               parent_stack
+             ) do
+        {:cont, {:ok, [related_records | groups]}}
+      else
+        {:error, error} -> {:halt, {:error, error}}
+      end
+    end)
+    |> case do
+      {:ok, groups} -> {:ok, {:per_record, Enum.reverse(groups)}}
+      error -> error
+    end
   end
 
   defp uses_relationship_read_action?(%{read_action: nil, destination: destination}, name) do
@@ -1749,6 +1803,13 @@ defmodule Ash.Actions.Read.Relationships do
         end
       end)
     end
+  end
+
+  defp do_attach_related_records(records, relationship, {:per_record, groups}, related_query) do
+    Enum.zip_with(records, groups, fn record, related_records ->
+      [record] = do_attach_related_records([record], relationship, related_records, related_query)
+      record
+    end)
   end
 
   defp do_attach_related_records(records, relationship, related_records, related_query) do

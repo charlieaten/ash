@@ -908,89 +908,127 @@ defmodule Ash.SparkFile.RelationshipsTest do
            end) == [{:error, ":limited"}, {:error, ":limited"}]
   end
 
-  test "inline aggregate filters compose with the declared query" do
-    source = """
-    spark 1
-    resource SparkExamples.AggregateFilter.Group do
-      domain SparkExamples.AggregateFilter
-      storage ets
-      ets do private? true end
-      attributes do
-        uuid_primary_key :id
-        attribute :threshold, :integer
-      end
-      actions do
-        defaults [:read, create: [:threshold]]
-        read :matching do
-          filter expr(count(entries,
-            query: [filter: expr(score >= parent(threshold))],
-            filter: expr(eligible?)) == 1)
+  for data_layer <- ["ets", "mnesia"] do
+    test "inline aggregate filters compose with the declared query on #{data_layer}" do
+      data_layer = unquote(data_layer)
+      domain = Module.concat(SparkExamples, "AggregateFilter" <> Macro.camelize(data_layer))
+
+      source = """
+      spark 1
+      resource #{inspect(domain)}.Group do
+        domain #{inspect(domain)}
+        storage #{data_layer}
+        #{if data_layer == "ets", do: "ets do private? true end", else: ""}
+        attributes do
+          uuid_primary_key :id
+          attribute :threshold, :integer
+          attribute :bucket, :integer, default: 1
         end
-        read :best_score do
-          filter expr(first(entries, field: :score, query: [sort: [score: :desc]],
-            filter: expr(eligible?)) == 20)
+        actions do
+          defaults [:read, create: [:threshold]]
+          read :matching do
+            filter expr(count(entries,
+              query: [filter: expr(score >= parent(threshold))],
+              filter: expr(eligible?)) == 1)
+          end
+          read :best_score do
+            filter expr(first(entries, field: :score, query: [sort: [score: :desc]],
+              filter: expr(eligible?)) == 20)
+          end
+        end
+        relationships do
+          has_many :entries, #{inspect(domain)}.Entry, destination_attribute: :group_id
+          has_many :shared_entries, #{inspect(domain)}.Entry, source_attribute: :bucket, destination_attribute: :bucket
+          has_many :all_entries, #{inspect(domain)}.Entry, no_attributes?: true
         end
       end
-      relationships do
-        has_many :entries, SparkExamples.AggregateFilter.Entry, destination_attribute: :group_id
+
+      resource #{inspect(domain)}.Entry do
+        domain #{inspect(domain)}
+        storage #{data_layer}
+        #{if data_layer == "ets", do: "ets do private? true end", else: ""}
+        attributes do
+          uuid_primary_key :id
+          attribute :group_id, :uuid
+          attribute :score, :integer
+          attribute :bucket, :integer, default: 1
+          attribute :eligible?, :boolean
+        end
+        actions do defaults [:read, create: [:group_id, :score, :eligible?]] end
+        policies do
+          policy action(:create) do
+            authorize_if always()
+          end
+          policy action(:read) do
+            authorize_if expr(score < 30)
+          end
+        end
       end
-    end
+      """
 
-    resource SparkExamples.AggregateFilter.Entry do
-      domain SparkExamples.AggregateFilter
-      storage ets
-      ets do private? true end
-      attributes do
-        uuid_primary_key :id
-        attribute :group_id, :uuid
-        attribute :score, :integer
-        attribute :eligible?, :boolean
+      group = Module.concat(domain, Group)
+      entry = Module.concat(domain, Entry)
+
+      on_exit(fn ->
+        if data_layer == "mnesia" do
+          for resource <- [group, entry],
+              do: :mnesia.delete_table(Ash.DataLayer.Mnesia.Info.table(resource))
+        end
+
+        for module <- [group, entry, domain] do
+          :code.purge(module)
+          :code.delete(module)
+        end
+      end)
+
+      assert [] = Ash.SparkFile.Diagnostics.check([{"aggregate_filters.spark", source}])
+      if data_layer == "mnesia", do: Ash.DataLayer.Mnesia.start(domain)
+
+      matching = Ash.create!(group, %{threshold: 10})
+      other = Ash.create!(group, %{threshold: 30})
+
+      for {record, score, eligible?} <- [
+            {matching, 20, true},
+            {matching, 3, true},
+            {matching, 30, false},
+            {other, 5, true}
+          ] do
+        Ash.create!(entry, %{group_id: record.id, score: score, eligible?: eligible?})
       end
-      actions do defaults [:read, create: [:group_id, :score, :eligible?]] end
+
+      id = matching.id
+      assert [%{id: ^id}] = Ash.read!(group, action: :matching)
+      assert [%{id: ^id}] = Ash.read!(group, action: :best_score)
+
+      import Ash.Expr, only: [expr: 1]
+
+      native_filter =
+        expr(count(entries, query: [filter: expr(score >= parent(threshold) and eligible?)]) == 1)
+
+      assert [%{id: ^id}] = Ash.read!(Ash.Query.do_filter(group, native_filter))
+
+      prepared = Ash.Query.for_read(entry, :read) |> Ash.Query.do_filter(score: [gte: 10])
+
+      prepared_filter =
+        expr(count(entries, query: ^prepared, filter: expr(eligible?)) == 1)
+
+      assert [%{id: ^id}] = Ash.read!(Ash.Query.do_filter(group, prepared_filter))
+
+      parent_filtered =
+        entry
+        |> Ash.Query.do_filter(expr(score >= parent(threshold)), parent_stack: [group])
+        |> Ash.Query.sort(:score)
+        |> Ash.Query.limit(1)
+
+      assert [%{shared_entries: [%{score: 20}]}, %{shared_entries: [%{score: 30}]}] =
+               Ash.load!([matching, other], [shared_entries: parent_filtered], authorize?: false)
+
+      assert [%{all_entries: [%{score: 20}]}, %{all_entries: [%{score: 30}]}] =
+               Ash.load!([matching, other], [all_entries: parent_filtered], authorize?: false)
+
+      assert [%{shared_entries: [%{score: 20}]}, %{shared_entries: []}] =
+               Ash.load!([matching, other], [shared_entries: parent_filtered], authorize?: true)
     end
-    """
-
-    group = SparkExamples.AggregateFilter.Group
-    entry = SparkExamples.AggregateFilter.Entry
-
-    on_exit(fn ->
-      for module <- [group, entry, SparkExamples.AggregateFilter] do
-        :code.purge(module)
-        :code.delete(module)
-      end
-    end)
-
-    assert [] = Ash.SparkFile.Diagnostics.check([{"aggregate_filters.spark", source}])
-
-    matching = Ash.create!(group, %{threshold: 10})
-    other = Ash.create!(group, %{threshold: 30})
-
-    for {record, score, eligible?} <- [
-          {matching, 20, true},
-          {matching, 3, true},
-          {matching, 30, false},
-          {other, 5, true}
-        ] do
-      Ash.create!(entry, %{group_id: record.id, score: score, eligible?: eligible?})
-    end
-
-    id = matching.id
-    assert [%{id: ^id}] = Ash.read!(group, action: :matching)
-    assert [%{id: ^id}] = Ash.read!(group, action: :best_score)
-
-    import Ash.Expr, only: [expr: 1]
-
-    native_filter =
-      expr(count(entries, query: [filter: expr(score >= parent(threshold) and eligible?)]) == 1)
-
-    assert [%{id: ^id}] = Ash.read!(Ash.Query.do_filter(group, native_filter))
-
-    prepared = Ash.Query.for_read(entry, :read) |> Ash.Query.do_filter(score: [gte: 10])
-
-    prepared_filter =
-      expr(count(entries, query: ^prepared, filter: expr(eligible?)) == 1)
-
-    assert [%{id: ^id}] = Ash.read!(Ash.Query.do_filter(group, prepared_filter))
   end
 
   test "empty-path aggregates authorize the selected action on the current record" do
