@@ -1336,25 +1336,36 @@ defmodule Ash.Filter do
           # `query.resource` when this is a nested aggregate's inner aggregate.
           last_relationship = last_relationship(aggregate.resource, subpath)
 
-          add_authorization_path_filter(
-            filters,
-            last_relationship,
-            domain,
-            query.context[:shared],
-            actor,
-            tenant,
-            refs,
-            Ash.Query.for_read(
-              last_relationship.destination,
-              Ash.Resource.Info.primary_action(last_relationship.destination, :read).name,
-              %{},
-              actor: actor,
-              tenant: tenant,
-              authorize?: authorize?,
-              context: shared
-            ),
-            true
-          )
+          case Aggregate.read_action_for(
+                 aggregate.resource,
+                 subpath,
+                 last_relationship.destination,
+                 nil
+               ) do
+            {:ok, action, arguments} ->
+              add_authorization_path_filter(
+                filters,
+                last_relationship,
+                domain,
+                query.context[:shared],
+                actor,
+                tenant,
+                refs,
+                Ash.Query.for_read(
+                  last_relationship.destination,
+                  action.name,
+                  arguments,
+                  actor: actor,
+                  tenant: tenant,
+                  authorize?: authorize?,
+                  context: shared
+                ),
+                true
+              )
+
+            {:error, error} ->
+              {:halt, {:error, error}}
+          end
         end)
       else
         # The result is shared by every unrelated aggregate over this resource and action, so it

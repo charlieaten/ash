@@ -3689,11 +3689,13 @@ defmodule Ash.Actions.Read do
       |> :lists.droplast()
       |> Ash.Query.Aggregate.subpaths()
       |> Enum.reduce(current_join_filters, fn path, current_join_filters ->
+        target = Ash.Resource.Info.related(resource, path)
+
         action =
-          resource
-          |> Ash.Resource.Info.related(path)
-          |> Ash.Resource.Info.primary_action!(:read)
-          |> Map.get(:name)
+          case Ash.Query.Aggregate.read_action_for(resource, path, target, nil) do
+            {:ok, action, _arguments} -> action.name
+            {:error, error} -> raise Ash.Error.to_error_class(error)
+          end
 
         last_relationship = last_relationship(resource, prefix ++ path)
 

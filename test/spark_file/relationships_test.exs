@@ -453,6 +453,7 @@ defmodule Ash.SparkFile.RelationshipsTest do
         count :chosen_related, :children, read_action: :selected
         count :chosen_unrelated, Child, read_action: :selected
         count :inherited, :rated_children
+        count :nested, [:rated_children, :parent]
       end
     end
 
@@ -464,6 +465,9 @@ defmodule Ash.SparkFile.RelationshipsTest do
         uuid_primary_key :id
         attribute :parent_id, :uuid
         attribute :rating, :integer
+      end
+      relationships do
+        belongs_to :parent, SparkExamples.AggregateActionChoice.Parent, define_attribute?: false
       end
       actions do
         defaults [create: [:parent_id, :rating]]
@@ -545,6 +549,8 @@ defmodule Ash.SparkFile.RelationshipsTest do
 
     assert %{chosen_related: 2, chosen_unrelated: 3, inherited: 1} =
              Ash.load!(record, [:chosen_related, :chosen_unrelated, :inherited])
+
+    assert %{nested: 1} = Ash.load!(record, :nested, authorize?: true)
 
     assert [%{id: id}] = Ash.read!(parent, action: :find_selected)
     assert id == record.id
