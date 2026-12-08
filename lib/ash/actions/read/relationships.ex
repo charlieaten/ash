@@ -960,6 +960,10 @@ defmodule Ash.Actions.Read.Relationships do
     join_relationship =
       Ash.Resource.Info.relationship(relationship.source, relationship.join_relationship)
 
+    parent_stack = [
+      query.resource | Ash.Actions.Read.parent_stack_from_context(query.context)
+    ]
+
     join_query =
       relationship.through
       |> Ash.Query.filter(^ref(relationship.source_attribute_on_join_resource) in ^record_ids)
@@ -967,12 +971,13 @@ defmodule Ash.Actions.Read.Relationships do
         RelatedAuthorization.trusted_filter(
           relationship.through,
           join_relationship.filter,
-          [relationship.source]
-        )
+          parent_stack
+        ),
+        parent_stack: parent_stack
       )
       |> Ash.Query.set_context(%{
         accessing_from: %{source: relationship.source, name: relationship.join_relationship},
-        parent_stack: [query.resource | Ash.Actions.Read.parent_stack_from_context(query.context)],
+        parent_stack: parent_stack,
         shared: query.context[:shared] || %{}
       })
       |> Ash.Query.select(
@@ -1008,113 +1013,63 @@ defmodule Ash.Actions.Read.Relationships do
         end
       end)
 
-    parent_stack = [
-      query.resource | Ash.Actions.Read.parent_stack_from_context(query.context)
-    ]
+    related_query =
+      if related_query.page && !Ash.Actions.Sort.sorting_on_identity?(related_query) do
+        Ash.Query.sort(related_query, Ash.Resource.Info.primary_key(related_query.resource))
+      else
+        related_query
+      end
 
     Ash.Actions.Read.AsyncLimiter.async_or_inline(
       related_query,
       Ash.Context.to_opts(related_query.context),
       last?,
       fn ->
-        case Ash.Actions.Read.unpaginated_read(join_query, nil) do
-          {:ok, join_records} ->
-            # Stitch the join map onto destination records by a comparable key,
-            # so types like ci_string match case-insensitively (as the non-join
-            # attach path does). `destination_ids` stays raw for the `in` filter.
-            to_key =
-              key_fn_for_type(
-                Ash.Resource.Info.attribute(
-                  relationship.destination,
-                  relationship.destination_attribute
-                ).type
-              ) || (& &1)
+        destination_query =
+          related_query
+          |> select_destination_attribute(relationship)
+          |> Ash.Query.sort(
+            RelatedAuthorization.trusted_sort(relationship.destination, relationship.sort)
+          )
+          |> Ash.Query.do_filter(
+            RelatedAuthorization.trusted_filter(
+              relationship.destination,
+              relationship.filter,
+              parent_stack
+            ),
+            parent_stack: parent_stack
+          )
+          |> Ash.Query.set_context(%{
+            accessing_from: %{source: relationship.source, name: relationship.name},
+            parent_stack: parent_stack
+          })
+          |> Map.put(:page, nil)
 
-            {join_id_mapping, destination_ids} =
-              Enum.reduce(join_records, {%{}, MapSet.new()}, fn join_record,
-                                                                {mapping, destination_ids} ->
-                destination_value =
-                  Map.get(join_record, relationship.destination_attribute_on_join_resource)
+        result =
+          if Ash.Filter.has_parent_expr?(join_query.filter) ||
+               Ash.Filter.has_parent_expr?(destination_query.filter) do
+            read_relationship_by_parent(records, fn record ->
+              source_values = [Map.get(record, relationship.source_attribute)]
 
-                source_value =
-                  Map.get(join_record, relationship.source_attribute_on_join_resource)
+              with {:ok, parent_join_query} <- resolve_parent_in_query(join_query, record),
+                   {:ok, parent_destination_query} <-
+                     resolve_parent_in_query(destination_query, record) do
+                # The attachment step applies the destination's offset and limit to each group.
+                parent_destination_query =
+                  Ash.Query.unset(parent_destination_query, [:limit, :offset])
 
-                new_destination_ids = MapSet.put(destination_ids, destination_value)
-
-                new_mapping =
-                  Map.update(
-                    mapping,
-                    to_key.(destination_value),
-                    [
-                      source_value
-                    ],
-                    &[source_value | &1]
-                  )
-
-                {new_mapping, new_destination_ids}
-              end)
-
-            related_query =
-              if related_query.page do
-                if Ash.Actions.Sort.sorting_on_identity?(related_query) do
-                  related_query
-                else
-                  Ash.Query.sort(
-                    related_query,
-                    Ash.Resource.Info.primary_key(related_query.resource)
-                  )
-                end
-              else
-                related_query
+                parent_join_query
+                |> Ash.Query.filter(
+                  ^ref(relationship.source_attribute_on_join_resource) in ^source_values
+                )
+                |> read_many_to_many(parent_destination_query, relationship)
               end
+            end)
+          else
+            read_many_to_many(join_query, destination_query, relationship)
+          end
 
-            related_query
-            |> select_destination_attribute(relationship)
-            |> Ash.Query.sort(
-              RelatedAuthorization.trusted_sort(relationship.destination, relationship.sort)
-            )
-            |> Ash.Query.do_filter(
-              RelatedAuthorization.trusted_filter(
-                relationship.destination,
-                relationship.filter,
-                parent_stack
-              )
-            )
-            |> Ash.Query.filter(^ref(relationship.destination_attribute) in ^destination_ids)
-            |> Ash.Query.set_context(%{
-              accessing_from: %{source: relationship.source, name: relationship.name},
-              parent_stack: parent_stack
-            })
-            |> Map.put(:page, nil)
-            |> Ash.Actions.Read.unpaginated_read(nil,
-              authorize_with: relationship.authorize_read_with
-            )
-            |> case do
-              {:ok, records} ->
-                {relationship, related_query,
-                 {:ok,
-                  Enum.flat_map(records, fn record ->
-                    Enum.map(
-                      join_id_mapping[
-                        to_key.(Map.get(record, relationship.destination_attribute))
-                      ] || [],
-                      fn lateral_join_source ->
-                        Map.put(
-                          record,
-                          :__lateral_join_source__,
-                          lateral_join_source
-                        )
-                      end
-                    )
-                  end)}}
-
-              {:error, error} ->
-                {relationship, related_query, {:error, error}}
-            end
-
-          {:error, error} ->
-            {relationship, related_query, {:error, error}}
-        end
+        {relationship, related_query, result}
       end
     )
   end
@@ -1153,6 +1108,47 @@ defmodule Ash.Actions.Read.Relationships do
     )
   end
 
+  defp read_many_to_many(join_query, destination_query, relationship) do
+    with {:ok, join_records} <- Ash.Actions.Read.unpaginated_read(join_query, nil) do
+      # Stitch by the destination type's comparable key, while preserving the
+      # raw destination values for the query's membership filter.
+      to_key =
+        key_fn_for_type(
+          Ash.Resource.Info.attribute(
+            relationship.destination,
+            relationship.destination_attribute
+          ).type
+        ) || (& &1)
+
+      {join_id_mapping, destination_ids} =
+        Enum.reduce(join_records, {%{}, MapSet.new()}, fn join_record, {mapping, ids} ->
+          destination_value =
+            Map.get(join_record, relationship.destination_attribute_on_join_resource)
+
+          source_value = Map.get(join_record, relationship.source_attribute_on_join_resource)
+
+          {
+            Map.update(mapping, to_key.(destination_value), [source_value], &[source_value | &1]),
+            MapSet.put(ids, destination_value)
+          }
+        end)
+
+      with {:ok, records} <-
+             destination_query
+             |> Ash.Query.filter(^ref(relationship.destination_attribute) in ^destination_ids)
+             |> Ash.Actions.Read.unpaginated_read(nil,
+               authorize_with: relationship.authorize_read_with
+             ) do
+        {:ok,
+         Enum.flat_map(records, fn record ->
+           join_id_mapping
+           |> Map.get(to_key.(Map.get(record, relationship.destination_attribute)), [])
+           |> Enum.map(&Map.put(record, :__lateral_join_source__, &1))
+         end)}
+      end
+    end
+  end
+
   defp read_attribute_relationship(
          related_query,
          relationship,
@@ -1172,34 +1168,39 @@ defmodule Ash.Actions.Read.Relationships do
     )
   end
 
-  # There is no lateral join for this query. Keep each parent's results separate
-  # even when source records have the same value for the joining attribute.
   defp read_attribute_relationship_by_parent(records, relationship, related_query, parent_stack) do
-    opts =
-      Ash.Scope.to_opts(related_query.context,
-        domain: related_query.domain,
-        tenant: related_query.tenant
-      )
+    read_relationship_by_parent(records, fn record ->
+      with {:ok, query} <- resolve_parent_in_query(related_query, record) do
+        read_attribute_relationship(
+          query,
+          relationship,
+          [Map.get(record, relationship.source_attribute)],
+          parent_stack
+        )
+      end
+    end)
+  end
 
+  # Without a lateral join, keep results separate even when parents share a join value.
+  defp read_relationship_by_parent(records, read) do
     records
     |> Enum.reduce_while({:ok, []}, fn record, {:ok, groups} ->
-      with {:ok, filter} <-
-             resolve_parent_in_filter(related_query.filter, record, relationship.source, opts),
-           {:ok, related_records} <-
-             read_attribute_relationship(
-               %{related_query | filter: filter},
-               relationship,
-               [Map.get(record, relationship.source_attribute)],
-               parent_stack
-             ) do
-        {:cont, {:ok, [related_records | groups]}}
-      else
+      case read.(record) do
+        {:ok, related_records} -> {:cont, {:ok, [related_records | groups]}}
         {:error, error} -> {:halt, {:error, error}}
       end
     end)
     |> case do
       {:ok, groups} -> {:ok, {:per_record, Enum.reverse(groups)}}
       error -> error
+    end
+  end
+
+  defp resolve_parent_in_query(query, record) do
+    opts = Ash.Scope.to_opts(query.context, domain: query.domain, tenant: query.tenant)
+
+    with {:ok, filter} <- resolve_parent_in_filter(query.filter, record, record.__struct__, opts) do
+      {:ok, %{query | filter: filter}}
     end
   end
 
@@ -1706,6 +1707,13 @@ defmodule Ash.Actions.Read.Relationships do
     attach_lateral_join_related_records(records, relationship, related_records)
   end
 
+  defp do_attach_related_records(records, relationship, {:per_record, groups}, related_query) do
+    Enum.zip_with(records, groups, fn record, related_records ->
+      [record] = do_attach_related_records([record], relationship, related_records, related_query)
+      record
+    end)
+  end
+
   defp do_attach_related_records(
          records,
          %{type: :many_to_many} = relationship,
@@ -1803,13 +1811,6 @@ defmodule Ash.Actions.Read.Relationships do
         end
       end)
     end
-  end
-
-  defp do_attach_related_records(records, relationship, {:per_record, groups}, related_query) do
-    Enum.zip_with(records, groups, fn record, related_records ->
-      [record] = do_attach_related_records([record], relationship, related_records, related_query)
-      record
-    end)
   end
 
   defp do_attach_related_records(records, relationship, related_records, related_query) do

@@ -908,6 +908,135 @@ defmodule Ash.SparkFile.RelationshipsTest do
            end) == [{:error, ":limited"}, {:error, ":limited"}]
   end
 
+  test "Mnesia many-to-many reads resolve both join and destination filters for each parent" do
+    source = """
+    spark 1
+    resource SparkExamples.AggregateJoinParent.Post do
+      domain SparkExamples.AggregateJoinParent
+      storage mnesia
+      attributes do
+        uuid_primary_key :id
+        attribute :bucket, :integer, default: 1
+        attribute :minimum, :integer
+        attribute :join_allowed?, :boolean
+      end
+      actions do
+        defaults [:read, create: [:minimum, :join_allowed?]]
+        read :matching do
+          filter expr(count(tags, filter: expr(score >= parent(minimum))) == 2)
+        end
+        read :with_join do
+          filter expr(count(tags) == 3)
+        end
+      end
+      relationships do
+        has_many :tag_links, SparkExamples.AggregateJoinParent.TagLink do
+          source_attribute :bucket
+          destination_attribute :bucket
+          read_action :ranked
+          read_action_arguments %{minimum: 1}
+          filter expr(parent(join_allowed?))
+        end
+        many_to_many :tags, SparkExamples.AggregateJoinParent.Tag do
+          through SparkExamples.AggregateJoinParent.TagLink
+          join_relationship :tag_links
+          source_attribute :bucket
+          source_attribute_on_join_resource :bucket
+          destination_attribute_on_join_resource :tag_id
+        end
+      end
+    end
+
+    resource SparkExamples.AggregateJoinParent.TagLink do
+      domain SparkExamples.AggregateJoinParent
+      storage mnesia
+      attributes do
+        uuid_primary_key :id
+        attribute :bucket, :integer, default: 1
+        attribute :tag_id, :uuid
+        attribute :rank, :integer
+      end
+      actions do
+        defaults [create: [:tag_id, :rank]]
+        read :ranked do
+          argument :minimum, :integer, allow_nil?: false
+          filter expr(rank >= arg(:minimum))
+        end
+      end
+    end
+
+    resource SparkExamples.AggregateJoinParent.Tag do
+      domain SparkExamples.AggregateJoinParent
+      storage mnesia
+      attributes do
+        uuid_primary_key :id
+        attribute :score, :integer
+        attribute :visible?, :boolean, default: true
+      end
+      actions do defaults [:read, create: [:score, :visible?]] end
+      policies do
+        policy action(:create) do
+          authorize_if always()
+        end
+        policy action(:read) do
+          authorize_if expr(visible?)
+        end
+      end
+    end
+    """
+
+    domain = SparkExamples.AggregateJoinParent
+    post = SparkExamples.AggregateJoinParent.Post
+    tag_link = SparkExamples.AggregateJoinParent.TagLink
+    tag = SparkExamples.AggregateJoinParent.Tag
+    assert [] = Ash.SparkFile.Diagnostics.check([{"aggregate_join_parent.spark", source}])
+
+    Ash.DataLayer.Mnesia.start(domain)
+
+    on_exit(fn ->
+      for resource <- [post, tag_link, tag] do
+        :mnesia.delete_table(Ash.DataLayer.Mnesia.Info.table(resource))
+      end
+
+      for module <- [post, tag_link, tag, domain] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    low = Ash.create!(post, %{minimum: 0, join_allowed?: true})
+    high = Ash.create!(post, %{minimum: 15, join_allowed?: true})
+    blocked = Ash.create!(post, %{minimum: 0, join_allowed?: false})
+
+    for {score, rank} <- [{10, 1}, {20, 1}, {30, 1}, {40, 0}] do
+      destination = Ash.create!(tag, %{score: score})
+      Ash.create!(tag_link, %{tag_id: destination.id, rank: rank})
+    end
+
+    high_id = high.id
+    assert [%{id: ^high_id}] = Ash.read!(post, action: :matching)
+
+    assert Enum.sort(Enum.map(Ash.read!(post, action: :with_join), & &1.id)) ==
+             Enum.sort([low.id, high_id])
+
+    import Ash.Expr, only: [expr: 1]
+    native_filter = expr(count(tags, filter: expr(score >= parent(minimum))) == 2)
+    assert [%{id: ^high_id}] = Ash.read!(Ash.Query.do_filter(post, native_filter))
+
+    hidden = Ash.create!(tag, %{score: 0, visible?: false})
+    Ash.create!(tag_link, %{tag_id: hidden.id, rank: 1})
+
+    parent_filtered =
+      tag
+      |> Ash.Query.do_filter(expr(score >= parent(minimum)), parent_stack: [post])
+      |> Ash.Query.sort(:score)
+      |> Ash.Query.offset(1)
+      |> Ash.Query.limit(1)
+
+    assert [%{tags: [%{score: 20}]}, %{tags: [%{score: 30}]}, %{tags: []}] =
+             Ash.load!([low, high, blocked], [tags: parent_filtered], authorize?: true)
+  end
+
   for data_layer <- ["ets", "mnesia"] do
     test "inline aggregate filters compose with the declared query on #{data_layer}" do
       data_layer = unquote(data_layer)
