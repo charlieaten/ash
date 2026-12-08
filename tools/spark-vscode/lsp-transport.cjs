@@ -1,4 +1,4 @@
-const {rustFrameDecoder} = require("./editor-core.cjs");
+const {rustFrameDecoder, rustFrameEncoder} = require("./editor-core.cjs");
 
 function contentLength(headers) {
   const match = /^Content-Length:[ \t]*(\d+)[ \t]*\r?$/im.exec(headers.toString("ascii"));
@@ -32,7 +32,13 @@ function javascriptFrameDecoder() {
   };
 }
 
+function javascriptFrameEncoder(payload) {
+  const body = Buffer.from(payload, "utf8");
+  return Buffer.concat([Buffer.from(`Content-Length: ${body.length}\r\n\r\n`), body]);
+}
+
 function connect(input, output, receive, onError) {
+  const encode = rustFrameEncoder ?? javascriptFrameEncoder;
   const decoder = rustFrameDecoder?.() ?? javascriptFrameDecoder();
   function close() { decoder.close(); }
 
@@ -52,8 +58,7 @@ function connect(input, output, receive, onError) {
   });
 
   return message => {
-    const body = Buffer.from(JSON.stringify({jsonrpc: "2.0", ...message}), "utf8");
-    output.write(Buffer.concat([Buffer.from(`Content-Length: ${body.length}\r\n\r\n`), body]));
+    output.write(encode(JSON.stringify({jsonrpc: "2.0", ...message})));
   };
 }
 

@@ -10,7 +10,7 @@ const {pathToFileURL} = require("node:url");
 const extension = path.resolve(process.env.SPARK_EDITOR_PACKAGE || __dirname);
 const transport = path.join(extension, "lsp-transport.cjs");
 const {connect} = require(transport);
-const {lineBounds, documentEnd, compilerOffsets, completionTrim, diagnosticRanges, rustFrameDecoder} = require(path.join(extension, "editor-core.cjs"));
+const {lineBounds, documentEnd, compilerOffsets, completionTrim, diagnosticRanges, rustFrameDecoder, rustFrameEncoder} = require(path.join(extension, "editor-core.cjs"));
 
 test("LSP document positions use UTF-16 across mixed newlines", () => {
   const text = "🧭\r\na\r\nb\r🧭\n";
@@ -56,12 +56,22 @@ test("LSP frames survive arbitrary chunk boundaries and multibyte JSON", () => {
   if (process.env.SPARK_EDITOR_PACKAGE &&
       require("node:fs").existsSync(path.join(extension, "spark-editor-core.wasm"))) {
     assert.equal(typeof rustFrameDecoder, "function");
+    assert.equal(typeof rustFrameEncoder, "function");
   }
 
   const stream = new PassThrough();
   const messages = [];
   const errors = [];
-  connect(stream, new PassThrough(), message => messages.push(message), error => errors.push(error));
+  const outgoing = [];
+  const send = connect(stream, {write: frame => outgoing.push(frame)},
+    message => messages.push(message), error => errors.push(error));
+
+  send({id: 1, result: "🧭"});
+  send({id: 2, result: null});
+  for (const [index, result] of ["🧭", null].entries()) {
+    const body = JSON.stringify({jsonrpc: "2.0", id: index + 1, result});
+    assert.equal(outgoing[index].toString(), `Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`);
+  }
 
   const body = Buffer.from(JSON.stringify({ok: "🧭"}));
   const header = Buffer.from("Content-Type: application/vscode-jsonrpc\r\ncOnTeNt-LeNgTh:\t" +

@@ -57,6 +57,19 @@ const rustFrameDecoder = typeof rust?.lsp_decoder_new === "function" ?
     };
   } : undefined;
 
+const rustFrameEncoder = typeof rust?.lsp_frame_prepare === "function" ?
+  function encode(payload) {
+    const bodyLength = Buffer.byteLength(payload, "utf8");
+    const frame = rust.lsp_frame_prepare(bodyLength);
+    const address = Number(frame >> 32n) >>> 0;
+    const length = Number(frame & 0xffffffffn);
+    const bytes = Buffer.from(rust.memory.buffer, address, length);
+    bytes.write(payload, length - bodyLength, bodyLength, "utf8");
+
+    // A queued stream write must own its bytes before the next frame reuses the buffer.
+    return Buffer.from(bytes);
+  } : undefined;
+
 function withDocument(text, lookup) {
   const address = rust.document_buffer(text.length);
   Buffer.from(rust.memory.buffer, address, text.length * 2).write(text, "utf16le");
@@ -135,4 +148,4 @@ function diagnosticRanges(text, diagnostics) {
   });
 }
 
-module.exports = {rustBlockPlanner, rustFrameDecoder, lineBounds, documentEnd, compilerOffsets, completionTrim, diagnosticRanges};
+module.exports = {rustBlockPlanner, rustFrameDecoder, rustFrameEncoder, lineBounds, documentEnd, compilerOffsets, completionTrim, diagnosticRanges};

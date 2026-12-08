@@ -4,6 +4,15 @@
 
 use std::ops::Range;
 
+#[cfg(any(target_arch = "wasm32", test))]
+fn prepare_frame(frame: &mut Vec<u8>, body_len: usize) {
+    use std::io::Write;
+
+    frame.clear();
+    write!(frame, "Content-Length: {body_len}\r\n\r\n").unwrap();
+    frame.resize(frame.len() + body_len, 0);
+}
+
 fn content_length(headers: &[u8]) -> Option<usize> {
     headers.split(|&byte| byte == b'\n').find_map(|line| {
         let separator = line.iter().position(|&byte| byte == b':')?;
@@ -71,7 +80,20 @@ impl Decoder {
 
 #[cfg(target_arch = "wasm32")]
 mod wasm {
-    use super::Decoder;
+    use super::{Decoder, prepare_frame};
+    use std::cell::RefCell;
+
+    thread_local! {
+        static OUTGOING: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn lsp_frame_prepare(body_len: usize) -> u64 {
+        OUTGOING.with_borrow_mut(|frame| {
+            prepare_frame(frame, body_len);
+            ((frame.as_ptr() as u64) << 32) | frame.len() as u64
+        })
+    }
 
     #[unsafe(no_mangle)]
     extern "C" fn lsp_decoder_new() -> *mut Decoder {
@@ -101,7 +123,21 @@ mod wasm {
 
 #[cfg(test)]
 mod tests {
-    use super::{Decoder, content_length};
+    use super::{Decoder, content_length, prepare_frame};
+
+    #[test]
+    fn encodes_multibyte_payloads_and_reuses_the_frame_buffer() {
+        let mut frame = Vec::new();
+        for (body, length) in [(r#"{"name":"🧭"}"#, "15"), ("{}", "2")] {
+            prepare_frame(&mut frame, body.len());
+            let body_start = frame.len() - body.len();
+            frame[body_start..].copy_from_slice(body.as_bytes());
+            assert_eq!(
+                frame,
+                format!("Content-Length: {length}\r\n\r\n{body}").as_bytes()
+            );
+        }
+    }
 
     #[test]
     fn reads_byte_lengths_from_lsp_headers() {
