@@ -10,6 +10,16 @@ const {pathToFileURL} = require("node:url");
 const extension = path.resolve(process.env.SPARK_EDITOR_PACKAGE || __dirname);
 const transport = path.join(extension, "lsp-transport.cjs");
 const {connect} = require(transport);
+const {lineBounds, documentEnd} = require(path.join(extension, "editor-core.cjs"));
+
+test("LSP document positions use UTF-16 across mixed newlines", () => {
+  const text = "🧭\r\na\r\nb\r🧭\n";
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map(line => lineBounds(text, line)),
+    [[0, 2], [4, 5], [7, 8], [9, 11], [12, 12], undefined]);
+  assert.deepEqual(documentEnd(text.slice(0, -1)), {line: 3, character: 2});
+  assert.deepEqual(documentEnd(text), {line: 4, character: 0});
+  assert.deepEqual(documentEnd(""), {line: 0, character: 0});
+});
 
 test("LSP frames survive arbitrary chunk boundaries and multibyte JSON", () => {
   const stream = new PassThrough();
@@ -52,16 +62,16 @@ function hostMain() {
       case "textDocument/didOpen":
         opened = params.textDocument;
         assert.equal(opened.languageId, "widget-spark");
-        assert.equal(opened.text, "widget 🧭\n  wrong");
+        assert.equal(opened.text, "widget\r\nprefix\r  wrong 🧭");
         send({method: "textDocument/publishDiagnostics", params: {
           uri: opened.uri,
-          diagnostics: [{range: {start: {line: 1, character: 2}, end: {line: 1, character: 7}},
+          diagnostics: [{range: {start: {line: 2, character: 2}, end: {line: 2, character: 7}},
             severity: 1, source: "Widget", message: "Unknown widget option"}]
         }});
         break;
       case "textDocument/completion":
         assert.equal(params.textDocument.uri, opened.uri);
-        assert.deepEqual(params.position, {line: 1, character: 2});
+        assert.deepEqual(params.position, {line: 2, character: 2});
         send({id, result: {isIncomplete: false, items: [{label: "color", insertText: "color "}]}});
         break;
       case "textDocument/hover":
@@ -71,7 +81,7 @@ function hostMain() {
       case "textDocument/didChange":
         assert.equal(params.textDocument.version, 2);
         assert.deepEqual(params.contentChanges, [{
-          range: {start: {line: 0, character: 0}, end: {line: 1, character: 7}},
+          range: {start: {line: 0, character: 0}, end: {line: 2, character: 10}},
           text: "widget 🧭\n  color blue"
         }]);
         send({method: "textDocument/publishDiagnostics", params: {
@@ -141,10 +151,10 @@ test("a Spark project supplies its own standard LSP backend", {timeout: 10000}, 
   assert((await response(1)).result.capabilities.completionProvider);
 
   send({method: "textDocument/didOpen", params: {
-    textDocument: {uri, languageId: "ash-spark", version: 1, text: "widget 🧭\n  wrong"}
+    textDocument: {uri, languageId: "ash-spark", version: 1, text: "widget\r\nprefix\r  wrong 🧭"}
   }});
   send({id: 3, method: "textDocument/completion", params: {
-    textDocument: {uri}, position: {line: 1, character: 2}
+    textDocument: {uri}, position: {line: 2, character: 2}
   }});
 
   const first = (await diagnostics()).params;
@@ -152,10 +162,11 @@ test("a Spark project supplies its own standard LSP backend", {timeout: 10000}, 
   assert.equal(first.version, undefined);
   assert.equal(first.diagnostics[0].message, "Unknown widget option");
   assert.equal(first.diagnostics[0].source, "Widget");
+  assert.deepEqual(first.diagnostics[0].range, {start: {line: 2, character: 2}, end: {line: 2, character: 7}});
   assert.deepEqual((await response(3)).result.items, [{label: "color", insertText: "color "}]);
 
   send({id: 9, method: "textDocument/hover", params: {
-    textDocument: {uri}, position: {line: 1, character: 3}
+    textDocument: {uri}, position: {line: 2, character: 3}
   }});
   assert.deepEqual((await response(9)).result.contents, {kind: "markdown", value: "**Widget option**"});
 

@@ -6,6 +6,7 @@ const path = require("node:path");
 const {fileURLToPath} = require("node:url");
 const {promisify} = require("node:util");
 const {connect} = require("./lsp-transport.cjs");
+const {lineBounds} = require("./editor-core.cjs");
 const {hoverToken, quotedLiteralAt} = require("./block-edit.cjs");
 const {manifestName, projectServer} = require("./project-lsp.cjs");
 
@@ -183,11 +184,10 @@ async function hover(id, params) {
   }
 
   const {line, character} = params.position;
-  const lines = document.text.split(/(\r\n|\n|\r)/);
-  const lineText = lines[line * 2];
-  if (lineText === undefined || character >= lineText.length) return send({id, result: null});
+  const bounds = lineBounds(document.text, line);
+  if (!bounds || character >= bounds[1] - bounds[0]) return send({id, result: null});
 
-  const offset = lines.slice(0, line * 2).join("").length;
+  const [offset] = bounds;
   const token = hoverToken(document.text, offset + character);
   if (!token) return send({id, result: null});
 
@@ -222,13 +222,15 @@ async function complete(id, params, hoverContext) {
   if (document.backend) return completeFromBackend(id, document.backend, params);
 
   const {line, character} = params.position;
-  const lines = document.text.split(/(\r\n|\n|\r)/);
-  const before = lines[line * 2]?.slice(0, character);
-  if (before === undefined) {
+  const bounds = lineBounds(document.text, line);
+  if (!bounds) {
     send({id, result: []});
     return;
   }
 
+  const [lineStart, lineEnd] = bounds;
+  const lineText = document.text.slice(lineStart, lineEnd);
+  const before = lineText.slice(0, character);
   const trigger = params.context?.triggerCharacter;
   if ((trigger === "(" && !/[\p{L}\p{Nl}_][\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}]*[?!]?[ \t]*\($/u.test(before)) ||
       (trigger === "{" && !before.endsWith("%{")) ||
@@ -237,7 +239,7 @@ async function complete(id, params, hoverContext) {
     return;
   }
 
-  const precedingLines = lines.slice(0, line * 2).join("");
+  const precedingLines = document.text.slice(0, lineStart);
   const quotedName = /(?:^|[^\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}.])(?:implementation|(?:[A-Z][A-Za-z_0-9]*\.)*arg)[ \t]*\(\s*:?"((?:\\[^\r\n]|[^"\\\r\n])*)$/u.exec(precedingLines + before);
   const literal = !quotedName && !hoverContext && before.includes('"') &&
     quotedLiteralAt(document.text, precedingLines.length + character);
@@ -250,7 +252,7 @@ async function complete(id, params, hoverContext) {
     (relativePath ? "__MODULE__." : symbolPrefix);
   const argumentSymbol = !literal && symbolPrefix &&
     /(?:^|[^\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}.])(?:[A-Z][A-Za-z_0-9]*\.)*arg[ \t]*\(\s*:$/u.test(prefix);
-  const remainder = lines[line * 2].slice(character);
+  const remainder = lineText.slice(character);
   const quotedSuffix = quotedName && /^(?:\\[^\r\n]|[^"\\\r\n])*(?=")/.exec(remainder);
   const wordSuffix = relativePath || /^[A-Z]/.test(partial || remainder) ?
     /^[A-Za-z_0-9]*(?:\.[A-Za-z_0-9]+)*/ : /^[\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}?!]*/u;

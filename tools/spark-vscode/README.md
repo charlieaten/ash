@@ -31,9 +31,11 @@ Enter-after-`do` in both Ash and Rash workspaces. WebAssembly runs inside the
 extension, with no Rust installation needed on the editor machine. Checkout
 previews and packages built without the target use the JavaScript matcher.
 The shared lexer still recognizes comments, strings, sigils, and templates.
-The Rust core also decodes LSP frame lengths in the shared bridge, for both the
-Ash language server and project-supplied servers such as Rash. Each backend
-still provides its compiler diagnostics, completions, and hover.
+The Rust core also decodes LSP frame lengths and resolves UTF-16 document
+positions. The Ash language server uses it to locate hover and completion
+requests, and the bridge uses it to forward edits to project-supplied servers
+that request incremental synchronization. Each backend supplies compiler
+diagnostics, completion candidates, and hover documentation.
 
 To require the Rust matcher in a package, run the following from this directory.
 
@@ -220,6 +222,16 @@ The checkout registers the same language server in `.grok/lsp.json`.
 Start Grok Build at the root of a trusted Ash checkout with Node.js and Mix on
 PATH and `GROK_LSP_TOOLS=1`. The setup guide provides a patch that preserves
 first-edit diagnostics while Grok starts its language server.
+
+To enable the Rust language server utilities from the checkout, build the
+WebAssembly package and extract its core next to the bridge. Run these
+commands from the checkout root.
+
+```sh
+spark_vsix=$(python3 tools/spark-vscode/package_vsix.py --rust-editor)
+unzip -p "$spark_vsix" extension/spark-editor-core.wasm > tools/spark-vscode/spark-editor-core.wasm
+```
+
 Grok Build compiles its grammar bundle into the binary. To add Spark
 highlighting to a local source build, see `tools/spark-grok/README.md` in the
 Ash checkout. The VS Code and Cursor extension supplies syntax highlighting, completion,

@@ -3,6 +3,7 @@ const {readFileSync} = require("node:fs");
 const path = require("node:path");
 const {pathToFileURL} = require("node:url");
 const {connect} = require("./lsp-transport.cjs");
+const {documentEnd} = require("./editor-core.cjs");
 
 const manifestName = "spark-lsp.json";
 
@@ -145,8 +146,7 @@ function projectServer(root, publish) {
         case "textDocument/didChange":
           if (!sync.change) return;
           if (sync.change === 2 && typeof previousText === "string") {
-            const lines = previousText.split(/\r\n|\r|\n/);
-            const range = {start: {line: 0, character: 0}, end: {line: lines.length - 1, character: lines.at(-1).length}};
+            const range = {start: {line: 0, character: 0}, end: documentEnd(previousText)};
             params = {...params, contentChanges: params.contentChanges.map(change => ({...change, range}))};
           }
           break;
