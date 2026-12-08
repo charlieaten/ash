@@ -113,7 +113,11 @@ defmodule Ash.SparkFile.Declarations do
 
   defp prepare_use_options(node, state, host, bindings, check?) do
     node = declaration_options!(node)
-    Enum.reduce(node.children, state, &prepare_use_option(&1, &2, host, bindings, check?))
+
+    Enum.reduce(node.children, state, fn child, state ->
+      location = Map.get(node.use_option_value_ranges, {child.line, child.column})
+      prepare_use_option(child, state, host, bindings, check?, location)
+    end)
   rescue
     error in Parser.Error ->
       if check? do
@@ -124,9 +128,17 @@ defmodule Ash.SparkFile.Declarations do
       end
   end
 
-  defp prepare_use_option(node, {options, fragment_sources, diagnostics}, host, bindings, check?) do
+  defp prepare_use_option(
+         node,
+         {options, fragment_sources, diagnostics},
+         host,
+         bindings,
+         check?,
+         location
+       ) do
     {key, value} = use_option!(node, host, bindings)
     updated = put_option!(options, key, value, host, node)
+    validate_literal_use_option!(node, location, host, key, updated[key])
 
     if key == :fragments do
       tokens = Map.get(node.fragment_reference_tokens, {node.line, node.column}, [])
@@ -1387,6 +1399,21 @@ defmodule Ash.SparkFile.Declarations do
 
   defp use_option!(node, _scope, _bindings),
     do: error!(node, "expected an Ash use option and one value")
+
+  defp validate_literal_use_option!(node, location, host, key, value) do
+    schema = host.opt_schema()
+
+    if Keyword.has_key?(schema, key) do
+      case builtin_option_error(schema, key, value) do
+        {:value, message} ->
+          range = location || {node.line, node.column, node.end_column}
+          Parser.error!(node.file, range, message)
+
+        _ ->
+          :ok
+      end
+    end
+  end
 
   defp section_value!(value, %Node{inline_call?: true} = node, bindings),
     do: call_arg!(value, node, bindings)

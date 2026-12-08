@@ -6040,6 +6040,58 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert {:ok, %{id: _}} = apply(SparkDiagnostics.ValidPrivateDefaultValues, :via_domain, [])
   end
 
+  test "native use option errors point to the supplied values in inline and block forms" do
+    for {body, expected} <- [
+          {~s|use_options data_layer: embedded, primary_read_warning?: "false", embed_nil_values?: :yes|,
+           [{~s|"false"|, ":primary_read_warning?"}, {":yes", ":embed_nil_values?"}]},
+          {"""
+           use_options do
+             data_layer embedded
+             primary_read_warning? "false"
+             simple_notifiers [1]
+           end
+           """, [{~s|"false"|, ":primary_read_warning?"}, {"[1]", ":simple_notifiers"}]}
+        ] do
+      source = """
+      spark 1
+      resource SparkDiagnostics.NativeUseOptionResource do
+        #{body}
+        attributes do attribute :title, :string end
+      end
+      """
+
+      lines = String.split(source, "\n")
+      diagnostics = Diagnostics.check([{"native_use_options_resource.spark", source}])
+      assert length(diagnostics) == length(expected)
+
+      for {diagnostic, {token, option}} <- Enum.zip(diagnostics, expected) do
+        line = Enum.at(lines, diagnostic.line - 1)
+        assert diagnostic.severity == :error
+        assert diagnostic.message =~ option
+
+        assert binary_part(line, diagnostic.column, diagnostic.end_column - diagnostic.column) ==
+                 token
+      end
+    end
+
+    source = """
+    spark 1
+    domain SparkDiagnostics.NativeUseOptionDomain do
+      use_options validate_config_inclusion?: :oops
+    end
+    """
+
+    assert [%{severity: :error, line: 3, column: start, end_column: finish, message: message}] =
+             Diagnostics.check([{"native_use_options_domain.spark", source}])
+
+    assert binary_part(Enum.at(String.split(source, "\n"), 2), start, finish - start) == ":oops"
+    assert message =~ ":validate_config_inclusion?"
+
+    assert Diagnostics.check([
+             {"native_use_options_domain.spark", String.replace(source, ":oops", "false")}
+           ]) == []
+  end
+
   test "code interface private default warnings point to the constant supplying the invalid input" do
     for {declaration, token, reason} <- [
           {"default_options @defaults", "@defaults", "must be greater than or equal to 1"},

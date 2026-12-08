@@ -231,6 +231,8 @@ extensions use the same bare declarations and `do`/`end` blocks.
 Write `use_options`, `enum`, and `new_type` options as inline keywords or
 inside a block. For example, use `new_type MyApp.Title subtype_of: :string`
 or put `subtype_of :string` inside its block.
+The editor underlines invalid literal `use_options` values using the selected
+Ash or Reactor host's schema.
 
 Use Ash expressions, changes, validations, preparations, and policy checks to
 describe resource behavior. Keep application logic and programmatic query

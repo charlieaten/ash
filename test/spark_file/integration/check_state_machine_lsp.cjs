@@ -1035,6 +1035,16 @@ async function check() {
   assert.deepEqual(await labels(reusableDefaults, 'credential: "configured", en'), ["enabled"]);
   assert.deepEqual(await labels(reusableDefaults, "enabled: "), ["false", "true"]);
 
+  const badUseOption = reusableDefaults.replace("  storage embedded",
+    '  use_options primary_read_warning?: "false"\n  storage embedded');
+  change(badUseOption, 103);
+  const useOptionErrors = await diagnostics();
+  assert.deepEqual(useOptionErrors.map(item => [item.severity, highlight(badUseOption, item)]),
+    [[1, '"false"']]);
+  assert.match(useOptionErrors[0].message, /invalid value for :primary_read_warning\? option/);
+  change(badUseOption.replace('primary_read_warning?: "false"', "primary_read_warning?: false"), 104);
+  assert.deepEqual(await diagnostics(), []);
+
   await ask("shutdown");
   send({method: "exit"});
 }
