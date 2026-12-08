@@ -1,3 +1,11 @@
+const {rustContentLength} = require("./editor-core.cjs");
+
+const contentLength = rustContentLength ?? (headers => {
+  const match = /^Content-Length:[ \t]*(\d+)[ \t]*\r?$/im.exec(headers.toString("ascii"));
+  const length = match && Number(match[1]);
+  return match && length <= 0x7fffffff ? length : undefined;
+});
+
 function connect(input, output, receive, onError) {
   let pending = Buffer.alloc(0);
   let bodyLength;
@@ -8,10 +16,8 @@ function connect(input, output, receive, onError) {
       if (bodyLength === undefined) {
         const boundary = pending.indexOf("\r\n\r\n");
         if (boundary === -1) return;
-        const headers = pending.subarray(0, boundary).toString("ascii");
-        const length = /^Content-Length: (\d+)\r?$/im.exec(headers);
-        if (!length) throw new Error("Missing LSP Content-Length header");
-        bodyLength = Number(length[1]);
+        bodyLength = contentLength(pending.subarray(0, boundary));
+        if (bodyLength === undefined) throw new Error("Missing or invalid LSP Content-Length header");
         pending = pending.subarray(boundary + 4);
       }
       if (pending.length < bodyLength) return;

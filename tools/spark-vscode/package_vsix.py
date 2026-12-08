@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Package the local grammar without npm dependencies."""
+"""Package the local Spark editor extension without npm dependencies."""
 
 import argparse
 import json
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -27,6 +28,7 @@ def editor_cli(editor: str):
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--install", choices=["code", "cursor"], help="Install into the selected editor")
+parser.add_argument("--rust-editor", action="store_true", help="Require the Rust WebAssembly editor core")
 args = parser.parse_args()
 
 root = Path(__file__).resolve().parent
@@ -76,9 +78,41 @@ for extension, content_type in [
     ("json", "application/json"),
     ("md", "text/markdown"),
     ("cjs", "application/javascript"),
+    ("wasm", "application/wasm"),
 ]:
     ET.SubElement(types, "Default", {"Extension": extension, "ContentType": content_type})
 
+def rust_editor_core():
+    cargo_rustc = Path.home() / ".cargo" / "bin" / "rustc"
+    candidates = [shutil.which("rustc"), str(cargo_rustc) if cargo_rustc.is_file() else None]
+    target = "wasm32-unknown-unknown"
+
+    for rustc in dict.fromkeys(filter(None, candidates)):
+        probe = subprocess.run(
+            [rustc, "--print", "target-libdir", f"--target={target}"],
+            capture_output=True, text=True,
+        )
+        if probe.returncode == 0 and any(Path(probe.stdout.strip()).glob("libstd-*.rlib")):
+            return build_rust_editor_core(rustc, target)
+
+    if args.rust_editor:
+        parser.error("--rust-editor requires rustc and the wasm32-unknown-unknown target")
+    return None
+
+
+def build_rust_editor_core(rustc, target):
+    with tempfile.TemporaryDirectory(prefix="spark-editor-core-") as directory:
+        wasm = Path(directory) / "spark-editor-core.wasm"
+        subprocess.run(
+            [rustc, "--edition=2024", f"--target={target}",
+             "--crate-type=cdylib", "-C", "opt-level=z", "-C", "panic=abort",
+             "-C", "strip=symbols", "-o", str(wasm), str(root / "editor-core" / "lib.rs")],
+            check=True,
+        )
+        return wasm.read_bytes()
+
+
+wasm = rust_editor_core()
 output = root / f"{package['name']}-{package['version']}.vsix"
 with ZipFile(output, "w", compression=ZIP_DEFLATED) as archive:
     archive.writestr("extension.vsixmanifest", ET.tostring(manifest, encoding="utf-8"))
@@ -89,11 +123,14 @@ with ZipFile(output, "w", compression=ZIP_DEFLATED) as archive:
         "language-configuration.json",
         "extension.cjs",
         "block-edit.cjs",
+        "editor-core.cjs",
         "lsp-server.cjs",
         "lsp-transport.cjs",
         "project-lsp.cjs",
     ]:
         archive.write(root / path, f"extension/{path}")
+    if wasm is not None:
+        archive.writestr("extension/spark-editor-core.wasm", wasm)
     for grammar in package["contributes"]["grammars"]:
         path = Path(grammar["path"])
         archive.write(root / path, f"extension/{path}")

@@ -908,6 +908,8 @@ exports.run = async () => {
     await vscode.commands.executeCommand("ashSpark.insertBlockEnd");
     assert.equal(block.getText(), "spark 1\nresource EditorSmoke.Block do\n    \nend");
     outcome.blockInsertion = true;
+    const {rustBlockPlanner} = require(path.join(extension.extensionPath, "editor-core.cjs"));
+    outcome.blockPlanner = rustBlockPlanner ? "Rust WebAssembly" : "JavaScript";
 
     const quotedValue = await open("quoted_values.spark");
     const quotedAtom = ':"published"';

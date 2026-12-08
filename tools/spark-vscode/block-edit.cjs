@@ -1,3 +1,5 @@
+const {rustBlockPlanner} = require("./editor-core.cjs");
+
 const literalStart = /(?<![\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}?!])f"|%"[^\r\n]*|"""|'{3}|"|'|~[irRwWsScCDTNU](?:"""|'{3}|[\/"'|(\[{<])/u;
 const character = /(?<![\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}])\?(?:\\[^\r]|[^\\\r]|\\(?![\s\S]))/u;
 const comment = /#[^\r\n]*/;
@@ -23,36 +25,44 @@ function blockEnd(text, offset, unit, newline) {
 
   const openerOffset = start + opener.index + opener[0].indexOf("do");
   const indentation = leadingWhitespace(before);
-  let depth = 0;
-  let found = false;
+  const matchesIndentation = end => {
+    const endIndentation = leadingWhitespace(text.slice(lineStart(text, end), end));
+    return endIndentation.startsWith(indentation);
+  };
+  const hasIndentedBody = () => {
+    const nextContent = lines.find(line => line.trim());
+    if (!nextContent) return false;
+    const nextIndentation = leadingWhitespace(nextContent);
+    return nextIndentation.startsWith(indentation) && nextIndentation.length > indentation.length;
+  };
+  const planner = rustBlockPlanner && text.length < 0x7fffffff ? rustBlockPlanner : javascriptBlockPlanner;
+  if (!planner(openerOffset, blockKeywords(text, openerOffset), matchesIndentation, hasIndentedBody)) return;
 
+  const body = newline + indentation + unit;
+  return {text: body + newline + indentation + "end", cursor: offset + body.length};
+}
+
+function* blockKeywords(text, from) {
   const scan = new RegExp(blockTokens);
   let token;
   while ((token = scan.exec(text))) {
     scan.lastIndex = skipString(text, token[0], scan.lastIndex);
-    if (token.index < openerOffset) continue;
-    if (!found) {
-      if (token.index !== openerOffset || token[1] !== "do") return;
-      found = true;
-    }
-
-    if (token[1] === "do") depth += 1;
-    if (token[1] === "end" && --depth === 0) {
-      const endIndentation = leadingWhitespace(text.slice(lineStart(text, token.index), token.index));
-      if (endIndentation.startsWith(indentation)) return;
-      break;
+    if (token.index >= from && token[1]) {
+      yield token[1] === "do" ? token.index + 1 : -token.index - 1;
     }
   }
+}
 
-  if (!found) return;
-  const nextContent = lines.find(line => line.trim());
-  if (nextContent) {
-    const nextIndentation = leadingWhitespace(nextContent);
-    if (nextIndentation.startsWith(indentation) && nextIndentation.length > indentation.length) return;
+function javascriptBlockPlanner(opener, keywords, matchesIndentation, hasIndentedBody) {
+  if (keywords.next().value !== opener + 1) return false;
+
+  let depth = 1;
+  for (const token of keywords) {
+    if (token > 0) depth++;
+    else if (--depth === 0) return !matchesIndentation(-token - 1) && !hasIndentedBody();
   }
 
-  const body = newline + indentation + unit;
-  return {text: body + newline + indentation + "end", cursor: offset + body.length};
+  return !hasIndentedBody();
 }
 
 function skipString(text, opener, offset) {

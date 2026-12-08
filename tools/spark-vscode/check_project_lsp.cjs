@@ -1,12 +1,35 @@
 const assert = require("node:assert/strict");
 const {spawn} = require("node:child_process");
+const {PassThrough} = require("node:stream");
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const {test} = require("node:test");
 const {setTimeout: delay} = require("node:timers/promises");
 const {pathToFileURL} = require("node:url");
-const {connect} = require("./lsp-transport.cjs");
+const extension = path.resolve(process.env.SPARK_EDITOR_PACKAGE || __dirname);
+const transport = path.join(extension, "lsp-transport.cjs");
+const {connect} = require(transport);
+
+test("LSP frames survive arbitrary chunk boundaries and multibyte JSON", () => {
+  const stream = new PassThrough();
+  const messages = [];
+  const errors = [];
+  connect(stream, new PassThrough(), message => messages.push(message), error => errors.push(error));
+
+  const body = Buffer.from(JSON.stringify({ok: "🧭"}));
+  const header = Buffer.from("Content-Type: application/vscode-jsonrpc\r\ncOnTeNt-LeNgTh:\t" +
+    body.length + " \r\n\r\n");
+  for (const byte of Buffer.concat([header, body])) stream.write(Buffer.from([byte]));
+
+  const sameFrame = Buffer.concat([header, body]);
+  stream.write(Buffer.concat([sameFrame, sameFrame]));
+  assert.deepEqual(messages, [{ok: "🧭"}, {ok: "🧭"}, {ok: "🧭"}]);
+  assert.deepEqual(errors, []);
+  stream.write("Content-Length: 2147483648\r\n\r\n");
+  assert.equal(errors.length, 1);
+  assert.match(errors[0].message, /invalid LSP Content-Length/);
+});
 
 function hostMain() {
   const assert = require("node:assert/strict");
@@ -63,7 +86,7 @@ function hostMain() {
 }
 
 function sparkClient(t) {
-  const server = spawn(process.execPath, [require.resolve("./lsp-server.cjs")], {stdio: ["pipe", "pipe", "pipe"]});
+  const server = spawn(process.execPath, [path.join(extension, "lsp-server.cjs")], {stdio: ["pipe", "pipe", "pipe"]});
   const exited = new Promise(resolve => server.on("exit", resolve));
   const stderr = [];
   server.stderr.on("data", chunk => stderr.push(chunk.toString("utf8")));
@@ -106,7 +129,7 @@ test("a Spark project supplies its own standard LSP backend", {timeout: 10000}, 
   await fs.writeFile(path.join(project, "host.cjs"), "(" + hostMain.toString() + ")();\n");
   await fs.writeFile(path.join(project, "spark-lsp.json"), JSON.stringify({
     command: process.execPath,
-    args: ["host.cjs", require.resolve("./lsp-transport.cjs")],
+    args: ["host.cjs", transport],
     languageId: "widget-spark"
   }));
 

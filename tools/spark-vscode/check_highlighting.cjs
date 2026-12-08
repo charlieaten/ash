@@ -1,8 +1,8 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const {blockEnd} = require("./block-edit.cjs");
-const grammarRoot = process.env.SPARK_GRAMMAR_ROOT || __dirname;
+const grammarRoot = path.resolve(process.env.SPARK_GRAMMAR_ROOT || __dirname);
+const {blockEnd} = require(path.join(grammarRoot, "block-edit.cjs"));
 
 const schemaMode = process.argv[2] === "--schema";
 const schemaFile = schemaMode ? process.argv[3] : undefined;
@@ -251,6 +251,10 @@ resource App.Next do end`;
     checks++;
   }
   assert.deepEqual(blockEnd("\tdo", 3, "\t", "\r\n"), {text: "\r\n\t\t\r\n\tend", cursor: 7});
+  checks++;
+  const unicodeBlock = "# 🦀\r\n\tactions do";
+  assert.deepEqual(blockEnd(unicodeBlock, unicodeBlock.length, "\t", "\r\n"),
+    {text: "\r\n\t\t\r\n\tend", cursor: unicodeBlock.length + 4});
   checks++;
 
   expect("belongs_to :note, __MODULE__.Note", "__MODULE__", "variable.language", "meta.module.path");

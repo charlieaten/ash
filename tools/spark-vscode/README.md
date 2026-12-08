@@ -25,6 +25,23 @@ The same build works from a terminal in this directory.
 python3 package_vsix.py
 ```
 
+The packager includes the shared Rust block matcher when the
+`wasm32-unknown-unknown` target is available. Cursor and VS Code use it for
+Enter-after-`do` in both Ash and Rash workspaces. WebAssembly runs inside the
+extension, with no Rust installation needed on the editor machine. Checkout
+previews and packages built without the target use the JavaScript matcher.
+The shared lexer still recognizes comments, strings, sigils, and templates.
+The Rust core also decodes LSP frame lengths in the shared bridge, for both the
+Ash language server and project-supplied servers such as Rash. Each backend
+still provides its compiler diagnostics, completions, and hover.
+
+To require the Rust matcher in a package, run the following from this directory.
+
+```sh
+rustup target add wasm32-unknown-unknown
+python3 package_vsix.py --rust-editor
+```
+
 To package and install from a terminal, select the editor when running the
 packager. It checks PATH first and can also find the bundled editor command in
 the standard macOS Applications folders.
