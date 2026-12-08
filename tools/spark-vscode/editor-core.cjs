@@ -47,11 +47,15 @@ const rustContentLength = typeof rust?.lsp_content_length === "function" ?
     }
   } : undefined;
 
-function documentPosition(text, lookup) {
+function withDocument(text, lookup) {
   const address = rust.document_buffer(text.length);
   Buffer.from(rust.memory.buffer, address, text.length * 2).write(text, "utf16le");
 
-  const pair = lookup();
+  return lookup();
+}
+
+function documentPosition(text, lookup) {
+  const pair = withDocument(text, lookup);
   if (pair !== -1n) return [Number(pair >> 32n), Number(pair & 0xffffffffn)];
 }
 
@@ -75,4 +79,20 @@ function documentEnd(text) {
   return {line: lines.length - 1, character: lines.at(-1).length};
 }
 
-module.exports = {rustBlockPlanner, rustContentLength, lineBounds, documentEnd};
+function compilerOffsets(text, cursor, end) {
+  if (typeof rust?.document_utf8_offsets === "function") {
+    return documentPosition(text.slice(0, end), () => rust.document_utf8_offsets(cursor, end));
+  }
+  return [Buffer.byteLength(text.slice(0, cursor)), Buffer.byteLength(text.slice(0, end))];
+}
+
+function completionTrim(insertText, following, callSnippet) {
+  if (typeof rust?.completion_trim === "function") {
+    return withDocument(insertText + following, () => rust.completion_trim(insertText.length, callSnippet));
+  }
+  if (callSnippet && /^[ \t]*\(/.test(following)) return -1;
+  if (insertText.endsWith(": ")) return following.startsWith(":") ? 2 : 0;
+  return insertText.endsWith(" ") && /^[ \t(]/.test(following) ? 1 : 0;
+}
+
+module.exports = {rustBlockPlanner, rustContentLength, lineBounds, documentEnd, compilerOffsets, completionTrim};

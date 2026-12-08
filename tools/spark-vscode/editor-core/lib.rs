@@ -3,5 +3,6 @@
 // SPDX-License-Identifier: MIT
 
 mod block_edit;
+mod completion_edit;
 mod document;
 mod lsp_frame;

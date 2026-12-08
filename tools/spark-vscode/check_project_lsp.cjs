@@ -10,7 +10,7 @@ const {pathToFileURL} = require("node:url");
 const extension = path.resolve(process.env.SPARK_EDITOR_PACKAGE || __dirname);
 const transport = path.join(extension, "lsp-transport.cjs");
 const {connect} = require(transport);
-const {lineBounds, documentEnd} = require(path.join(extension, "editor-core.cjs"));
+const {lineBounds, documentEnd, compilerOffsets, completionTrim} = require(path.join(extension, "editor-core.cjs"));
 
 test("LSP document positions use UTF-16 across mixed newlines", () => {
   const text = "🧭\r\na\r\nb\r🧭\n";
@@ -19,6 +19,22 @@ test("LSP document positions use UTF-16 across mixed newlines", () => {
   assert.deepEqual(documentEnd(text.slice(0, -1)), {line: 3, character: 2});
   assert.deepEqual(documentEnd(text), {line: 4, character: 0});
   assert.deepEqual(documentEnd(""), {line: 0, character: 0});
+});
+
+test("Ash completion preserves Unicode offsets and existing delimiters", () => {
+  const text = "ä🧭\r\n  reference";
+  for (let cursor = 0; cursor <= text.length; cursor++) {
+    for (let end = cursor; end <= text.length; end++) {
+      assert.deepEqual(compilerOffsets(text, cursor, end), [
+        Buffer.byteLength(text.slice(0, cursor)), Buffer.byteLength(text.slice(0, end))
+      ]);
+    }
+  }
+  assert.equal(completionTrim("public?: ", ": false", false), 2);
+  assert.equal(completionTrim("public?: ", " false", false), 0);
+  assert.equal(completionTrim("allow_nil? ", " false", false), 1);
+  assert.equal(completionTrim("increment(${1})", " \t(:version)", true), -1);
+  assert.equal(completionTrim("increment(${1})", " \n(:version)", true), 0);
 });
 
 test("LSP frames survive arbitrary chunk boundaries and multibyte JSON", () => {

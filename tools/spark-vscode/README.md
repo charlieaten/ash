@@ -31,13 +31,15 @@ Enter-after-`do` in both Ash and Rash workspaces. WebAssembly runs inside the
 extension, with no Rust installation needed on the editor machine. Checkout
 previews and packages built without the target use the JavaScript matcher.
 The shared lexer still recognizes comments, strings, sigils, and templates.
-The Rust core also decodes LSP frame lengths and resolves UTF-16 document
-positions. The Ash language server uses it to locate hover and completion
-requests, and the bridge uses it to forward edits to project-supplied servers
-that request incremental synchronization. Each backend supplies compiler
-diagnostics, completion candidates, and hover documentation.
+The Rust core also decodes LSP frame lengths and handles UTF-16 document
+positions. For Ash, it converts completion positions to the compiler’s UTF-8
+byte offsets and preserves existing parentheses and separators when applying a
+suggestion. The bridge uses it to forward edits to project servers that
+request incremental synchronization. Mix supplies Ash diagnostics, candidates,
+and hover documentation from the project’s installed DSL schemas. Rash supplies
+these features through its Rust server using the same compiler as `spark_file!`.
 
-To require the Rust matcher in a package, run the following from this directory.
+To require the Rust core in a package, run the following from this directory.
 
 ```sh
 rustup target add wasm32-unknown-unknown
@@ -213,7 +215,7 @@ discovery works in Cursor, VS Code, and Grok Build when they use the bundled
 language server. Reload the editor after changing the manifest. The host
 supplies diagnostics and completion items for its own schemas and extensions.
 The bridge supports standard UTF-16 positions, document synchronization,
-published diagnostics, and completion. Run `node --test tools/spark-vscode/check_project_lsp.cjs`
+published diagnostics, completion, and hover. Run `node --test tools/spark-vscode/check_project_lsp.cjs`
 to exercise the bridge with a non-Ash language server.
 
 ## Grok Build

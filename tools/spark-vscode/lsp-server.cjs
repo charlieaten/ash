@@ -6,7 +6,7 @@ const path = require("node:path");
 const {fileURLToPath} = require("node:url");
 const {promisify} = require("node:util");
 const {connect} = require("./lsp-transport.cjs");
-const {lineBounds} = require("./editor-core.cjs");
+const {lineBounds, compilerOffsets, completionTrim} = require("./editor-core.cjs");
 const {hoverToken, quotedLiteralAt} = require("./block-edit.cjs");
 const {manifestName, projectServer} = require("./project-lsp.cjs");
 
@@ -278,11 +278,11 @@ async function complete(id, params, hoverContext) {
       .filter(open => open.root === document.root)
       .map(open => [open.file, open.text]));
     await Promise.all([fs.writeFile(input, prefix), fs.writeFile(buffersFile, JSON.stringify(buffers))]);
-    const cursorEnd = Buffer.byteLength(precedingLines + before + suffix);
+    const cursor = lineStart + before.length;
+    const [position, cursorEnd] = compilerOffsets(document.text, cursor, cursor + suffix.length);
     const args = ["ash.spark.complete", "--input", input, "--output", output, "--buffers", buffersFile];
     if (hoverContext) args.push("--hover", hoverContext.token.name);
     const catalog = projects.get(document.root)?.expressionCatalog;
-    const position = Buffer.byteLength(precedingLines + before);
     const completionEnv = {
       ASH_SPARK_COMPLETION_CURSOR: JSON.stringify({file: document.file, end: cursorEnd, position}),
       ASH_SPARK_FUNCTION_HOVER: hoverContext?.token.call ? "1" : "0"
@@ -302,12 +302,10 @@ async function complete(id, params, hoverContext) {
     send({id, result: candidates.map(item => {
       if (item.textEdit) return item;
       const {insertText} = item;
-      if (item.kind === 3 && insertText.startsWith(item.label + "(") && /^[ \t]*\(/.test(following)) {
+      const separator = completionTrim(insertText, following, item.kind === 3 && insertText.startsWith(item.label + "("));
+      if (separator === -1) {
         return {...item, insertText: item.label, insertTextFormat: 1, textEdit: {range, newText: item.label}};
       }
-
-      const separator = following.startsWith(":") && insertText.endsWith(": ") ? 2 :
-        /^[ \t(]/.test(following) && insertText.endsWith(" ") && !insertText.endsWith(": ") ? 1 : 0;
 
       let newText = insertText.slice(0, insertText.length - separator);
       if (quotedName && (item.kind === 18 || item.kind === 6)) {
