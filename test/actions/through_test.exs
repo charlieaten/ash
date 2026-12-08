@@ -705,12 +705,13 @@ defmodule Ash.Test.Actions.ThroughTest do
              ]
     end
 
-    test "`parent/1` in a many_to_many step raises" do
-      products = create_products()
+    test "`parent/1` in a many_to_many step refers to the relationship source" do
+      products = create_products() |> Ash.load!(:parented_m2m_items, authorize?: false)
 
-      assert_raise Ash.Error.Unknown, ~r/many_to_many relationship `parented_items`/, fn ->
-        Ash.load!(products, :parented_m2m_items, authorize?: false)
-      end
+      assert names_by_product(products, :parented_m2m_items) == [
+               {"a", ["a1", "a2", "a3"]},
+               {"b", ["b1", "b2", "b3"]}
+             ]
     end
 
     test "`parent/1` in the last relationship raises when the destination has a composite primary key" do
