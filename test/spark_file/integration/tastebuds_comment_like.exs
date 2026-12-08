@@ -580,6 +580,29 @@ if Ash.DataLayer.data_layer_can?(group_resource, :through_relationship_windows) 
            Enum.sort([owner_id, high_id])
 
   IO.puts("PostgreSQL retained the sorted, distinct selection for each bounded through path.")
+
+  if Ash.DataLayer.data_layer_can?(group_resource, :exists_through_relationship_windows) do
+    low_id = low.id
+    outer_id = outer.id
+
+    for {action, argument, selected, outside, expected_id} <- [
+          {:with_selected_score, :score, 25, 15, low_id},
+          {:with_selected_owner, :owner_minimum, 1, 3, low_id},
+          {:with_selected_subgroup_score, :score, 25, 15, outer_id}
+        ] do
+      assert [%{id: ^expected_id}] =
+               group_resource
+               |> Ash.Query.for_read(action, %{argument => selected})
+               |> Ash.read!(authorize?: false)
+
+      assert [] ==
+               group_resource
+               |> Ash.Query.for_read(action, %{argument => outside})
+               |> Ash.read!(authorize?: false)
+    end
+
+    IO.puts("PostgreSQL evaluated Spark exists filters against the bounded through selection.")
+  end
 else
   assert {:error, error} = Ash.load(low, :owners_of_highest_scoring_tags, authorize?: true)
 

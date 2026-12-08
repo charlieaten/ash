@@ -288,6 +288,10 @@ defmodule Ash.Actions.Read.Relationships do
   @doc false
   def related_query(relationship_name, records, related_query, query) do
     relationship = Ash.Resource.Info.relationship(query.resource, relationship_name)
+    build_related_query(relationship, records, related_query, query)
+  end
+
+  defp build_related_query(relationship, records, related_query, query) do
     steps = through_steps(relationship)
     {last_through_relationship, wrappers} = through_destination(steps)
     steps = preserve_through_windows(steps, relationship)
@@ -2609,21 +2613,58 @@ defmodule Ash.Actions.Read.Relationships do
 
   @doc false
   def prepare_through_window(window, source_query) do
+    relationship = Ash.Resource.Info.relationship(window.source, window.name)
+    prepare_through_query(relationship, source_query)
+  end
+
+  @doc false
+  def prepare_through_expression(source_query, path) when path != [] do
+    source = source_query.resource
+
+    relationship =
+      case path do
+        [name] -> Ash.Resource.Info.relationship(source, name)
+        [_ | _] -> nil
+      end
+
+    case relationship do
+      %{through: [_ | _]} ->
+        prepare_through_query(relationship, source_query)
+
+      _ ->
+        prepare_through_query(
+          %Ash.Resource.Relationships.HasMany{
+            source: source,
+            destination: Ash.Resource.Info.related(source, path),
+            through: path,
+            read_action_arguments: %{}
+          },
+          source_query
+        )
+    end
+  end
+
+  defp prepare_through_query(relationship, source_query) do
     source =
-      window.source
+      relationship.source
       |> Ash.Query.new()
       |> Ash.Query.set_context(Map.take(source_query.context, [:private, :shared]))
-      |> Ash.Query.set_domain(Ash.Resource.Info.domain(window.source) || source_query.domain)
+      |> Ash.Query.set_domain(
+        Ash.Resource.Info.domain(relationship.source) || source_query.domain
+      )
       |> Ash.Query.set_tenant(source_query.tenant)
       |> Ash.Query.as_of(source_query.as_of)
 
     {_relationship, query} =
-      related_query(window.name, [], Ash.Query.new(window.destination), source)
+      build_related_query(relationship, [], Ash.Query.new(relationship.destination), source)
 
-    with {:ok, query} <- authorize_through_step(query, source, window.name) do
-      {_, path} = query.context[:data_layer][:lateral_join_source]
+    with {:ok, query} <- authorize_through_step(query, source, relationship.name),
+         {_, path} <- query.context[:data_layer][:lateral_join_source] do
       query = Ash.Query.set_context(query, %{data_layer: %{lateral_join_source: nil}})
       {:ok, query, source, path}
+    else
+      nil -> {:error, "The data layer could not build a through relationship selection"}
+      {:error, error} -> {:error, error}
     end
   end
 

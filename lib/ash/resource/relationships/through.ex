@@ -12,16 +12,18 @@ defmodule Ash.Resource.Relationships.Through do
     @type t :: %__MODULE__{}
   end
 
-  def bounded_path?(_resource, []), do: false
+  def bounded_path?(resource, path), do: bounded_path?(resource, path, false)
 
-  def bounded_path?(resource, [name | rest]) do
+  defp bounded_path?(_resource, [], _in_through?), do: false
+
+  defp bounded_path?(resource, [name | rest], in_through?) do
     case Ash.Resource.Info.relationship(resource, name) do
       %{destination: destination, through: [_ | _] = through} = relationship ->
-        bounded?(relationship) || bounded_path?(resource, through) ||
-          bounded_path?(destination, rest)
+        bounded?(relationship) || bounded_path?(resource, through, true) ||
+          bounded_path?(destination, rest, in_through?)
 
       %{destination: destination} = relationship ->
-        bounded?(relationship) || bounded_path?(destination, rest)
+        (in_through? && bounded?(relationship)) || bounded_path?(destination, rest, in_through?)
 
       nil ->
         false
