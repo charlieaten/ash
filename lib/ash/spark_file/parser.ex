@@ -1113,6 +1113,14 @@ defmodule Ash.SparkFile.Parser do
                 {:resource_behavior, path, context}
             end
 
+          "private_arguments" ->
+            with {:map, entries} <- value,
+                 selection when not is_nil(selection) <- argument_map_cursor(entries) do
+              {:private_arguments, path, selection}
+            else
+              _ -> nil
+            end
+
           "load" ->
             if segments = query_load_cursor(value, :load),
               do: {:resource_options, path, segments}
@@ -1806,22 +1814,8 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp relationship_attribute_slot("read_action_arguments", {:map, entries}, relationship, path) do
-    entries_with_keys =
-      for {kind, key, value} <- entries,
-          kind in [:option, :entry, :map_entry],
-          name = filter_key_name(key),
-          do: {name, value}
-
-    selection =
-      if Enum.any?(entries, &filter_key_placeholder?/1) do
-        {:arguments, Enum.map(entries_with_keys, &elem(&1, 0))}
-      else
-        Enum.find_value(entries_with_keys, fn {name, value} ->
-          if cursor = default_value_cursor(value, 0), do: {:argument_value, name, cursor}
-        end)
-      end
-
-    if selection, do: {{:relationship_read, selection, relationship}, path}
+    if selection = argument_map_cursor(entries),
+      do: {{:relationship_read, selection, relationship}, path}
   end
 
   defp relationship_attribute_slot(key, value, %Node{name: kind} = relationship, path)
@@ -1976,6 +1970,22 @@ defmodule Ash.SparkFile.Parser do
          {:reference, [@completion_marker]}
        ],
        do: :sort_directions
+  end
+
+  defp argument_map_cursor(entries) do
+    entries_with_keys =
+      for {kind, key, value} <- entries,
+          kind in [:option, :entry, :map_entry],
+          name = filter_key_name(key),
+          do: {name, value}
+
+    if Enum.any?(entries, &filter_key_placeholder?/1) do
+      {:arguments, Enum.map(entries_with_keys, &elem(&1, 0))}
+    else
+      Enum.find_value(entries_with_keys, fn {name, value} ->
+        if cursor = default_value_cursor(value, 0), do: {:argument_value, name, cursor}
+      end)
+    end
   end
 
   defp structured_filter_cursor(value, {:argument, 0}, path) do
@@ -4315,7 +4325,7 @@ defmodule Ash.SparkFile.Parser do
         key = option_key(key)
         location = {key, Enum.reverse(path), line, column, column + utf16_length(token)}
 
-        if is_list(value) do
+        if is_list(value) or (key == "private_arguments" and match?({:map, _}, value)) do
           child_path = [constraint_step(key, options) | path]
           [location | constraint_option_locations(tokens, position, file, child_path)]
         else
@@ -4329,10 +4339,30 @@ defmodule Ash.SparkFile.Parser do
 
   defp constraint_option_locations(tokens, position, file, path) do
     case at_position(tokens, position) do
-      [_, {":", _} | rest] -> constraint_list_locations(skip_lines(rest), file, path)
+      [_, {":", _} | rest] -> nested_constraint_locations(skip_lines(rest), file, path)
       _ -> []
     end
   end
+
+  defp nested_constraint_locations(
+         [{"%", opening}, {"{", _} | tokens],
+         file,
+         [{"private_arguments", _} | _] = path
+       ) do
+    {entries, _rest} = located_values(tokens, "}", file, opening, [], nil)
+    path = Enum.reverse(path)
+
+    for {{kind, key, _}, spelling, {line, column}} <- entries,
+        kind in [:option, :map_entry],
+        name = constraint_map_key(key),
+        do: {name, path, line, column, column + utf16_length(spelling)}
+  end
+
+  defp nested_constraint_locations(tokens, file, path),
+    do: constraint_list_locations(tokens, file, path)
+
+  defp constraint_map_key({:string, name}), do: inspect(name)
+  defp constraint_map_key(key), do: filter_key_name(key)
 
   defp constraint_value_ranges(tokens, locations) do
     for {_, _, line, column, _} <- locations,

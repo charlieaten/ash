@@ -7302,6 +7302,52 @@ resource Example.Post do
     end
   end
 
+  test "interface private argument defaults complete keys and values for the selected action" do
+    resource = """
+    spark 1
+    resource Example.PrivateDefaults do
+      attributes do attribute :title, :string end
+      actions do
+        create :publish do
+          accept [:title]
+          argument :locale, :string
+          argument :credential, :string, public?: false
+          argument :enabled, :boolean, public?: false
+        end
+        read :browse do
+          argument :read_only, :string
+        end
+      end
+    end
+    """
+
+    local = String.replace_suffix(resource, "end\n", "  code_interface do\n")
+
+    domain =
+      "spark 1\ndomain Example.Interfaces do resources do resource Example.PrivateDefaults do\n"
+
+    for root <- [local, domain] do
+      labels = fn suffix ->
+        Completion.items(root <> suffix, [], %{}, fn -> [resource] end)
+        |> Enum.map(& &1.label)
+      end
+
+      assert labels.("define :publish, default_options: [private_arguments: %{") ==
+               ~w(credential enabled)
+
+      assert labels.(
+               ~s|define :publish do\ndefault_options [private_arguments: %{credential: "configured", |
+             ) ==
+               ["enabled"]
+
+      assert labels.("define :publish, default_options: [private_arguments: %{enabled: ") ==
+               ~w(false true)
+
+      assert labels.("define :publish, default_options: [private_arguments: %{locale: ") == []
+      assert labels.("define :browse, default_options: [private_arguments: %{") == []
+    end
+  end
+
   test "registered extensions provide the descriptions and values in their nested schema" do
     root = "spark 1\nresource Example.Record do\n"
     extensions = [resource: [LocalExtension]]

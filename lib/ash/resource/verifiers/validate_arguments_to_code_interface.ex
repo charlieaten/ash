@@ -147,7 +147,7 @@ defmodule Ash.Resource.Verifiers.ValidateArgumentsToCodeInterface do
        when is_list(defaults) and defaults != [] do
     schema = Ash.Resource.Interface.default_option_schema(action.type, interface)
 
-    for {path, message} <- option_errors(defaults, schema, []) do
+    for {path, message} <- option_errors(defaults, schema, [], action) do
       DslError.exception(
         module: module,
         location: Entity.property_anno(interface, :default_options) || Entity.anno(interface),
@@ -159,7 +159,7 @@ defmodule Ash.Resource.Verifiers.ValidateArgumentsToCodeInterface do
 
   defp default_option_errors(_interface, _action, _module), do: []
 
-  defp option_errors(options, schema, path) do
+  defp option_errors(options, schema, path, action) do
     Enum.flat_map(options, fn {name, value} ->
       option_path = path ++ [name]
 
@@ -169,13 +169,25 @@ defmodule Ash.Resource.Verifiers.ValidateArgumentsToCodeInterface do
 
           nested_errors =
             if is_list(nested) and Keyword.keyword?(value),
-              do: option_errors(value, nested, option_path),
+              do: option_errors(value, nested, option_path, action),
               else: []
 
           if nested_errors == [] do
             case Spark.Options.validate_single_value(definition[:type], name, value) do
-              {:ok, _value} -> []
-              {:error, error} -> [{option_path, Exception.message(error)}]
+              {:ok, value} when name == :private_arguments and is_map(value) ->
+                private_argument_errors(value, action, option_path)
+
+              {:ok, _value} ->
+                []
+
+              {:error, error} when name == :private_arguments and is_map(value) ->
+                case private_argument_errors(value, action, option_path) do
+                  [] -> [{option_path, Exception.message(error)}]
+                  errors -> errors
+                end
+
+              {:error, error} ->
+                [{option_path, Exception.message(error)}]
             end
           else
             nested_errors
@@ -185,6 +197,30 @@ defmodule Ash.Resource.Verifiers.ValidateArgumentsToCodeInterface do
           [{option_path, "Unknown code interface default option #{inspect(name)}."}]
       end
     end)
+  end
+
+  defp private_argument_errors(values, action, path) do
+    arguments = Map.new(action.arguments, &{&1.name, &1})
+
+    for {key, _} <- values,
+        error =
+          (cond do
+             not is_atom(key) ->
+               "Expected an atom key in private_arguments, got: #{inspect(key)}."
+
+             is_nil(arguments[key]) ->
+               "Unknown private argument #{inspect(key)} on action #{inspect(action.name)}."
+
+             arguments[key].public? ->
+               "Argument #{inspect(key)} is public on action #{inspect(action.name)} and cannot be set using private_arguments."
+
+             true ->
+               nil
+           end),
+        not is_nil(error) do
+      name = if is_atom(key), do: Atom.to_string(key), else: inspect(key)
+      {path ++ [name], error}
+    end
   end
 
   defp calculation_argument_name({:ref, _name}), do: nil

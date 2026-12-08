@@ -1858,23 +1858,56 @@ defmodule Ash.SparkFile.Completion.Fields do
         not is_nil(option(definition, "get_by", nil)) ||
         not is_nil(option(definition, "get_by_identity", nil))
 
-    schemas =
+    contexts =
       for host <- hosts, {:ok, module} <- [resource_name(host)] do
         {actions, _default_accept} =
           interface_action_candidates(module, modules, extensions, bindings)
 
         case Enum.find(Enum.reverse(actions), &(&1.name == name)) do
-          %{type: type} ->
-            Ash.Resource.Interface.default_option_schema(String.to_existing_atom(type), %{
-              get?: get?
-            })
+          %{type: type, argument_fields: arguments} ->
+            schema =
+              Ash.Resource.Interface.default_option_schema(String.to_existing_atom(type), %{
+                get?: get?
+              })
+
+            {schema,
+             Map.filter(arguments, fn {_, argument} -> match?(%{public?: false}, argument) end)}
 
           nil ->
-            []
+            {[], %{}}
         end
       end
 
-    {hosts, common_names(schemas)}
+    {schemas, private_arguments} = Enum.unzip(contexts)
+    {hosts, common_names(schemas), private_arguments}
+  end
+
+  def interface_private_argument_items(private_arguments, {:arguments, selected}, _sources) do
+    private_arguments
+    |> Enum.map(&Map.keys/1)
+    |> common_names()
+    |> calculation_input_items(selected)
+  end
+
+  def interface_private_argument_items(
+        private_arguments,
+        {:argument_value, name, {spelling, depth}},
+        sources
+      ) do
+    catalog = sources.() |> Parser.project_declarations() |> Types.catalog()
+
+    private_arguments
+    |> Enum.map(fn arguments ->
+      case arguments[name] do
+        %{type: type, constraints: constraints} ->
+          Types.finite_values(type, constraints, catalog, depth)
+
+        _ ->
+          []
+      end
+    end)
+    |> common_names()
+    |> literal_items(spelling, [])
   end
 
   def interface_lookup_items(

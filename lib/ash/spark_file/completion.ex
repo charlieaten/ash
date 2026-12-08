@@ -699,7 +699,7 @@ defmodule Ash.SparkFile.Completion do
         declarations =
           matching_declarations(root, completion_document_nodes(document, prefix, root))
 
-        {hosts, schema} =
+        {hosts, schema, private_arguments} =
           Fields.interface_default_context(
             target,
             definition,
@@ -710,6 +710,15 @@ defmodule Ash.SparkFile.Completion do
           )
 
         case kind do
+          :private_arguments ->
+            if interface_default_key?(schema, keys) do
+              Fields.interface_private_argument_items(private_arguments, detail, fn ->
+                sources.() ++ [document || prefix]
+              end)
+            else
+              []
+            end
+
           :resource_behavior ->
             if interface_default_key?(schema, keys) do
               container =

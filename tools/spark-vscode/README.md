@@ -652,7 +652,9 @@ that leave a value under an unaccepted name, and positional arguments excluded
 by the interface. Private action arguments are separate from positional inputs
 and transform destinations. Interfaces for actions that accept
 `private_arguments` can supply them through that option, including in
-`default_options`.
+`default_options`. Inside that map, completion suggests the selected action's
+private arguments and known literal values. Warnings underline public, unknown,
+or invalid keys.
 Interface `default_options` completion follows the selected action. It also
 offers keys inside declarative query, pagination, bulk, and stream options
 when the action supports them. Invalid defaults get a warning on the option

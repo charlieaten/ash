@@ -964,6 +964,24 @@ async function check() {
   change(privateOptions, 92);
   assert.deepEqual(await diagnostics(), []);
 
+  const invalidPrivateDefaults = privateOptions
+    .replace("argument :credential, :string, public?: false", [
+      "argument :credential, :string, public?: false",
+      "      argument :enabled, :boolean, public?: false",
+      "      argument :locale, :string"
+    ].join("\n"))
+    .replace('%{credential: "configured"}', '%{credential: "configured", locale: "en", credental: "bad"}');
+  change(invalidPrivateDefaults, 93);
+  const invalidPrivateKeys = await diagnostics();
+  assert.deepEqual(invalidPrivateKeys.map(item => [item.severity, highlight(invalidPrivateDefaults, item)]).sort(),
+    [[2, "credental"], [2, "locale"]]);
+  assert.deepEqual(await labels(invalidPrivateDefaults, 'credential: "configured", '), ["enabled"]);
+
+  const correctedPrivateDefaults = invalidPrivateDefaults.replace('locale: "en", credental: "bad"', "enabled: true");
+  change(correctedPrivateDefaults, 94);
+  assert.deepEqual(await diagnostics(), []);
+  assert.deepEqual(await labels(correctedPrivateDefaults, "enabled: "), ["false", "true"]);
+
   await ask("shutdown");
   send({method: "exit"});
 }

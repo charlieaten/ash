@@ -5909,6 +5909,67 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert {:ok, %{title: "configured"}} = apply(resource, :via_private_options, [])
   end
 
+  test "private argument defaults underline public and unknown map keys" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.PrivateDefaults.Post do
+      domain SparkDiagnostics.PrivateDefaults
+      storage ets
+      attributes do uuid_primary_key :id end
+      actions do
+        create :publish do
+          accept []
+          argument :locale, :string
+          argument :credential, :string, public?: false
+        end
+      end
+      code_interface do
+        define :local, action: :publish, default_options: [private_arguments: %{locale: "en", credential: "ok"}]
+      end
+    end
+    domain SparkDiagnostics.PrivateDefaults do
+      resources do
+        resource SparkDiagnostics.PrivateDefaults.Post do
+          define :domain do
+            action :publish
+            default_options [private_arguments: %{:credential => "ok", :credental => "typo", "credential" => "wrong key type"}]
+          end
+        end
+      end
+    end
+    """
+
+    lines = String.split(source, "\n")
+    diagnostics = Diagnostics.check([{"private_defaults.spark", source}])
+
+    expected = %{
+      "locale" =>
+        "Argument :locale is public on action :publish and cannot be set using private_arguments.",
+      ":credental" => "Unknown private argument :credental on action :publish.",
+      ~s|"credential"| => ~s|Expected an atom key in private_arguments, got: "credential".|
+    }
+
+    assert length(diagnostics) == map_size(expected)
+
+    found =
+      for warning <- diagnostics do
+        assert warning.severity == :warning
+        line = Enum.at(lines, warning.line - 1)
+        token = binary_part(line, warning.column, warning.end_column - warning.column)
+        assert warning.message =~ Map.fetch!(expected, token)
+        token
+      end
+
+    assert Enum.sort(found) == Enum.sort(Map.keys(expected))
+
+    corrected =
+      source
+      |> String.replace(~s|locale: "en", |, "")
+      |> String.replace(~s|, :credental => "typo", "credential" => "wrong key type"|, "")
+
+    assert Diagnostics.check([{"private_defaults.spark", corrected}]) == []
+  end
+
   test "invalid interface defaults underline the option keys in both declaration forms" do
     source = """
     spark 1
