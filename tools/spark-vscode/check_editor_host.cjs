@@ -546,6 +546,22 @@ exports.run = async () => {
     assert.deepEqual([...relationshipValues].sort(), ["false", "true"]);
     outcome.relationshipReadArgumentValues = relationshipValues;
 
+    const inheritedInputWarning = () => vscode.languages.getDiagnostics(relationshipDocument.uri)
+      .find(item => item.source === "Ash Spark" && item.message.includes("Unknown argument :minimumm for read action :recent"));
+    const inheritedWarning = await until(inheritedInputWarning, "inherited relationship argument warning");
+    assert.equal(inheritedWarning.severity, vscode.DiagnosticSeverity.Warning);
+    assert.equal(relationshipDocument.getText(inheritedWarning.range), "minimumm");
+    const inheritedRelationshipInputs = await until(async () => {
+      const result = await vscode.commands.executeCommand("vscode.executeCompletionItemProvider",
+        relationshipDocument.uri, inheritedWarning.range.start);
+      return result?.items.some(item => item.label === "minimum") && result.items;
+    }, "inherited relationship argument completion");
+    assert.deepEqual(inheritedRelationshipInputs.map(item => item.label), ["enabled?", "minimum"]);
+    assert(await relationshipEditor.edit(edit => edit.replace(inheritedWarning.range, "minimum")));
+    await until(() => !inheritedInputWarning(), "inherited argument warning to clear after fixing the key");
+    outcome.inheritedRelationshipArgument = "minimum";
+
+
     const mappingDocument = await open("signal_mappings.spark");
     const mappingEditor = await vscode.window.showTextDocument(mappingDocument);
     const emit = "emit EditorSmoke.MappingEvents, :renamed";

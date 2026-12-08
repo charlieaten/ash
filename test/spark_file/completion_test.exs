@@ -2879,6 +2879,28 @@ defmodule Ash.SparkFile.CompletionTest do
 
     assert labels.("    has_many :comments, Comment, read_action_arguments: %{", "}") ==
              ["default_limit"]
+
+    nested = """
+        has_many :comments, Comment, read_action: :recent
+        has_many :forwarded, Comment, through: [:comments]
+    """
+
+    assert labels.(
+             nested <>
+               "    has_many :visible, Comment, through: [:forwarded], read_action_arguments: %{",
+             "}"
+           ) == ["min_priority", "tag"]
+
+    implicit = """
+        has_many :comments, Comment
+        has_many :forwarded, Comment, through: [:comments]
+    """
+
+    assert labels.(
+             implicit <>
+               "    has_many :visible, Comment, through: [:forwarded], read_action_arguments: %{",
+             "}"
+           ) == ["default_limit"]
   end
 
   defmodule CompiledRelationshipReadValues do

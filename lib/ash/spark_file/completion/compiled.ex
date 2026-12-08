@@ -205,6 +205,15 @@ defmodule Ash.SparkFile.Completion.Compiled do
           constraints: Map.get(field, :constraints),
           sortable?: field.sortable?,
           destination: destination(field),
+          read_action:
+            if(section == "relationships" and field.read_action,
+              do: Atom.to_string(field.read_action)
+            ),
+          through_path:
+            case Map.get(field, :through) do
+              [_ | _] = path -> Enum.map(path, &Atom.to_string/1)
+              _ -> nil
+            end,
           relationship_kind:
             if(section == "relationships" and not is_list(Map.get(field, :through)),
               do: Atom.to_string(field.type)

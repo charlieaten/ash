@@ -1589,6 +1589,7 @@ defmodule Ash.SparkFile.RelationshipsTest do
         destination_attribute :parent_id
         read_action :at_least
         read_action_arguments %{minimum: 3}
+        filter expr(parent(id) == parent_id)
       end
 
       has_many :selected, NativeThroughChild, through: [:children]
@@ -1602,6 +1603,11 @@ defmodule Ash.SparkFile.RelationshipsTest do
       end
 
       has_many :nested_override, NativeThroughChild, through: [:overridden]
+
+      has_many :with_maximum, NativeThroughChild do
+        through [:nested_override]
+        read_action_arguments %{maximum: 1}
+      end
 
       has_many :hidden, NativeThroughChild do
         through [:nested_override]
@@ -1662,6 +1668,7 @@ defmodule Ash.SparkFile.RelationshipsTest do
         has_many :children, SparkExamples.ThroughReads.Child do
           read_action :at_least
           read_action_arguments %{minimum: 3}
+          filter expr(parent(id) == parent_id)
         end
         has_many :selected, SparkExamples.ThroughReads.Child, through: [:children]
         has_many :nested, SparkExamples.ThroughReads.Child, through: [:selected]
@@ -1672,6 +1679,11 @@ defmodule Ash.SparkFile.RelationshipsTest do
           sort priority: :desc
         end
         has_many :nested_override, SparkExamples.ThroughReads.Child, through: [:overridden]
+
+        has_many :with_maximum, SparkExamples.ThroughReads.Child do
+          through [:nested_override]
+          read_action_arguments %{maximum: 1}
+        end
         has_many :hidden, SparkExamples.ThroughReads.Child do
           through [:nested_override]
           filter expr(false)
@@ -1730,6 +1742,13 @@ defmodule Ash.SparkFile.RelationshipsTest do
 
       assert %{qualifying_parents: [%{id: ^id}]} = Ash.load!(parent, :qualifying_parents)
       assert %{nested_hidden: []} = Ash.load!(parent, :nested_hidden)
+
+      assert %{with_maximum: [%{priority: 1}]} = Ash.load!(parent, :with_maximum)
+
+      higher = Ash.Query.for_read(child_resource, :at_most, %{maximum: 2})
+
+      assert %{with_maximum: [%{priority: 2}, %{priority: 1}]} =
+               Ash.load!(parent, with_maximum: higher)
 
       explicit = Ash.Query.for_read(child_resource, :at_least, %{minimum: 3})
       assert %{nested_override: [%{priority: 3}]} = Ash.load!(parent, nested_override: explicit)

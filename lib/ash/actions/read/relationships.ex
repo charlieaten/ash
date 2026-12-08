@@ -657,7 +657,8 @@ defmodule Ash.Actions.Read.Relationships do
 
           last
           |> through_step_query(source_query, related_query,
-            accessing_from: %{source: relationship.source, name: relationship.name}
+            accessing_from: %{source: relationship.source, name: relationship.name},
+            read_action: {related_query.action.name, related_query.arguments}
           )
           |> apply_through_step_wrapper_filters(
             step_filters,
@@ -782,6 +783,11 @@ defmodule Ash.Actions.Read.Relationships do
   defp through_step_query(relationship, source_query, related_query, opts) do
     read_action_relationship = opts[:read_action_relationship] || relationship
 
+    {action, arguments} =
+      opts[:read_action] ||
+        {relationship_read_action_name(read_action_relationship),
+         relationship_read_action_arguments(read_action_relationship)}
+
     relationship.destination
     |> Ash.Query.new()
     |> Ash.Query.set_tenant(source_query.tenant)
@@ -792,8 +798,8 @@ defmodule Ash.Actions.Read.Relationships do
     })
     |> Ash.Query.set_context(relationship.context)
     |> Ash.Query.for_read(
-      relationship_read_action_name(read_action_relationship),
-      relationship_read_action_arguments(read_action_relationship),
+      action,
+      arguments,
       authorize?: source_query.context[:private][:authorize?],
       actor: source_query.context[:private][:actor],
       tenant: source_query.tenant,
@@ -2393,11 +2399,41 @@ defmodule Ash.Actions.Read.Relationships do
   defp through_destination(_relationship), do: {nil, []}
 
   defp through_read_action_relationship(relationship, last, wrappers) do
-    relationships = Enum.map(wrappers, &elem(&1, 0))
-    relationships = if relationship, do: [relationship | relationships], else: relationships
+    layers =
+      [relationship | Enum.map(wrappers, &elem(&1, 0))]
+      |> Enum.reject(&is_nil/1)
+      |> Enum.concat(List.wrap(last))
 
-    Enum.find(relationships, last || relationship, & &1.read_action)
+    {selected, arguments} =
+      Enum.reduce_while(layers, {nil, %{}}, fn layer, {_, overrides} ->
+        arguments = relationship_read_action_arguments(layer, overrides)
+        selection = {layer, arguments}
+        if layer.read_action, do: {:halt, selection}, else: {:cont, selection}
+      end)
+
+    Map.put(selected, :read_action_arguments, arguments)
   end
+
+  @doc false
+  def read_action_for_load(relationship), do: read_action_for_load(relationship, MapSet.new())
+
+  defp read_action_for_load(%{read_action: action}, _visited) when not is_nil(action),
+    do: {:ok, action}
+
+  defp read_action_for_load(%{through: [_ | _] = through} = relationship, visited) do
+    key = {relationship.source, relationship.name}
+    {path, [terminal]} = Enum.split(through, -1)
+
+    with false <- MapSet.member?(visited, key),
+         source when not is_nil(source) <- Ash.Resource.Info.related(relationship.source, path),
+         terminal when not is_nil(terminal) <- Ash.Resource.Info.relationship(source, terminal) do
+      read_action_for_load(terminal, MapSet.put(visited, key))
+    else
+      _ -> :error
+    end
+  end
+
+  defp read_action_for_load(_relationship, _visited), do: {:ok, nil}
 
   defp expand_through_path(resource, path) do
     resource

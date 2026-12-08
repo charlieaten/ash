@@ -1745,38 +1745,73 @@ defmodule Ash.SparkFile.Completion.Fields do
         input_selection ->
           declaration = relationship_declaration(Map.fetch!(modules, module), relationship)
 
-          name =
-            field_name(
-              option(relationship, "read_action", option(declaration, "read_action", nil))
+          action = option(relationship, "read_action", option(declaration, "read_action", nil))
+          through = option(relationship, "through", option(declaration, "through", nil))
+
+          with {:ok, name} <-
+                 relationship_read_action(
+                   field_name(action),
+                   relationship_through_path(through),
+                   module,
+                   modules,
+                   schemas,
+                   MapSet.new()
+                 ),
+               name = name || Enum.find_value(reads, &if(&1.primary?, do: &1.name)),
+               %{inputs: inputs} <-
+                 Enum.find(read_actions_for(target, modules, MapSet.new()), &(&1.name == name)) do
+            relationship_read_input_items(
+              input_selection,
+              inputs,
+              target,
+              modules,
+              schemas,
+              project
             )
-
-          name =
-            name ||
-              if !(relationship.name in ["has_one", "has_many"] and
-                     option(declaration, "through", nil)) do
-                case Enum.find(reads, & &1.primary?) do
-                  %{name: name} -> name
-                  nil -> nil
-                end
-              end
-
-          case Enum.find(read_actions_for(target, modules, MapSet.new()), &(&1.name == name)) do
-            %{inputs: inputs} ->
-              relationship_read_input_items(
-                input_selection,
-                inputs,
-                target,
-                modules,
-                schemas,
-                project
-              )
-
-            nil ->
-              []
+          else
+            _ -> []
           end
       end
     else
       _ -> []
+    end
+  end
+
+  defp relationship_through_path(through) when is_tuple(through) or is_list(through) do
+    case Parser.expression_target(through) do
+      {:path, [_ | _] = path} -> path
+      _ -> nil
+    end
+  end
+
+  defp relationship_through_path(_through), do: nil
+
+  defp relationship_read_action(name, _path, _source, _modules, _schemas, _visited)
+       when is_binary(name),
+       do: {:ok, name}
+
+  defp relationship_read_action(nil, nil, _source, _modules, _schemas, _visited),
+    do: {:ok, nil}
+
+  defp relationship_read_action(nil, path, source, modules, schemas, visited) do
+    key = {source, path}
+    {leading, [last]} = Enum.split(path, -1)
+
+    with false <- MapSet.member?(visited, key),
+         terminal_source when is_binary(terminal_source) <-
+           related_module(source, leading, modules, schemas, :expression),
+         %{section: "relationships", read_action: action, through_path: through} <-
+           Map.get(fields_at([terminal_source], [], modules, schemas), last) do
+      relationship_read_action(
+        action,
+        through,
+        terminal_source,
+        modules,
+        schemas,
+        MapSet.put(visited, key)
+      )
+    else
+      _ -> :error
     end
   end
 
@@ -4671,6 +4706,12 @@ defmodule Ash.SparkFile.Completion.Fields do
       type: if(section == "calculations", do: List.first(args)),
       constraints: if(section == "calculations", do: option(node, "constraints", nil)),
       destination: destination(section, args, module),
+      read_action:
+        if(section == "relationships", do: field_name(option(node, "read_action", nil))),
+      through_path:
+        if(section == "relationships",
+          do: relationship_through_path(option(node, "through", nil))
+        ),
       relationship_kind:
         if(section == "relationships" and not match?({:list, _}, option(node, "through", nil)),
           do: node.name

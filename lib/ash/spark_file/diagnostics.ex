@@ -989,46 +989,49 @@ defmodule Ash.SparkFile.Diagnostics do
         do: diagnostic
   end
 
-  defp relationship_read_warnings(%{read_action: nil, through: [_ | _]}, _entries, _generated) do
-    # Ash takes the action and arguments from the last hop unless the outer
-    # relationship overrides the action.
-    []
-  end
-
   defp relationship_read_warnings(relationship, entries, generated) do
-    %{name: name, read_action: action, destination: destination} = relationship
+    %{destination: destination} = relationship
 
-    read =
-      if action do
-        Ash.Resource.Info.action(destination, action)
-      else
-        Ash.Resource.Info.primary_action(destination, :read)
-      end
+    case Ash.Actions.Read.Relationships.read_action_for_load(relationship) do
+      {:ok, action} ->
+        read =
+          if action do
+            Ash.Resource.Info.action(destination, action)
+          else
+            Ash.Resource.Info.primary_action(destination, :read)
+          end
 
-    case read do
-      %{type: :read} = read ->
-        relationship_read_input_warnings(relationship, read, entries, generated)
+        case read do
+          %{type: :read} = read ->
+            relationship_read_input_warnings(relationship, read, entries, generated)
 
-      _ when not is_nil(action) ->
-        annotation = Entity.property_anno(relationship, :read_action) || Entity.anno(relationship)
+          _ when not is_nil(relationship.read_action) ->
+            invalid_relationship_read_action(relationship, entries, generated)
 
-        source =
-          Ash.SparkFile.ExpressionDiagnostics.expression_source(annotation, entries, generated)
-
-        if range = option_reference_range(source, "read_action", [Atom.to_string(action)]) do
-          [
-            diagnostic(
-              range,
-              :warning,
-              "Relationship #{inspect(name)} has no read action #{inspect(action)} on #{inspect(destination)}."
-            )
-          ]
-        else
-          []
+          _ ->
+            []
         end
 
-      _ ->
+      :error ->
         []
+    end
+  end
+
+  defp invalid_relationship_read_action(relationship, entries, generated) do
+    %{name: name, read_action: action, destination: destination} = relationship
+    annotation = Entity.property_anno(relationship, :read_action) || Entity.anno(relationship)
+    source = ExpressionDiagnostics.expression_source(annotation, entries, generated)
+
+    if range = option_reference_range(source, "read_action", [Atom.to_string(action)]) do
+      [
+        diagnostic(
+          range,
+          :warning,
+          "Relationship #{inspect(name)} has no read action #{inspect(action)} on #{inspect(destination)}."
+        )
+      ]
+    else
+      []
     end
   end
 

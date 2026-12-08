@@ -4430,6 +4430,8 @@ defmodule Ash.SparkFile.DiagnosticsTest do
               "Unknown argument :internal for read action :filtered on SparkDiagnostics.ReadInputs.Comment."},
              {"@input",
               "Unknown argument :misspelled for read action :all on SparkDiagnostics.ReadInputs.Comment."},
+             {"unused",
+              "Unknown argument :unused for read action :filtered on SparkDiagnostics.ReadInputs.Comment."},
              {":typo",
               "Relationship :invalid has no read action :typo on SparkDiagnostics.ReadInputs.Comment."}
            ]

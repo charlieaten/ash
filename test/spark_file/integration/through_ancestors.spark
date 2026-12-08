@@ -18,6 +18,16 @@ resource SparkExamples.ThroughPostgres.Group do
       read_action_arguments %{floor: 1}
       filter expr(rank >= parent(minimum))
     end
+    has_many :higher_rank_links, SparkExamples.ThroughPostgres.Link do
+      destination_attribute :group_id
+      read_action :ranked
+      read_action_arguments %{floor: 5}
+      filter expr(rank >= parent(minimum))
+    end
+    has_many :widened_links, SparkExamples.ThroughPostgres.Link do
+      through [:higher_rank_links]
+      read_action_arguments %{floor: 3}
+    end
     has_many :strict_tags, SparkExamples.ThroughPostgres.Tag do
       through [:links, :tag]
       filter expr(score > parent(minimum) * 10)
@@ -36,6 +46,10 @@ resource SparkExamples.ThroughPostgres.Group do
       read_action_arguments %{maximum: 24}
     end
     has_many :nested_limited_qualifying_tags, SparkExamples.ThroughPostgres.Tag, through: [:limited_qualifying_tags]
+    has_many :raised_limit_tags, SparkExamples.ThroughPostgres.Tag do
+      through [:nested_limited_qualifying_tags]
+      read_action_arguments %{maximum: 30}
+    end
     has_many :subgroup_qualifying_tag_owners, SparkExamples.ThroughPostgres.Group do
       through [:subgroups, :qualifying_tags, :owner]
     end
