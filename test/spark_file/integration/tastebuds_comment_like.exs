@@ -448,3 +448,76 @@ end
 IO.puts(
   "Spark and native Ash agree on declared, expression, prepared, and interface default custom aggregate results on PostgreSQL."
 )
+
+group_resource = SparkExamples.ThroughPostgres.Group
+link_resource = SparkExamples.ThroughPostgres.Link
+tag_resource = SparkExamples.ThroughPostgres.Tag
+through_source = Path.join(__DIR__, "through_ancestors.spark")
+
+assert [] =
+         Ash.SparkFile.Diagnostics.check([{through_source, File.read!(through_source)}],
+           extensions: extensions
+         )
+
+Ecto.Adapters.SQL.query!(
+  ParityRepo,
+  "create table parity_ancestor_group (id uuid primary key, minimum integer, parent_id uuid)",
+  []
+)
+
+Ecto.Adapters.SQL.query!(
+  ParityRepo,
+  "create table parity_ancestor_link (id uuid primary key, group_id uuid, tag_id uuid, rank integer)",
+  []
+)
+
+Ecto.Adapters.SQL.query!(
+  ParityRepo,
+  "create table parity_ancestor_tag (id uuid primary key, score integer, owner_id uuid)",
+  []
+)
+
+owner = Ash.create!(group_resource, %{minimum: 1})
+outer = Ash.create!(group_resource, %{minimum: 100})
+low = Ash.create!(group_resource, %{minimum: 2, parent_id: outer.id})
+high = Ash.create!(group_resource, %{minimum: 3, parent_id: outer.id})
+shared_tag = Ash.create!(tag_resource, %{score: 25, owner_id: owner.id})
+excluded_tag = Ash.create!(tag_resource, %{score: 29, owner_id: high.id})
+owner_id = owner.id
+shared_tag_id = shared_tag.id
+
+for {subgroup, tag} <- [{low, shared_tag}, {high, shared_tag}, {high, excluded_tag}] do
+  Ash.create!(link_resource, %{group_id: subgroup.id, tag_id: tag.id, rank: 4})
+end
+
+assert [%{nested_qualifying_tags: [%{id: ^shared_tag_id}]}, %{nested_qualifying_tags: []}] =
+         Ash.load!([low, high], :nested_qualifying_tags, authorize?: true)
+
+if Ash.DataLayer.data_layer_can?(group_resource, :through_relationship_ancestor_filters) do
+  assert %{
+           subgroup_strict_tag_owners: [%{id: ^owner_id}],
+           subgroup_qualifying_tag_owners: [%{id: ^owner_id}],
+           strict_subgroup_tag_owners: [%{id: ^owner_id}]
+         } =
+           Ash.load!(
+             outer,
+             [
+               :subgroup_strict_tag_owners,
+               :subgroup_qualifying_tag_owners,
+               :strict_subgroup_tag_owners
+             ],
+             authorize?: true
+           )
+
+  assert %{subgroup_qualifying_tag_owners: []} =
+           Ash.load!(outer, :subgroup_qualifying_tag_owners,
+             authorize?: true,
+             actor: %{maximum_score: 24}
+           )
+
+  IO.puts("PostgreSQL used the original ancestor for nested through and many-to-many filters.")
+else
+  assert {:error, error} = Ash.load(outer, :subgroup_strict_tag_owners, authorize?: true)
+  assert Exception.message(error) =~ "Cannot bind parent/1 in nested through filter"
+  IO.puts("The installed AshPostgres adapter reports unsupported intermediate ancestor bindings.")
+end

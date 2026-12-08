@@ -137,6 +137,15 @@ defmodule Ash.DataLayer do
           | :through_relationship_ancestor_filters
           | :bulk_upsert_return_skipped
 
+  @typedoc """
+  A query and join attributes for one link in a lateral join path.
+
+  When a data layer supports `:through_relationship_ancestor_filters`, a link's
+  query can carry `context.data_layer.through_ancestor_filters`. Each
+  `{depth, filter}` pair applies to that query. Depth zero refers to the
+  preceding record and each increment refers to one earlier record in the path.
+  Bind `parent/1` to that record when compiling or evaluating the filter.
+  """
   @type lateral_join_link ::
           {Ash.Resource.t(), atom, atom, Ash.Resource.Relationships.relationship()}
 

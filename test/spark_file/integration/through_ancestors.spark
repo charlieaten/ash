@@ -1,0 +1,97 @@
+spark 1
+resource SparkExamples.ThroughPostgres.Group do
+  domain SparkExamples.ThroughPostgres
+  postgres do
+    table "parity_ancestor_group"
+    repo SparkExamples.ParityRepo
+  end
+  attributes do
+    uuid_primary_key :id
+    attribute :minimum, :integer
+    attribute :parent_id, :uuid
+  end
+  actions do defaults [:read, create: [:minimum, :parent_id]] end
+  relationships do
+    has_many :links, SparkExamples.ThroughPostgres.Link do
+      destination_attribute :group_id
+      read_action :ranked
+      read_action_arguments %{floor: 1}
+      filter expr(rank >= parent(minimum))
+    end
+    has_many :strict_tags, SparkExamples.ThroughPostgres.Tag do
+      through [:links, :tag]
+      filter expr(score > parent(minimum) * 10)
+    end
+    many_to_many :qualifying_tags, SparkExamples.ThroughPostgres.Tag do
+      join_relationship :links
+      source_attribute_on_join_resource :group_id
+      destination_attribute_on_join_resource :tag_id
+      filter expr(score > parent(minimum) * 10 and
+        (is_nil(actor(:maximum_score)) or score <= actor(:maximum_score)))
+    end
+    has_many :nested_qualifying_tags, SparkExamples.ThroughPostgres.Tag, through: [:qualifying_tags]
+    has_many :subgroup_qualifying_tag_owners, SparkExamples.ThroughPostgres.Group do
+      through [:subgroups, :qualifying_tags, :owner]
+    end
+    has_many :strict_subgroup_tags, SparkExamples.ThroughPostgres.Tag do
+      through [:subgroups, :qualifying_tags]
+      filter expr(score + parent(minimum) == 125)
+    end
+    has_many :strict_subgroup_tag_owners, SparkExamples.ThroughPostgres.Group do
+      through [:strict_subgroup_tags, :owner]
+    end
+    has_many :subgroups, SparkExamples.ThroughPostgres.Group, destination_attribute: :parent_id
+    has_many :subgroup_strict_tag_owners, SparkExamples.ThroughPostgres.Group do
+      through [:subgroups, :strict_tags, :owner]
+    end
+  end
+end
+
+resource SparkExamples.ThroughPostgres.Link do
+  domain SparkExamples.ThroughPostgres
+  postgres do
+    table "parity_ancestor_link"
+    repo SparkExamples.ParityRepo
+  end
+  attributes do
+    uuid_primary_key :id
+    attribute :group_id, :uuid
+    attribute :tag_id, :uuid
+    attribute :rank, :integer
+  end
+  relationships do
+    belongs_to :tag, SparkExamples.ThroughPostgres.Tag, define_attribute?: false
+  end
+  actions do
+    defaults [create: [:group_id, :tag_id, :rank]]
+    read :ranked do
+      argument :floor, :integer, allow_nil?: false
+      filter expr(rank >= arg(:floor))
+    end
+  end
+end
+
+resource SparkExamples.ThroughPostgres.Tag do
+  domain SparkExamples.ThroughPostgres
+  postgres do
+    table "parity_ancestor_tag"
+    repo SparkExamples.ParityRepo
+  end
+  attributes do
+    uuid_primary_key :id
+    attribute :score, :integer
+    attribute :owner_id, :uuid
+  end
+  relationships do
+    belongs_to :owner, SparkExamples.ThroughPostgres.Group, define_attribute?: false
+  end
+  actions do defaults [:read, create: [:score, :owner_id]] end
+  policies do
+    policy action(:create) do
+      authorize_if always()
+    end
+    policy action(:read) do
+      authorize_if expr(score >= 10)
+    end
+  end
+end

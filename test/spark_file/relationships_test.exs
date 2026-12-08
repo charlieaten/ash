@@ -1352,7 +1352,8 @@ defmodule Ash.SparkFile.RelationshipsTest do
           join_relationship :links
           source_attribute_on_join_resource :group_id
           destination_attribute_on_join_resource :tag_id
-          filter expr(score > parent(minimum) * 10)
+          filter expr(score > parent(minimum) * 10 and
+            (is_nil(actor(:maximum_score)) or score <= actor(:maximum_score)))
         end
         has_many :nested_qualifying_tags, SparkExamples.ThroughMnesia.Tag, through: [:qualifying_tags]
         has_many :subgroups, SparkExamples.ThroughMnesia.Group, destination_attribute: :parent_id
@@ -1524,6 +1525,12 @@ defmodule Ash.SparkFile.RelationshipsTest do
 
     assert %{subgroup_qualifying_tag_owners: [%{id: ^owner_id}]} =
              Ash.load!(outer, :subgroup_qualifying_tag_owners, authorize?: true)
+
+    assert %{subgroup_qualifying_tag_owners: []} =
+             Ash.load!(outer, :subgroup_qualifying_tag_owners,
+               actor: %{maximum_score: 24},
+               authorize?: true
+             )
   end
 
   defmodule NativeThroughChild do

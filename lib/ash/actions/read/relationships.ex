@@ -444,6 +444,7 @@ defmodule Ash.Actions.Read.Relationships do
                 |> apply_through_step_wrapper_filters(
                   wrapper_filters,
                   [arriving.source],
+                  source_query,
                   related_query.resource
                 )
                 |> authorize_through_step(source_query, arriving.name)
@@ -655,6 +656,7 @@ defmodule Ash.Actions.Read.Relationships do
           |> apply_through_step_wrapper_filters(
             step_filters,
             [last.source],
+            source_query,
             related_query.resource
           )
           |> authorize_through_step(source_query, relationship.name)
@@ -682,13 +684,19 @@ defmodule Ash.Actions.Read.Relationships do
     end)
   end
 
-  defp apply_through_step_wrapper_filters(query, wrapper_filters, parent_stack, destination) do
+  defp apply_through_step_wrapper_filters(
+         query,
+         wrapper_filters,
+         parent_stack,
+         source_query,
+         destination
+       ) do
     {ancestor_filters, local_filters} =
       Enum.split_with(wrapper_filters, fn {wrapper, _, parent_depth} ->
         parent_depth > 0 && Ash.Filter.has_parent_expr?(wrapper.filter)
       end)
 
-    query = apply_through_wrapper_filters(query, local_filters, parent_stack)
+    query = apply_through_wrapper_filters(query, local_filters, parent_stack, source_query)
 
     case ancestor_filters do
       [] ->
@@ -698,14 +706,8 @@ defmodule Ash.Actions.Read.Relationships do
         if Ash.DataLayer.data_layer_can?(destination, :through_relationship_ancestor_filters) do
           filters =
             Enum.map(ancestor_filters, fn {wrapper, _, parent_depth} ->
-              filter =
-                RelatedAuthorization.trusted_filter(
-                  wrapper.destination,
-                  wrapper.filter,
-                  [wrapper.source]
-                )
-
-              {parent_depth, filter}
+              {parent_depth,
+               through_wrapper_filter(wrapper, [wrapper.source], query, source_query)}
             end)
 
           Ash.Query.set_context(query, %{data_layer: %{through_ancestor_filters: filters}})
@@ -718,14 +720,27 @@ defmodule Ash.Actions.Read.Relationships do
     end
   end
 
-  defp apply_through_wrapper_filters(query, wrapper_filters, parent_stack) do
+  defp apply_through_wrapper_filters(query, wrapper_filters, parent_stack, source_query \\ nil) do
     Enum.reduce(wrapper_filters, query, fn {wrapper, _, _}, query ->
-      Ash.Query.do_filter(
-        query,
-        RelatedAuthorization.trusted_filter(wrapper.destination, wrapper.filter, parent_stack),
-        parent_stack: parent_stack
-      )
+      filter = through_wrapper_filter(wrapper, parent_stack, query, source_query)
+      Ash.Query.do_filter(query, filter, parent_stack: parent_stack)
     end)
+  end
+
+  defp through_wrapper_filter(wrapper, parent_stack, query, source_query) do
+    filter =
+      if source_query do
+        Ash.Expr.fill_template(wrapper.filter,
+          actor: source_query.context[:private][:actor],
+          tenant: source_query.to_tenant,
+          args: source_query.arguments,
+          context: query.context
+        )
+      else
+        wrapper.filter
+      end
+
+    RelatedAuthorization.trusted_filter(wrapper.destination, filter, parent_stack)
   end
 
   defp authorize_through_step(%{valid?: false, errors: errors}, _source_query, path) do

@@ -29,6 +29,12 @@ expression, and a query-local aggregate added by `prepare build(...)`. Each
 form is compared with its native Ash equivalent over the same rows, including
 an empty relationship.
 
+The through relationship fixture also checks nested `parent(...)` filters.
+With an AshPostgres build that supports `:through_relationship_ancestor_filters`,
+the check verifies that the PostgreSQL join uses the right ancestor, even when
+multiple paths lead to the same row. The test also exercises actor templates
+inside those filters. Older builds exercise the explicit unsupported error.
+
 ## AshStateMachine runtime and packaged language server
 
 Run this check with the Ash test dependencies installed, Node.js and `unzip`
