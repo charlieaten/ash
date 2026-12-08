@@ -1055,7 +1055,8 @@ defmodule Ash.DataLayer.Ets do
                        query.filter,
                        domain,
                        context[:tenant],
-                       context[:actor]
+                       context[:actor],
+                       record
                      ),
                    sorted <-
                      Sort.runtime_sort(filtered, query.sort,

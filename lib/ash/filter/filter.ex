@@ -4528,7 +4528,7 @@ defmodule Ash.Filter do
         # Convert inline aggregate options to proper aggregate options
         opts =
           opts
-          |> convert_inline_aggregate_options()
+          |> convert_inline_aggregate_options(related, resource)
           |> then(fn opts ->
             if unrelated? do
               Keyword.put(opts, :resource, related)
@@ -4801,17 +4801,27 @@ defmodule Ash.Filter do
 
   defp refs_to_path(item), do: [item]
 
-  # Convert inline aggregate options to proper aggregate options
-  defp convert_inline_aggregate_options(opts) do
-    opts
-    |> Keyword.pop(:filter)
-    |> case do
+  defp convert_inline_aggregate_options(opts, target, parent) do
+    case Keyword.pop(opts, :filter) do
       {nil, opts} ->
         opts
 
       {filter, opts} ->
-        # Convert filter: expr(...) to query: [filter: expr(...)]
-        query = [filter: filter]
+        query =
+          case opts[:query] do
+            nil ->
+              [filter: filter]
+
+            base_query ->
+              case Aggregate.build_query(target, parent, base_query) do
+                %{valid?: true} = query ->
+                  Ash.Query.do_filter(query, filter, parent_stack: [parent])
+
+                query ->
+                  query
+              end
+          end
+
         Keyword.put(opts, :query, query)
     end
   end

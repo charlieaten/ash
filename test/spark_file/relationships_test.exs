@@ -908,6 +908,91 @@ defmodule Ash.SparkFile.RelationshipsTest do
            end) == [{:error, ":limited"}, {:error, ":limited"}]
   end
 
+  test "inline aggregate filters compose with the declared query" do
+    source = """
+    spark 1
+    resource SparkExamples.AggregateFilter.Group do
+      domain SparkExamples.AggregateFilter
+      storage ets
+      ets do private? true end
+      attributes do
+        uuid_primary_key :id
+        attribute :threshold, :integer
+      end
+      actions do
+        defaults [:read, create: [:threshold]]
+        read :matching do
+          filter expr(count(entries,
+            query: [filter: expr(score >= parent(threshold))],
+            filter: expr(eligible?)) == 1)
+        end
+        read :best_score do
+          filter expr(first(entries, field: :score, query: [sort: [score: :desc]],
+            filter: expr(eligible?)) == 20)
+        end
+      end
+      relationships do
+        has_many :entries, SparkExamples.AggregateFilter.Entry, destination_attribute: :group_id
+      end
+    end
+
+    resource SparkExamples.AggregateFilter.Entry do
+      domain SparkExamples.AggregateFilter
+      storage ets
+      ets do private? true end
+      attributes do
+        uuid_primary_key :id
+        attribute :group_id, :uuid
+        attribute :score, :integer
+        attribute :eligible?, :boolean
+      end
+      actions do defaults [:read, create: [:group_id, :score, :eligible?]] end
+    end
+    """
+
+    group = SparkExamples.AggregateFilter.Group
+    entry = SparkExamples.AggregateFilter.Entry
+
+    on_exit(fn ->
+      for module <- [group, entry, SparkExamples.AggregateFilter] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    assert [] = Ash.SparkFile.Diagnostics.check([{"aggregate_filters.spark", source}])
+
+    matching = Ash.create!(group, %{threshold: 10})
+    other = Ash.create!(group, %{threshold: 30})
+
+    for {record, score, eligible?} <- [
+          {matching, 20, true},
+          {matching, 3, true},
+          {matching, 30, false},
+          {other, 5, true}
+        ] do
+      Ash.create!(entry, %{group_id: record.id, score: score, eligible?: eligible?})
+    end
+
+    id = matching.id
+    assert [%{id: ^id}] = Ash.read!(group, action: :matching)
+    assert [%{id: ^id}] = Ash.read!(group, action: :best_score)
+
+    import Ash.Expr, only: [expr: 1]
+
+    native_filter =
+      expr(count(entries, query: [filter: expr(score >= parent(threshold) and eligible?)]) == 1)
+
+    assert [%{id: ^id}] = Ash.read!(Ash.Query.do_filter(group, native_filter))
+
+    prepared = Ash.Query.for_read(entry, :read) |> Ash.Query.do_filter(score: [gte: 10])
+
+    prepared_filter =
+      expr(count(entries, query: ^prepared, filter: expr(eligible?)) == 1)
+
+    assert [%{id: ^id}] = Ash.read!(Ash.Query.do_filter(group, prepared_filter))
+  end
+
   test "empty-path aggregates authorize the selected action on the current record" do
     source = """
     spark 1

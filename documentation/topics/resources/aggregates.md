@@ -221,4 +221,6 @@ calculate :profile_summary, :map, expr(%{
 })
 ```
 
+When an inline aggregate supplies both `query:` and `filter:`, the additional filter is combined with the query's filter using `and`. Other query settings, such as sorting, still apply.
+
 See the [Expressions guide](/documentation/topics/reference/expressions.md#inline-aggregates) for more.

@@ -2205,13 +2205,13 @@ defmodule Ash.Actions.Read.Relationships do
 
         limit == 1 && is_nil(relationship.context) && is_nil(relationship.filter) &&
           is_nil(relationship.sort) && relationship.cardinality != :many ->
-          has_parent_expr?(relationship, query.context, query.domain)
+          load_has_parent_expr?(relationship, query)
 
         limit == 1 && (source_data == :unknown || Enum.count_until(source_data, 2) == 1) &&
             relationship.type != :many_to_many ->
-          has_parent_expr?(relationship, query.context, query.domain)
+          load_has_parent_expr?(relationship, query)
 
-        has_parent_expr?(relationship, query.context, query.domain) ->
+        load_has_parent_expr?(relationship, query) ->
           true
 
         relationship.type == :many_to_many && !is_list(relationship.through) &&
@@ -2306,8 +2306,13 @@ defmodule Ash.Actions.Read.Relationships do
     end
   end
 
+  defp load_has_parent_expr?(relationship, query) do
+    Ash.Filter.has_parent_expr?(query.filter) ||
+      has_parent_expr?(relationship, query.context, query.domain)
+  end
+
   defp raise_if_parent_expr!(relationship, query, reason) do
-    if has_parent_expr?(relationship, query.context, query.domain) do
+    if load_has_parent_expr?(relationship, query) do
       raise ArgumentError, "Found `parent_expr` in unsupported context: #{reason}"
     end
   end
