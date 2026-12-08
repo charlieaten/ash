@@ -1424,9 +1424,26 @@ defmodule Ash.SparkFile.Completion.Fields do
       current_name = field_name(List.first(relationship.arguments))
 
       if target = related_module(module, hops, modules, schemas, :expression) do
+        lookup = fn resource, name ->
+          case Map.get(fields_at([resource], [], modules, schemas), name) do
+            %{section: "relationships", destination: destination, through_path: through} ->
+              %{destination: destination, through: through}
+
+            _ ->
+              nil
+          end
+        end
+
         for {name, %{section: "relationships"}} <-
               Enum.sort(fields_for(target, modules, schemas, MapSet.new(), :expression)),
-            target != module or name != current_name,
+            is_nil(
+              Ash.Resource.Relationships.Through.find_cycle(
+                module,
+                current_name,
+                hops ++ [name],
+                lookup
+              )
+            ),
             do: symbol_item(name)
       else
         []

@@ -4327,6 +4327,58 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            ]
   end
 
+  test "circular through warnings underline the hop leading to the cycle" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.ThroughCycle.Left do
+      domain SparkDiagnostics.ThroughCycle
+      storage ets
+      attributes do uuid_primary_key :id end
+      relationships do
+        has_one :next, __MODULE__, no_attributes?: true
+        has_one :exposed, __MODULE__, through: [:next]
+        has_one :repeated, __MODULE__, through: [:exposed, :exposed]
+        has_many :right, SparkDiagnostics.ThroughCycle.Right, no_attributes?: true
+        has_many :recursive, __MODULE__, through: [:recursive]
+        has_many :across, SparkDiagnostics.ThroughCycle.Right do
+          through [:right, :back]
+        end
+      end
+    end
+    resource SparkDiagnostics.ThroughCycle.Right do
+      domain SparkDiagnostics.ThroughCycle
+      storage ets
+      attributes do uuid_primary_key :id end
+      relationships do
+        has_many :left, SparkDiagnostics.ThroughCycle.Left, no_attributes?: true
+        has_many :back, __MODULE__, through: [:left, :across]
+      end
+    end
+    """
+
+    on_exit(fn ->
+      for module <- [
+            SparkDiagnostics.ThroughCycle,
+            SparkDiagnostics.ThroughCycle.Left,
+            SparkDiagnostics.ThroughCycle.Right
+          ] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    diagnostics =
+      Diagnostics.check([{"circular_through.spark", source}])
+      |> Enum.sort_by(& &1.line)
+
+    assert Enum.map(diagnostics, fn item ->
+             assert item.severity == :warning
+             assert item.message =~ "Circular through relationship path"
+             line = Enum.at(String.split(source, "\n"), item.line - 1)
+             binary_part(line, item.column, item.end_column - item.column)
+           end) == [":recursive", ":back", ":across"]
+  end
+
   test "relationship read arguments warn on the authored key using the native action schema" do
     source = """
     spark 1

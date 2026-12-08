@@ -4,11 +4,12 @@
 
 defmodule Ash.Resource.Verifiers.ValidateThroughRelationships do
   @moduledoc """
-  Validates that all `through` relationship paths reference existing relationships
-  and resolve to the declared destination.
+  Validates the relationship references, destination, and cycle constraints of
+  each `through` path.
   """
   use Spark.Dsl.Verifier
 
+  alias Ash.Resource.Relationships.Through
   alias Spark.Dsl.Entity
   alias Spark.Dsl.Verifier
   alias Spark.Error.DslError
@@ -31,7 +32,8 @@ defmodule Ash.Resource.Verifiers.ValidateThroughRelationships do
           if Ash.DataLayer.data_layer_can?(dsl, :through_relationship) do
             Enum.flat_map(through_relationships, fn relationship ->
               List.wrap(
-                through_error(relationship.source, relationship.through, relationship, module)
+                through_error(relationship.source, relationship.through, relationship, module) ||
+                  cycle_error(relationship, module)
               )
             end)
           else
@@ -79,6 +81,26 @@ defmodule Ash.Resource.Verifiers.ValidateThroughRelationships do
 
       %{destination: destination} ->
         through_error(destination, rest, relationship, module)
+    end
+  end
+
+  defp cycle_error(relationship, module) do
+    case Through.find_cycle(
+           relationship.source,
+           relationship.name,
+           relationship.through,
+           &Ash.Resource.Info.relationship/2
+         ) do
+      {chain, step, index} ->
+        DslError.exception(
+          module: module,
+          location: through_annotation(relationship),
+          path: [:relationships, relationship.name, :through, step, index],
+          message: Through.cycle_message(chain)
+        )
+
+      nil ->
+        nil
     end
   end
 

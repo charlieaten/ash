@@ -2444,12 +2444,13 @@ defmodule Ash.Actions.Read.Relationships do
   # A step contains a physical join, the arriving relationship, and the through
   # declarations ending at that step in outside-in order.
   defp expand_through_steps(resource, path) do
-    expand_through_steps(resource, path, [], true)
+    expand_through_steps(resource, path, [], true, [])
   end
 
-  defp expand_through_steps(_resource, [], acc, _starts_at_root?), do: Enum.reverse(acc)
+  defp expand_through_steps(_resource, [], acc, _starts_at_root?, _ancestors),
+    do: Enum.reverse(acc)
 
-  defp expand_through_steps(resource, [name | rest], acc, starts_at_root?) do
+  defp expand_through_steps(resource, [name | rest], acc, starts_at_root?, ancestors) do
     relationship = Ash.Resource.Info.relationship(resource, name)
 
     if is_nil(relationship) do
@@ -2461,7 +2462,13 @@ defmodule Ash.Actions.Read.Relationships do
     case relationship do
       %{through: through} when is_list(through) ->
         wrapper_at_root? = starts_at_root? && acc == []
-        nested = expand_through_steps(resource, through, [], wrapper_at_root?)
+        key = {resource, name}
+
+        if chain = Ash.Resource.Relationships.Through.closed_cycle(key, ancestors) do
+          raise ArgumentError, Ash.Resource.Relationships.Through.cycle_message(chain)
+        end
+
+        nested = expand_through_steps(resource, through, [], wrapper_at_root?, [key | ancestors])
         [{last_hop, arriving, nested_wrappers} | preceding] = Enum.reverse(nested)
 
         wrappers = [{relationship, wrapper_at_root?, length(preceding)} | nested_wrappers]
@@ -2470,7 +2477,8 @@ defmodule Ash.Actions.Read.Relationships do
           last_hop.destination,
           rest,
           [{last_hop, arriving, wrappers} | preceding] ++ acc,
-          starts_at_root?
+          starts_at_root?,
+          ancestors
         )
 
       %{type: :many_to_many} ->
@@ -2499,7 +2507,8 @@ defmodule Ash.Actions.Read.Relationships do
           relationship.destination,
           rest,
           [{join_hop, arriving, filters}, {join_relationship, join_relationship, []} | acc],
-          starts_at_root?
+          starts_at_root?,
+          ancestors
         )
 
       _ ->
@@ -2507,7 +2516,8 @@ defmodule Ash.Actions.Read.Relationships do
           relationship.destination,
           rest,
           [{relationship, relationship, []} | acc],
-          starts_at_root?
+          starts_at_root?,
+          ancestors
         )
     end
   end

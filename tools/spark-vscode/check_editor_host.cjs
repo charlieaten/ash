@@ -561,6 +561,24 @@ exports.run = async () => {
     await until(() => !inheritedInputWarning(), "inherited argument warning to clear after fixing the key");
     outcome.inheritedRelationshipArgument = "minimum";
 
+    const circularThroughWarnings = () => vscode.languages.getDiagnostics(relationshipDocument.uri)
+      .filter(item => item.source === "Ash Spark" && item.message.includes("Circular through relationship path"));
+    const cycleWarning = await until(() => circularThroughWarnings().find(item =>
+      relationshipDocument.lineAt(item.range.start.line).text.trim() === "through [:circular_owner]"),
+      "circular relationship warning on the authored hop");
+    assert.equal(cycleWarning.severity, vscode.DiagnosticSeverity.Warning);
+    assert.equal(relationshipDocument.getText(cycleWarning.range), ":circular_owner");
+    const nonCircularOptions = await until(async () => {
+      const result = await vscode.commands.executeCommand("vscode.executeCompletionItemProvider",
+        relationshipDocument.uri, cycleWarning.range.start);
+      return result?.items.some(item => item.label === ":physical_owner") && result.items;
+    }, "non-circular through hop completion");
+    assert(!nonCircularOptions.some(item => [":circular_owner", ":relay_owner"].includes(item.label)));
+    assert(await relationshipEditor.edit(edit => edit.replace(cycleWarning.range, ":physical_owner")));
+    await until(() => circularThroughWarnings().length === 0, "circular relationship warnings to clear");
+    outcome.circularThroughWarning = ":circular_owner";
+
+
 
     const mappingDocument = await open("signal_mappings.spark");
     const mappingEditor = await vscode.window.showTextDocument(mappingDocument);

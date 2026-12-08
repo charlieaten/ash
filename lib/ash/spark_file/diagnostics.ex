@@ -744,6 +744,10 @@ defmodule Ash.SparkFile.Diagnostics do
        ]),
        do: token_range(location, destination)
 
+  defp relationship_option_range(location, ["relationships", _name, "through", hop, index]) do
+    option_reference_range(location, "through", ["indexed_hop", hop, index]) || location
+  end
+
   defp relationship_option_range(location, ["relationships", _name, option | reference])
        when option in @relationship_options,
        do: option_reference_range(location, option, reference) || location
@@ -1162,6 +1166,16 @@ defmodule Ash.SparkFile.Diagnostics do
   defp reference_token_range([_mode | tokens], [mode, field], location)
        when mode in ["replace", "replace_all_except"],
        do: reference_token_range(tokens, [field], location)
+
+  defp reference_token_range(tokens, ["indexed_hop", hop, index], location) do
+    case Integer.parse(index) do
+      {index, ""} ->
+        reference_token_range(Enum.slice(tokens, index, 1), [hop], location)
+
+      _ ->
+        location
+    end
+  end
 
   defp reference_token_range(tokens, ["tuple_index", index], location) do
     with {index, ""} <- Integer.parse(index),

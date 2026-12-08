@@ -3671,6 +3671,26 @@ defmodule Ash.SparkFile.CompletionTest do
     assert labels.("    has_many :tags, Example.ThroughTag, through: [:missing, :") == []
   end
 
+  test "through completion excludes a hop whose expansion comes back to the declaration" do
+    prefix = """
+    spark 1
+    resource Example.RecursiveThrough do
+      relationships do
+        has_one :physical, __MODULE__, no_attributes?: true
+        has_one :valid, __MODULE__, through: [:physical, :physical]
+        has_one :indirect, __MODULE__, through: [:another]
+        has_one :another, __MODULE__, through: [:current]
+    """
+
+    labels = fn rest -> Enum.map(Completion.items(prefix <> rest), & &1.label) end
+
+    assert labels.("    has_one :current, __MODULE__, through: [:") ==
+             [":physical", ":valid"]
+
+    assert labels.("    has_one :current, __MODULE__, through: [:valid, :") ==
+             [":physical", ":valid"]
+  end
+
   test "quoted sort inputs complete public fields and preserve the surrounding string" do
     source = fn options ->
       """

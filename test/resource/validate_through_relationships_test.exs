@@ -81,6 +81,38 @@ defmodule Ash.Test.Resource.ValidateThroughRelationshipsTest do
   end
 
   describe "invalid through paths" do
+    test "emits a warning for a circular path and refuses to expand it at read time" do
+      output =
+        capture_io(:stderr, fn ->
+          defmodule CircularSource do
+            use Ash.Resource, domain: Domain, data_layer: Ash.DataLayer.Ets
+
+            attributes do
+              uuid_primary_key :id
+            end
+
+            actions do
+              defaults [:read]
+            end
+
+            relationships do
+              has_many :first, __MODULE__, through: [:second]
+              has_many :second, __MODULE__, through: [:first]
+            end
+          end
+        end)
+
+      assert output =~ "Circular through relationship path"
+      assert output =~ ".first"
+      assert output =~ ".second"
+
+      record = struct!(Module.concat(__MODULE__, CircularSource), id: Ash.UUID.generate())
+
+      assert_raise Ash.Error.Unknown, ~r/Circular through relationship path/, fn ->
+        Ash.load!(record, :first)
+      end
+    end
+
     test "emits error when through path references non-existent relationship" do
       output =
         capture_io(:stderr, fn ->
