@@ -37,6 +37,24 @@ defmodule Ash.Type.Helpers do
 
   def handle_indexed_maps(_, value), do: value
 
+  @doc false
+  def static_input?({:array, type}, constraints),
+    do: static_input?(type, constraints[:items] || [])
+
+  def static_input?(Ash.Type.Range, constraints) do
+    static_input?(
+      Ash.Type.get_type(constraints[:inner_type]),
+      constraints[:inner_constraints] || []
+    )
+  end
+
+  # These types can delegate casting to host code whose behavior depends on
+  # the actor, tenant, or other runtime context.
+  def static_input?(type, constraints) do
+    Ash.Type.builtin?(type) && type not in [Ash.Type.File, Ash.Type.Struct, Ash.Type.Union] &&
+      is_nil(constraints[:fields])
+  end
+
   def error_to_exception_opts(message, attribute) do
     case message do
       keyword when is_list(keyword) ->

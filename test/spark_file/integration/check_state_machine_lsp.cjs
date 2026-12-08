@@ -982,6 +982,16 @@ async function check() {
   assert.deepEqual(await diagnostics(), []);
   assert.deepEqual(await labels(correctedPrivateDefaults, "enabled: "), ["false", "true"]);
 
+  const invalidPrivateValue = correctedPrivateDefaults.replace("enabled: true", 'enabled: "invalid"');
+  change(invalidPrivateValue, 95);
+  const invalidPrivateValues = await diagnostics();
+  assert.deepEqual(invalidPrivateValues.map(item => [item.severity, highlight(invalidPrivateValue, item)]),
+    [[2, '"invalid"']]);
+  assert.match(invalidPrivateValues[0].message, /Invalid default for private argument :enabled/);
+  change(correctedPrivateDefaults, 96);
+  assert.deepEqual(await diagnostics(), []);
+
+
   await ask("shutdown");
   send({method: "exit"});
 }

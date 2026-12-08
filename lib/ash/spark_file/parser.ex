@@ -4365,8 +4365,10 @@ defmodule Ash.SparkFile.Parser do
   defp constraint_map_key(key), do: filter_key_name(key)
 
   defp constraint_value_ranges(tokens, locations) do
-    for {_, _, line, column, _} <- locations,
-        [_, {":", _} | rest] <- [at_position(tokens, {line, column})],
+    for {_, path, line, column, _} <- locations,
+        [_, {separator, _} | rest] <- [at_position(tokens, {line, column})],
+        separator == ":" or
+          (separator == "=>" and match?({"private_arguments", _}, List.last(path))),
         [start | _] = value <- [skip_lines(rest)],
         into: %{} do
       members =

@@ -202,25 +202,79 @@ defmodule Ash.Resource.Verifiers.ValidateArgumentsToCodeInterface do
   defp private_argument_errors(values, action, path) do
     arguments = Map.new(action.arguments, &{&1.name, &1})
 
-    for {key, _} <- values,
-        error =
-          (cond do
-             not is_atom(key) ->
-               "Expected an atom key in private_arguments, got: #{inspect(key)}."
-
-             is_nil(arguments[key]) ->
-               "Unknown private argument #{inspect(key)} on action #{inspect(action.name)}."
-
-             arguments[key].public? ->
-               "Argument #{inspect(key)} is public on action #{inspect(action.name)} and cannot be set using private_arguments."
-
-             true ->
-               nil
-           end),
-        not is_nil(error) do
+    Enum.flat_map(values, fn {key, value} ->
+      argument = arguments[key]
       name = if is_atom(key), do: Atom.to_string(key), else: inspect(key)
-      {path ++ [name], error}
+      key_path = path ++ [name]
+
+      cond do
+        not is_atom(key) ->
+          [{key_path, "Expected an atom key in private_arguments, got: #{inspect(key)}."}]
+
+        is_nil(argument) ->
+          [
+            {key_path,
+             "Unknown private argument #{inspect(key)} on action #{inspect(action.name)}."}
+          ]
+
+        argument.public? ->
+          [
+            {key_path,
+             "Argument #{inspect(key)} is public on action #{inspect(action.name)} and cannot be set using private_arguments."}
+          ]
+
+        true ->
+          for reason <- private_default_errors(argument, value) do
+            {key_path ++ [:value],
+             "Invalid default for private argument #{inspect(key)} on action #{inspect(action.name)}: #{reason}"}
+          end
+      end
+    end)
+  end
+
+  defp private_default_errors(argument, value) do
+    %{type: type, constraints: constraints, allow_nil?: allow_nil?} = argument
+
+    if Ash.Type.Helpers.static_input?(type, constraints) do
+      value = Ash.Type.Helpers.handle_indexed_maps(type, value)
+
+      with {:ok, casted} <- Ash.Type.cast_input(type, value, constraints),
+           {:ok, constrained} <- Ash.Type.apply_constraints(type, casted, constraints) do
+        if is_nil(constrained) && !allow_nil?, do: ["must not be nil"], else: []
+      else
+        {:error, errors} ->
+          private_default_reasons(errors, argument.sensitive?)
+
+        _ ->
+          ["is invalid"]
+      end
+    else
+      []
     end
+  end
+
+  defp private_default_reasons(_errors, true), do: ["is invalid"]
+
+  defp private_default_reasons(errors, false) do
+    errors
+    |> Ash.Helpers.flatten_preserving_keywords()
+    |> Enum.map(fn
+      reason when is_binary(reason) ->
+        reason
+
+      reason when is_exception(reason) ->
+        Exception.message(reason)
+
+      opts when is_list(opts) ->
+        Ash.Error.Unknown.UnknownError.exception(
+          error: opts[:message] || "is invalid",
+          vars: opts
+        )
+        |> Exception.message()
+
+      _ ->
+        "is invalid"
+    end)
   end
 
   defp calculation_argument_name({:ref, _name}), do: nil

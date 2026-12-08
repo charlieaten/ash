@@ -654,7 +654,8 @@ and transform destinations. Interfaces for actions that accept
 `private_arguments` can supply them through that option, including in
 `default_options`. Inside that map, completion suggests the selected action's
 private arguments and known literal values. Warnings underline public, unknown,
-or invalid keys.
+or invalid keys. For built-in types that can be checked at compile time, warnings
+underline default values that fail the action argument's type or constraints.
 Interface `default_options` completion follows the selected action. It also
 offers keys inside declarative query, pagination, bulk, and stream options
 when the action supports them. Invalid defaults get a warning on the option

@@ -5970,6 +5970,76 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert Diagnostics.check([{"private_defaults.spark", corrected}]) == []
   end
 
+  test "private argument defaults warn on invalid literal values in resource and domain interfaces" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.PrivateDefaultValues.Post do
+      domain SparkDiagnostics.PrivateDefaultValues
+      storage ets
+      attributes do uuid_primary_key :id end
+      actions do
+        create :publish do
+          accept []
+          argument :count, :integer, public?: false, constraints: [min: 1]
+          argument :value, :boolean, public?: false, allow_nil?: false
+          argument :secret, :integer, public?: false, sensitive?: true
+        end
+      end
+      code_interface do
+        define :local, action: :publish, default_options: [private_arguments: %{count: 0, value: nil}]
+      end
+    end
+    domain SparkDiagnostics.PrivateDefaultValues do
+      resources do
+        resource SparkDiagnostics.PrivateDefaultValues.Post do
+          define :via_domain do
+            action :publish
+            default_options [private_arguments: %{:count => "2", :value => true, :secret => "private example"}]
+          end
+        end
+      end
+    end
+    """
+
+    lines = String.split(source, "\n")
+
+    expected = %{
+      "0" =>
+        "Invalid default for private argument :count on action :publish: must be greater than or equal to 1",
+      "nil" => "Invalid default for private argument :value on action :publish: must not be nil",
+      ~s|"private example"| =>
+        "Invalid default for private argument :secret on action :publish: is invalid"
+    }
+
+    diagnostics = Diagnostics.check([{"private_default_values.spark", source}])
+    assert length(diagnostics) == map_size(expected)
+
+    found =
+      for warning <- diagnostics do
+        assert warning.severity == :warning
+        line = Enum.at(lines, warning.line - 1)
+        token = binary_part(line, warning.column, warning.end_column - warning.column)
+        assert warning.message =~ Map.fetch!(expected, token)
+        refute warning.message =~ "private example"
+        token
+      end
+
+    assert Enum.sort(found) == Enum.sort(Map.keys(expected))
+
+    corrected =
+      source
+      |> String.replace(
+        "SparkDiagnostics.PrivateDefaultValues",
+        "SparkDiagnostics.ValidPrivateDefaultValues"
+      )
+      |> String.replace("count: 0, value: nil", "count: 1, value: true")
+      |> String.replace(~s|:secret => "private example"|, ":secret => 1")
+
+    assert Diagnostics.check([{"private_default_values.spark", corrected}]) == []
+    assert {:ok, %{id: _}} = apply(SparkDiagnostics.ValidPrivateDefaultValues.Post, :local, [])
+    assert {:ok, %{id: _}} = apply(SparkDiagnostics.ValidPrivateDefaultValues, :via_domain, [])
+  end
+
   test "invalid interface defaults underline the option keys in both declaration forms" do
     source = """
     spark 1

@@ -729,19 +729,39 @@ defmodule Ash.SparkFile.Diagnostics do
     end
   end
 
-  defp interface_argument_range(%{constraint_locations: locations} = location, [
-         "code_interface",
-         _name,
-         "default_options" | keys
-       ])
+  defp interface_argument_range(
+         %{constraint_locations: locations, constraint_value_ranges: ranges} = location,
+         ["code_interface", _name, "default_options" | keys]
+       )
        when keys != [] do
-    {key, parents} = List.pop_at(keys, -1)
+    {key, parents, value?} =
+      case Enum.reverse(keys) do
+        ["value", key, "private_arguments" | ancestors] ->
+          {key, Enum.reverse(["private_arguments" | ancestors]), true}
+
+        [key | ancestors] ->
+          {key, Enum.reverse(ancestors), false}
+      end
+
     parents = ["default_options" | parents]
 
     Enum.find_value(locations, location, fn
       {^key, path, line, column, end_column} ->
-        if Enum.map(path, &elem(&1, 0)) == parents,
-          do: %{location | line: line, column: column, end_column: end_column}
+        if Enum.map(path, &elem(&1, 0)) == parents do
+          range = {line, column, end_column}
+
+          {line, column, end_column} =
+            if value? do
+              case Map.get(ranges, {line, column}) do
+                {value_range, _members} -> value_range
+                nil -> range
+              end
+            else
+              range
+            end
+
+          %{location | line: line, column: column, end_column: end_column}
+        end
 
       _ ->
         nil
@@ -918,7 +938,7 @@ defmodule Ash.SparkFile.Diagnostics do
   defp read_input_warnings(key, value, argument, locations, _skip, query) do
     token = Map.get(locations, {:value, Atom.to_string(key)}, locations[:constant])
 
-    if token && check_static_read_input?(argument.type, argument.constraints) do
+    if token && Ash.Type.Helpers.static_input?(argument.type, argument.constraints) do
       checked = Ash.Query.set_argument(query, key, value)
 
       reasons =
@@ -948,23 +968,6 @@ defmodule Ash.SparkFile.Diagnostics do
     else
       []
     end
-  end
-
-  defp check_static_read_input?({:array, type}, constraints),
-    do: check_static_read_input?(type, constraints[:items] || [])
-
-  defp check_static_read_input?(Ash.Type.Range, constraints) do
-    check_static_read_input?(
-      Ash.Type.get_type(constraints[:inner_type]),
-      constraints[:inner_constraints] || []
-    )
-  end
-
-  # These types can delegate casting to host code whose behavior may depend
-  # on an actor, tenant, or other runtime context.
-  defp check_static_read_input?(type, constraints) do
-    Ash.Type.builtin?(type) && type not in [Ash.Type.File, Ash.Type.Struct, Ash.Type.Union] &&
-      is_nil(constraints[:fields])
   end
 
   defp option_reference_range(
