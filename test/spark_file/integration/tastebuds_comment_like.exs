@@ -603,6 +603,67 @@ if Ash.DataLayer.data_layer_can?(group_resource, :through_relationship_windows) 
 
     IO.puts("PostgreSQL evaluated Spark exists filters against the bounded through selection.")
   end
+
+  if Ash.DataLayer.data_layer_can?(group_resource, :through_relationship_aggregate_windows) do
+    low_id = low.id
+    high_id = high.id
+
+    assert [
+             %{
+               selected_count: 1,
+               selected_low_score_count: 0,
+               selected_any: true,
+               selected_score_sum: 25,
+               runner_up_score_sum: 15,
+               runner_up_owner_count: 1,
+               selected_first_score: 25,
+               selected_scores: [25]
+             },
+             %{
+               selected_count: 1,
+               selected_low_score_count: 0,
+               selected_any: true,
+               selected_score_sum: 29,
+               runner_up_score_sum: 25,
+               runner_up_owner_count: 0,
+               selected_first_score: 29,
+               selected_scores: [29]
+             }
+           ] =
+             Ash.load!(
+               [low, high],
+               [
+                 :selected_count,
+                 :selected_low_score_count,
+                 :selected_any,
+                 :selected_score_sum,
+                 :runner_up_score_sum,
+                 :runner_up_owner_count,
+                 :selected_first_score,
+                 :selected_scores
+               ],
+               authorize?: true
+             )
+
+    assert %{selected_score_sum: 15} =
+             Ash.load!(low, :selected_score_sum,
+               authorize?: true,
+               actor: %{max_authorized_score: 20}
+             )
+
+    assert [%{id: ^low_id}] =
+             Ash.read!(group_resource, action: :with_selected_aggregate, authorize?: true)
+
+    assert [%{id: ^high_id}, %{id: ^low_id}] =
+             group_resource
+             |> Ash.Query.filter_input(id: [in: [low_id, high_id]])
+             |> Ash.Query.sort(selected_score_sum: :desc)
+             |> Ash.read!(authorize?: true)
+
+    IO.puts(
+      "PostgreSQL loaded, filtered, and sorted Spark aggregates over authorized bounded selections."
+    )
+  end
 else
   assert {:error, error} = Ash.load(low, :owners_of_highest_scoring_tags, authorize?: true)
 

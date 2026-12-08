@@ -24,6 +24,23 @@ resource SparkExamples.ThroughPostgres.Group do
       argument :score, :integer, allow_nil?: false
       filter expr(subgroups.exists(second_highest_scoring_tags, score == arg(:score) and parent(minimum) == 2))
     end
+    read :with_selected_aggregate do
+      filter expr(selected_score_sum == 25 and selected_any and selected_first_score == 25)
+    end
+  end
+  aggregates do
+    count :selected_count, :highest_scoring_tags_alias
+    count :selected_low_score_count, :highest_scoring_tags_alias do
+      filter expr(score < 20)
+    end
+    exists :selected_any, :highest_scoring_tags_alias
+    sum :selected_score_sum, :highest_scoring_tags_alias, :score
+    sum :runner_up_score_sum, :second_highest_scoring_tags, :score
+    count :runner_up_owner_count, [:second_highest_scoring_tags, :owner] do
+      join_filter :second_highest_scoring_tags, expr(score < 20 and score > parent(minimum))
+    end
+    first :selected_first_score, :highest_scoring_tags_alias, :score
+    list :selected_scores, :highest_scoring_tags_alias, :score
   end
   relationships do
     has_many :links, SparkExamples.ThroughPostgres.Link do
@@ -162,6 +179,10 @@ resource SparkExamples.ThroughPostgres.Tag do
     end
     policy action_type(:read) do
       authorize_if expr(score >= 10 and score != 80)
+    end
+    policy action_type(:read) do
+      authorize_unless actor_present()
+      authorize_if expr(is_nil(actor(:max_authorized_score)) or score <= actor(:max_authorized_score))
     end
   end
 end

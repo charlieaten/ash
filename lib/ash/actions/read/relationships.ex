@@ -291,10 +291,15 @@ defmodule Ash.Actions.Read.Relationships do
     build_related_query(relationship, records, related_query, query)
   end
 
-  defp build_related_query(relationship, records, related_query, query) do
+  defp build_related_query(relationship, records, related_query, query, join_filters \\ %{}) do
     steps = through_steps(relationship)
     {last_through_relationship, wrappers} = through_destination(steps)
-    steps = preserve_through_windows(steps, relationship)
+
+    steps =
+      steps
+      |> preserve_through_windows(relationship)
+      |> add_through_join_filters(relationship, join_filters)
+
     {arriving, arriving_wrappers} = through_destination(steps)
 
     read_action_relationship =
@@ -2481,6 +2486,26 @@ defmodule Ash.Actions.Read.Relationships do
     end
   end
 
+  defp add_through_join_filters(steps, relationship, filters) do
+    source = relationship.source
+
+    filters
+    |> Enum.filter(fn {path, filter} ->
+      path != [] && !is_nil(filter) && List.starts_with?(relationship.through, path)
+    end)
+    |> Enum.reduce(steps, fn {path, filter}, steps ->
+      {prefix, [name]} = Enum.split(path, -1)
+      previous = Ash.Resource.Info.related(source, prefix)
+      wrapper = %{Ash.Resource.Info.relationship(previous, name) | filter: filter}
+      last_step = length(expand_through_steps(source, path, true)) - 1
+      source_step = length(expand_through_steps(source, prefix, true))
+
+      List.update_at(steps, last_step, fn {hop, arriving, wrappers} ->
+        {hop, arriving, [{wrapper, prefix == [], last_step - source_step} | wrappers]}
+      end)
+    end)
+  end
+
   defp bounded_through?(relationship),
     do: relationship_limit(relationship) || Map.get(relationship, :offset)
 
@@ -2618,7 +2643,7 @@ defmodule Ash.Actions.Read.Relationships do
   end
 
   @doc false
-  def prepare_through_expression(source_query, path) when path != [] do
+  def prepare_through_expression(source_query, path, opts \\ []) when path != [] do
     source = source_query.resource
 
     relationship =
@@ -2629,7 +2654,7 @@ defmodule Ash.Actions.Read.Relationships do
 
     case relationship do
       %{through: [_ | _]} ->
-        prepare_through_query(relationship, source_query)
+        prepare_through_query(relationship, source_query, opts)
 
       _ ->
         prepare_through_query(
@@ -2639,12 +2664,13 @@ defmodule Ash.Actions.Read.Relationships do
             through: path,
             read_action_arguments: %{}
           },
-          source_query
+          source_query,
+          opts
         )
     end
   end
 
-  defp prepare_through_query(relationship, source_query) do
+  defp prepare_through_query(relationship, source_query, opts \\ []) do
     source =
       relationship.source
       |> Ash.Query.new()
@@ -2655,8 +2681,10 @@ defmodule Ash.Actions.Read.Relationships do
       |> Ash.Query.set_tenant(source_query.tenant)
       |> Ash.Query.as_of(source_query.as_of)
 
+    base_query = opts[:base_query] || Ash.Query.new(relationship.destination)
+
     {_relationship, query} =
-      build_related_query(relationship, [], Ash.Query.new(relationship.destination), source)
+      build_related_query(relationship, [], base_query, source, opts[:join_filters] || %{})
 
     with {:ok, query} <- authorize_through_step(query, source, relationship.name),
          {_, path} <- query.context[:data_layer][:lateral_join_source] do
