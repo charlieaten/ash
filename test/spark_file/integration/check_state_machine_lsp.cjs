@@ -31,6 +31,7 @@ async function receive(predicate) {
     await new Promise(resolve => { wake = resolve; });
     wake = undefined;
   }
+  timer.refresh();
   return queue.splice(index, 1)[0];
 }
 
@@ -44,7 +45,8 @@ async function ask(method, params) {
 
 async function diagnostics() {
   const message = await receive(message =>
-    message.method === "textDocument/publishDiagnostics" && message.params.uri === uri);
+    message.method === "textDocument/publishDiagnostics" && message.params.uri === uri &&
+      message.params.version === lastBufferVersion);
   return message.params.diagnostics;
 }
 
@@ -991,6 +993,37 @@ async function check() {
   change(correctedPrivateDefaults, 96);
   assert.deepEqual(await diagnostics(), []);
 
+  const constPrivateValue = invalidPrivateValue.replace(
+    /(^resource .+ do\n)/m,
+    '$1  @private %{credential: "configured", enabled: "invalid"}\n'
+  ).replace('private_arguments: %{credential: "configured", enabled: "invalid"}',
+    'private_arguments: @private');
+  change(constPrivateValue, 97);
+  const constPrivateWarnings = await diagnostics();
+  assert.deepEqual(constPrivateWarnings.map(item => [item.severity, highlight(constPrivateValue, item)]),
+    [[2, "@private"]]);
+  assert.match(constPrivateWarnings[0].message, /Invalid default for private argument :enabled/);
+  change(constPrivateValue.replace('enabled: "invalid"', 'enabled: true'), 98);
+  assert.deepEqual(await diagnostics(), []);
+
+  const constPrivateKey = invalidPrivateValue.replace(
+    /(^resource .+ do\n)/m,
+    "$1  @toggle :enabled\n"
+  ).replace('%{credential: "configured", enabled: "invalid"}',
+    '%{@toggle => "invalid", credential: "configured"}');
+  change(constPrivateKey, 99);
+  const constKeyWarnings = await diagnostics();
+  assert.deepEqual(constKeyWarnings.map(item => [item.severity, highlight(constPrivateKey, item)]),
+    [[2, '"invalid"']]);
+  assert.match(constKeyWarnings[0].message, /Invalid default for private argument :enabled/);
+  const unknownConstKey = constPrivateKey.replace("@toggle :enabled", "@toggle :enabld");
+  change(unknownConstKey, 100);
+  const unknownConstKeyWarnings = await diagnostics();
+  assert.equal(unknownConstKeyWarnings.length, 1);
+  assert.equal(highlight(unknownConstKey, unknownConstKeyWarnings[0]), "@toggle");
+  assert.match(unknownConstKeyWarnings[0].message, /Unknown private argument :enabld/);
+  change(correctedPrivateDefaults, 101);
+  assert.deepEqual(await diagnostics(), []);
 
   await ask("shutdown");
   send({method: "exit"});
@@ -1001,7 +1034,7 @@ const timer = setTimeout(() => {
     lastBufferVersion, queue);
   server.kill();
   process.exitCode = 1;
-}, 180000);
+}, 75000);
 
 check().then(() => {
   console.log("Packaged LSP verified active AshStateMachine helpers, arguments, expression completion, and precise diagnostics. Registered extension and Reactor middleware section hover, completion, diagnostics, registration conflicts, and interface aggregate filters, pagination, expression sorts, and calculations passed.");

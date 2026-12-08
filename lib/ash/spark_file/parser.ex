@@ -4300,6 +4300,18 @@ defmodule Ash.SparkFile.Parser do
         do: location
   end
 
+  defp constant_constraint_locations(
+         _original,
+         {:map, entries},
+         [{"private_arguments", _} | _] = path,
+         {_, _, _} = range
+       ) do
+    for {kind, key, _} <- entries,
+        kind in [:option, :map_entry],
+        location <- constant_constraint_location(constraint_map_key(key), path, range),
+        do: location
+  end
+
   defp constant_constraint_locations(_original, _expanded, _path, _range), do: []
 
   defp constant_constraint_location(key, path, {line, column, end_column}),
@@ -4352,24 +4364,44 @@ defmodule Ash.SparkFile.Parser do
     {entries, _rest} = located_values(tokens, "}", file, opening, [], nil)
     path = Enum.reverse(path)
 
-    for {{kind, key, _}, spelling, {line, column}} <- entries,
-        kind in [:option, :map_entry],
-        name = constraint_map_key(key),
-        do: {name, path, line, column, column + utf16_length(spelling)}
+    for {{kind, key, _}, token, {line, column}} <- entries,
+        kind in [:option, :map_entry] do
+      {name, spelling} =
+        case key do
+          {:constant_reference, _, {spelling, _}, _} -> {key, spelling}
+          _ -> {constraint_map_key(key), token}
+        end
+
+      {name, path, line, column, column + utf16_length(spelling)}
+    end
   end
 
   defp nested_constraint_locations(tokens, file, path),
     do: constraint_list_locations(tokens, file, path)
 
-  defp constraint_map_key({:string, name}), do: inspect(name)
-  defp constraint_map_key(key), do: filter_key_name(key)
+  @doc false
+  def constraint_map_key({:string, name}), do: inspect(name)
+  def constraint_map_key(key), do: filter_key_name(key)
+
+  defp constraint_value_tokens(
+         [{"@", _}, _, {"=>", _} | tokens],
+         {:constant_reference, _, _, _},
+         _path
+       ),
+       do: tokens
+
+  defp constraint_value_tokens([_, {":", _} | tokens], _key, _path), do: tokens
+
+  defp constraint_value_tokens([_, {"=>", _} | tokens], _key, path) do
+    if match?({"private_arguments", _}, List.last(path)), do: tokens, else: []
+  end
+
+  defp constraint_value_tokens(_tokens, _key, _path), do: []
 
   defp constraint_value_ranges(tokens, locations) do
-    for {_, path, line, column, _} <- locations,
-        [_, {separator, _} | rest] <- [at_position(tokens, {line, column})],
-        separator == ":" or
-          (separator == "=>" and match?({"private_arguments", _}, List.last(path))),
-        [start | _] = value <- [skip_lines(rest)],
+    for {key, path, line, column, _} <- locations,
+        value = constraint_value_tokens(at_position(tokens, {line, column}), key, path),
+        [start | _] = value <- [skip_lines(value)],
         into: %{} do
       members =
         case value do

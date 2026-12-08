@@ -81,6 +81,15 @@ defmodule Ash.SparkFile.Constants do
 
     locations =
       Enum.map(node.constraint_locations, fn {key, path, line, column, end_column} ->
+        key =
+          case key do
+            {:constant_reference, _, _, _} ->
+              key |> expand(constants, file, mode) |> Parser.constraint_map_key()
+
+            _ ->
+              key
+          end
+
         {key, expand(path, constants, file, mode), line, column, end_column}
       end)
 

@@ -6040,6 +6040,65 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert {:ok, %{id: _}} = apply(SparkDiagnostics.ValidPrivateDefaultValues, :via_domain, [])
   end
 
+  test "code interface private default warnings point to the constant supplying the invalid input" do
+    for {declaration, token, reason} <- [
+          {"default_options @defaults", "@defaults", "must be greater than or equal to 1"},
+          {"default_options [private_arguments: @private]", "@private",
+           "must be greater than or equal to 1"},
+          {"default_options [private_arguments: %{count: @minimum}]", "@minimum",
+           "must be greater than or equal to 1"},
+          {"default_options [private_arguments: @unknown]", "@unknown",
+           "Unknown private argument"},
+          {"default_options [private_arguments: %{@count => 0}]", "0",
+           "must be greater than or equal to 1"},
+          {"default_options [private_arguments: %{@typo => 1}]", "@typo",
+           "Unknown private argument"}
+        ] do
+      source = """
+      spark 1
+      resource SparkDiagnostics.ConstantPrivateDefaults.Post do
+        @minimum 0
+        @private %{count: @minimum}
+        @defaults [private_arguments: @private]
+        @unknown %{:cont => 1}
+        @count :count
+        @typo :cont
+        domain SparkDiagnostics.ConstantPrivateDefaults
+        storage ets
+        attributes do uuid_primary_key :id end
+        actions do
+          create :publish do
+            accept []
+            argument :count, :integer, public?: false, constraints: [min: 1]
+          end
+        end
+        code_interface do
+          define :local do
+            action :publish
+            #{declaration}
+          end
+        end
+      end
+      """
+
+      assert [
+               %{
+                 severity: :warning,
+                 line: line,
+                 column: first,
+                 end_column: last,
+                 message: message
+               }
+             ] =
+               Diagnostics.check([{"constant_private_defaults.spark", source}])
+
+      text = source |> String.split("\n") |> Enum.at(line - 1)
+      assert binary_part(text, first, last - first) == token
+      assert String.trim(text) == declaration
+      assert message =~ reason
+    end
+  end
+
   test "invalid interface defaults underline the option keys in both declaration forms" do
     source = """
     spark 1

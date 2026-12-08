@@ -655,7 +655,9 @@ and transform destinations. Interfaces for actions that accept
 `default_options`. Inside that map, completion suggests the selected action's
 private arguments and known literal values. Warnings underline public, unknown,
 or invalid keys. For built-in types that can be checked at compile time, warnings
-underline default values that fail the action argument's type or constraints.
+underline default values that fail the action argument's type or constraints. When a module
+attribute supplies a default map or key, the warning points to the affected
+value or attribute reference in the interface.
 Interface `default_options` completion follows the selected action. It also
 offers keys inside declarative query, pagination, bulk, and stream options
 when the action supports them. Invalid defaults get a warning on the option
