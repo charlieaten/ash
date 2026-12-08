@@ -474,7 +474,11 @@ async function run() {
       "resource EditorSmoke.AggregateJoinTag do",
       "  domain EditorSmoke.AggregateJoin", "  storage ets",
       "  attributes do uuid_primary_key :id end",
-      "  actions do defaults [:read] end", "end", ""
+      "  actions do",
+      "    defaults [:read]",
+      "    read :limited do",
+      "      argument :minimum_tag, :integer, allow_nil?: false",
+      "    end", "  end", "end", ""
     ].join("\n"));
     await fs.writeFile(path.join(workspace, "highlight.spark"), [
       "spark 1", "resource EditorSmoke.Highlight do", "  storage embedded", "  attributes do",

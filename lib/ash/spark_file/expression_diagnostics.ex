@@ -2136,32 +2136,19 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
       aggregate_read_path_range(source, path)
   end
 
+  defp error_range(source, %MissingAggregateReadArguments{terminal?: true} = error) do
+    unique_option_token(source, tokens(source, :expression_reference_tokens), error.action) ||
+      aggregate_read_path_range(source, error.relationship_path) ||
+      aggregate_resource_range(source, error.resource)
+  end
+
   defp error_range(source, %type{relationship_path: [_ | _] = path})
        when type in [MissingAggregateReadArguments, NoReadAction],
        do: aggregate_read_path_range(source, path)
 
   defp error_range(source, %type{resource: resource})
-       when type in [NoReadAction, NoSuchResource] and is_atom(resource) do
-    aliases = Map.get(source, :completion_aliases, %{})
-
-    aliases =
-      if owner = Map.get(source, :lexical_module),
-        do: Map.put(aliases, "__MODULE__", owner),
-        else: aliases
-
-    names = [Atom.to_string(resource) | Aliases.completion_names(inspect(resource), aliases)]
-
-    Enum.find_value(tokens(source, :expression_reference_tokens), fn
-      {name, {line, column}} ->
-        if name in names, do: range(line, column, name)
-
-      {name, _position, parts} ->
-        if name in names do
-          {name, {line, column}} = List.last(parts)
-          range(line, column, name)
-        end
-    end)
-  end
+       when type in [NoReadAction, NoSuchResource] and is_atom(resource),
+       do: aggregate_resource_range(source, resource)
 
   defp error_range(source, %NoSuchFunction{function: function}),
     do: expression_call_range(source, function)
@@ -2189,6 +2176,28 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
          relationship_path: path
        }),
        do: reference_range(source, relationship, path, :prefix)
+
+  defp aggregate_resource_range(source, resource) do
+    aliases = Map.get(source, :completion_aliases, %{})
+
+    aliases =
+      if owner = Map.get(source, :lexical_module),
+        do: Map.put(aliases, "__MODULE__", owner),
+        else: aliases
+
+    names = [Atom.to_string(resource) | Aliases.completion_names(inspect(resource), aliases)]
+
+    Enum.find_value(tokens(source, :expression_reference_tokens), fn
+      {name, {line, column}} ->
+        if name in names, do: range(line, column, name)
+
+      {name, _position, parts} ->
+        if name in names do
+          {name, {line, column}} = List.last(parts)
+          range(line, column, name)
+        end
+    end)
+  end
 
   defp aggregate_read_path_range(_source, []), do: nil
 

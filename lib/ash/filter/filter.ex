@@ -4532,7 +4532,8 @@ defmodule Ash.Filter do
                  agg_name(kind, opts),
                  kind,
                  opts
-               ) do
+               ),
+             :ok <- Aggregate.validate_inline_read_arguments(agg) do
           {:ok,
            %Ref{
              relationship_path: call.relationship_path,

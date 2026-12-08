@@ -500,6 +500,24 @@ defmodule Ash.Query.Aggregate do
   end
 
   @doc false
+  def validate_inline_read_arguments(%__MODULE__{query: query} = aggregate) do
+    action = query.action || Ash.Resource.Info.primary_action(query.resource, :read)
+
+    if query.__validated_for_action__ == action.name do
+      :ok
+    else
+      # The aggregate supplies relationship arguments to for_read, overriding any
+      # values already set on an unprepared query.
+      supplied = Map.merge(query.arguments, aggregate.read_action_arguments || %{})
+
+      validate_read_arguments(query.resource, action, supplied,
+        relationship_path: aggregate.relationship_path,
+        terminal?: true
+      )
+    end
+  end
+
+  @doc false
   def missing_read_arguments(action, supplied) do
     supplied = Map.new(supplied)
 
@@ -684,7 +702,10 @@ defmodule Ash.Query.Aggregate do
   # Only the terminal read can receive inputs from a caller-supplied aggregate query.
   defp validate_path_read_arguments(_resource, _action, _arguments, false), do: :ok
 
-  defp validate_path_read_arguments(resource, action, supplied, true) do
+  defp validate_path_read_arguments(resource, action, supplied, true),
+    do: validate_read_arguments(resource, action, supplied, [])
+
+  defp validate_read_arguments(resource, action, supplied, fields) do
     case missing_read_arguments(action, supplied) do
       [] ->
         :ok
@@ -692,9 +713,7 @@ defmodule Ash.Query.Aggregate do
       arguments ->
         {:error,
          MissingAggregateReadArguments.exception(
-           resource: resource,
-           action: action.name,
-           arguments: arguments
+           [resource: resource, action: action.name, arguments: arguments] ++ fields
          )}
     end
   end

@@ -1086,6 +1086,21 @@ exports.run = async () => {
     outcome.aggregateJoinReadRanges = true;
     outcome.aggregateJoinArguments = true;
 
+    const countLine = aggregateJoin.getText().split("\n")
+      .findIndex(line => line.includes("count(tags)"));
+    assert(countLine >= 0);
+    const countText = aggregateJoin.lineAt(countLine).text;
+    const targetEnd = new vscode.Position(countLine, countText.indexOf("tags)") + "tags".length);
+    assert(await aggregateJoinEditor.edit(edit => edit.insert(targetEnd, ", read_action: :limited")));
+    const terminalIssues = () => vscode.languages.getDiagnostics(aggregateJoin.uri).filter(item =>
+      item.message.includes("Read action :limited on EditorSmoke.AggregateJoinTag requires arguments [:minimum_tag]"));
+    const terminalIssue = await until(() => terminalIssues()[0], "missing argument on the inline aggregate's terminal action");
+    assert.equal(terminalIssue.severity, vscode.DiagnosticSeverity.Error);
+    assert.equal(aggregateJoin.getText(terminalIssue.range), ":limited");
+    assert(await aggregateJoinEditor.edit(edit => edit.replace(terminalIssue.range, ":read")));
+    await until(() => terminalIssues().length === 0, "inline aggregate terminal error to clear after changing the action");
+    outcome.aggregateTerminalArguments = true;
+
     await vscode.window.showTextDocument(await open("highlight.spark"), {preview: false});
     await fs.writeFile(probe.result, JSON.stringify(outcome));
     await until(() => fs.stat(probe.release).catch(() => false), "renderer test");

@@ -783,7 +783,12 @@ defmodule Ash.SparkFile.RelationshipsTest do
       storage ets
       ets do private? true end
       attributes do uuid_primary_key :id end
-      actions do defaults [:read, :create] end
+      actions do
+        defaults [:read, :create]
+        read :limited do
+          argument :minimum, :integer, allow_nil?: false
+        end
+      end
     end
     """
 
@@ -871,6 +876,36 @@ defmodule Ash.SparkFile.RelationshipsTest do
     assert %{tag_count: 1, tags: [_tag]} = Ash.load!(with_tag, [:tag_count, :tags])
     assert [%{id: id}] = Ash.read!(Ash.Query.for_read(post, :with_tags))
     assert id == with_tag.id
+
+    require Ash.Expr
+    prepared = Ash.Query.for_read(tag, :limited, %{minimum: 1})
+    filtered = Ash.Query.do_filter(post, Ash.Expr.expr(count(tags, query: ^prepared) > 0))
+    assert [%{id: ^id}] = Ash.read!(filtered)
+
+    missing_terminal =
+      String.replace(source, "      filter expr(count(tags) > 0)\n", """
+            filter expr(count(tags, read_action: :limited) > 0)
+          end
+          read :with_unrelated do
+            filter expr(count(SparkExamples.AggregateJoin.Tag, read_action: :limited) > 0)
+      """)
+
+    {diagnostics, _output} =
+      ExUnit.CaptureIO.with_io(:stderr, fn ->
+        Ash.SparkFile.Diagnostics.check([{file, missing_terminal}])
+      end)
+
+    assert Enum.map(Enum.sort_by(diagnostics, & &1.line), fn diagnostic ->
+             assert diagnostic.message =~
+                      "Read action :limited on #{inspect(tag)} requires arguments [:minimum]"
+
+             line = Enum.at(String.split(missing_terminal, "\n"), diagnostic.line - 1)
+
+             token =
+               binary_part(line, diagnostic.column, diagnostic.end_column - diagnostic.column)
+
+             {diagnostic.severity, token}
+           end) == [{:error, ":limited"}, {:error, ":limited"}]
   end
 
   test "through lists follow the configured intermediate relationships" do
