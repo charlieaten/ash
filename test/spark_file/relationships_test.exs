@@ -1546,6 +1546,14 @@ defmodule Ash.SparkFile.RelationshipsTest do
       attribute :priority, :integer
     end
 
+    relationships do
+      belongs_to :qualifying_parent, Ash.SparkFile.RelationshipsTest.NativeThroughParent do
+        source_attribute :parent_id
+        define_attribute? false
+        filter expr(parent(priority) == 2)
+      end
+    end
+
     actions do
       defaults [:read, create: [:parent_id, :priority]]
 
@@ -1589,8 +1597,26 @@ defmodule Ash.SparkFile.RelationshipsTest do
       has_many :overridden, NativeThroughChild do
         through [:nested]
         read_action :at_most
-        read_action_arguments %{maximum: 1}
+        read_action_arguments %{maximum: 2}
+        sort priority: :desc
       end
+
+      has_many :nested_override, NativeThroughChild, through: [:overridden]
+
+      has_many :hidden, NativeThroughChild do
+        through [:nested_override]
+        filter expr(false)
+      end
+
+      has_many :nested_hidden, NativeThroughChild, through: [:hidden]
+
+      has_many :ascending, NativeThroughChild do
+        through [:nested_override]
+        sort priority: :asc
+      end
+
+      has_many :qualifying_parents, NativeThroughParent,
+        through: [:nested_override, :qualifying_parent]
     end
   end
 
@@ -1605,6 +1631,13 @@ defmodule Ash.SparkFile.RelationshipsTest do
         uuid_primary_key :id
         attribute :parent_id, :uuid
         attribute :priority, :integer
+      end
+      relationships do
+        belongs_to :qualifying_parent, SparkExamples.ThroughReads.Parent do
+          source_attribute :parent_id
+          define_attribute? false
+          filter expr(parent(priority) == 2)
+        end
       end
       actions do
         defaults [:read, create: [:parent_id, :priority]]
@@ -1635,8 +1668,20 @@ defmodule Ash.SparkFile.RelationshipsTest do
         has_many :overridden, SparkExamples.ThroughReads.Child do
           through [:nested]
           read_action :at_most
-          read_action_arguments %{maximum: 1}
+          read_action_arguments %{maximum: 2}
+          sort priority: :desc
         end
+        has_many :nested_override, SparkExamples.ThroughReads.Child, through: [:overridden]
+        has_many :hidden, SparkExamples.ThroughReads.Child do
+          through [:nested_override]
+          filter expr(false)
+        end
+        has_many :nested_hidden, SparkExamples.ThroughReads.Child, through: [:hidden]
+        has_many :ascending, SparkExamples.ThroughReads.Child do
+          through [:nested_override]
+          sort priority: :asc
+        end
+        has_many :qualifying_parents, SparkExamples.ThroughReads.Parent, through: [:nested_override, :qualifying_parent]
       end
     end
     """
@@ -1668,10 +1713,26 @@ defmodule Ash.SparkFile.RelationshipsTest do
                children: [%{priority: 3, parent_id: id}],
                selected: [%{priority: 3, parent_id: id}],
                nested: [%{priority: 3, parent_id: id}],
-               overridden: [%{priority: 1, parent_id: id}]
-             } = Ash.load!(parent, [:children, :selected, :nested, :overridden])
+               overridden: [%{priority: 2, parent_id: id}, %{priority: 1, parent_id: id}],
+               nested_override: [%{priority: 2, parent_id: id}, %{priority: 1, parent_id: id}],
+               ascending: [%{priority: 1, parent_id: id}, %{priority: 2, parent_id: id}]
+             } =
+               Ash.load!(parent, [
+                 :children,
+                 :selected,
+                 :nested,
+                 :overridden,
+                 :nested_override,
+                 :ascending
+               ])
 
       assert id == parent.id
+
+      assert %{qualifying_parents: [%{id: ^id}]} = Ash.load!(parent, :qualifying_parents)
+      assert %{nested_hidden: []} = Ash.load!(parent, :nested_hidden)
+
+      explicit = Ash.Query.for_read(child_resource, :at_least, %{minimum: 3})
+      assert %{nested_override: [%{priority: 3}]} = Ash.load!(parent, nested_override: explicit)
     end
   end
 

@@ -225,6 +225,8 @@ defmodule Ash.Actions.Read.Relationships do
 
       if lazy? && Ash.Resource.loaded?(records, relationship_name, lists: :any) do
         relationship = Ash.Resource.Info.relationship(query.resource, relationship_name)
+        {last, wrappers} = through_destination(relationship)
+        read_action_relationship = through_read_action_relationship(relationship, last, wrappers)
 
         related_query =
           case related_query do
@@ -238,8 +240,8 @@ defmodule Ash.Actions.Read.Relationships do
           case related_query do
             %Ash.Query{action: %{name: name}, arguments: arguments} ->
               arguments =
-                if uses_relationship_read_action?(relationship, name) do
-                  relationship_read_action_arguments(relationship, arguments)
+                if uses_relationship_read_action?(read_action_relationship, name) do
+                  relationship_read_action_arguments(read_action_relationship, arguments)
                 else
                   arguments
                 end
@@ -247,11 +249,11 @@ defmodule Ash.Actions.Read.Relationships do
               {name, arguments}
 
             _ ->
-              read_action_name = relationship_read_action_name(relationship)
+              read_action_name = relationship_read_action_name(read_action_relationship)
 
               {read_action_name,
                relationship_read_action_arguments(
-                 relationship,
+                 read_action_relationship,
                  related_query_arguments(related_query)
                )}
           end
@@ -286,22 +288,17 @@ defmodule Ash.Actions.Read.Relationships do
   @doc false
   def related_query(relationship_name, records, related_query, query) do
     relationship = Ash.Resource.Info.relationship(query.resource, relationship_name)
-    {last_through_relationship, wrapper_filters} = through_destination(relationship)
+    {last_through_relationship, wrappers} = through_destination(relationship)
 
     read_action_relationship =
-      if last_through_relationship && is_nil(relationship.read_action) do
-        last_through_relationship
-      else
-        relationship
-      end
+      through_read_action_relationship(relationship, last_through_relationship, wrappers)
 
     sort_relationship =
-      if last_through_relationship && is_nil(relationship.sort) &&
-           is_nil(relationship.default_sort) do
-        last_through_relationship
-      else
-        relationship
-      end
+      Enum.find(
+        [relationship | Enum.map(wrappers, &elem(&1, 0))],
+        last_through_relationship || relationship,
+        &(!is_nil(&1.sort) || !is_nil(&1.default_sort))
+      )
 
     {read_action, arguments} =
       case related_query do
@@ -402,7 +399,7 @@ defmodule Ash.Actions.Read.Relationships do
           related_query
         end
       end)
-      |> apply_through_wrapper_filters(destination_wrapper_filters(wrapper_filters), parent_stack)
+      |> apply_through_wrapper_filters(destination_wrapper_filters(wrappers), parent_stack)
       |> Ash.Query.set_context(relationship.context)
       |> hydrate_refs(query.context[:private][:actor], relationship.source, query.arguments)
       |> with_lateral_join_query(query, relationship, records)
@@ -438,11 +435,16 @@ defmodule Ash.Actions.Read.Relationships do
 
                 {:cont, {:ok, acc ++ [entry]}}
 
-              {hop, {arriving, wrapper_filters}}, {:ok, acc} ->
+              {hop, {arriving, wrappers}}, {:ok, acc} ->
+                read_action_relationship =
+                  through_read_action_relationship(nil, arriving, wrappers)
+
                 arriving
-                |> through_step_query(source_query, related_query)
+                |> through_step_query(source_query, related_query,
+                  read_action_relationship: read_action_relationship
+                )
                 |> apply_through_step_wrapper_filters(
-                  wrapper_filters,
+                  wrappers,
                   [arriving.source],
                   source_query,
                   related_query.resource
@@ -633,8 +635,12 @@ defmodule Ash.Actions.Read.Relationships do
   # itself by primary key. That step is authorized the way the destination is, so that a limit
   # keeps records that can be read.
   defp through_destination_steps(relationship, source_query, related_query) do
-    {last, wrapper_filters} = through_destination(relationship)
-    step_filters = wrapper_filters -- destination_wrapper_filters(wrapper_filters)
+    {last, wrappers} = through_destination(relationship)
+
+    step_filters =
+      Enum.filter(wrappers, fn {wrapper, starts_at_root?, _parent_depth} ->
+        !starts_at_root? && Ash.Filter.has_parent_expr?(wrapper.filter)
+      end)
 
     if Ash.Filter.has_parent_expr?(last.filter) || relationship_limit(last) ||
          Map.get(last, :offset) || step_filters != [] do
@@ -678,9 +684,10 @@ defmodule Ash.Actions.Read.Relationships do
   end
 
   # Only the terminal query has the outer relationship's source as its parent.
-  defp destination_wrapper_filters(wrapper_filters) do
-    Enum.filter(wrapper_filters, fn {wrapper, starts_at_root?, _parent_depth} ->
-      starts_at_root? || !Ash.Filter.has_parent_expr?(wrapper.filter)
+  defp destination_wrapper_filters(wrappers) do
+    Enum.filter(wrappers, fn {wrapper, starts_at_root?, _parent_depth} ->
+      !is_nil(wrapper.filter) &&
+        (starts_at_root? || !Ash.Filter.has_parent_expr?(wrapper.filter))
     end)
   end
 
@@ -692,7 +699,9 @@ defmodule Ash.Actions.Read.Relationships do
          destination
        ) do
     {ancestor_filters, local_filters} =
-      Enum.split_with(wrapper_filters, fn {wrapper, _, parent_depth} ->
+      wrapper_filters
+      |> Enum.reject(fn {wrapper, _, _} -> is_nil(wrapper.filter) end)
+      |> Enum.split_with(fn {wrapper, _, parent_depth} ->
         parent_depth > 0 && Ash.Filter.has_parent_expr?(wrapper.filter)
       end)
 
@@ -770,7 +779,9 @@ defmodule Ash.Actions.Read.Relationships do
   end
 
   # The query for the records `relationship` arrives at, partway along a through path.
-  defp through_step_query(relationship, source_query, related_query, opts \\ []) do
+  defp through_step_query(relationship, source_query, related_query, opts) do
+    read_action_relationship = opts[:read_action_relationship] || relationship
+
     relationship.destination
     |> Ash.Query.new()
     |> Ash.Query.set_tenant(source_query.tenant)
@@ -781,8 +792,8 @@ defmodule Ash.Actions.Read.Relationships do
     })
     |> Ash.Query.set_context(relationship.context)
     |> Ash.Query.for_read(
-      relationship_read_action_name(relationship),
-      relationship_read_action_arguments(relationship),
+      relationship_read_action_name(read_action_relationship),
+      relationship_read_action_arguments(read_action_relationship),
       authorize?: source_query.context[:private][:authorize?],
       actor: source_query.context[:private][:actor],
       tenant: source_query.tenant,
@@ -2369,17 +2380,24 @@ defmodule Ash.Actions.Read.Relationships do
     end
   end
 
-  # The last physical relationship and the filters of wrappers that end there.
+  # The last physical relationship and the wrappers that end there.
   defp through_destination(%{through: through} = relationship) when is_list(through) do
-    {_hop, last, wrapper_filters} =
+    {_hop, last, wrappers} =
       relationship.source
       |> expand_through_steps(through)
       |> List.last()
 
-    {last, wrapper_filters}
+    {last, wrappers}
   end
 
   defp through_destination(_relationship), do: {nil, []}
+
+  defp through_read_action_relationship(relationship, last, wrappers) do
+    relationships = Enum.map(wrappers, &elem(&1, 0))
+    relationships = if relationship, do: [relationship | relationships], else: relationships
+
+    Enum.find(relationships, last || relationship, & &1.read_action)
+  end
 
   defp expand_through_path(resource, path) do
     resource
@@ -2387,8 +2405,8 @@ defmodule Ash.Actions.Read.Relationships do
     |> Enum.map(&elem(&1, 0))
   end
 
-  # A step contains a physical join, the arriving relationship's options, and any
-  # filters from through declarations that end at this step.
+  # A step contains a physical join, the arriving relationship, and the through
+  # declarations ending at that step in outside-in order.
   defp expand_through_steps(resource, path) do
     expand_through_steps(resource, path, [], true)
   end
@@ -2408,19 +2426,14 @@ defmodule Ash.Actions.Read.Relationships do
       %{through: through} when is_list(through) ->
         wrapper_at_root? = starts_at_root? && acc == []
         nested = expand_through_steps(resource, through, [], wrapper_at_root?)
-        [{last_hop, arriving, filters} | preceding] = Enum.reverse(nested)
+        [{last_hop, arriving, nested_wrappers} | preceding] = Enum.reverse(nested)
 
-        filters =
-          if not is_nil(relationship.filter) do
-            [{relationship, wrapper_at_root?, length(preceding)} | filters]
-          else
-            filters
-          end
+        wrappers = [{relationship, wrapper_at_root?, length(preceding)} | nested_wrappers]
 
         expand_through_steps(
           last_hop.destination,
           rest,
-          [{last_hop, arriving, filters} | preceding] ++ acc,
+          [{last_hop, arriving, wrappers} | preceding] ++ acc,
           starts_at_root?
         )
 

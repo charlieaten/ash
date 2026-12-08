@@ -30,6 +30,12 @@ resource SparkExamples.ThroughPostgres.Group do
         (is_nil(actor(:maximum_score)) or score <= actor(:maximum_score)))
     end
     has_many :nested_qualifying_tags, SparkExamples.ThroughPostgres.Tag, through: [:qualifying_tags]
+    has_many :limited_qualifying_tags, SparkExamples.ThroughPostgres.Tag do
+      through [:nested_qualifying_tags]
+      read_action :at_most
+      read_action_arguments %{maximum: 24}
+    end
+    has_many :nested_limited_qualifying_tags, SparkExamples.ThroughPostgres.Tag, through: [:limited_qualifying_tags]
     has_many :subgroup_qualifying_tag_owners, SparkExamples.ThroughPostgres.Group do
       through [:subgroups, :qualifying_tags, :owner]
     end
@@ -85,12 +91,18 @@ resource SparkExamples.ThroughPostgres.Tag do
   relationships do
     belongs_to :owner, SparkExamples.ThroughPostgres.Group, define_attribute?: false
   end
-  actions do defaults [:read, create: [:score, :owner_id]] end
+  actions do
+    defaults [:read, create: [:score, :owner_id]]
+    read :at_most do
+      argument :maximum, :integer, allow_nil?: false
+      filter expr(score <= arg(:maximum))
+    end
+  end
   policies do
     policy action(:create) do
       authorize_if always()
     end
-    policy action(:read) do
+    policy action_type(:read) do
       authorize_if expr(score >= 10)
     end
   end

@@ -493,6 +493,9 @@ end
 assert [%{nested_qualifying_tags: [%{id: ^shared_tag_id}]}, %{nested_qualifying_tags: []}] =
          Ash.load!([low, high], :nested_qualifying_tags, authorize?: true)
 
+assert %{nested_limited_qualifying_tags: []} =
+         Ash.load!(low, :nested_limited_qualifying_tags, authorize?: true)
+
 if Ash.DataLayer.data_layer_can?(group_resource, :through_relationship_ancestor_filters) do
   assert %{
            subgroup_strict_tag_owners: [%{id: ^owner_id}],
