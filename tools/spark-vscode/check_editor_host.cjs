@@ -1068,8 +1068,23 @@ exports.run = async () => {
     assert(joinLine >= 0);
     assert(await aggregateJoinEditor.edit(edit =>
       edit.insert(aggregateJoin.lineAt(joinLine).range.end, ", read_action: :selected")));
-    await until(() => joinIssues().length === 0, "join aggregate diagnostics to clear after selecting the join read action");
+    const argumentIssues = () => vscode.languages.getDiagnostics(aggregateJoin.uri).filter(item =>
+      item.message.includes("Read action :selected on EditorSmoke.AggregateJoinLink requires arguments [:minimum]"));
+    const missingJoinArgument = await until(() => {
+      const items = argumentIssues();
+      return items.length === 2 && items;
+    }, "required argument on the aggregate join action");
+    assert.deepEqual(missingJoinArgument.map(item => [item.severity, aggregateJoin.getText(item.range)])
+      .sort((left, right) => left[0] - right[0]), [
+      [vscode.DiagnosticSeverity.Error, "tags"],
+      [vscode.DiagnosticSeverity.Warning, ":tags"]
+    ]);
+    assert.equal(joinIssues().length, 0);
+    assert(await aggregateJoinEditor.edit(edit =>
+      edit.insert(aggregateJoin.lineAt(joinLine).range.end, ", read_action_arguments: %{minimum: 1}")));
+    await until(() => argumentIssues().length === 0, "join aggregate diagnostics to clear after supplying the argument");
     outcome.aggregateJoinReadRanges = true;
+    outcome.aggregateJoinArguments = true;
 
     await vscode.window.showTextDocument(await open("highlight.spark"), {preview: false});
     await fs.writeFile(probe.result, JSON.stringify(outcome));

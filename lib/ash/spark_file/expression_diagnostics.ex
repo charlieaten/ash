@@ -13,6 +13,7 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
     InvalidFilterReference,
     InvalidLoad,
     InvalidSortOrder,
+    MissingAggregateReadArguments,
     NoReadAction,
     NoSuchAttribute,
     NoSuchField,
@@ -1748,7 +1749,10 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
     end
   end
 
-  defp editor_error?(%type{}) when type in [NoReadAction, NoSuchResource], do: true
+  defp editor_error?(%type{})
+       when type in [MissingAggregateReadArguments, NoReadAction, NoSuchResource],
+       do: true
+
   defp editor_error?(%NoSuchAction{type: :read}), do: true
 
   defp editor_error?(%NoSuchInput{calculation: name}), do: is_atom(name) and not is_nil(name)
@@ -2132,8 +2136,9 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
       aggregate_read_path_range(source, path)
   end
 
-  defp error_range(source, %NoReadAction{relationship_path: [_ | _] = path}),
-    do: aggregate_read_path_range(source, path)
+  defp error_range(source, %type{relationship_path: [_ | _] = path})
+       when type in [MissingAggregateReadArguments, NoReadAction],
+       do: aggregate_read_path_range(source, path)
 
   defp error_range(source, %type{resource: resource})
        when type in [NoReadAction, NoSuchResource] and is_atom(resource) do

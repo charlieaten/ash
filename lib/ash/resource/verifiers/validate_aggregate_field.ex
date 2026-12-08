@@ -9,7 +9,7 @@ defmodule Ash.Resource.Verifiers.ValidateAggregateField do
   use Spark.Dsl.Verifier
 
   alias Ash.Error.Invalid.NoSuchAction
-  alias Ash.Error.Query.NoReadAction
+  alias Ash.Error.Query.{MissingAggregateReadArguments, NoReadAction}
   alias Ash.Query.Aggregate
   alias Ash.Resource.Info
   alias Spark.Dsl.{Entity, Verifier}
@@ -89,17 +89,13 @@ defmodule Ash.Resource.Verifiers.ValidateAggregateField do
 
     message =
       case result do
-        {:ok, %{name: action, arguments: arguments}, supplied} ->
-          supplied = Map.new(supplied)
+        {:ok, action, supplied} ->
+          case Aggregate.missing_read_arguments(action, supplied) do
+            [] ->
+              nil
 
-          required =
-            for arg <- arguments,
-                not arg.allow_nil? and is_nil(arg.default) and
-                  not Map.has_key?(supplied, arg.name),
-                do: arg.name
-
-          if required != [] do
-            "Read action #{inspect(action)} on #{inspect(destination)} requires arguments #{inspect(required)}. An aggregate's read action must accept an empty input or receive arguments from its relationship."
+            required ->
+              "Read action #{inspect(action.name)} on #{inspect(destination)} requires arguments #{inspect(required)}. An aggregate's read action must accept an empty input or receive arguments from its relationship."
           end
 
         {:error, %NoSuchAction{action: action}} ->
@@ -123,7 +119,7 @@ defmodule Ash.Resource.Verifiers.ValidateAggregateField do
        ) do
     case Aggregate.validate_path(module, path, aggregate.read_action) do
       {:error, %type{relationship_path: [_ | _] = failing_path, resource: target} = error}
-      when type in [NoReadAction, NoSuchAction] ->
+      when type in [MissingAggregateReadArguments, NoReadAction, NoSuchAction] ->
         if failing_path == path and target == destination and
              match?({:error, %{__struct__: ^type}}, terminal) do
           []

@@ -37,7 +37,7 @@ defmodule Ash.Query.Aggregate do
   @type kind :: unquote(Enum.reduce(@kinds, &{:|, [], [&1, &2]}))
 
   alias Ash.Error.Invalid.{NoSuchAction, NoSuchResource}
-  alias Ash.Error.Query.{NoReadAction, NoSuchRelationship}
+  alias Ash.Error.Query.{MissingAggregateReadArguments, NoReadAction, NoSuchRelationship}
 
   @doc false
   def kinds, do: @kinds
@@ -499,6 +499,15 @@ defmodule Ash.Query.Aggregate do
     resolve_read_action(target, path, name, nil, arguments)
   end
 
+  @doc false
+  def missing_read_arguments(action, supplied) do
+    supplied = Map.new(supplied)
+
+    for %{allow_nil?: false, name: name, default: default} <- action.arguments,
+        is_nil(Map.get(supplied, to_string(name), Map.get(supplied, name, default))),
+        do: name
+  end
+
   defp read_action_selection(resource, [_ | _] = path, nil) do
     case Ash.Resource.Info.relationship(resource, path) do
       %{read_action: read_action} = relationship ->
@@ -636,11 +645,19 @@ defmodule Ash.Query.Aggregate do
         prefix = [name | prefix]
 
         with :ok <- validate_aggregate_relationship(resource, relationship),
-             {:ok, _action, _arguments} <-
-               read_action_for(resource, [name], relationship.destination, action_for_hop) do
+             {:ok, read_action, arguments} <-
+               read_action_for(resource, [name], relationship.destination, action_for_hop),
+             :ok <-
+               validate_path_read_arguments(
+                 relationship.destination,
+                 read_action,
+                 arguments,
+                 rest != []
+               ) do
           validate_path(relationship.destination, rest, action, prefix)
         else
-          {:error, %type{} = error} when type in [NoReadAction, NoSuchAction] ->
+          {:error, %type{} = error}
+          when type in [MissingAggregateReadArguments, NoReadAction, NoSuchAction] ->
             {:error, %{error | relationship_path: Enum.reverse(prefix)}}
 
           {:error, _} = error ->
@@ -655,14 +672,32 @@ defmodule Ash.Query.Aggregate do
          join_relationship: join_relationship
        })
        when is_atom(through) do
-    with {:ok, _action, _arguments} <-
-           read_action_for(resource, [join_relationship], through, nil) do
+    with {:ok, action, arguments} <- read_action_for(resource, [join_relationship], through, nil),
+         :ok <- validate_path_read_arguments(through, action, arguments, true) do
       validate_data_layer(resource, through)
     end
   end
 
   defp validate_aggregate_relationship(resource, relationship),
     do: validate_data_layer(resource, relationship.destination)
+
+  # Only the terminal read can receive inputs from a caller-supplied aggregate query.
+  defp validate_path_read_arguments(_resource, _action, _arguments, false), do: :ok
+
+  defp validate_path_read_arguments(resource, action, supplied, true) do
+    case missing_read_arguments(action, supplied) do
+      [] ->
+        :ok
+
+      arguments ->
+        {:error,
+         MissingAggregateReadArguments.exception(
+           resource: resource,
+           action: action.name,
+           arguments: arguments
+         )}
+    end
+  end
 
   defp validate_data_layer(resource, target) do
     if !Ash.DataLayer.data_layer(target) == Ash.DataLayer.data_layer(resource),

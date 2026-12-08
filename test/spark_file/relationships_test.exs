@@ -597,6 +597,40 @@ defmodule Ash.SparkFile.RelationshipsTest do
            end)
 
     assert %{missing_hop: 2} = Ash.load!(record, :missing_hop, authorize?: true)
+
+    needs_arguments =
+      String.replace(
+        repaired,
+        ":parent_id, read_action: :selected",
+        ":parent_id, read_action: :rated"
+      )
+
+    {diagnostics, _output} =
+      ExUnit.CaptureIO.with_io(:stderr, fn ->
+        Ash.SparkFile.Diagnostics.check([{file, needs_arguments}])
+      end)
+
+    assert Enum.any?(diagnostics, fn diagnostic ->
+             line = Enum.at(String.split(needs_arguments, "\n"), diagnostic.line - 1)
+
+             token =
+               binary_part(line, diagnostic.column, diagnostic.end_column - diagnostic.column)
+
+             diagnostic.severity == :error and token == "children" and
+               diagnostic.message =~
+                 "Read action :rated on #{inspect(child)} requires arguments [:minimum]"
+           end)
+
+    assert %Ash.Query{
+             valid?: false,
+             errors: [
+               %Ash.Error.Query.MissingAggregateReadArguments{
+                 resource: ^child,
+                 arguments: [:minimum],
+                 relationship_path: [:rated_children, :parent, :children]
+               }
+             ]
+           } = Ash.Query.load(parent, :missing_hop)
   end
 
   test "manage_relationship runs both native forms with action arguments" do
@@ -786,6 +820,38 @@ defmodule Ash.SparkFile.RelationshipsTest do
 
              {diagnostic.severity, token}
            end) == [{:error, "tags"}, {:warning, ":tags"}]
+
+    missing_argument =
+      String.replace(source, "      read_action_arguments %{visible?: true}\n", "")
+
+    {diagnostics, _output} =
+      ExUnit.CaptureIO.with_io(:stderr, fn ->
+        Ash.SparkFile.Diagnostics.check([{file, missing_argument}])
+      end)
+
+    assert Enum.map(Enum.sort_by(diagnostics, & &1.line), fn diagnostic ->
+             assert diagnostic.message =~
+                      "Read action :visible on #{inspect(tag_link)} requires arguments [:visible?]"
+
+             line = Enum.at(String.split(missing_argument, "\n"), diagnostic.line - 1)
+
+             token =
+               binary_part(line, diagnostic.column, diagnostic.end_column - diagnostic.column)
+
+             {diagnostic.severity, token}
+           end) == [{:error, "tags"}, {:warning, ":tags"}]
+
+    assert %Ash.Query{
+             valid?: false,
+             errors: [
+               %Ash.Error.Query.MissingAggregateReadArguments{
+                 resource: ^tag_link,
+                 action: :visible,
+                 arguments: [:visible?],
+                 relationship_path: [:tags]
+               }
+             ]
+           } = Ash.Query.load(post, :tag_count)
 
     {diagnostics, _output} =
       ExUnit.CaptureIO.with_io(:stderr, fn ->
