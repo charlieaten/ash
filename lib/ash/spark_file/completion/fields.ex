@@ -765,14 +765,15 @@ defmodule Ash.SparkFile.Completion.Fields do
 
   defp expression_input_items(
          root,
-         [%Node{name: "changes"}, %Node{name: "change"} = step | _],
+         [%Node{name: section}, step | _],
          sources,
          spelling,
          extensions,
          bindings,
          type_context
-       ) do
-    {_types, callers} = global_change_context(root, step, sources, extensions, bindings)
+       )
+       when section in ["changes", "preparations", "validations"] do
+    {_types, callers} = global_behavior_context(root, step, sources, extensions, bindings)
 
     callers
     |> Enum.map(fn {consumer, action} ->
@@ -872,7 +873,7 @@ defmodule Ash.SparkFile.Completion.Fields do
   def shared_change_callers(root, path, project, extensions, bindings) do
     case path do
       [%Node{name: "changes"}, %Node{name: "change"} = step] ->
-        {_types, callers} = global_change_context(root, step, project, extensions, bindings)
+        {_types, callers} = global_behavior_context(root, step, project, extensions, bindings)
         callers
 
       [
@@ -964,14 +965,29 @@ defmodule Ash.SparkFile.Completion.Fields do
     end
   end
 
-  @default_change_types Enum.map(Ash.Resource.Change.schema()[:on][:default], &Atom.to_string/1)
+  @default_behavior_types Map.new(
+                            [
+                              change: Ash.Resource.Change.schema(),
+                              prepare: Ash.Resource.Preparation.schema(),
+                              validate: Ash.Resource.Validation.opt_schema()
+                            ],
+                            fn {name, schema} ->
+                              {Atom.to_string(name),
+                               Enum.map(schema[:on][:default], &Atom.to_string/1)}
+                            end
+                          )
 
-  defp global_change_context(root, step, sources, extensions, bindings) do
+  defp global_behavior_context(root, step, sources, extensions, bindings) do
     project = if is_function(sources), do: Parser.project_declarations(sources.()), else: sources
     project = Enum.uniq_by(project ++ [root], &{&1.name, &1.arguments})
-    change = complete_declaration(root, step, project)
-    types = change |> option("on", @default_change_types) |> reference_names()
-    guard = option(change, "where", nil)
+    behavior = complete_declaration(root, step, project)
+
+    types =
+      behavior
+      |> option("on", Map.get(@default_behavior_types, step.name, []))
+      |> reference_names()
+
+    guard = option(behavior, "where", nil)
     {modules, _schemas} = field_inventory(root, project, extensions, bindings)
     consumers = resource_consumers(root, project)
 
@@ -982,6 +998,7 @@ defmodule Ash.SparkFile.Completion.Fields do
             {actions, _} = interface_action_candidates(module, modules, extensions, bindings),
             action <- actions,
             action.type in types,
+            step.name != "validate" || !action.skip_global_validations?,
             ActionGuards.possible?(guard, action.name),
             do: {consumer, action}
       else
@@ -1171,33 +1188,64 @@ defmodule Ash.SparkFile.Completion.Fields do
 
   defp argument_item(name, insert), do: %{label: name, kind: 6, insertText: insert}
 
-  @default_validation_types Enum.map(
-                              Ash.Resource.Validation.opt_schema()[:on][:default],
-                              &Atom.to_string/1
-                            )
+  defp behavior_field_items(
+         root,
+         [%Node{name: "dsl"} | path],
+         groups,
+         selected,
+         sources,
+         extensions,
+         bindings
+       ),
+       do: behavior_field_items(root, path, groups, selected, sources, extensions, bindings)
+
+  defp behavior_field_items(
+         root,
+         [%Node{name: section}, step | _],
+         groups,
+         selected,
+         sources,
+         extensions,
+         bindings
+       )
+       when section in ["changes", "preparations", "validations"] and
+              groups in [[:action_inputs], [:arguments]] do
+    validation_input_items(root, {:global, step}, groups, selected, sources, extensions, bindings)
+  end
+
+  defp behavior_field_items(
+         root,
+         [%Node{name: "pipelines"}, %Node{name: "pipeline", arguments: [name]}, step | _],
+         groups,
+         selected,
+         sources,
+         extensions,
+         bindings
+       )
+       when groups in [[:action_inputs], [:arguments]] do
+    validation_input_items(
+      root,
+      {:pipeline, field_name(name), step},
+      groups,
+      selected,
+      sources,
+      extensions,
+      bindings
+    )
+  end
 
   defp behavior_field_items(root, path, [:action_inputs], selected, sources, extensions, bindings) do
-    path = Enum.reject(path, &(&1.name == "dsl"))
+    type = path |> argument_owner() |> then(&(&1 && &1.name))
 
-    case path do
-      [%Node{name: "pipelines"}, %Node{name: "pipeline", arguments: [name]}, step | _] ->
-        validation_input_items(
-          root,
-          {:pipeline, field_name(name), step},
-          selected,
-          sources,
-          extensions,
-          bindings
-        )
-
-      [%Node{name: "validations"}, %Node{name: "validate"} = step | _] ->
-        validation_input_items(root, {:global, step}, selected, sources, extensions, bindings)
-
-      _ ->
-        type = path |> argument_owner() |> then(&(&1 && &1.name))
-        groups = Behaviors.action_inputs(type)
-        behavior_field_items(root, path, groups, selected, sources, extensions, bindings)
-    end
+    behavior_field_items(
+      root,
+      path,
+      Behaviors.action_inputs(type),
+      selected,
+      sources,
+      extensions,
+      bindings
+    )
   end
 
   defp behavior_field_items(
@@ -1257,7 +1305,7 @@ defmodule Ash.SparkFile.Completion.Fields do
     |> Enum.sort_by(& &1.label)
   end
 
-  defp validation_input_items(root, scope, selected, sources, extensions, bindings) do
+  defp validation_input_items(root, scope, groups, selected, sources, extensions, bindings) do
     project = Parser.project_declarations(sources.())
     {modules, schemas} = field_inventory(root, project, extensions, bindings)
 
@@ -1273,18 +1321,10 @@ defmodule Ash.SparkFile.Completion.Fields do
           {callers, true}
 
         {:global, step} ->
-          validation = complete_declaration(root, step, project)
-          types = validation |> option("on", @default_validation_types) |> reference_names()
-          guard = option(validation, "where", nil)
+          {types, callers} = global_behavior_context(root, step, project, extensions, bindings)
 
           callers =
-            for consumer <- resource_consumers(root, project),
-                {:ok, module} <- [resource_name(consumer)],
-                {actions, _} = interface_action_candidates(module, modules, extensions, bindings),
-                action <- actions,
-                not action.skip_global_validations?,
-                action.type in types,
-                ActionGuards.possible?(guard, action.name),
+            for {consumer, action} <- callers,
                 do: {consumer, action.type, action.arguments}
 
           fallback? =
@@ -1295,13 +1335,13 @@ defmodule Ash.SparkFile.Completion.Fields do
 
     candidates =
       case callers do
-        [] when fallback? ->
+        [] when fallback? and groups == [:action_inputs] ->
           validation_attributes(root, modules, schemas)
 
         callers ->
           available =
             for {consumer, type, arguments} <- callers do
-              if :attributes in Behaviors.action_inputs(type),
+              if groups == [:action_inputs] and :attributes in Behaviors.action_inputs(type),
                 do: arguments ++ validation_attributes(consumer, modules, schemas),
                 else: arguments
             end
@@ -3188,7 +3228,7 @@ defmodule Ash.SparkFile.Completion.Fields do
     sources =
       case path do
         [%Node{name: "changes"}, %Node{name: "change"} = step | _] ->
-          {_types, callers} = global_change_context(root, step, project, extensions, bindings)
+          {_types, callers} = global_behavior_context(root, step, project, extensions, bindings)
           Enum.map(callers, fn {consumer, action} -> {consumer, action.argument_fields} end)
 
         [
@@ -4008,7 +4048,7 @@ defmodule Ash.SparkFile.Completion.Fields do
 
   defp expression_mode(root, [%Node{name: "changes"}, step], sources, extensions, bindings) do
     if Parser.checked_atomic_set_expression?(step) do
-      {types, callers} = global_change_context(root, step, sources, extensions, bindings)
+      {types, callers} = global_behavior_context(root, step, sources, extensions, bindings)
 
       if types == ["create"] or
            (callers != [] and Enum.all?(callers, fn {_, action} -> action.type == "create" end)) do

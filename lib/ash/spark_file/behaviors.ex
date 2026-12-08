@@ -500,7 +500,11 @@ defmodule Ash.SparkFile.Behaviors do
     "one_of" => {Validation.OneOf, attribute: {[:action_inputs], :single}},
     "string_length" => {Validation.StringLength, attribute: {[:action_inputs], :single}},
     "byte_size" => {Validation.ByteSize, attribute: {[:action_inputs], :single}},
-    "match" => {Validation.Match, attribute: {[:action_inputs], :single}}
+    "match" => {Validation.Match, attribute: {[:action_inputs], :single}},
+    "argument_equals" => {Validation.ArgumentEquals, argument: {[:arguments], :single}},
+    "argument_does_not_equal" =>
+      {Validation.ArgumentDoesNotEqual, argument: {[:arguments], :single}},
+    "argument_in" => {Validation.ArgumentIn, argument: {[:arguments], :single}}
   }
 
   @validation_fields_by_module Map.new(@validation_fields, fn {_name, {module, fields}} ->
@@ -533,10 +537,6 @@ defmodule Ash.SparkFile.Behaviors do
   defp builtin_field_arguments(:validation, name)
        when name in ~w(attribute_equals attribute_does_not_equal attribute_in data_one_of),
        do: [{[:attributes], :single}]
-
-  defp builtin_field_arguments(:validation, name)
-       when name in ~w(argument_equals argument_does_not_equal argument_in),
-       do: [{[:arguments], :single}]
 
   defp builtin_field_arguments(:change, "manage_relationship"),
     do: [{[:arguments], :single}, {[:relationships], :single}]

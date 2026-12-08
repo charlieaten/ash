@@ -5271,6 +5271,59 @@ defmodule Ash.SparkFile.CompletionTest do
     end
   end
 
+  test "argument-only validations complete the inputs of every applicable caller" do
+    source = """
+    spark 1
+    resource Example.SharedArguments do
+      attributes do attribute :title, :string end
+      DECLARATION
+      actions do
+        read :search do
+          argument :status, :string
+          argument :search_only, :string
+        end
+        read :browse do
+          argument :status, :string
+        end
+        read :skips do
+          skip_global_validations? true
+        end
+        update :publish do
+          argument :status, :string
+          argument :publish_only, :string
+        end
+      end
+    end
+    """
+
+    for {declaration, expected} <- [
+          {"validations do validate CHECK, on: :read end", [":status"]},
+          {"validations do validate CHECK, on: [:read, :update] end", [":status"]},
+          {"validations do validate CHECK, on: :read, where: action_is(:search) end",
+           [":search_only", ":status"]},
+          {"validations do validate CHECK, on: :read, where: action_is(:skips) end", []},
+          {"preparations do prepare build(limit: 1), where: [action_is(:search), CHECK] end",
+           [":search_only", ":status"]},
+          {~s|changes do change set_attribute(:title, "draft"), on: :update, where: CHECK end|,
+           [":publish_only", ":status"]}
+        ],
+        check <- [
+          "argument_equals(:CURSOR, :published)",
+          "argument_does_not_equal(:CURSOR, :draft)",
+          "argument_in(:CURSOR, [:published, :draft])"
+        ] do
+      [prefix, suffix] =
+        source
+        |> String.replace("DECLARATION", declaration)
+        |> String.replace("CHECK", check)
+        |> String.split("CURSOR")
+
+      assert Completion.items(prefix, [], %{}, fn -> [] end, prefix <> suffix)
+             |> Enum.map(& &1.label) == expected,
+             declaration <> " " <> check
+    end
+  end
+
   test "resource-wide presence in a fragment uses actions from known hosts and compiled fragments" do
     fragment = """
     spark 1

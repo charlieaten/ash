@@ -491,7 +491,12 @@ those inputs and warns on unknown names in nested validations and `where`
 guards. `changing` checks attributes and relationships.
 In a pipeline, completion offers names every known caller can supply.
 Resource-wide validations use `on` and action guards such as
-`action_is(:search)` to select the applicable actions.
+`action_is(:search)` to select the applicable actions. The argument-only
+helpers `argument_equals`, `argument_does_not_equal`, and `argument_in`
+suggest arguments shared by the applicable actions. If an action lacks the
+referenced argument, the warning names that action and underlines the argument.
+The same action scoping applies to validation guards on shared changes and
+preparations.
 When a resource and an attached fragment declare the same pipeline, the warning
 points to the later declaration. For a pipeline supplied by a compiled
 fragment, it points to the Spark attachment that brought in the fragment.

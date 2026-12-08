@@ -5,7 +5,8 @@
 defmodule Ash.SparkFile.Diagnostics do
   @moduledoc false
 
-  alias Ash.SparkFile.Declarations
+  alias Ash.Resource.Validation.Compare
+  alias Ash.SparkFile.{Behaviors, Declarations}
   alias Ash.SparkFile.Parser
   alias Reactor.Error.Internal.{ComposeError, PlanError}
   alias Spark.Dsl.Entity
@@ -482,7 +483,7 @@ defmodule Ash.SparkFile.Diagnostics do
   defp comparison_range(%{expression_reference_tokens: tokens} = location, path) do
     case Enum.take(path, -3) do
       ["compare", option, field] ->
-        case comparison_operand_locations(location, option, field) do
+        case validation_operand_locations(location, Compare, field, option) do
           [range] -> Map.merge(location, range)
           _ -> comparison_token_range(location, tokens, option, field)
         end
@@ -494,10 +495,10 @@ defmodule Ash.SparkFile.Diagnostics do
 
   defp comparison_range(location, _path), do: location
 
-  defp comparison_operand_locations(location, option, field) do
-    for {_, Ash.Resource.Validation.Compare, key, ^field, {line, column, end_column}} <-
+  defp validation_operand_locations(location, module, field, option \\ nil) do
+    for {_, ^module, key, ^field, {line, column, end_column}} <-
           Map.get(location, :validation_field_ranges, []),
-        Atom.to_string(key) == option,
+        is_nil(option) or Atom.to_string(key) == option,
         uniq: true,
         do: %{line: line, column: column, end_column: end_column}
   end
@@ -524,7 +525,7 @@ defmodule Ash.SparkFile.Diagnostics do
   defp validation_field_warnings(locations, generated, native_diagnostics) do
     ranges =
       for %{message: message} = diagnostic <- native_diagnostics,
-          String.contains?(message, "`compare` refers to"),
+          native_validation_warning?(message),
           into: MapSet.new(),
           do: Map.take(diagnostic, [:file, :line, :column, :end_column])
 
@@ -533,12 +534,12 @@ defmodule Ash.SparkFile.Diagnostics do
     |> Enum.reject(&MapSet.member?(ranges, Map.take(&1, [:file, :line, :column, :end_column])))
   end
 
+  defp native_validation_warning?(message) do
+    String.contains?(message, "Ash.Resource.Verifiers.ValidateAttributeArgumentValidations.")
+  end
+
   defp validation_reference_range(%{expression_call_tokens: calls} = location, message) do
-    with true <-
-           String.contains?(
-             message,
-             "Ash.Resource.Verifiers.ValidateAttributeArgumentValidations."
-           ),
+    with true <- native_validation_warning?(message),
          [helper, spelling] <-
            Regex.run(~r/^[ \t]+`([a-z_?!]+)` refers to `(:[^`]+)`, but/m, message,
              capture: :all_but_first
@@ -546,28 +547,15 @@ defmodule Ash.SparkFile.Diagnostics do
          false <- helper == "compare",
          {:symbol, name} <-
            Parser.symbol!(spelling, location.file, {location.line, location.column}) do
-      matches =
-        calls
-        |> Enum.chunk_every(2, 1, [nil])
-        |> Enum.flat_map(fn [{call, position}, next] ->
-          if call == helper or String.ends_with?(call, "." <> helper) do
-            location.expression_reference_tokens
-            |> positions_between(position, next && elem(next, 1))
-            |> Enum.filter(fn
-              {":" <> _ = token, position} ->
-                Parser.symbol!(token, location.file, position) == {:symbol, name}
+      ranges =
+        case Behaviors.validation_field_spec(helper) do
+          {module, _fields} -> validation_operand_locations(location, module, name)
+          nil -> []
+        end
 
-              _ ->
-                false
-            end)
-          else
-            []
-          end
-        end)
-
-      case matches do
-        [token] -> token_range(location, token)
-        _ -> location
+      case ranges do
+        [range] -> Map.merge(location, range)
+        _ -> validation_reference_token_range(location, calls, helper, name)
       end
     else
       _ -> location
@@ -575,6 +563,32 @@ defmodule Ash.SparkFile.Diagnostics do
   end
 
   defp validation_reference_range(location, _message), do: location
+
+  defp validation_reference_token_range(location, calls, helper, name) do
+    matches =
+      calls
+      |> Enum.chunk_every(2, 1, [nil])
+      |> Enum.flat_map(fn [{call, position}, next] ->
+        if call == helper or String.ends_with?(call, "." <> helper) do
+          location.expression_reference_tokens
+          |> positions_between(position, next && elem(next, 1))
+          |> Enum.filter(fn
+            {":" <> _ = token, position} ->
+              Parser.symbol!(token, location.file, position) == {:symbol, name}
+
+            _ ->
+              false
+          end)
+        else
+          []
+        end
+      end)
+
+    case matches do
+      [token] -> token_range(location, token)
+      _ -> location
+    end
+  end
 
   defp publication_range(%{publication_action_token: {_, _} = token} = location, [
          "pub_sub",

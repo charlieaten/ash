@@ -863,6 +863,25 @@ async function check() {
   change(guardedComparison, 81);
   assert.deepEqual(await diagnostics(), []);
 
+  const argumentChecks = comparisons.replace(
+    "compare(:minimum, greater_than: {:ref, :floor})",
+    "argument_equals(:search_only, :search_only)");
+  change(argumentChecks, 82);
+  const argumentWarnings = await diagnostics();
+  assert.deepEqual(argumentWarnings.map(item => [
+    item.severity, highlight(argumentChecks, item), item.message
+  ]), [[2, ":search_only", "Unknown argument :search_only in action :browse."]]);
+  assert.equal(argumentWarnings[0].range.start.character,
+    argumentChecks.split("\n")[argumentWarnings[0].range.start.line].indexOf(":search_only"));
+  assert.deepEqual(await labels(argumentChecks, "argument_equals(:"), [":floor", ":minimum"]);
+  assert.deepEqual(await labels(argumentChecks, "argument_equals(:search_only, :"), []);
+
+  const guardedArguments = argumentChecks.replace("on: :read", "on: :read, where: action_is(:search)");
+  change(guardedArguments, 83);
+  assert.deepEqual(await diagnostics(), []);
+  assert.deepEqual(await labels(guardedArguments, "argument_equals(:"),
+    [":floor", ":minimum", ":search_only"]);
+
   await ask("shutdown");
   send({method: "exit"});
 }

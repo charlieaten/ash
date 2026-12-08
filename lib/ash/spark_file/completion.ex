@@ -1391,7 +1391,8 @@ defmodule Ash.SparkFile.Completion do
          prefix,
          sources
        )
-       when section in ["changes", "pipelines", "validations"] and is_binary(document) do
+       when section in ["changes", "pipelines", "preparations", "validations"] and
+              is_binary(document) do
     fn ->
       nodes = Parser.project_declarations([document])
 

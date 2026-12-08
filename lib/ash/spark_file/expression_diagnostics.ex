@@ -844,7 +844,14 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
     end
   end
 
-  defp missing_validation_actions(Compare, actions), do: Enum.reject(actions, &elem(&1, 1))
+  defp missing_validation_actions(module, actions)
+       when module in [
+              Compare,
+              Validation.ArgumentEquals,
+              Validation.ArgumentDoesNotEqual,
+              Validation.ArgumentIn
+            ],
+       do: Enum.reject(actions, &elem(&1, 1))
 
   defp missing_validation_actions(_module, actions) do
     if Enum.any?(actions, &elem(&1, 1)), do: [], else: actions

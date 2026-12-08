@@ -7552,6 +7552,53 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  test "argument-only validation warnings identify each caller missing the authored argument" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.SharedArguments.Post do
+      domain SparkDiagnostics.SharedArguments
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :status, :string
+      end
+      validations do
+        validate argument_equals(:status, :status), on: :read
+      end
+      preparations do
+        prepare build(limit: 1), where: argument_in(:status, [:draft, :status])
+      end
+      actions do
+        read :search do argument :status, :string end
+        read :browse
+      end
+    end
+    """
+
+    lines = String.split(source, "\n")
+    diagnostics = Diagnostics.check([{"shared_arguments.spark", source}])
+
+    assert length(diagnostics) == 2
+
+    for warning <- diagnostics do
+      assert warning.severity == :warning
+      assert warning.message == "Unknown argument :status in action :browse."
+      line = Enum.at(lines, warning.line - 1)
+      assert {warning.column, 7} == :binary.match(line, ":status")
+      assert warning.end_column == warning.column + 7
+    end
+
+    corrected =
+      source
+      |> String.replace(", on: :read", ", on: :read, where: action_is(:search)")
+      |> String.replace(
+        "where: argument_in(:status, [:draft, :status])",
+        "where: [action_is(:search), argument_in(:status, [:draft, :status])]"
+      )
+
+    assert Diagnostics.check([{"shared_arguments.spark", corrected}]) == []
+  end
+
   test "native pipeline argument validation follows each caller" do
     source = """
     spark 1
