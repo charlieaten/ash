@@ -588,7 +588,7 @@ defmodule Ash.DataLayer.Ets do
       end
 
     with {:ok, data_layer_query} <- Ash.Query.data_layer_query(query) do
-      run_query(data_layer_query, query.resource)
+      Ash.DataLayer.run_query(data_layer_query, query.resource)
     end
   end
 
@@ -605,7 +605,7 @@ defmodule Ash.DataLayer.Ets do
         _destination_resource,
         [{_source_query, _, _, %{manual: {_, _}}} | _] = path
       ) do
-    run_through_path(query, root_data, path)
+    run_through_path(query, root_data, path, &run_query/3)
   end
 
   def run_query_with_lateral_join(
@@ -751,14 +751,18 @@ defmodule Ash.DataLayer.Ets do
   end
 
   def run_query_with_lateral_join(query, root_data, _destination_resource, [_, _ | _] = path) do
-    run_through_path(query, root_data, path)
+    run_through_path(query, root_data, path, &run_query/3)
   end
 
+  @doc false
   # Each step after the first is read once per record it is reached from,
   # so that `parent/1` refers to that record.
-  defp run_through_path(query, root_data, [
-         {source_query, source_attribute, _, first_hop} | rest
-       ]) do
+  def run_through_path(
+        query,
+        root_data,
+        [{source_query, source_attribute, _, first_hop} | rest],
+        read_destination
+      ) do
     primary_key = Ash.Resource.Info.primary_key(source_query.resource)
 
     with {:ok, root_data} <-
@@ -767,7 +771,8 @@ defmodule Ash.DataLayer.Ets do
         with {:ok, records, last_hop} <-
                follow_through_path(rest, [parent], first_hop, query.domain),
              {:ok, filter} <- through_destination_filter(query, records, last_hop),
-             {:ok, new_results} <- run_query(%{query | filter: filter}, first_hop.source, parent) do
+             {:ok, new_results} <-
+               read_destination.(%{query | filter: filter}, first_hop.source, parent) do
           new_results =
             Enum.map(
               new_results,

@@ -96,6 +96,7 @@ defmodule Ash.DataLayer do
           | {:atomic, :create}
           | {:exists, :unrelated}
           | {:lateral_join, list(Ash.Resource.t())}
+          | {:lateral_join, list(Ash.Resource.t()), :through}
           | {:join, Ash.Resource.t()}
           | {:aggregate, :unrelated}
           | {:aggregate, Ash.Query.Aggregate.kind()}

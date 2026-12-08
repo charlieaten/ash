@@ -148,6 +148,7 @@ defmodule Ash.DataLayer.Mnesia do
   def can?(_, {:atomic, :upsert}), do: true
   def can?(_, {:atomic, :create}), do: true
   def can?(_, :through_relationship), do: true
+  def can?(_, {:lateral_join, _resources, :through}), do: true
 
   def can?(_, _), do: false
 
@@ -272,21 +273,30 @@ defmodule Ash.DataLayer.Mnesia do
 
   @doc false
   @impl true
-  def run_query(
-        %Query{
-          domain: domain,
-          resource: resource,
-          filter: filter,
-          offset: offset,
-          calculations: calculations,
-          limit: limit,
-          sort: sort,
-          aggregates: aggregates,
-          tenant: tenant,
-          context: context
-        },
-        _resource
-      ) do
+  def run_query(query, resource), do: run_query(query, resource, nil)
+
+  @doc false
+  @impl true
+  def run_query_with_lateral_join(query, root_data, _resource, through_path) do
+    Ash.DataLayer.Ets.run_through_path(query, root_data, through_path, &run_query/3)
+  end
+
+  defp run_query(
+         %Query{
+           domain: domain,
+           resource: resource,
+           filter: filter,
+           offset: offset,
+           calculations: calculations,
+           limit: limit,
+           sort: sort,
+           aggregates: aggregates,
+           tenant: tenant,
+           context: context
+         },
+         _resource,
+         parent
+       ) do
     with {:atomic, records} <-
            Mnesia.transaction(fn ->
              Mnesia.select(Ash.DataLayer.Mnesia.Info.table(resource), [{:_, [], [:"$_"]}])
@@ -294,7 +304,7 @@ defmodule Ash.DataLayer.Mnesia do
          {:ok, records} <-
            records |> Enum.map(&elem(&1, 2)) |> Ash.DataLayer.Ets.cast_records(resource),
          {:ok, filtered} <-
-           filter_matches(records, filter, domain, tenant, context[:private][:actor]),
+           filter_matches(records, filter, domain, tenant, context[:private][:actor], parent),
          offset_records <-
            filtered
            |> Sort.runtime_sort(sort, domain: domain, tenant: tenant)

@@ -583,7 +583,14 @@ defmodule Ash.Actions.Read.Relationships do
           Ash.Query.add_error(related_query, error)
       end
     else
-      related_query
+      if is_list(Map.get(relationship, :through)) do
+        Ash.Query.add_error(
+          related_query,
+          "Cannot execute the through path for #{inspect(relationship.source)}.#{relationship.name} with this read query."
+        )
+      else
+        related_query
+      end
     end
   end
 
@@ -840,30 +847,10 @@ defmodule Ash.Actions.Read.Relationships do
       query.resource | Ash.Actions.Read.parent_stack_from_context(query.context)
     ]
 
-    # A supplied query can reference the parent even when the relationship has no filter.
-    has_parent_expr? = load_has_parent_expr?(relationship, related_query)
-
-    through_resources =
-      case Map.get(relationship, :through) do
-        nil ->
-          []
-
-        through when is_list(through) ->
-          expanded = expand_through_path(relationship.source, through)
-          Enum.map(expanded, & &1.destination)
-
-        through ->
-          [through]
-      end
-
-    resources =
-      ([relationship.source] ++ through_resources ++ [relationship.destination])
-      |> Enum.reject(&is_nil/1)
-
-    can_lateral_join? =
-      Ash.DataLayer.data_layer_can?(relationship.source, {:lateral_join, resources})
-
-    needs_per_record_iteration? = has_parent_expr? && !can_lateral_join?
+    # A prepared through plan already supplies the parent to the destination query.
+    needs_per_record_iteration? =
+      is_nil(related_query.context[:data_layer][:lateral_join_source]) &&
+        load_has_parent_expr?(relationship, related_query)
 
     Ash.Actions.Read.AsyncLimiter.async_or_inline(
       related_query,
@@ -2236,12 +2223,18 @@ defmodule Ash.Actions.Read.Relationships do
 
       has_distinct? = query.distinct not in [[], nil]
       has_page? = query.page not in [nil, false]
+      through? = is_list(Map.get(relationship, :through))
+
+      supports_lateral_join? =
+        Ash.DataLayer.data_layer_can?(relationship.source, {:lateral_join, resources}) ||
+          (through? &&
+             Ash.DataLayer.data_layer_can?(
+               relationship.destination,
+               {:lateral_join, resources, :through}
+             ))
 
       cond do
-        !Ash.DataLayer.data_layer_can?(
-          relationship.source,
-          {:lateral_join, resources}
-        ) ->
+        !supports_lateral_join? ->
           false
 
         is_many_to_many_not_unique_on_join?(relationship, query, source_query) ->
@@ -2261,8 +2254,8 @@ defmodule Ash.Actions.Read.Relationships do
           # not records with __lateral_join_source__ fields
           false
 
-        # The through path is only applied by the lateral join
-        is_list(Map.get(relationship, :through)) ->
+        # The through path is only applied by the lateral join.
+        through? ->
           true
 
         limit == 1 && is_nil(relationship.context) && is_nil(relationship.filter) &&

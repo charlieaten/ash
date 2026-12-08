@@ -1310,6 +1310,134 @@ defmodule Ash.SparkFile.RelationshipsTest do
            } = opts[:expr]
   end
 
+  test "Mnesia through paths retain parent membership and apply each hop's read action" do
+    source = """
+    spark 1
+    resource SparkExamples.ThroughMnesia.Group do
+      domain SparkExamples.ThroughMnesia
+      storage mnesia
+      attributes do
+        uuid_primary_key :id
+        attribute :minimum, :integer
+      end
+      actions do defaults [:read, create: [:minimum]] end
+      relationships do
+        has_many :links, SparkExamples.ThroughMnesia.Link do
+          destination_attribute :group_id
+          read_action :ranked
+          read_action_arguments %{floor: 1}
+          filter expr(rank >= parent(minimum))
+        end
+        has_many :tags, SparkExamples.ThroughMnesia.Tag do
+          through [:links, :tag]
+        end
+      end
+    end
+
+    resource SparkExamples.ThroughMnesia.Link do
+      domain SparkExamples.ThroughMnesia
+      storage mnesia
+      attributes do
+        uuid_primary_key :id
+        attribute :group_id, :uuid
+        attribute :tag_id, :uuid
+        attribute :rank, :integer
+      end
+      relationships do
+        belongs_to :tag, SparkExamples.ThroughMnesia.Tag, define_attribute?: false
+      end
+      actions do
+        defaults [create: [:group_id, :tag_id, :rank]]
+        read :ranked do
+          argument :floor, :integer, allow_nil?: false
+          filter expr(rank >= arg(:floor))
+        end
+      end
+    end
+
+    resource SparkExamples.ThroughMnesia.Tag do
+      domain SparkExamples.ThroughMnesia
+      storage mnesia
+      attributes do
+        uuid_primary_key :id
+        attribute :score, :integer
+      end
+      actions do defaults [:read, create: [:score]] end
+      policies do
+        policy action(:create) do
+          authorize_if always()
+        end
+        policy action(:read) do
+          authorize_if expr(score >= 10)
+        end
+      end
+    end
+    """
+
+    domain = SparkExamples.ThroughMnesia
+    group = SparkExamples.ThroughMnesia.Group
+    link = SparkExamples.ThroughMnesia.Link
+    tag = SparkExamples.ThroughMnesia.Tag
+
+    assert [] = Ash.SparkFile.Diagnostics.check([{"through_mnesia.spark", source}])
+    Ash.DataLayer.Mnesia.start(domain)
+
+    on_exit(fn ->
+      for resource <- [group, link, tag] do
+        :mnesia.delete_table(Ash.DataLayer.Mnesia.Info.table(resource))
+      end
+
+      for module <- [group, link, tag, domain] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    first = Ash.create!(group, %{minimum: 2})
+    second = Ash.create!(group, %{minimum: 3})
+    first_tag = Ash.create!(tag, %{score: 20})
+    second_tag = Ash.create!(tag, %{score: 30})
+    hidden_tag = Ash.create!(tag, %{score: 5})
+
+    for {parent, destination, rank} <- [
+          {first, first_tag, 2},
+          {first, second_tag, 1},
+          {first, hidden_tag, 2},
+          {second, first_tag, 2},
+          {second, second_tag, 3}
+        ] do
+      Ash.create!(link, %{group_id: parent.id, tag_id: destination.id, rank: rank})
+    end
+
+    parents = [first, second]
+    expected = [[first_tag.id], [second_tag.id]]
+
+    assert parents
+           |> Ash.load!([:tags], authorize?: true)
+           |> Enum.map(fn row -> Enum.map(row.tags, & &1.id) end) == expected
+
+    assert parents
+           |> Ash.load!([links: :tag], authorize?: true)
+           |> Enum.map(fn row ->
+             for %{tag: %{__struct__: ^tag, id: id}} <- row.links, do: id
+           end) == expected
+
+    later_tag = Ash.create!(tag, %{score: 25})
+    Ash.create!(link, %{group_id: first.id, tag_id: later_tag.id, rank: 2})
+
+    import Ash.Expr, only: [expr: 1]
+
+    parent_filtered =
+      tag
+      |> Ash.Query.do_filter(expr(score >= parent(minimum) * 10), parent_stack: [group])
+      |> Ash.Query.sort(:score)
+      |> Ash.Query.limit(1)
+
+    assert parents
+           |> Ash.load!([tags: parent_filtered], authorize?: true)
+           |> Enum.map(fn row -> Enum.map(row.tags, & &1.id) end) == expected
+  end
+
   defmodule NativeThroughChild do
     use Ash.Resource, domain: Ash.Test.Domain, data_layer: Ash.DataLayer.Ets
 
