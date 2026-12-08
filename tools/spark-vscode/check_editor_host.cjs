@@ -969,6 +969,22 @@ exports.run = async () => {
     await until(() => !relationshipWarning(), "relationship admission warning to clear on edit");
     outcome.relationshipAdmissionRange = true;
 
+    const tenantAggregate = await open("tenant_aggregate.spark");
+    const tenantEditor = await vscode.window.showTextDocument(tenantAggregate);
+    const aggregateError = () => vscode.languages.getDiagnostics(tenantAggregate.uri).find(item =>
+      item.severity === vscode.DiagnosticSeverity.Error &&
+      item.message.includes("Aggregate `across_tenants` uses `multitenancy: :bypass`"));
+    const invalidBypass = await until(aggregateError, "unsupported aggregate multitenancy bypass");
+    assert.equal(tenantAggregate.getText(invalidBypass.range), ":bypass");
+    const line = tenantAggregate.lineAt(invalidBypass.range.start.line);
+    const optionStart = line.text.indexOf(", multitenancy:");
+    assert(optionStart >= 0);
+    assert(await tenantEditor.edit(edit => edit.delete(new vscode.Range(
+      line.lineNumber, optionStart, line.lineNumber, invalidBypass.range.end.character
+    ))));
+    await until(() => !aggregateError(), "multitenancy bypass error to clear on edit");
+    outcome.aggregateBypassRange = true;
+
     await vscode.window.showTextDocument(await open("highlight.spark"), {preview: false});
     await fs.writeFile(probe.result, JSON.stringify(outcome));
     await until(() => fs.stat(probe.release).catch(() => false), "renderer test");

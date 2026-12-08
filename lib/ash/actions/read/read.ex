@@ -2888,7 +2888,7 @@ defmodule Ash.Actions.Read do
     |> Enum.reduce_while({:ok, %{}}, fn {key, aggregate}, {:ok, acc} ->
       with aggregate_query <-
              apply_aggregate_tenant(aggregate.query, query.tenant, aggregate.multitenancy),
-           :ok <- validate_aggregate_multitenancy(aggregate),
+           :ok <- Ash.Query.Aggregate.validate_multitenancy(aggregate),
            {:ok, %{valid?: true} = q} <- handle_multitenancy(aggregate_query) do
         {:cont, {:ok, Map.put(acc, key, %{aggregate | query: q})}}
       else
@@ -2918,50 +2918,6 @@ defmodule Ash.Actions.Read do
 
   defp apply_aggregate_tenant(aggregate_query, fallback_tenant, _multitenancy) do
     Ash.Query.set_tenant(aggregate_query, aggregate_query.tenant || fallback_tenant)
-  end
-
-  defp validate_aggregate_multitenancy(aggregate) do
-    if aggregate.multitenancy == :bypass do
-      with :ok <- validate_context_multitenancy_strategy(aggregate.resource, nil, aggregate.name) do
-        Enum.reduce_while(aggregate.relationship_path, {:ok, aggregate.resource}, fn
-          rel_name, {:ok, current_resource} ->
-            relationship = Ash.Resource.Info.relationship(current_resource, rel_name)
-
-            relationship.destination
-            |> validate_context_multitenancy_strategy(rel_name, aggregate.name)
-            |> case do
-              :ok -> {:cont, {:ok, relationship.destination}}
-              error -> {:halt, error}
-            end
-        end)
-        |> case do
-          {:ok, _} -> :ok
-          error -> error
-        end
-      end
-    else
-      :ok
-    end
-  end
-
-  # Validate context multitenancy and its relationships are not used with bypass
-  # Ref: https://github.com/ash-project/ash_postgres/pull/649#issuecomment-3536654583
-  defp validate_context_multitenancy_strategy(resource, relationship_name, aggregate_name) do
-    if Ash.Resource.Info.multitenancy_strategy(resource) == :context do
-      location = relationship_name && " in relationship `#{relationship_name}`"
-
-      {:error,
-       Ash.Error.Query.InvalidQuery.exception(
-         field: aggregate_name,
-         message: """
-         Aggregate `#{aggregate_name}` uses `multitenancy: :bypass` but resource \
-         `#{inspect(resource)}`#{location} uses `:context` multitenancy strategy. \
-         Multitenancy bypass only supports `:attribute` strategy.
-         """
-       )}
-    else
-      :ok
-    end
   end
 
   defp apply_calculation_tenant(%{multitenancy: multitenancy} = calculation)

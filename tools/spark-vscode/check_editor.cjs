@@ -355,6 +355,24 @@ async function run() {
       "  attributes do", "    uuid_primary_key :id", "    attribute :owner_id, :uuid",
       "  end", "end", ""
     ].join("\n"));
+    await fs.writeFile(path.join(workspace, "tenant_aggregate.spark"), [
+      "spark 1",
+      "resource EditorSmoke.TenantArticle do",
+      "  domain EditorSmoke.TenantAggregates", "  storage ets",
+      "  multitenancy do strategy :context end",
+      "  attributes do uuid_primary_key :id end",
+      "  actions do defaults [:read] end",
+      "  relationships do",
+      "    has_many :comments, EditorSmoke.TenantComment, destination_attribute: :article_id",
+      "  end",
+      "  aggregates do",
+      "    count :across_tenants, :comments, multitenancy: :bypass",
+      "  end", "end",
+      "resource EditorSmoke.TenantComment do",
+      "  domain EditorSmoke.TenantAggregates", "  storage ets",
+      "  attributes do", "    uuid_primary_key :id", "    attribute :article_id, :uuid",
+      "  end", "  actions do defaults [:read] end", "end", ""
+    ].join("\n"));
     await fs.writeFile(path.join(workspace, "highlight.spark"), [
       "spark 1", "resource EditorSmoke.Highlight do", "  storage embedded", "  attributes do",
       '    attribute :title, :string, default: "Spark test string"', "  end", "end", ""

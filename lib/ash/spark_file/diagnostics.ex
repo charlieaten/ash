@@ -6,7 +6,7 @@ defmodule Ash.SparkFile.Diagnostics do
   @moduledoc false
 
   alias Ash.Resource.Validation.Compare
-  alias Ash.SparkFile.{Behaviors, Declarations}
+  alias Ash.SparkFile.{Behaviors, Declarations, ExpressionDiagnostics}
   alias Ash.SparkFile.Parser
   alias Reactor.Error.Internal.{ComposeError, PlanError}
   alias Spark.Dsl.Entity
@@ -147,6 +147,7 @@ defmodule Ash.SparkFile.Diagnostics do
             Ash.SparkFile.ResourceReferences.compiled_diagnostics(locations, generated) ++
             Ash.SparkFile.ResourceReferences.publication_diagnostics(locations, generated) ++
             relationship_read_warnings(locations, generated) ++
+            aggregate_multitenancy_errors(locations, generated) ++
             Ash.SparkFile.Signals.payload_diagnostics(locations, generated) ++
             extension_diagnostics(locations, generated) ++
             unavailable_domain_warnings(locations, modules) ++
@@ -947,6 +948,26 @@ defmodule Ash.SparkFile.Diagnostics do
   end
 
   defp positional_reference_tokens(_location, _index), do: []
+
+  defp aggregate_multitenancy_errors(locations, generated) do
+    entries = Map.new(Enum.flat_map(locations, & &1.entries), &{&1.first, &1})
+
+    for %{expression_scope: {:resource, resource, _, _}} <- locations,
+        %{multitenancy: :bypass} = aggregate <- Ash.Resource.Info.aggregates(resource),
+        annotation = Entity.property_anno(aggregate, :multitenancy) || Entity.anno(aggregate),
+        source = ExpressionDiagnostics.expression_source(annotation, entries, generated),
+        {:error, error} <-
+          [
+            Ash.Query.Aggregate.validate_multitenancy(%{
+              aggregate
+              | resource: aggregate.resource || resource
+            })
+          ],
+        uniq: true do
+      range = option_reference_range(source, "multitenancy", ["bypass"]) || source
+      diagnostic(range, :error, Exception.message(error))
+    end
+  end
 
   defp relationship_read_warnings(locations, generated) do
     entries = Map.new(Enum.flat_map(locations, & &1.entries), &{&1.first, &1})

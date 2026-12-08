@@ -48,6 +48,52 @@ defmodule Ash.Query.Aggregate do
     [[first] | Enum.map(subpaths(rest), &[first | &1])]
   end
 
+  @doc false
+  def validate_multitenancy(%{multitenancy: :bypass} = aggregate) do
+    with :ok <- validate_context_multitenancy(aggregate.resource, nil, aggregate.name) do
+      validate_relationship_multitenancy(
+        aggregate.resource,
+        aggregate.relationship_path,
+        aggregate.name
+      )
+    end
+  end
+
+  def validate_multitenancy(_aggregate), do: :ok
+
+  defp validate_relationship_multitenancy(resource, [relationship | rest], aggregate) do
+    case Ash.Resource.Info.relationship(resource, relationship) do
+      nil ->
+        # Path validation reports missing relationships independently.
+        :ok
+
+      %{destination: destination} ->
+        with :ok <- validate_context_multitenancy(destination, relationship, aggregate) do
+          validate_relationship_multitenancy(destination, rest, aggregate)
+        end
+    end
+  end
+
+  defp validate_relationship_multitenancy(_resource, [], _aggregate), do: :ok
+
+  defp validate_context_multitenancy(resource, relationship, aggregate) do
+    if Ash.Resource.Info.multitenancy_strategy(resource) == :context do
+      location = relationship && " in relationship `#{relationship}`"
+
+      {:error,
+       Ash.Error.Query.InvalidQuery.exception(
+         field: aggregate,
+         message: """
+         Aggregate `#{aggregate}` uses `multitenancy: :bypass` but resource \
+         `#{inspect(resource)}`#{location} uses `:context` multitenancy strategy. \
+         Multitenancy bypass only supports `:attribute` strategy.
+         """
+       )}
+    else
+      :ok
+    end
+  end
+
   @schema [
     path: [
       type: {:list, :atom},
