@@ -57,7 +57,7 @@ defmodule Ash.SparkFile.Parser do
       option_locations: [],
       constraint_locations: [],
       constraint_value_ranges: %{},
-      use_option_value_ranges: %{},
+      use_option_locations: %{},
       trailing_keyword_locations: []
     ]
   end
@@ -4203,8 +4203,7 @@ defmodule Ash.SparkFile.Parser do
       option_locations: option_locations(located_arguments),
       constraint_locations: constraint_locations,
       constraint_value_ranges: constraint_value_ranges(tokens, constraint_locations),
-      use_option_value_ranges:
-        use_option_value_ranges(name, located_arguments, children, tokens, file),
+      use_option_locations: use_option_locations(name, located_arguments, children, tokens, file),
       trailing_keyword_locations: trailing_keyword_locations
     }
 
@@ -4482,25 +4481,25 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
-  defp use_option_value_ranges("use_options", arguments, children, tokens, file) do
+  defp use_option_locations("use_options", arguments, children, tokens, file) do
     inline =
       for {{:option, key, _}, _, position} <- arguments,
           [_, {":", _} | value] <- [at_position(tokens, position)] do
-        {position, use_option_value_range(skip_lines(value), option_key(key), file)}
+        {position, use_option_location(skip_lines(value), option_key(key), file)}
       end
 
     block =
       for %Node{argument_tokens: [{_, start}], arguments: [_]} = option <- children || [] do
         {{option.line, option.column},
-         use_option_value_range(at_position(tokens, start), option.name, file)}
+         use_option_location(at_position(tokens, start), option.name, file)}
       end
 
     Map.new(inline ++ block)
   end
 
-  defp use_option_value_ranges(_name, _arguments, _children, _tokens, _file), do: %{}
+  defp use_option_locations(_name, _arguments, _children, _tokens, _file), do: %{}
 
-  defp use_option_value_range([first | _] = tokens, name, file) do
+  defp use_option_location([first | _] = tokens, name, file) do
     {_, rest} = declaration_value(tokens, file, name, [])
 
     last =
@@ -4509,7 +4508,16 @@ defmodule Ash.SparkFile.Parser do
         [] -> List.last(tokens)
       end
 
-    constraint_token_range(first, last || first)
+    members =
+      case tokens do
+        [{"[", _} | _] ->
+          Enum.map(first_argument_tokens(tokens), &constraint_token_range(&1, &1))
+
+        _ ->
+          []
+      end
+
+    {constraint_token_range(first, last || first), members}
   end
 
   defp constraint_token_range({_, {line, column}}, {last, {line, last_column}}),

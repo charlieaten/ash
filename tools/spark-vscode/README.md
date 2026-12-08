@@ -139,7 +139,9 @@ the same project configuration.
 Explicit `use_options` entries suggest registered extensions and built-in
 providers for their host role. For example, `data_layer:` offers data layers,
 and `authorizers:` offers authorizers. Selecting an adapter with an unavailable
-dependency reports its name on the option value.
+dependency reports its name on the adapter reference. Unavailable modules and
+modules that cannot serve the selected role are underlined individually.
+Other valid providers in the option still supply their DSL schemas.
 
 The server runs Mix non-interactively. When Mix cannot find Hex and Hex is
 already installed under `~/.mix/archives`, it retries with that archive path.

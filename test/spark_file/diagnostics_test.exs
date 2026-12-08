@@ -6062,10 +6062,62 @@ defmodule Ash.SparkFile.DiagnosticsTest do
              )
 
     line = source |> String.split("\n") |> Enum.at(3)
-    assert binary_part(line, first, last - first) == "[#{inspect(MissingProviderDependency)}]"
+    assert binary_part(line, first, last - first) == inspect(MissingProviderDependency)
 
     assert message =~
              "requires unavailable Spark extensions: Ash.SparkFile.UninstalledUseOptionDependency"
+  end
+
+  test "use options locate each invalid provider and still compile valid sibling providers" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.ExplicitProviderRoles.Post do
+      domain SparkDiagnostics.ExplicitProviderRoles
+      use_options data_layer: Ash.Policy.Authorizer, extensions: [#{inspect(CatalogExtension)}, SparkDiagnostics.MissingProvider, Ash]
+      use_options do
+        authorizers [Ash.DataLayer.Ets]
+        simple_notifiers [Ash.DataLayer.Ets]
+      end
+      attributes do uuid_primary_key :id end
+      catalog do queries do limit 3 end end
+    end
+    """
+
+    lines = String.split(source, "\n")
+
+    findings =
+      for entry <- Diagnostics.check([{"provider_roles.spark", source}]) do
+        line = Enum.at(lines, entry.line - 1)
+        spelling = binary_part(line, entry.column, entry.end_column - entry.column)
+        {entry.severity, spelling, entry.message}
+      end
+
+    assert [
+             {:error, "Ash.Policy.Authorizer",
+              "Provider Ash.Policy.Authorizer for :data_layer must implement Ash.DataLayer."},
+             {:error, "SparkDiagnostics.MissingProvider",
+              "Provider SparkDiagnostics.MissingProvider for :extensions is unavailable."},
+             {:error, "Ash", "Provider Ash for :extensions must implement Spark.Dsl.Extension."},
+             {:warning, "Ash.DataLayer.Ets",
+              "Provider Ash.DataLayer.Ets for :authorizers must implement Ash.Authorizer."},
+             {:warning, "Ash.DataLayer.Ets",
+              "Provider Ash.DataLayer.Ets for :simple_notifiers must implement Ash.Notifier."}
+           ] == findings
+
+    corrected =
+      source
+      |> String.replace("data_layer: Ash.Policy.Authorizer", "data_layer: Ash.DataLayer.Ets")
+      |> String.replace(", SparkDiagnostics.MissingProvider, Ash", "")
+      |> String.replace("authorizers [Ash.DataLayer.Ets]", "authorizers []")
+      |> String.replace("simple_notifiers [Ash.DataLayer.Ets]", "simple_notifiers []")
+
+    assert Diagnostics.check([{"provider_roles.spark", corrected}]) == []
+
+    assert Spark.Dsl.Extension.get_opt(
+             SparkDiagnostics.ExplicitProviderRoles.Post,
+             [:catalog, :queries],
+             :limit
+           ) == 3
   end
 
   test "native use option errors point to the supplied values in inline and block forms" do

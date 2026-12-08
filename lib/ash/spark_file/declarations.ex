@@ -115,7 +115,15 @@ defmodule Ash.SparkFile.Declarations do
     node = declaration_options!(node)
 
     Enum.reduce(node.children, state, fn child, state ->
-      location = Map.get(node.use_option_value_ranges, {child.line, child.column})
+      key = {child.line, child.column}
+
+      location =
+        Map.get(
+          node.use_option_locations,
+          key,
+          {{child.line, child.column, child.end_column}, []}
+        )
+
       prepare_use_option(child, state, host, bindings, check?, location)
     end)
   rescue
@@ -138,8 +146,18 @@ defmodule Ash.SparkFile.Declarations do
        ) do
     {key, value} = use_option!(node, host, bindings)
     updated = put_option!(options, key, value, host, node)
-    validate_literal_use_option!(node, location, host, key, updated[key])
-    validate_use_extension_dependencies!(node, location, host, key, value)
+    {range, _members} = location
+    validate_literal_use_option!(node, range, host, key, updated[key])
+
+    {updated, provider_diagnostics} =
+      if check? do
+        recover_use_providers(node, location, host, key, value, options, updated)
+      else
+        validate_use_extension_dependencies!(node, location, host, key, value)
+        {updated, []}
+      end
+
+    diagnostics = provider_diagnostics ++ diagnostics
 
     if key == :fragments do
       tokens = Map.get(node.fragment_reference_tokens, {node.line, node.column}, [])
@@ -1416,21 +1434,104 @@ defmodule Ash.SparkFile.Declarations do
     end
   end
 
-  defp validate_use_extension_dependencies!(node, location, host, key, value) do
-    if key in [:extensions | host.single_extension_kinds() ++ host.many_extension_kinds()] do
-      for module <- List.wrap(value), extension_module?(module) do
-        missing = Enum.reject(module.add_extensions(), &extension_module?/1)
+  defp recover_use_providers(node, {range, members}, host, key, value, previous, updated) do
+    behaviour = use_provider_behaviour(host, key)
 
-        if missing != [] do
-          names = Enum.map_join(missing, ", ", &inspect/1)
-          range = location || {node.line, node.column, node.end_column}
+    if behaviour do
+      {valid, diagnostics} =
+        value
+        |> List.wrap()
+        |> Enum.with_index()
+        |> Enum.map(fn {module, index} ->
+          {module, index, use_provider_issue(module, key, behaviour)}
+        end)
+        |> Enum.split_with(&is_nil(elem(&1, 2)))
 
-          Parser.error!(
-            node.file,
-            range,
-            "Extension #{inspect(module)} requires unavailable Spark extensions: #{names}"
-          )
+      diagnostics =
+        for {_module, index, {severity, message}} <- diagnostics do
+          {line, column, end_column} = Enum.at(members, index) || range
+
+          %{
+            file: node.file,
+            line: line,
+            column: column,
+            end_column: end_column,
+            severity: severity,
+            message: message
+          }
         end
+
+      options =
+        case diagnostics do
+          [] ->
+            updated
+
+          _ when is_list(value) ->
+            put_option!(previous, key, Enum.map(valid, &elem(&1, 0)), host, node)
+
+          _ ->
+            previous
+        end
+
+      {options, diagnostics}
+    else
+      {updated, []}
+    end
+  end
+
+  defp validate_use_extension_dependencies!(node, {range, members}, host, key, value) do
+    if key != :simple_notifiers and use_provider_behaviour(host, key) do
+      for {module, index} <- Enum.with_index(List.wrap(value)),
+          message = missing_use_extension_message(module) do
+        Parser.error!(node.file, Enum.at(members, index) || range, message)
+      end
+    end
+  end
+
+  defp use_provider_behaviour(host, key) do
+    if key in [
+         :extensions,
+         :simple_notifiers | host.single_extension_kinds() ++ host.many_extension_kinds()
+       ] do
+      extension_behaviour(host.opt_schema()[key][:type])
+    end
+  end
+
+  defp use_provider_issue(:embedded, :data_layer, _behaviour), do: nil
+
+  defp use_provider_issue(module, key, behaviour) when is_atom(module) and not is_nil(module) do
+    cond do
+      not Code.ensure_loaded?(module) ->
+        {:error, "Provider #{inspect(module)} for #{inspect(key)} is unavailable."}
+
+      message = key != :simple_notifiers && missing_use_extension_message(module) ->
+        {:error, message}
+
+      Spark.implements_behaviour?(module, behaviour) ->
+        nil
+
+      key == :data_layer and function_exported?(module, :can?, 2) ->
+        nil
+
+      true ->
+        severity = if key in [:extensions, :data_layer], do: :error, else: :warning
+
+        {severity,
+         "Provider #{inspect(module)} for #{inspect(key)} must implement #{inspect(behaviour)}."}
+    end
+  end
+
+  defp use_provider_issue(_value, _key, _behaviour), do: nil
+
+  defp missing_use_extension_message(module) do
+    if extension_module?(module) do
+      case Enum.reject(module.add_extensions(), &extension_module?/1) do
+        [] ->
+          nil
+
+        missing ->
+          names = Enum.map_join(missing, ", ", &inspect/1)
+          "Extension #{inspect(module)} requires unavailable Spark extensions: #{names}"
       end
     end
   end

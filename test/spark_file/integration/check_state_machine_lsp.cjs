@@ -1056,6 +1056,17 @@ async function check() {
   assert(layerNames.includes("Ash.DataLayer.Ets"));
   assert(!layerNames.includes("Ash.SparkFile.StateMachine"));
 
+  const wrongProviders = explicitProviders.replace(
+    "extensions: [Ash.SparkFile.StateMachine]",
+    "extensions: [Ash.SparkFile.StateMachine, SparkIntegration.MissingProvider], simple_notifiers: [Ash.DataLayer.Ets]"
+  );
+  change(wrongProviders, 106);
+  const providerIssues = (await diagnostics()).filter(item => item.message.startsWith("Provider "));
+  assert.deepEqual(providerIssues.map(item => [item.severity, highlight(wrongProviders, item)]),
+    [[1, "SparkIntegration.MissingProvider"], [2, "Ash.DataLayer.Ets"]]);
+  change(explicitProviders, 107);
+  assert.deepEqual((await diagnostics()).filter(item => item.message.startsWith("Provider ")), []);
+
   await ask("shutdown");
   send({method: "exit"});
 }
