@@ -496,7 +496,10 @@ helpers `argument_equals`, `argument_does_not_equal`, and `argument_in`
 suggest arguments shared by the applicable actions. If an action lacks the
 referenced argument, the warning names that action and underlines the argument.
 The same action scoping applies to validation guards on shared changes and
-preparations.
+preparations. Diagnostics follow the order of the `where` list. An
+`action_is` guard can prevent later conditions from running, and earlier
+conditions still receive feedback. Pipeline invocation guards run before the
+guards on the pipeline's steps.
 When a resource and an attached fragment declare the same pipeline, the warning
 points to the later declaration. For a pipeline supplied by a compiled
 fragment, it points to the Spark attachment that brought in the fragment.

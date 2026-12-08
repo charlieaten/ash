@@ -882,6 +882,22 @@ async function check() {
   assert.deepEqual(await labels(guardedArguments, "argument_equals(:"),
     [":floor", ":minimum", ":search_only"]);
 
+  const guardedPreparation = comparisons
+    .replace('  validations do', '  preparations do')
+    .replace("validate compare(:minimum, greater_than: {:ref, :floor}), on: :read",
+      "prepare build(limit: 1), where: [present(:missing), action_is(:search), present(:search_only)]");
+  change(guardedPreparation, 84);
+  const guardWarnings = await diagnostics();
+  assert.deepEqual(guardWarnings.map(item => [item.severity, highlight(guardedPreparation, item), item.message]),
+    [[2, ":missing", "Unknown argument :missing in actions :browse, :search."]]);
+
+  const reorderedPreparation = guardedPreparation.replace(
+    "present(:missing), action_is(:search)", "action_is(:search), present(:missing)");
+  change(reorderedPreparation, 85);
+  const narrowedWarnings = await diagnostics();
+  assert.deepEqual(narrowedWarnings.map(item => [item.severity, highlight(reorderedPreparation, item), item.message]),
+    [[2, ":missing", "Unknown argument :missing in action :search."]]);
+
   await ask("shutdown");
   send({method: "exit"});
 }

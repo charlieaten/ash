@@ -7599,6 +7599,64 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert Diagnostics.check([{"shared_arguments.spark", corrected}]) == []
   end
 
+  test "validation guard diagnostics respect the order Ash evaluates conditions" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.GuardOrder.Post do
+      domain SparkDiagnostics.GuardOrder
+      storage ets
+      attributes do
+        uuid_primary_key :id
+      end
+      preparations do
+        prepare build(limit: 1), where: [present(:before_global), action_is(:search), present(:after_global)]
+      end
+      pipelines do
+        pipeline :checks do
+          validate present(:body), where: [present(:before_pipeline), action_is(:search), present(:after_pipeline)]
+        end
+      end
+      actions do
+        read :search do
+          argument :after_global, :string
+          argument :after_pipeline, :string
+          argument :body, :string
+          pipe_through :checks
+        end
+        read :browse do
+          validate present(:local_body), where: [present(:before_local), action_is(:search), present(:after_local)]
+          pipe_through :checks, where: [present(:before_invocation), action_is(:browse)]
+        end
+        read :skip do
+          pipe_through :checks, where: [action_is(:browse), present(:after_invocation)]
+        end
+      end
+    end
+    """
+
+    lines = String.split(source, "\n")
+    diagnostics = Diagnostics.check([{"guard_order.spark", source}])
+
+    assert Enum.sort(
+             for %{severity: :warning} = warning <- diagnostics do
+               token =
+                 lines
+                 |> Enum.at(warning.line - 1)
+                 |> binary_part(warning.column, warning.end_column - warning.column)
+
+               {token, warning.message}
+             end
+           ) ==
+             Enum.sort([
+               {":before_global",
+                "Unknown argument :before_global in actions :browse, :search, :skip."},
+               {":before_pipeline",
+                "Unknown argument :before_pipeline in actions :browse, :search."},
+               {":before_local", "Unknown argument :before_local in action :browse."},
+               {":before_invocation", "Unknown argument :before_invocation in action :browse."}
+             ])
+  end
+
   test "native pipeline argument validation follows each caller" do
     source = """
     spark 1

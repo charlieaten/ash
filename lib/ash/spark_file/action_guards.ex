@@ -11,6 +11,15 @@ defmodule Ash.SparkFile.ActionGuards do
     evaluate(conditions, to_string(action)) != false
   end
 
+  def reachable_conditions(conditions, action) do
+    action = to_string(action)
+
+    Stream.transform(List.wrap(conditions), true, fn
+      condition, true -> {[condition], evaluate(condition, action) != false}
+      _condition, false -> {:halt, false}
+    end)
+  end
+
   defp evaluate(nil, _action), do: true
   defp evaluate({:list, conditions}, action), do: evaluate(conditions, action)
 

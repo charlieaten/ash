@@ -627,21 +627,32 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
   end
 
   defp action_behavior_entities(action) do
-    [:filters, :changes, :validations, :preparations, :emits]
-    |> Enum.flat_map(&Map.get(action, &1, []))
-    |> Enum.filter(&ActionGuards.possible?(Map.get(&1, :where), action.name))
+    action |> declared_action_behaviors() |> reachable_action_behaviors(action)
+  end
+
+  defp declared_action_behaviors(action) do
+    Enum.flat_map(
+      [:filters, :changes, :validations, :preparations, :emits],
+      &Map.get(action, &1, [])
+    )
   end
 
   defp global_action_behaviors(resource, action) do
+    resource |> declared_global_behaviors(action) |> reachable_action_behaviors(action)
+  end
+
+  defp declared_global_behaviors(resource, action) do
     behaviors =
       case action.type do
         type when type in [:read, :action] -> Info.preparations(resource, type)
         type -> Info.changes(resource, type)
       end
 
-    behaviors
-    |> Kernel.++(global_action_validations(resource, action))
-    |> Enum.filter(&ActionGuards.possible?(Map.get(&1, :where), action.name))
+    behaviors ++ global_action_validations(resource, action)
+  end
+
+  defp reachable_action_behaviors(behaviors, action) do
+    Enum.filter(behaviors, &ActionGuards.possible?(Map.get(&1, :where), action.name))
   end
 
   defp action_templates(action, entities) do
@@ -688,8 +699,9 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
   def validation_field_ranges(%Node{arguments: arguments, behavior_call_tokens: tokens} = node) do
     for {argument, index} <- Enum.with_index(arguments),
         {key, value} <- validation_field_slot(node.name, argument, index),
-        {module, option, name, range} <- validation_call_field_ranges(value, tokens, [index]) do
-      {key, module, option, name, range}
+        {scope, value, path} <- validation_operand_scopes(key, value, [index]),
+        {module, option, name, range} <- validation_call_field_ranges(value, tokens, path) do
+      {scope, module, option, name, range}
     end
   end
 
@@ -701,6 +713,19 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
 
   defp validation_field_slot("validate", value, 0), do: [validation: value]
   defp validation_field_slot(_, _, _), do: []
+
+  defp validation_operand_scopes(:where, {:list, values}, path),
+    do: validation_operand_scopes(:where, values, path)
+
+  defp validation_operand_scopes(:where, values, path) when is_list(values) do
+    count = length(values)
+
+    for {value, index} <- Enum.with_index(values),
+        do: {{:where, index, count}, value, [index | path]}
+  end
+
+  defp validation_operand_scopes(:where, value, path), do: [{{:where, 0, 1}, value, path}]
+  defp validation_operand_scopes(:validation, value, path), do: [{:validation, value, path}]
 
   defp validation_call_field_ranges({:call, helper, [value | _] = arguments}, tokens, path) do
     helper =
@@ -811,12 +836,13 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
           action <- Info.actions(resource),
           entity <- validation_field_entities(resource, action, entries, generated_file),
           {key, validations} <- action_validation_groups(entity),
-          fields = Map.new(validated_fields(validations)),
-          map_size(fields) > 0,
+          scopes = reachable_validation_fields(key, entity, validations, action.name),
+          map_size(scopes) > 0,
           source = expression_source(option_annotation(entity, key), entries, generated_file),
           not is_nil(source),
-          {^key, module, option, name, {line, column, end_column}} <-
+          {scope, module, option, name, {line, column, end_column}} <-
             source.validation_field_ranges,
+          fields = validation_scope_fields(key, scope, validations, scopes),
           {field, groups} <- List.wrap(fields[{module, option, name}]),
           uniq: true do
         groups =
@@ -843,6 +869,29 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
       })
     end
   end
+
+  defp reachable_validation_fields(:validation, entity, validations, action) do
+    if ActionGuards.possible?(entity.where, action),
+      do: %{validation: Map.new(validated_fields(validations))},
+      else: %{}
+  end
+
+  defp reachable_validation_fields(:where, _entity, validations, action) do
+    validations
+    |> ActionGuards.reachable_conditions(action)
+    |> Stream.with_index()
+    |> Map.new(fn {validation, index} -> {index, Map.new(validated_fields(validation))} end)
+  end
+
+  defp validation_scope_fields(:validation, :validation, _validations, scopes),
+    do: Map.get(scopes, :validation, %{})
+
+  defp validation_scope_fields(:where, {:where, index, count}, validations, scopes) do
+    # A pipeline's invocation guards run before its own authored guard list.
+    Map.get(scopes, length(List.wrap(validations)) - count + index, %{})
+  end
+
+  defp validation_scope_fields(_key, _scope, _validations, _scopes), do: %{}
 
   defp missing_validation_actions(module, actions)
        when module in [
@@ -896,20 +945,23 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
   end
 
   defp validation_field_entities(resource, action, entries, generated_file) do
-    global = global_action_behaviors(resource, action)
-
-    invocations = guarded_pipeline_invocations(resource, action, entries, generated_file)
-
-    action_behavior_entities(action) ++ global ++ invocations
+    declared_action_behaviors(action) ++
+      declared_global_behaviors(resource, action) ++
+      pipeline_invocations(resource, action, entries, generated_file)
   end
 
   defp guarded_pipeline_invocations(resource, action, entries, generated_file) do
+    resource
+    |> pipeline_invocations(action, entries, generated_file)
+    |> reachable_action_behaviors(action)
+  end
+
+  defp pipeline_invocations(resource, action, entries, generated_file) do
     with %{scope: scope} <- expression_source(Entity.anno(action), entries, generated_file) do
       for reference <- Spark.Dsl.Extension.get_persisted(resource, :pipe_through_guards, []),
           %{parent: ^scope} <- [
             expression_source(Entity.anno(reference), entries, generated_file)
           ],
-          ActionGuards.possible?(reference.where, action.name),
           do: reference
     else
       _ -> []
