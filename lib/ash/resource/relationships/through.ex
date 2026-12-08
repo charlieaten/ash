@@ -12,6 +12,27 @@ defmodule Ash.Resource.Relationships.Through do
     @type t :: %__MODULE__{}
   end
 
+  def bounded_path?(_resource, []), do: false
+
+  def bounded_path?(resource, [name | rest]) do
+    case Ash.Resource.Info.relationship(resource, name) do
+      %{destination: destination, through: [_ | _] = through} = relationship ->
+        bounded?(relationship) || bounded_path?(resource, through) ||
+          bounded_path?(destination, rest)
+
+      %{destination: destination} = relationship ->
+        bounded?(relationship) || bounded_path?(destination, rest)
+
+      nil ->
+        false
+    end
+  end
+
+  def bounded?(relationship) do
+    Map.get(relationship, :from_many?, false) || not is_nil(Map.get(relationship, :limit)) ||
+      Map.get(relationship, :offset) not in [nil, 0]
+  end
+
   def find_cycle(resource, name, path, lookup) do
     case walk(resource, path, [{resource, name}], MapSet.new(), lookup) do
       {:cycle, chain, step, index} -> {chain, step, index}

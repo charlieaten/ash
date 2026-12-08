@@ -1321,7 +1321,16 @@ defmodule Ash.SparkFile.RelationshipsTest do
         attribute :minimum, :integer
         attribute :parent_id, :uuid
       end
-      actions do defaults [:read, create: [:minimum, :parent_id]] end
+      actions do
+        defaults [:read, create: [:minimum, :parent_id]]
+        read :with_selected_score do
+          argument :score, :integer, allow_nil?: false
+          filter expr(exists(selected_tags_alias, score == arg(:score)))
+        end
+      end
+      aggregates do
+        count :selected_tag_count, :selected_tags_alias
+      end
       relationships do
         has_many :links, SparkExamples.ThroughMnesia.Link do
           destination_attribute :group_id
@@ -1476,6 +1485,21 @@ defmodule Ash.SparkFile.RelationshipsTest do
 
     assert %{selected_tags_alias: [%{score: 20}], selected_tag_owners: [%{id: ^second_id}]} =
              Ash.load!(first, [:selected_tags_alias, :selected_tag_owners], authorize?: true)
+
+    first_id = first.id
+
+    assert [%{id: ^first_id}] =
+             group
+             |> Ash.Query.for_read(:with_selected_score, %{score: 20})
+             |> Ash.read!(authorize?: true)
+
+    assert [] ==
+             group
+             |> Ash.Query.for_read(:with_selected_score, %{score: 25})
+             |> Ash.read!(authorize?: true)
+
+    assert [%{selected_tag_count: 1}, %{selected_tag_count: 0}] =
+             Ash.load!(parents, :selected_tag_count, authorize?: true)
 
     assert [
              %{

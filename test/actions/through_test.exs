@@ -153,6 +153,10 @@ defmodule Ash.Test.Actions.ThroughTest do
       attribute :name, :string, public?: true
     end
 
+    aggregates do
+      count :selected_item_count, :selected_entry_items
+    end
+
     relationships do
       has_one :media_set, Ash.Test.Actions.ThroughTest.MediaSet do
         public? true
@@ -243,6 +247,9 @@ defmodule Ash.Test.Actions.ThroughTest do
 
       has_many :selected_entry_items, Ash.Test.Actions.ThroughTest.Item,
         through: [:selected_entries, :item]
+
+      has_many :selected_entry_items_alias, Ash.Test.Actions.ThroughTest.Item,
+        through: [:selected_entry_items]
 
       has_many :limited_entries, Ash.Test.Actions.ThroughTest.Entry,
         through: [:media_set, :limited_entries],
@@ -598,6 +605,30 @@ defmodule Ash.Test.Actions.ThroughTest do
                {"a", ["a2", "a3"]},
                {"b", ["b2", "b3"]}
              ]
+    end
+
+    test "an aggregate uses the relationship's bounded selection" do
+      products = create_products()
+
+      assert Enum.map(
+               Ash.load!(products, :selected_item_count, authorize?: false),
+               & &1.selected_item_count
+             ) == [2, 2]
+    end
+
+    test "exists filters only match the bounded selection" do
+      require Ash.Query
+      create_products()
+
+      assert [] ==
+               Product
+               |> Ash.Query.filter(exists(selected_entry_items_alias, name == "a1"))
+               |> Ash.read!(authorize?: false)
+
+      assert [%{name: "a"}] =
+               Product
+               |> Ash.Query.filter(exists(selected_entry_items_alias, name == "a2"))
+               |> Ash.read!(authorize?: false)
     end
 
     test "the last relationship's sort orders the destination" do

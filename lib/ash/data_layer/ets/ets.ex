@@ -308,6 +308,7 @@ defmodule Ash.DataLayer.Ets do
   def can?(_, {:atomic, :create}), do: true
   def can?(_, :through_relationship), do: true
   def can?(_, :through_relationship_windows), do: true
+  def can?(_, :exists_through_relationship_windows), do: true
   def can?(_, :through_relationship_ancestor_filters), do: true
   def can?(_, _), do: false
 

@@ -149,6 +149,7 @@ defmodule Ash.DataLayer.Mnesia do
   def can?(_, {:atomic, :create}), do: true
   def can?(_, :through_relationship), do: true
   def can?(_, :through_relationship_windows), do: true
+  def can?(_, :exists_through_relationship_windows), do: true
   def can?(_, :through_relationship_ancestor_filters), do: true
   def can?(_, {:lateral_join, _resources, :through}), do: true
 

@@ -5535,7 +5535,11 @@ defmodule Ash.Filter do
 
     case validate_exists_paths(exists, context, at_path, path) do
       :ok ->
-        expanded_at_path = expand_through_path_names(resource, at_path)
+        preserve_windows? =
+          !exists.input? && !context[:input?] &&
+            Ash.DataLayer.data_layer_can?(resource, :exists_through_relationship_windows)
+
+        expanded_at_path = exists_path_names(resource, at_path, preserve_windows?)
 
         at_path_resource =
           if expanded_at_path == [] do
@@ -5544,7 +5548,7 @@ defmodule Ash.Filter do
             Ash.Resource.Info.related(resource, expanded_at_path)
           end
 
-        expanded_path = expand_through_path_names(at_path_resource, path)
+        expanded_path = exists_path_names(at_path_resource, path, preserve_windows?)
 
         new_resource =
           Ash.Resource.Info.related(resource, expanded_at_path ++ expanded_path)
@@ -6191,10 +6195,16 @@ defmodule Ash.Filter do
     end
   end
 
-  defp expand_through_path_names(resource, path) do
-    resource
-    |> expand_through_path(path)
-    |> Enum.map(& &1.name)
+  defp exists_path_names(resource, path, preserve_windows?) do
+    # Runtime filters can load a bounded through relationship by name so its
+    # sort, limit and offset apply before the expression sees its records.
+    if preserve_windows? && Ash.Resource.Relationships.Through.bounded_path?(resource, path) do
+      path
+    else
+      resource
+      |> expand_through_path(path)
+      |> Enum.map(& &1.name)
+    end
   end
 
   defp exists_related_hydrate_error(exists, context, at_path, path) do
