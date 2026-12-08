@@ -367,6 +367,7 @@ async function run() {
       "  end",
       "  aggregates do",
       "    count :across_tenants, :comments, multitenancy: :bypass",
+      "    count :unresolved, EditorSmoke.MissingAggregateTarget, multitenancy: :bypass",
       "  end", "end",
       "resource EditorSmoke.TenantComment do",
       "  domain EditorSmoke.TenantAggregates", "  storage ets",

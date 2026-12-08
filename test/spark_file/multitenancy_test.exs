@@ -205,6 +205,7 @@ defmodule Ash.SparkFile.MultitenancyTest do
         count :unrelated_bypass, Child do
           multitenancy :bypass
         end
+        count :unresolved_target, SparkExamples.AggregateScope.Missing, multitenancy: :bypass
         count :valid_count, :children
       end
     end
