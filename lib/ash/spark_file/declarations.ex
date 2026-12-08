@@ -2126,6 +2126,8 @@ defmodule Ash.SparkFile.Declarations do
     metadata = [
       spark_range: {node.line, node.column, node.end_column},
       spark_option_locations: node.option_locations,
+      spark_completion_aliases: node.completion_aliases,
+      spark_lexical_module: node.lexical_module,
       spark_constraint_locations: Types.constraint_locations(node),
       spark_constraint_value_ranges: if(check?, do: Types.constraint_value_ranges(node)),
       spark_constraint_values:

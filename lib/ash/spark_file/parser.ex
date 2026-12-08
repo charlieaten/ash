@@ -28,6 +28,7 @@ defmodule Ash.SparkFile.Parser do
       :call_opener,
       :block_opener,
       :unseparated_argument,
+      :lexical_module,
       inline_call?: false,
       completion_aliases: %{},
       argument_tokens: [],
@@ -3654,6 +3655,7 @@ defmodule Ash.SparkFile.Parser do
     do: %{
       node
       | arguments: resolve_local_module(arguments, module),
+        lexical_module: module,
         children: resolve_local_module(children, module),
         expression_argument_calls:
           resolve_local_argument_scopes(node.expression_argument_calls, module)

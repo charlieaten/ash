@@ -5,7 +5,7 @@
 defmodule Ash.SparkFile.ExpressionDiagnostics do
   @moduledoc false
 
-  alias Ash.Error.Invalid.NoSuchInput
+  alias Ash.Error.Invalid.{NoSuchInput, NoSuchResource}
 
   alias Ash.Error.Query.{
     InvalidCalculationArgument,
@@ -1747,6 +1747,8 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
     end
   end
 
+  defp editor_error?(%NoSuchResource{}), do: true
+
   defp editor_error?(%NoSuchInput{calculation: name}), do: is_atom(name) and not is_nil(name)
 
   defp editor_error?(%InvalidCalculationArgument{value: value}) do
@@ -2121,6 +2123,28 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
   rescue
     # Some expressions need an action-specific template or query context.
     _error -> :unknown
+  end
+
+  defp error_range(source, %NoSuchResource{resource: resource}) when is_atom(resource) do
+    aliases = Map.get(source, :completion_aliases, %{})
+
+    aliases =
+      if owner = Map.get(source, :lexical_module),
+        do: Map.put(aliases, "__MODULE__", owner),
+        else: aliases
+
+    names = [Atom.to_string(resource) | Aliases.completion_names(inspect(resource), aliases)]
+
+    Enum.find_value(tokens(source, :expression_reference_tokens), fn
+      {name, {line, column}} ->
+        if name in names, do: range(line, column, name)
+
+      {name, _position, parts} ->
+        if name in names do
+          {name, {line, column}} = List.last(parts)
+          range(line, column, name)
+        end
+    end)
   end
 
   defp error_range(source, %NoSuchFunction{function: function}),

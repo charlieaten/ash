@@ -208,8 +208,7 @@ defmodule Ash.SparkFile.Aliases do
     Enum.uniq([qualified | shortened])
   end
 
-  defp record_scope(node, aliases, :editor), do: %{node | completion_aliases: aliases}
-  defp record_scope(node, _aliases, _mode), do: node
+  defp record_scope(node, aliases, _mode), do: %{node | completion_aliases: aliases}
 
   defp replace_prefix("Elixir." <> _ = name, _aliases), do: name
 

@@ -4409,43 +4409,73 @@ defmodule Ash.Filter do
 
   defp resolve_call(%Call{name: name, args: args} = call, context)
        when name in @inline_aggregates do
-    resource = Ash.Resource.Info.related(context.resource, call.relationship_path)
-    first_arg = Enum.at(args, 0)
+    with resource when not is_nil(resource) <-
+           Ash.Resource.Info.related(context.resource, call.relationship_path),
+         {:ok, target, path, unrelated?} <-
+           inline_aggregate_target(%{context | resource: resource}, List.first(args)) do
+      resolve_inline_aggregate(call, context, resource, target, path, unrelated?)
+    else
+      nil ->
+        invalid_reference_path(
+          context,
+          call.relationship_path,
+          "Invalid relationship path in #{inspect(call)}"
+        )
 
-    # Check if this is an unrelated aggregate (resource module)
-    {related, path, unrelated?} =
-      case first_arg do
-        module when is_atom(module) ->
-          # Check if it's a module that looks like a resource (starts with uppercase)
-          module_string = to_string(module)
+      {:error, _} = error ->
+        error
+    end
+  end
 
-          if String.match?(module_string, ~r/^[A-Z]/) and Code.ensure_loaded?(module) do
-            # This is an unrelated aggregate
-            {module, [], true}
-          else
-            # This is a relationship path
-            path = refs_to_path(first_arg)
-            related = Ash.Resource.Info.related(resource, path)
+  defp resolve_call(%Call{name: :if, args: args, relationship_path: []}, context),
+    do: hydrate_conditional(args, context)
 
-            if !related do
-              raise "Expression `#{inspect(call)}` is invalid. `#{inspect(first_arg)}` is not a valid relationship path from #{inspect(resource)}."
-            end
+  defp resolve_call(%Call{relationship_path: path} = call, context) do
+    resource = related(context, path)
 
-            {related, path, false}
-          end
+    if is_nil(resource) and path != [] do
+      invalid_reference_path(context, path, "Invalid relationship path in #{inspect(call)}")
+    else
+      resolve_call_on_resource(call, context, resource)
+    end
+  end
 
-        _ ->
-          # This is a relationship path
-          path = refs_to_path(first_arg)
-          related = Ash.Resource.Info.related(resource, path)
+  defp inline_aggregate_target(context, target) do
+    if inline_resource_target?(target, context) do
+      with :ok <- Aggregate.validate_unrelated_target(target), do: {:ok, target, [], true}
+    else
+      path = refs_to_path(target)
 
-          if !related do
-            raise "Expression `#{inspect(call)}` is invalid. `#{inspect(first_arg)}` is not a valid relationship path from #{inspect(resource)}."
-          end
-
-          {related, path, false}
+      if destination = Ash.Resource.Info.related(context.resource, path) do
+        {:ok, destination, path, false}
+      else
+        invalid_reference_path(
+          context,
+          path,
+          "#{inspect(target)} is not a valid aggregate relationship path from #{inspect(context.resource)}."
+        )
       end
+    end
+  end
 
+  defp inline_resource_target?(target, context) when is_atom(target) do
+    case Atom.to_string(target) do
+      "Elixir." <> _ -> Code.ensure_loaded?(target) or is_nil(relationship(context, target))
+      <<initial, _::binary>> when initial in ?A..?Z -> Code.ensure_loaded?(target)
+      _ -> false
+    end
+  end
+
+  defp inline_resource_target?(_target, _context), do: false
+
+  defp resolve_inline_aggregate(
+         %Call{name: name, args: args} = call,
+         context,
+         resource,
+         related,
+         path,
+         unrelated?
+       ) do
     opts = Enum.at(args, 1) || []
 
     kind =
@@ -4491,19 +4521,6 @@ defmodule Ash.Filter do
     else
       {:error,
        Ash.Error.Query.AggregatesNotSupported.exception(resource: resource, feature: "using")}
-    end
-  end
-
-  defp resolve_call(%Call{name: :if, args: args, relationship_path: []}, context),
-    do: hydrate_conditional(args, context)
-
-  defp resolve_call(%Call{relationship_path: path} = call, context) do
-    resource = related(context, path)
-
-    if is_nil(resource) and path != [] do
-      invalid_reference_path(context, path, "Invalid relationship path in #{inspect(call)}")
-    else
-      resolve_call_on_resource(call, context, resource)
     end
   end
 

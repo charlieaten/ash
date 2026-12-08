@@ -788,6 +788,13 @@ defmodule Ash.SparkFile.Diagnostics do
 
   defp aggregate_reference_range(location, _path), do: location
 
+  defp aggregate_argument_range(
+         %{argument_tokens: [_, target | _]} = location,
+         "relationship_path",
+         _reference
+       ),
+       do: token_range(location, target)
+
   defp aggregate_argument_range(%{name: kind} = location, "field", field)
        when kind in ~w(first sum list max min avg),
        do: reference_token_range(positional_reference_tokens(location, 2), [field], location)

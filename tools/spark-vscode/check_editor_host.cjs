@@ -985,6 +985,29 @@ exports.run = async () => {
     await until(() => !aggregateError(), "multitenancy bypass error to clear on edit");
     outcome.aggregateBypassRange = true;
 
+    const aggregateTarget = await open("aggregate_target.spark");
+    const targetEditor = await vscode.window.showTextDocument(aggregateTarget);
+    const targetIssues = () => vscode.languages.getDiagnostics(aggregateTarget.uri).filter(item =>
+      item.message.includes("No such resource EditorSmoke.UnknownTarget"));
+    const missingTargets = await until(() => {
+      const items = targetIssues();
+      return items.length === 2 && items;
+    }, "unavailable named and inline aggregate targets");
+    assert.deepEqual(missingTargets.map(item => item.severity).sort(),
+      [vscode.DiagnosticSeverity.Error, vscode.DiagnosticSeverity.Warning]);
+    assert(missingTargets.every(item => aggregateTarget.getText(item.range) === "EditorSmoke.UnknownTarget"));
+    const namedTarget = missingTargets.find(item => item.severity === vscode.DiagnosticSeverity.Warning);
+    await until(async () => {
+      const completion = await vscode.commands.executeCommand(
+        "vscode.executeCompletionItemProvider", aggregateTarget.uri, namedTarget.range.start);
+      return completion?.items.some(item => item.label === "EditorSmoke.KnownTarget");
+    }, "completion for a valid unrelated aggregate target");
+    assert(await targetEditor.edit(edit => {
+      for (const issue of missingTargets) edit.replace(issue.range, "EditorSmoke.KnownTarget");
+    }));
+    await until(() => targetIssues().length === 0, "aggregate target diagnostics to clear after fixing both targets");
+    outcome.aggregateTargetRanges = true;
+
     await vscode.window.showTextDocument(await open("highlight.spark"), {preview: false});
     await fs.writeFile(probe.result, JSON.stringify(outcome));
     await until(() => fs.stat(probe.release).catch(() => false), "renderer test");

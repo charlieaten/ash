@@ -30,7 +30,28 @@ defmodule Ash.Resource.Verifiers.ValidateAggregateField do
     if errors == [], do: :ok, else: {:error, errors}
   end
 
-  defp destination_errors(aggregate, destination, module) do
+  defp destination_errors(%{related?: false} = aggregate, destination, module) do
+    case Ash.Query.Aggregate.validate_unrelated_target(destination) do
+      :ok ->
+        destination_field_errors(aggregate, destination, module)
+
+      {:error, error} ->
+        [
+          invalid_reference(
+            module,
+            aggregate,
+            :relationship_path,
+            destination,
+            "Aggregate #{inspect(aggregate.name)}: #{Exception.message(error)}"
+          )
+        ]
+    end
+  end
+
+  defp destination_errors(aggregate, destination, module),
+    do: destination_field_errors(aggregate, destination, module)
+
+  defp destination_field_errors(aggregate, destination, module) do
     if Info.resource?(destination) do
       List.wrap(field_error(aggregate, destination, module)) ++
         List.wrap(read_action_error(aggregate, destination, module))

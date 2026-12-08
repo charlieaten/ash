@@ -887,6 +887,8 @@ defmodule Ash.SparkFile do
           column: column,
           end_column: end_column,
           option_locations: original_meta[:spark_option_locations] || [],
+          completion_aliases: original_meta[:spark_completion_aliases] || %{},
+          lexical_module: original_meta[:spark_lexical_module],
           constraint_locations: original_meta[:spark_constraint_locations] || [],
           constraint_value_ranges: original_meta[:spark_constraint_value_ranges] || %{},
           constraint_values: original_meta[:spark_constraint_values] || %{},

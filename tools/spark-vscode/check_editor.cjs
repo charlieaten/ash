@@ -374,6 +374,24 @@ async function run() {
       "  attributes do", "    uuid_primary_key :id", "    attribute :article_id, :uuid",
       "  end", "  actions do defaults [:read] end", "end", ""
     ].join("\n"));
+    await fs.writeFile(path.join(workspace, "aggregate_target.spark"), [
+      "spark 1",
+      "resource EditorSmoke.AggregateSource do",
+      "  domain EditorSmoke.AggregateTargets", "  storage ets",
+      "  attributes do uuid_primary_key :id end",
+      "  actions do",
+      "    defaults [:read]",
+      "    read :find do",
+      "      filter expr(count(EditorSmoke.UnknownTarget) > 0)",
+      "    end", "  end",
+      "  aggregates do",
+      "    count :from_target, EditorSmoke.UnknownTarget",
+      "  end", "end",
+      "resource EditorSmoke.KnownTarget do",
+      "  domain EditorSmoke.AggregateTargets", "  storage ets",
+      "  attributes do uuid_primary_key :id end",
+      "  actions do defaults [:read] end", "end", ""
+    ].join("\n"));
     await fs.writeFile(path.join(workspace, "highlight.spark"), [
       "spark 1", "resource EditorSmoke.Highlight do", "  storage embedded", "  attributes do",
       '    attribute :title, :string, default: "Spark test string"', "  end", "end", ""

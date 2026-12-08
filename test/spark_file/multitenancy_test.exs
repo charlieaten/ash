@@ -239,7 +239,15 @@ defmodule Ash.SparkFile.MultitenancyTest do
     end)
 
     diagnostics = Ash.SparkFile.Diagnostics.check([{"scope.spark", source}])
-    assert length(diagnostics) == 3
+    assert length(diagnostics) == 4
+
+    assert Enum.any?(diagnostics, fn diagnostic ->
+             diagnostic.severity == :warning and
+               String.contains?(
+                 diagnostic.message,
+                 "No such resource SparkExamples.AggregateScope.Missing"
+               )
+           end)
 
     for {resource, aggregate, detail} <- [
           {source_resource, :path_bypass, "in relationship `children`"},

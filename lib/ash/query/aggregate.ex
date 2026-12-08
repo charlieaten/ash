@@ -36,6 +36,7 @@ defmodule Ash.Query.Aggregate do
   @kinds [:count, :first, :sum, :list, :max, :min, :avg, :exists, :custom]
   @type kind :: unquote(Enum.reduce(@kinds, &{:|, [], [&1, &2]}))
 
+  alias Ash.Error.Invalid.NoSuchResource
   alias Ash.Error.Query.{NoReadAction, NoSuchRelationship}
 
   @doc false
@@ -262,7 +263,8 @@ defmodule Ash.Query.Aggregate do
           false
       end)
 
-    with {:ok, %Opts{} = opts} <- Opts.validate(opts) do
+    with {:ok, %Opts{} = opts} <- Opts.validate(opts),
+         :ok <- validate_unrelated_target(opts.resource) do
       agg_name = agg_name(opts)
 
       {target_resource, related?} =
@@ -528,6 +530,17 @@ defmodule Ash.Query.Aggregate do
     path_to_reversed_relationships(relationship.destination, rest, [
       relationship | acc
     ])
+  end
+
+  @doc false
+  def validate_unrelated_target(nil), do: :ok
+
+  def validate_unrelated_target(resource) do
+    if Ash.Resource.Info.resource?(resource) do
+      :ok
+    else
+      {:error, NoSuchResource.exception(resource: resource)}
+    end
   end
 
   defp validate_uniq(true, kind) when kind in [:count, :list], do: :ok

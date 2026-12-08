@@ -8770,6 +8770,90 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert Ash.SparkFile.compile!([{path, exists_filter}]) =~ "exists(children"
   end
 
+  test "unrelated aggregates identify unavailable targets in declarations and expressions" do
+    source = """
+    spark 1
+    alias SparkDiagnostics.AggregateTarget.Unavailable, as: Missing
+    alias SparkDiagnostics.AggregateTarget.Child, as: Child
+
+    resource SparkDiagnostics.AggregateTarget.Post do
+      domain SparkDiagnostics.AggregateTarget
+      storage ets
+      ets do private? true end
+      attributes do uuid_primary_key :id end
+      actions do
+        defaults [:read, :create]
+        read :invalid do
+          filter expr(count(Missing) > 0)
+        end
+        read :invalid_relative do
+          filter expr(count(__MODULE__.Unknown) > 0)
+        end
+        read :valid do
+          filter expr(count(Child) > 0)
+        end
+      end
+      aggregates do
+        count :missing, Missing
+        count :wrong_kind, String
+        count :valid_count, Child
+      end
+    end
+
+    resource SparkDiagnostics.AggregateTarget.Child do
+      domain SparkDiagnostics.AggregateTarget
+      storage ets
+      ets do private? true end
+      attributes do uuid_primary_key :id end
+      actions do defaults [:read, :create] end
+    end
+    """
+
+    post = SparkDiagnostics.AggregateTarget.Post
+    child = SparkDiagnostics.AggregateTarget.Child
+
+    on_exit(fn ->
+      for module <- [post, child, SparkDiagnostics.AggregateTarget] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    {diagnostics, _output} =
+      ExUnit.CaptureIO.with_io(:stderr, fn ->
+        Diagnostics.check([{"aggregate_targets.spark", source}])
+      end)
+
+    assert Enum.map(Enum.sort_by(diagnostics, & &1.line), fn diagnostic ->
+             assert diagnostic.message =~ "No such resource"
+             line = Enum.at(String.split(source, "\n"), diagnostic.line - 1)
+
+             token =
+               binary_part(line, diagnostic.column, diagnostic.end_column - diagnostic.column)
+
+             {diagnostic.severity, token}
+           end) == [
+             {:error, "Missing"},
+             {:error, "__MODULE__.Unknown"},
+             {:warning, "Missing"},
+             {:warning, "String"}
+           ]
+
+    assert {:error, %Ash.Error.Invalid{} = error} = Ash.read(post, action: :invalid)
+
+    assert Exception.message(error) =~
+             "No such resource SparkDiagnostics.AggregateTarget.Unavailable"
+
+    assert {:error, %Ash.Error.Invalid.NoSuchResource{resource: String}} =
+             Ash.Query.Aggregate.new(post, :wrong_kind, :count, resource: String)
+
+    record = Ash.create!(post, %{})
+    Ash.create!(child, %{})
+    assert [%{id: id}] = Ash.read!(post, action: :valid)
+    assert id == record.id
+    assert %{valid_count: 1} = Ash.load!(record, :valid_count)
+  end
+
   test "aggregate pagination errors locate nested interface defaults in resources and domains" do
     source =
       __DIR__
