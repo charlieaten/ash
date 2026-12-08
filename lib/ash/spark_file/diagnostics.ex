@@ -149,6 +149,7 @@ defmodule Ash.SparkFile.Diagnostics do
             relationship_read_warnings(locations, generated) ++
             Ash.SparkFile.Signals.payload_diagnostics(locations, generated) ++
             extension_diagnostics(locations, generated) ++
+            unavailable_domain_warnings(locations, modules) ++
             Ash.SparkFile.ExpressionDiagnostics.interface_query_errors(locations, generated) ++
             Ash.SparkFile.ExpressionDiagnostics.concat_errors(locations, generated) ++
             Ash.SparkFile.ExpressionDiagnostics.sort_errors(locations, generated) ++
@@ -390,6 +391,7 @@ defmodule Ash.SparkFile.Diagnostics do
     |> atomic_action_range(path, message)
     |> reactor_run_range(path)
     |> section_option_range(path)
+    |> domain_warning_location(locations, path, message)
   end
 
   defp reported_location(%{file: file} = warning, generated, locations) when is_binary(file) do
@@ -414,17 +416,12 @@ defmodule Ash.SparkFile.Diagnostics do
 
   # Some Ash and Spark warnings identify the module without a source position.
   defp reported_location(%{file: nil, message: message}, _generated, locations) do
-    module =
-      Enum.find_value(@module_diagnostics, fn pattern ->
-        case Regex.run(pattern, message, capture: :all_but_first) do
-          [module] -> module
-          _ -> nil
-        end
-      end)
+    module = warning_module(message)
 
     case Enum.find(locations, &(&1.module == module)) do
       %{location: location} = owner ->
-        signal_location(message, owner, locations) ||
+        domain_warning_location(nil, [owner], verifier_path(message), message) ||
+          signal_location(message, owner, locations) ||
           reactor_warning_range(owner.entries, verifier_path(message)) ||
           location
 
@@ -434,6 +431,43 @@ defmodule Ash.SparkFile.Diagnostics do
   end
 
   defp reported_location(_, _, _), do: nil
+
+  defp warning_module(message) do
+    Enum.find_value(@module_diagnostics, fn pattern ->
+      case Regex.run(pattern, message, capture: :all_but_first) do
+        [module] -> module
+        _ -> nil
+      end
+    end)
+  end
+
+  defp domain_warning_location(fallback, locations, ["domain"], message) do
+    module = warning_module(message)
+
+    with %{domain_range: range, location: location} when not is_nil(range) <-
+           Enum.find(locations, &(&1.module == module)) do
+      token_range(location, range)
+    else
+      _ -> fallback
+    end
+  end
+
+  defp domain_warning_location(fallback, _locations, _path, _message), do: fallback
+
+  defp unavailable_domain_warnings(locations, modules) do
+    generated = Map.new(modules, fn {module, _bytecode} -> {inspect(module), module} end)
+
+    for %{definition: "resource", domain_range: range, location: location, module: name} <-
+          locations,
+        not is_nil(range),
+        resource = generated[name],
+        domain = Ash.Resource.Info.domain(resource),
+        not Code.ensure_loaded?(domain) do
+      location
+      |> token_range(range)
+      |> diagnostic(:warning, "Could not load Ash domain #{inspect(domain)}.")
+    end
+  end
 
   defp signal_location(message, owner, locations) do
     with {path, _mapping} = warning_path <- message |> verifier_path() |> signal_path() do

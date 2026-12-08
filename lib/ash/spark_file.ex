@@ -798,6 +798,7 @@ defmodule Ash.SparkFile do
               location: location,
               module: inspect(module),
               definition: node.name,
+              domain_range: Keyword.get(metadata, :spark_domain_range),
               reactor_fragments: reactor_fragment_names(node, form),
               fragments: Enum.map(fragments, &inspect/1),
               fragment_attachments: Keyword.get(metadata, :spark_fragment_attachments, []),
@@ -1790,6 +1791,7 @@ defmodule Ash.SparkFile do
       :defmodule
       |> block([module], [resource_use | body])
       |> annotate(:spark_fragment_attachments, fragment_attachments)
+      |> annotate(:spark_domain_range, resource_domain_range(domain_node, nodes))
 
     %{
       node: resource,
@@ -1799,6 +1801,18 @@ defmodule Ash.SparkFile do
       embedded?: embedded?
     }
   end
+
+  defp resource_domain_range(%Node{argument_tokens: [{text, {line, column}} | _]}, _nodes),
+    do: {line, column, column + Parser.utf16_length(text)}
+
+  defp resource_domain_range(nil, nodes) do
+    Enum.find_value(Enum.reverse(nodes), fn
+      %Node{name: "use_options"} = node -> Declarations.use_option_range(node, "domain")
+      _ -> nil
+    end)
+  end
+
+  defp resource_domain_range(_directive, _nodes), do: nil
 
   defp resource_domain(resource, directive, options, embedded?, body, check?) do
     {domain_for!(resource, directive, options, embedded?), body}

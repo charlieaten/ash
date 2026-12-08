@@ -327,6 +327,16 @@ async function run() {
       "  actions do", "    update :edit do", "      require_atomic? true",
       "      accept [:matrix]", "    end", "  end", "end", ""
     ].join("\n"));
+    await fs.writeFile(path.join(workspace, "domain_admission.spark"), [
+      "spark 1", "domain EditorSmoke.DeniedDomain do",
+      "  use_options validate_config_inclusion?: false", "end",
+      "domain EditorSmoke.OpenDomain do",
+      "  use_options validate_config_inclusion?: false",
+      "  resources do allow_unregistered? true end", "end",
+      "resource EditorSmoke.DomainPost do", "  storage ets",
+      "  domain EditorSmoke.MissingDomain external",
+      "  attributes do uuid_primary_key :id end", "end", ""
+    ].join("\n"));
     await fs.writeFile(path.join(workspace, "highlight.spark"), [
       "spark 1", "resource EditorSmoke.Highlight do", "  storage embedded", "  attributes do",
       '    attribute :title, :string, default: "Spark test string"', "  end", "end", ""

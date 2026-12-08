@@ -942,6 +942,21 @@ exports.run = async () => {
     )));
     await until(() => !atomicWarning(), "native atomic action warning to clear after editing the inputs");
 
+    const domainDocument = await open("domain_admission.spark");
+    const domainEditor = await vscode.window.showTextDocument(domainDocument);
+    const domainWarnings = () => vscode.languages.getDiagnostics(domainDocument.uri)
+      .filter(item => item.source === "Ash Spark" && item.severity === vscode.DiagnosticSeverity.Warning);
+    const unavailable = await until(() => domainWarnings().find(item =>
+      item.message.includes("Could not load Ash domain")), "unavailable external domain warning");
+    assert.equal(domainDocument.getText(unavailable.range), "EditorSmoke.MissingDomain");
+    assert(await domainEditor.edit(edit => edit.replace(unavailable.range, "EditorSmoke.DeniedDomain")));
+    const refused = await until(() => domainWarnings().find(item =>
+      item.message.includes("domain does not accept this resource")), "domain admission warning");
+    assert.equal(domainDocument.getText(refused.range), "EditorSmoke.DeniedDomain");
+    assert(await domainEditor.edit(edit => edit.replace(refused.range, "EditorSmoke.OpenDomain")));
+    await until(() => domainWarnings().length === 0, "admission warning to clear when switching domains");
+    outcome.domainAdmissionRanges = true;
+
     await vscode.window.showTextDocument(await open("highlight.spark"), {preview: false});
     await fs.writeFile(probe.result, JSON.stringify(outcome));
     await until(() => fs.stat(probe.release).catch(() => false), "renderer test");

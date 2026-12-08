@@ -10016,11 +10016,80 @@ defmodule Ash.SparkFile.DiagnosticsTest do
              } = warning
     end
 
-    assert %{file: "resource.spark", line: 2, severity: :warning} =
+    assert %{file: "resource.spark", line: 3, column: 9, end_column: 40, severity: :warning} =
              Enum.find(
                diagnostics,
                &String.contains?(&1.message, "domain does not accept this resource")
              )
+  end
+
+  test "external domain warnings point to the selected module in resource declarations" do
+    source = """
+    spark 1
+    domain SparkDiagnostics.Admission do
+      use_options validate_config_inclusion?: false
+    end
+
+    resource SparkDiagnostics.Refused do
+      use_options domain: SparkDiagnostics.Admission
+      storage ets
+      attributes do uuid_primary_key :id end
+    end
+
+    resource SparkDiagnostics.InvalidDomain do
+      use_options do domain String end
+      storage ets
+      attributes do uuid_primary_key :id end
+    end
+
+    resource SparkDiagnostics.UnavailableDomain do
+      domain SparkDiagnostics.MissingDomain external
+      storage ets
+      attributes do uuid_primary_key :id end
+    end
+    """
+
+    file = "domain_admission.spark"
+
+    {diagnostics, _output} =
+      ExUnit.CaptureIO.with_io(:stderr, fn -> Diagnostics.check([{file, source}]) end)
+
+    assert length(diagnostics) == 3
+
+    for {line, name, detail} <- [
+          {7, "SparkDiagnostics.Admission", "domain does not accept this resource"},
+          {13, "String", "String is not an Ash domain"},
+          {19, "SparkDiagnostics.MissingDomain", "Could not load Ash domain"}
+        ] do
+      assert %{
+               file: ^file,
+               column: start,
+               end_column: finish,
+               severity: :warning,
+               message: message
+             } =
+               Enum.find(diagnostics, &(&1.line == line))
+
+      assert message =~ detail
+
+      assert binary_part(Enum.at(String.split(source, "\n"), line - 1), start, finish - start) ==
+               name
+    end
+
+    accepted =
+      String.replace(
+        source,
+        "use_options validate_config_inclusion?: false",
+        "use_options validate_config_inclusion?: false\n  resources do allow_unregistered? true end"
+      )
+
+    {diagnostics, _output} =
+      ExUnit.CaptureIO.with_io(:stderr, fn -> Diagnostics.check([{file, accepted}]) end)
+
+    refute Enum.any?(
+             diagnostics,
+             &String.contains?(&1.message, "domain does not accept this resource")
+           )
   end
 
   test "primary read warnings point to the action even when host debug info is disabled" do

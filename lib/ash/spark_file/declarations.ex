@@ -705,6 +705,24 @@ defmodule Ash.SparkFile.Declarations do
 
   defp wrapped_optional_options?(_entity, _value), do: false
 
+  @doc false
+  def use_option_range(node, name) do
+    node
+    |> declaration_options!()
+    |> Map.fetch!(:children)
+    |> Enum.reverse()
+    |> Enum.find_value(fn child ->
+      if child.name == name do
+        case Map.get(node.use_option_locations, {child.line, child.column}) do
+          {range, _members} -> range
+          nil -> nil
+        end
+      end
+    end)
+  rescue
+    _ in Parser.Error -> nil
+  end
+
   defp declaration_options!(node) do
     Parser.validate_bare_declaration!(node)
 
