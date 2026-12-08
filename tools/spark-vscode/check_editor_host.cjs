@@ -1050,6 +1050,27 @@ exports.run = async () => {
     await until(() => pathIssues().length === 0, "intermediate aggregate diagnostics to clear after selecting the read action");
     outcome.aggregateReadPathRanges = true;
 
+    const aggregateJoin = await open("aggregate_join_action.spark");
+    const aggregateJoinEditor = await vscode.window.showTextDocument(aggregateJoin);
+    const joinIssues = () => vscode.languages.getDiagnostics(aggregateJoin.uri).filter(item =>
+      item.message.includes("No read action exists for EditorSmoke.AggregateJoinLink"));
+    const missingJoinRead = await until(() => {
+      const items = joinIssues();
+      return items.length === 2 && items;
+    }, "read action required on the aggregate join resource");
+    assert.deepEqual(missingJoinRead.map(item => [item.severity, aggregateJoin.getText(item.range)])
+      .sort((left, right) => left[0] - right[0]), [
+      [vscode.DiagnosticSeverity.Error, "tags"],
+      [vscode.DiagnosticSeverity.Warning, ":tags"]
+    ]);
+    const joinLine = aggregateJoin.getText().split("\n")
+      .findIndex(line => line.includes("has_many :tag_links,"));
+    assert(joinLine >= 0);
+    assert(await aggregateJoinEditor.edit(edit =>
+      edit.insert(aggregateJoin.lineAt(joinLine).range.end, ", read_action: :selected")));
+    await until(() => joinIssues().length === 0, "join aggregate diagnostics to clear after selecting the join read action");
+    outcome.aggregateJoinReadRanges = true;
+
     await vscode.window.showTextDocument(await open("highlight.spark"), {preview: false});
     await fs.writeFile(probe.result, JSON.stringify(outcome));
     await until(() => fs.stat(probe.release).catch(() => false), "renderer test");

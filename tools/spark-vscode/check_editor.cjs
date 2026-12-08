@@ -441,6 +441,38 @@ async function run() {
       "  attributes do", "    uuid_primary_key :id", "    attribute :link_id, :uuid", "  end",
       "  actions do defaults [:read] end", "end", ""
     ].join("\n"));
+    await fs.writeFile(path.join(workspace, "aggregate_join_action.spark"), [
+      "spark 1",
+      "resource EditorSmoke.AggregateJoinPost do",
+      "  domain EditorSmoke.AggregateJoin", "  storage ets",
+      "  attributes do uuid_primary_key :id end",
+      "  actions do",
+      "    defaults [:read]",
+      "    read :matching do",
+      "      filter expr(count(tags) > 0)",
+      "    end", "  end",
+      "  aggregates do",
+      "    count :tag_count, :tags, read_action: :read",
+      "  end",
+      "  relationships do",
+      "    has_many :tag_links, EditorSmoke.AggregateJoinLink, destination_attribute: :post_id",
+      "    many_to_many :tags, EditorSmoke.AggregateJoinTag do",
+      "      through EditorSmoke.AggregateJoinLink",
+      "      join_relationship :tag_links",
+      "      source_attribute_on_join_resource :post_id",
+      "      destination_attribute_on_join_resource :tag_id",
+      "    end", "  end", "end",
+      "resource EditorSmoke.AggregateJoinLink do",
+      "  domain EditorSmoke.AggregateJoin", "  storage ets",
+      "  attributes do",
+      "    uuid_primary_key :id", "    attribute :post_id, :uuid", "    attribute :tag_id, :uuid",
+      "  end",
+      "  actions do read :selected end", "end",
+      "resource EditorSmoke.AggregateJoinTag do",
+      "  domain EditorSmoke.AggregateJoin", "  storage ets",
+      "  attributes do uuid_primary_key :id end",
+      "  actions do defaults [:read] end", "end", ""
+    ].join("\n"));
     await fs.writeFile(path.join(workspace, "highlight.spark"), [
       "spark 1", "resource EditorSmoke.Highlight do", "  storage embedded", "  attributes do",
       '    attribute :title, :string, default: "Spark test string"', "  end", "end", ""

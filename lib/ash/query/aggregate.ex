@@ -649,9 +649,14 @@ defmodule Ash.Query.Aggregate do
     end
   end
 
-  defp validate_aggregate_relationship(resource, %{type: :many_to_many, through: through})
+  defp validate_aggregate_relationship(resource, %{
+         type: :many_to_many,
+         through: through,
+         join_relationship: join_relationship
+       })
        when is_atom(through) do
-    with {:ok, _action} <- find_read_action(through, nil) do
+    with {:ok, _action, _arguments} <-
+           read_action_for(resource, [join_relationship], through, nil) do
       validate_data_layer(resource, through)
     end
   end

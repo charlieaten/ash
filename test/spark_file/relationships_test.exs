@@ -693,6 +693,120 @@ defmodule Ash.SparkFile.RelationshipsTest do
              |> Enum.sort()
   end
 
+  test "many-to-many aggregates use the read action configured on the join relationship" do
+    source = """
+    spark 1
+    resource SparkExamples.AggregateJoin.Post do
+      domain SparkExamples.AggregateJoin
+      storage ets
+      ets do private? true end
+      attributes do uuid_primary_key :id end
+      actions do
+        defaults [:read, :create]
+        read :with_tags do
+          filter expr(count(tags) > 0)
+        end
+      end
+      relationships do
+        has_many :tag_links, SparkExamples.AggregateJoin.TagLink do
+          destination_attribute :post_id
+          read_action :visible
+          read_action_arguments %{visible?: true}
+        end
+        many_to_many :tags, SparkExamples.AggregateJoin.Tag do
+          through SparkExamples.AggregateJoin.TagLink
+          join_relationship :tag_links
+          source_attribute_on_join_resource :post_id
+          destination_attribute_on_join_resource :tag_id
+        end
+      end
+      aggregates do
+        count :tag_count, :tags, read_action: :read
+      end
+    end
+
+    resource SparkExamples.AggregateJoin.TagLink do
+      domain SparkExamples.AggregateJoin
+      storage ets
+      ets do private? true end
+      attributes do
+        uuid_primary_key :id
+        attribute :post_id, :uuid
+        attribute :tag_id, :uuid
+        attribute :visible?, :boolean
+      end
+      actions do
+        defaults [create: [:post_id, :tag_id, :visible?]]
+        read :visible do
+          argument :visible?, :boolean, allow_nil?: false
+          filter expr(visible? == ^arg(:visible?))
+        end
+      end
+    end
+
+    resource SparkExamples.AggregateJoin.Tag do
+      domain SparkExamples.AggregateJoin
+      storage ets
+      ets do private? true end
+      attributes do uuid_primary_key :id end
+      actions do defaults [:read, :create] end
+    end
+    """
+
+    post = SparkExamples.AggregateJoin.Post
+    tag_link = SparkExamples.AggregateJoin.TagLink
+    tag = SparkExamples.AggregateJoin.Tag
+
+    on_exit(fn ->
+      for module <- [post, tag_link, tag, SparkExamples.AggregateJoin] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    file = "aggregate_join.spark"
+
+    broken =
+      source
+      |> String.replace("      read_action :visible\n", "")
+      |> String.replace("      read_action_arguments %{visible?: true}\n", "")
+
+    {diagnostics, _output} =
+      ExUnit.CaptureIO.with_io(:stderr, fn ->
+        Ash.SparkFile.Diagnostics.check([{file, broken}])
+      end)
+
+    assert Enum.map(Enum.sort_by(diagnostics, & &1.line), fn diagnostic ->
+             assert diagnostic.message =~ inspect(tag_link)
+             assert diagnostic.message =~ "without a primary read action"
+             line = Enum.at(String.split(broken, "\n"), diagnostic.line - 1)
+
+             token =
+               binary_part(line, diagnostic.column, diagnostic.end_column - diagnostic.column)
+
+             {diagnostic.severity, token}
+           end) == [{:error, "tags"}, {:warning, ":tags"}]
+
+    {diagnostics, _output} =
+      ExUnit.CaptureIO.with_io(:stderr, fn ->
+        Ash.SparkFile.Diagnostics.check([{file, source}])
+      end)
+
+    assert diagnostics == []
+
+    with_tag = Ash.create!(post, %{})
+    _without_visible_tags = Ash.create!(post, %{})
+
+    for visible? <- [true, false] do
+      tag = Ash.create!(tag, %{})
+      Ash.create!(tag_link, %{post_id: with_tag.id, tag_id: tag.id, visible?: visible?})
+    end
+
+    assert %{tag_count: 1, tags: [_tag]} = Ash.load!(with_tag, [:tag_count, :tags])
+    assert [%{id: id}] = Ash.read!(Ash.Query.for_read(post, :with_tags))
+    assert id == with_tag.id
+  end
+
   test "through lists follow the configured intermediate relationships" do
     post_resource = SparkExamples.OrderedTags.Post
     tag_resource = SparkExamples.OrderedTags.Tag
