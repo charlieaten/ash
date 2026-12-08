@@ -1348,9 +1348,19 @@ defmodule Ash.SparkFile.RelationshipsTest do
         end
         has_many :low_rank_tags, SparkExamples.ThroughMnesia.Tag, through: [:low_rank_links, :tag]
         has_many :strict_tag_owners, SparkExamples.ThroughMnesia.Group, through: [:strict_tags, :owner]
+        many_to_many :qualifying_tags, SparkExamples.ThroughMnesia.Tag do
+          join_relationship :links
+          source_attribute_on_join_resource :group_id
+          destination_attribute_on_join_resource :tag_id
+          filter expr(score > parent(minimum) * 10)
+        end
+        has_many :nested_qualifying_tags, SparkExamples.ThroughMnesia.Tag, through: [:qualifying_tags]
         has_many :subgroups, SparkExamples.ThroughMnesia.Group, destination_attribute: :parent_id
         has_many :subgroup_strict_tag_owners, SparkExamples.ThroughMnesia.Group do
           through [:subgroups, :strict_tags, :owner]
+        end
+        has_many :subgroup_qualifying_tag_owners, SparkExamples.ThroughMnesia.Group do
+          through [:subgroups, :qualifying_tags, :owner]
         end
       end
     end
@@ -1506,6 +1516,14 @@ defmodule Ash.SparkFile.RelationshipsTest do
              Ash.load!(outer, :subgroup_strict_tag_owners, authorize?: true)
 
     assert owner_id == first.id
+
+    assert parents
+           |> Ash.load!(:nested_qualifying_tags, authorize?: true)
+           |> Enum.map(fn row -> Enum.map(row.nested_qualifying_tags, & &1.id) end) ==
+             [[later_tag.id], []]
+
+    assert %{subgroup_qualifying_tag_owners: [%{id: ^owner_id}]} =
+             Ash.load!(outer, :subgroup_qualifying_tag_owners, authorize?: true)
   end
 
   defmodule NativeThroughChild do

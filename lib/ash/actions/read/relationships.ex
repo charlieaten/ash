@@ -2410,13 +2410,14 @@ defmodule Ash.Actions.Read.Relationships do
         )
 
       %{type: :many_to_many} ->
-        # `parent/1` in a many_to_many's filter refers to its source record, which is two
-        # steps back once the join resource is a step of its own.
-        if Ash.Filter.has_parent_expr?(relationship.filter) do
-          raise ArgumentError,
-                "The filter of many_to_many relationship `#{relationship.name}` on " <>
-                  "#{inspect(resource)} uses `parent/1`, so it can't be a step in a through path."
-        end
+        # The join table becomes a separate hop. Bind the destination filter's
+        # parent to the original source of the many-to-many relationship.
+        {arriving, filters} =
+          if Ash.Filter.has_parent_expr?(relationship.filter) do
+            {%{relationship | filter: nil}, [{relationship, starts_at_root? && acc == [], 1}]}
+          else
+            {relationship, []}
+          end
 
         join_relationship =
           Ash.Resource.Info.relationship(resource, relationship.join_relationship)
@@ -2433,7 +2434,7 @@ defmodule Ash.Actions.Read.Relationships do
         expand_through_steps(
           relationship.destination,
           rest,
-          [{join_hop, relationship, []}, {join_relationship, join_relationship, []} | acc],
+          [{join_hop, arriving, filters}, {join_relationship, join_relationship, []} | acc],
           starts_at_root?
         )
 
