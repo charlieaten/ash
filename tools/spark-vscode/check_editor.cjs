@@ -337,6 +337,24 @@ async function run() {
       "  domain EditorSmoke.MissingDomain external",
       "  attributes do uuid_primary_key :id end", "end", ""
     ].join("\n"));
+    await fs.writeFile(path.join(workspace, "relationship_admission.spark"), [
+      "spark 1", "domain EditorSmoke.RelationReject do",
+      "  use_options validate_config_inclusion?: false", "end",
+      "domain EditorSmoke.RelationAccept do",
+      "  use_options validate_config_inclusion?: false",
+      "  resources do allow_unregistered? true end", "end",
+      "resource EditorSmoke.RelationOwner do",
+      "  domain EditorSmoke.Relations", "  storage ets",
+      "  attributes do uuid_primary_key :id end",
+      "  relationships do",
+      "    has_many :entries, EditorSmoke.RelationEntry do",
+      "      destination_attribute :owner_id",
+      "      domain EditorSmoke.RelationReject",
+      "    end", "  end", "end",
+      "resource EditorSmoke.RelationEntry do", "  domain nil", "  storage ets",
+      "  attributes do", "    uuid_primary_key :id", "    attribute :owner_id, :uuid",
+      "  end", "end", ""
+    ].join("\n"));
     await fs.writeFile(path.join(workspace, "highlight.spark"), [
       "spark 1", "resource EditorSmoke.Highlight do", "  storage embedded", "  attributes do",
       '    attribute :title, :string, default: "Spark test string"', "  end", "end", ""

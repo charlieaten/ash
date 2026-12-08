@@ -957,6 +957,18 @@ exports.run = async () => {
     await until(() => domainWarnings().length === 0, "admission warning to clear when switching domains");
     outcome.domainAdmissionRanges = true;
 
+    const relationDocument = await open("relationship_admission.spark");
+    const relationEditor = await vscode.window.showTextDocument(relationDocument);
+    const relationshipWarning = () => vscode.languages.getDiagnostics(relationDocument.uri).find(item =>
+      item.severity === vscode.DiagnosticSeverity.Warning &&
+      item.message.includes("in relationship `:entries` is not accepted by domain"));
+    const rejectedRelationship = await until(relationshipWarning, "relationship domain admission warning");
+    assert.equal(relationDocument.getText(rejectedRelationship.range), "EditorSmoke.RelationReject");
+    assert(await relationEditor.edit(edit =>
+      edit.replace(rejectedRelationship.range, "EditorSmoke.RelationAccept")));
+    await until(() => !relationshipWarning(), "relationship admission warning to clear on edit");
+    outcome.relationshipAdmissionRange = true;
+
     await vscode.window.showTextDocument(await open("highlight.spark"), {preview: false});
     await fs.writeFile(probe.result, JSON.stringify(outcome));
     await until(() => fs.stat(probe.release).catch(() => false), "renderer test");

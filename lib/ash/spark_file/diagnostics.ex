@@ -397,6 +397,12 @@ defmodule Ash.SparkFile.Diagnostics do
   defp reported_location(%{file: file} = warning, generated, locations) when is_binary(file) do
     if Path.expand(file) == generated do
       reported_location(%{warning | file: generated}, generated, locations)
+    else
+      domain_relationship_location(
+        warning_module(warning.message),
+        verifier_path(warning.message),
+        locations
+      )
     end
   end
 
@@ -420,9 +426,12 @@ defmodule Ash.SparkFile.Diagnostics do
 
     case Enum.find(locations, &(&1.module == module)) do
       %{location: location} = owner ->
-        domain_warning_location(nil, [owner], verifier_path(message), message) ||
+        path = verifier_path(message)
+
+        domain_warning_location(nil, [owner], path, message) ||
+          domain_relationship_location(module, path, [owner]) ||
           signal_location(message, owner, locations) ||
-          reactor_warning_range(owner.entries, verifier_path(message)) ||
+          reactor_warning_range(owner.entries, path) ||
           location
 
       nil ->
@@ -453,6 +462,26 @@ defmodule Ash.SparkFile.Diagnostics do
   end
 
   defp domain_warning_location(fallback, _locations, _path, _message), do: fallback
+
+  defp domain_relationship_location(
+         module,
+         ["resources", resource, "relationships" | _],
+         locations
+       ) do
+    with %{definition: "domain", location: location, entries: entries} <-
+           Enum.find(locations, &(&1.module == module)) do
+      Enum.find_value(entries, location, fn
+        %{name: "resource", argument_tokens: [token | _], declaration_name: name} = entry ->
+          if inspect(name) == String.replace_prefix(resource, "Elixir.", ""),
+            do: token_range(entry, token)
+
+        _ ->
+          nil
+      end)
+    end
+  end
+
+  defp domain_relationship_location(_module, _path, _locations), do: nil
 
   defp unavailable_domain_warnings(locations, modules) do
     generated = Map.new(modules, fn {module, _bytecode} -> {inspect(module), module} end)
@@ -680,6 +709,31 @@ defmodule Ash.SparkFile.Diagnostics do
   defp calculation_option_range(location, _path), do: location
 
   @relationship_options ~w(source_attribute destination_attribute source_attribute_on_join_resource destination_attribute_on_join_resource through)
+
+  defp relationship_option_range(
+         %{name: "resource", argument_tokens: [token | _]} = location,
+         ["resources", _resource, "relationships" | _]
+       ),
+       do: token_range(location, token)
+
+  defp relationship_option_range(location, [
+         "resources",
+         _resource,
+         "relationships",
+         _name,
+         option
+       ])
+       when option in ~w(domain through),
+       do: option_reference_range(location, option, :first_reference) || location
+
+  defp relationship_option_range(location, [
+         "resources",
+         _resource,
+         "relationships",
+         name,
+         "destination"
+       ]),
+       do: relationship_option_range(location, ["relationships", name, "destination", nil])
 
   defp relationship_option_range(%{argument_tokens: [_, {_, _} = destination | _]} = location, [
          "relationships",
