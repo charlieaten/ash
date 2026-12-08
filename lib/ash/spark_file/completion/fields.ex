@@ -2085,19 +2085,13 @@ defmodule Ash.SparkFile.Completion.Fields do
         {field_name(name), field_name(target) || field_name(name)}
       end
 
-    input = field_name(input)
-
     custom_inputs
-    |> Enum.drop_while(fn {name, _} -> name != input end)
-    |> Enum.drop(1)
-    |> Enum.reverse()
-    |> Enum.reduce(MapSet.new(native_inputs), fn {name, target}, targets ->
-      # A later input can forward this value through another input to the action or calculation.
-      if MapSet.member?(targets, target),
-        do: MapSet.put(targets, name),
-        else: MapSet.delete(targets, name)
-    end)
-    |> MapSet.to_list()
+    |> Ash.Resource.Interface.CustomInput.transform_target_scopes(native_inputs)
+    |> List.keyfind(field_name(input), 0)
+    |> case do
+      {_, targets} -> MapSet.to_list(targets)
+      nil -> native_inputs
+    end
   end
 
   defp custom_input_names(definition) do

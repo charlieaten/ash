@@ -5761,6 +5761,88 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            ]
   end
 
+  test "custom input warnings follow declaration order and underline unroutable targets" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.InterfaceOrder.Post do
+      domain SparkDiagnostics.InterfaceOrder
+      storage ets
+      attributes do
+        uuid_primary_key :id
+        attribute :title, :string
+      end
+      actions do
+        create :publish do accept [:title] end
+      end
+      calculations do
+        calculate :caption, :string, expr(arg(:text)) do
+          argument :text, :string
+        end
+      end
+      code_interface do
+        define :reverse do
+          action :publish
+          custom_input :stage, :string do transform to: :title end
+          custom_input :body, :string do transform to: :stage end
+          args [:body]
+        end
+        define :native_destination do
+          action :publish
+          custom_input :title, :string
+          custom_input :body, :string do transform to: :title end
+          args [:body]
+        end
+      end
+    end
+    domain SparkDiagnostics.InterfaceOrder do
+      resources do
+        resource SparkDiagnostics.InterfaceOrder.Post do
+          define_calculation :stop do
+            calculation :caption
+            custom_input :body, :string do
+              transform do
+                to :unused
+              end
+            end
+            custom_input :unused, :string
+            args [:body]
+          end
+        end
+      end
+    end
+    """
+
+    lines = String.split(source, "\n")
+    diagnostics = Diagnostics.check([{"interface_order.spark", source}])
+    assert Enum.all?(diagnostics, &(&1.severity == :warning))
+
+    warnings =
+      for warning <- diagnostics do
+        line = Enum.at(lines, warning.line - 1)
+        token = binary_part(line, warning.column, warning.end_column - warning.column)
+        assert warning.message =~ "Custom inputs are processed in declaration order"
+        {token, String.trim(line)}
+      end
+
+    assert Enum.sort(warnings) == [
+             {":stage", "custom_input :body, :string do transform to: :stage end"},
+             {":unused", "to :unused"}
+           ]
+
+    corrected =
+      source
+      |> String.replace(
+        "custom_input :stage, :string do transform to: :title end\n      custom_input :body, :string do transform to: :stage end",
+        "custom_input :body, :string do transform to: :stage end\n      custom_input :stage, :string do transform to: :title end"
+      )
+      |> String.replace(
+        "custom_input :unused, :string",
+        "custom_input :unused, :string do transform to: :text end"
+      )
+
+    assert Diagnostics.check([{"interface_order.spark", corrected}]) == []
+  end
+
   test "invalid interface defaults underline the option keys in both declaration forms" do
     source = """
     spark 1

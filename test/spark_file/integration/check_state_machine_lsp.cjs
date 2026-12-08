@@ -929,6 +929,22 @@ async function check() {
   assert.deepEqual(await labels(unfinishedInput, "custom_input :body, :string do transform to: :"),
     [":stage", ":title"]);
 
+  const reverseChain = chainedInput.replace(
+    "      custom_input :body, :string do transform to: :stage end\n" +
+    "      custom_input :stage, :string do transform to: :title end",
+    "      custom_input :stage, :string do transform to: :title end\n" +
+    "      custom_input :body, :string do transform to: :stage end");
+  change(reverseChain, 89);
+  const orderWarnings = await diagnostics();
+  assert.deepEqual(orderWarnings.map(item => [item.severity, highlight(reverseChain, item)]),
+    [[2, ":stage"]]);
+  assert.match(orderWarnings[0].message, /Custom inputs are processed in declaration order/);
+  assert.deepEqual(await labels(reverseChain, "custom_input :body, :string do transform to: :"),
+    [":title"]);
+
+  change(chainedInput, 90);
+  assert.deepEqual(await diagnostics(), []);
+
   await ask("shutdown");
   send({method: "exit"});
 }

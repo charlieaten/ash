@@ -11,6 +11,7 @@ defmodule Ash.Resource.Verifiers.ValidateArgumentsToCodeInterface do
   use Spark.Dsl.Verifier
 
   alias Ash.Resource.Info
+  alias Ash.Resource.Interface.CustomInput
   alias Spark.Dsl.{Entity, Verifier}
   alias Spark.Error.DslError
 
@@ -185,15 +186,28 @@ defmodule Ash.Resource.Verifiers.ValidateArgumentsToCodeInterface do
   end
 
   defp transform_errors(interface, inputs, module) do
-    inputs = Enum.reduce(interface.custom_inputs, inputs, &MapSet.put(&2, &1.name))
+    declarations = Enum.map(interface.custom_inputs, &{&1.name, &1.transform && &1.transform.to})
 
-    for %{name: input, transform: %{to: target} = transform} <- interface.custom_inputs,
-        not is_nil(target) and not MapSet.member?(inputs, target) do
+    declared_inputs =
+      Enum.reduce(declarations, inputs, fn {name, _target}, acc -> MapSet.put(acc, name) end)
+
+    scopes = CustomInput.transform_target_scopes(declarations, inputs)
+
+    for {%{name: input, transform: %{to: target} = transform}, {_, reachable}} <-
+          Enum.zip(interface.custom_inputs, scopes),
+        not is_nil(target) and not MapSet.member?(reachable, target) do
+      reason =
+        if MapSet.member?(declared_inputs, target) do
+          "it cannot reach an input to the target action or calculation. Custom inputs are processed in declaration order."
+        else
+          "it is not an input to the target action or calculation."
+        end
+
       DslError.exception(
         module: module,
         location: Entity.property_anno(transform, :to) || Entity.anno(transform),
         message:
-          "Cannot transform custom input #{inspect(input)} to #{inspect(target)} because it is not an input to the target action or calculation.",
+          "Cannot transform custom input #{inspect(input)} to #{inspect(target)} because #{reason}",
         path: [:code_interface, interface.name, :custom_input, input, :transform, :to, target]
       )
     end

@@ -23,6 +23,26 @@ defmodule Ash.Resource.Interface.CustomInput do
 
   @type t :: %__MODULE__{__spark_metadata__: Spark.Dsl.Entity.spark_meta()}
 
+  @doc false
+  def transform_target_scopes(custom_inputs, native_inputs) do
+    {scopes, _} =
+      custom_inputs
+      |> Enum.reverse()
+      |> Enum.map_reduce(MapSet.new(native_inputs), fn {name, target}, targets ->
+        # These keys can still reach the action or calculation after this input has run.
+        destination = if is_nil(target), do: name, else: target
+
+        accepted_before_input =
+          if MapSet.member?(targets, destination),
+            do: MapSet.put(targets, name),
+            else: MapSet.delete(targets, name)
+
+        {{name, targets}, accepted_before_input}
+      end)
+
+    Enum.reverse(scopes)
+  end
+
   def schema do
     [
       name: [
