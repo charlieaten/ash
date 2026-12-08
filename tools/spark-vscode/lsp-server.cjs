@@ -6,7 +6,7 @@ const path = require("node:path");
 const {fileURLToPath} = require("node:url");
 const {promisify} = require("node:util");
 const {connect} = require("./lsp-transport.cjs");
-const {lineBounds, compilerOffsets, completionTrim} = require("./editor-core.cjs");
+const {lineBounds, compilerOffsets, completionTrim, diagnosticRanges} = require("./editor-core.cjs");
 const {hoverToken, quotedLiteralAt} = require("./block-edit.cjs");
 const {manifestName, projectServer} = require("./project-lsp.cjs");
 
@@ -128,19 +128,14 @@ async function check(root, project) {
       if (catalog !== null) project.expressionCatalog = catalog;
       for (const [uri, {file, text, version}] of open) {
         if (!documents.has(uri)) continue;
-        const lines = text.split(/\r\n|\n|\r/);
-        publish(uri, diagnostics.filter(item => item.file === file).map(item => {
-          const line = Math.min(lines.length - 1, Math.max(0, (item.line || 1) - 1));
-          const entry = /^(\s*)(\S*)/.exec(lines[line]);
-          const character = item.column ?? entry[1].length;
-          const end = item.end_column ?? character + entry[2].length;
-          return {
-            range: {start: {line, character}, end: {line, character: end}},
-            severity: item.severity === "warning" ? 2 : 1,
-            source: "Ash Spark",
-            message: item.message
-          };
-        }), version);
+        const items = diagnostics.filter(item => item.file === file);
+        const ranges = diagnosticRanges(text, items);
+        publish(uri, items.map((item, index) => ({
+          range: ranges[index],
+          severity: item.severity === "warning" ? 2 : 1,
+          source: "Ash Spark",
+          message: item.message
+        })), version);
       }
     }
   } catch (error) {

@@ -10,7 +10,7 @@ const {pathToFileURL} = require("node:url");
 const extension = path.resolve(process.env.SPARK_EDITOR_PACKAGE || __dirname);
 const transport = path.join(extension, "lsp-transport.cjs");
 const {connect} = require(transport);
-const {lineBounds, documentEnd, compilerOffsets, completionTrim} = require(path.join(extension, "editor-core.cjs"));
+const {lineBounds, documentEnd, compilerOffsets, completionTrim, diagnosticRanges, rustFrameDecoder} = require(path.join(extension, "editor-core.cjs"));
 
 test("LSP document positions use UTF-16 across mixed newlines", () => {
   const text = "🧭\r\na\r\nb\r🧭\n";
@@ -37,7 +37,27 @@ test("Ash completion preserves Unicode offsets and existing delimiters", () => {
   assert.equal(completionTrim("increment(${1})", " \n(:version)", true), 0);
 });
 
+test("compiler diagnostic spans use editor columns and stay inside the buffer", () => {
+  const source = "untouched\r\n  🧭 field\r";
+  assert.deepEqual(diagnosticRanges(source, [
+    {line: 2},
+    {line: 2, column: 5, end_column: 10},
+    {line: 2, column: 50, end_column: 90},
+    {line: 99}
+  ]), [
+    {start: {line: 1, character: 2}, end: {line: 1, character: 4}},
+    {start: {line: 1, character: 5}, end: {line: 1, character: 10}},
+    {start: {line: 1, character: 10}, end: {line: 1, character: 10}},
+    {start: {line: 2, character: 0}, end: {line: 2, character: 0}}
+  ]);
+});
+
 test("LSP frames survive arbitrary chunk boundaries and multibyte JSON", () => {
+  if (process.env.SPARK_EDITOR_PACKAGE &&
+      require("node:fs").existsSync(path.join(extension, "spark-editor-core.wasm"))) {
+    assert.equal(typeof rustFrameDecoder, "function");
+  }
+
   const stream = new PassThrough();
   const messages = [];
   const errors = [];

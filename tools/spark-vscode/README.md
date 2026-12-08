@@ -31,10 +31,10 @@ Enter-after-`do` in both Ash and Rash workspaces. WebAssembly runs inside the
 extension, with no Rust installation needed on the editor machine. Checkout
 previews and packages built without the target use the JavaScript matcher.
 The shared lexer still recognizes comments, strings, sigils, and templates.
-The Rust core also decodes LSP frame lengths and handles UTF-16 document
-positions. For Ash, it converts completion positions to the compiler’s UTF-8
-byte offsets and preserves existing parentheses and separators when applying a
-suggestion. The bridge uses it to forward edits to project servers that
+The Rust core also decodes incoming LSP frames across stdio reads and handles
+UTF-16 document positions. For Ash, it maps compiler diagnostics to editor ranges,
+converts completion positions to the compiler’s UTF-8 byte offsets, and preserves
+existing parentheses and separators when applying a suggestion. The bridge uses it to forward edits to project servers that
 request incremental synchronization. Mix supplies Ash diagnostics, candidates,
 and hover documentation from the project’s installed DSL schemas. Rash supplies
 these features through its Rust server using the same compiler as `spark_file!`.

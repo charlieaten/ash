@@ -56,6 +56,23 @@ fn utf8_offsets(text: &[u16], cursor: usize, end: usize) -> (usize, usize) {
     (if cursor == end { bytes } else { cursor_bytes }, bytes)
 }
 
+#[cfg(any(target_arch = "wasm32", test))]
+fn diagnostic_columns(line: &[u16], start: Option<usize>, end: Option<usize>) -> (usize, usize) {
+    // Match editor whitespace for fallback spans on compiler messages without columns.
+    let whitespace = |unit: u16| {
+        unit == 0xfeff
+            || (unit != 0x85 && char::from_u32(u32::from(unit)).is_some_and(char::is_whitespace))
+    };
+    let indentation = line.iter().take_while(|&&unit| whitespace(unit)).count();
+    let width = line[indentation..]
+        .iter()
+        .take_while(|&&unit| !whitespace(unit))
+        .count();
+    let start = start.unwrap_or(indentation).min(line.len());
+    let end = end.unwrap_or(start + width).clamp(start, line.len());
+    (start, end)
+}
+
 #[cfg(target_arch = "wasm32")]
 mod wasm {
     use std::cell::RefCell;
@@ -109,6 +126,22 @@ mod wasm {
         })
     }
 
+    #[unsafe(no_mangle)]
+    pub extern "C" fn document_diagnostic_columns(line: usize, start: i32, end: i32) -> u64 {
+        DOCUMENT.with_borrow(|text| {
+            super::lines(text)
+                .nth(line)
+                .map_or(u64::MAX, |(first, last)| {
+                    let (start, end) = super::diagnostic_columns(
+                        &text[first..last],
+                        usize::try_from(start).ok(),
+                        usize::try_from(end).ok(),
+                    );
+                    pack(start, end)
+                })
+        })
+    }
+
     fn pack(first: usize, second: usize) -> u64 {
         ((first as u64) << 32) | second as u64
     }
@@ -116,7 +149,7 @@ mod wasm {
 
 #[cfg(test)]
 mod tests {
-    use super::{lines, utf8_offsets};
+    use super::{diagnostic_columns, lines, utf8_offsets};
 
     #[test]
     fn counts_byte_offsets_at_and_between_unicode_boundaries() {
@@ -126,6 +159,16 @@ mod tests {
         assert_eq!(utf8_offsets(&text, 2, 2), (5, 5));
         assert_eq!(utf8_offsets(&[0xdc00], 0, 1), (0, 3));
         assert_eq!(utf8_offsets(&[], 0, 0), (0, 0));
+    }
+
+    #[test]
+    fn preserves_excerpt_columns_and_bounds_compiler_fallbacks() {
+        let text: Vec<_> = "  🧭 field".encode_utf16().collect();
+        assert_eq!(diagnostic_columns(&text, None, None), (2, 4));
+        assert_eq!(diagnostic_columns(&text, Some(5), Some(10)), (5, 10));
+        assert_eq!(diagnostic_columns(&text, Some(5), Some(2)), (5, 5));
+        assert_eq!(diagnostic_columns(&text, Some(50), Some(100)), (10, 10));
+        assert_eq!(diagnostic_columns(&[], None, None), (0, 0));
     }
 
     #[test]
