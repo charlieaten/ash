@@ -36,6 +36,28 @@ resource SparkExamples.ThroughPostgres.Group do
     has_many :owners_of_highest_scoring_tags, SparkExamples.ThroughPostgres.Group do
       through [:highest_scoring_tags, :owner]
     end
+    has_many :highest_scoring_tags_alias, SparkExamples.ThroughPostgres.Tag do
+      through [:highest_scoring_tags]
+    end
+    has_many :second_highest_scoring_tags, SparkExamples.ThroughPostgres.Tag do
+      through [:links, :tag]
+      sort score: :desc
+      offset 1
+      limit 1
+    end
+    has_many :owners_of_second_highest_tags, SparkExamples.ThroughPostgres.Group do
+      through [:second_highest_scoring_tags, :owner]
+    end
+    has_many :subgroup_top_tag_owners, SparkExamples.ThroughPostgres.Group do
+      through [:subgroups, :highest_scoring_tags, :owner]
+    end
+    has_many :limited_runner_up_tags, SparkExamples.ThroughPostgres.Tag do
+      through [:second_highest_scoring_tags]
+      limit 1
+    end
+    has_many :limited_runner_up_tags_alias, SparkExamples.ThroughPostgres.Tag do
+      through [:limited_runner_up_tags]
+    end
     has_many :strict_tags, SparkExamples.ThroughPostgres.Tag do
       through [:links, :tag]
       filter expr(score > parent(minimum) * 10)
@@ -125,7 +147,7 @@ resource SparkExamples.ThroughPostgres.Tag do
       authorize_if always()
     end
     policy action_type(:read) do
-      authorize_if expr(score >= 10)
+      authorize_if expr(score >= 10 and score != 80)
     end
   end
 end

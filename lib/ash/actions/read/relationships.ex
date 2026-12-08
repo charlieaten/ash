@@ -2593,7 +2593,8 @@ defmodule Ash.Actions.Read.Relationships do
       source: relationship.source,
       destination: relationship.destination,
       source_attribute: List.first(Ash.Resource.Info.primary_key(relationship.source)),
-      destination_attribute: List.first(Ash.Resource.Info.primary_key(relationship.destination))
+      destination_attribute: List.first(Ash.Resource.Info.primary_key(relationship.destination)),
+      filter: relationship.filter
     }
 
     arriving =
@@ -2604,6 +2605,26 @@ defmodule Ash.Actions.Read.Relationships do
       |> Map.replace(:from_many?, false)
 
     {window, arriving, []}
+  end
+
+  @doc false
+  def prepare_through_window(window, source_query) do
+    source =
+      window.source
+      |> Ash.Query.new()
+      |> Ash.Query.set_context(Map.take(source_query.context, [:private, :shared]))
+      |> Ash.Query.set_domain(Ash.Resource.Info.domain(window.source) || source_query.domain)
+      |> Ash.Query.set_tenant(source_query.tenant)
+      |> Ash.Query.as_of(source_query.as_of)
+
+    {_relationship, query} =
+      related_query(window.name, [], Ash.Query.new(window.destination), source)
+
+    with {:ok, query} <- authorize_through_step(query, source, window.name) do
+      {_, path} = query.context[:data_layer][:lateral_join_source]
+      query = Ash.Query.set_context(query, %{data_layer: %{lateral_join_source: nil}})
+      {:ok, query, source, path}
+    end
   end
 
   defp load_has_parent_expr?(relationship, query) do

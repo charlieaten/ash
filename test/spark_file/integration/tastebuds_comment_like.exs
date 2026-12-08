@@ -505,13 +505,6 @@ assert %{widened_links: [%{tag_id: ^shared_tag_id}]} =
 assert %{highest_scoring_tags: [%{id: ^shared_tag_id}]} =
          Ash.load!(low, :highest_scoring_tags, authorize?: true)
 
-if !Ash.DataLayer.data_layer_can?(group_resource, :through_relationship_windows) do
-  assert {:error, error} = Ash.load(low, :owners_of_highest_scoring_tags, authorize?: true)
-
-  assert Exception.message(error) =~
-           "Cannot apply the limit or offset of a nested through relationship"
-end
-
 if Ash.DataLayer.data_layer_can?(group_resource, :through_relationship_ancestor_filters) do
   assert %{
            subgroup_strict_tag_owners: [%{id: ^owner_id}],
@@ -539,4 +532,57 @@ else
   assert {:error, error} = Ash.load(outer, :subgroup_strict_tag_owners, authorize?: true)
   assert Exception.message(error) =~ "Cannot bind parent/1 in nested through filter"
   IO.puts("The installed AshPostgres adapter reports unsupported intermediate ancestor bindings.")
+end
+
+if Ash.DataLayer.data_layer_can?(group_resource, :through_relationship_windows) do
+  # The same tag can be reached twice. The offset counts the selected tags,
+  # so it must advance to the next tag after the shared one.
+  second_tag = Ash.create!(tag_resource, %{score: 15, owner_id: high.id})
+  hidden_tag = Ash.create!(tag_resource, %{score: 80, owner_id: outer.id})
+
+  for tag <- [shared_tag, second_tag, hidden_tag] do
+    Ash.create!(link_resource, %{group_id: low.id, tag_id: tag.id, rank: 3})
+  end
+
+  high_id = high.id
+  high_tag_id = excluded_tag.id
+
+  assert [
+           %{
+             highest_scoring_tags_alias: [%{id: ^shared_tag_id}],
+             owners_of_highest_scoring_tags: [%{id: ^owner_id}],
+             owners_of_second_highest_tags: [%{id: ^high_id}]
+           },
+           %{
+             highest_scoring_tags_alias: [%{id: ^high_tag_id}],
+             owners_of_highest_scoring_tags: [%{id: ^high_id}],
+             owners_of_second_highest_tags: [%{id: ^owner_id}]
+           }
+         ] =
+           Ash.load!(
+             [low, high],
+             [
+               :highest_scoring_tags_alias,
+               :owners_of_highest_scoring_tags,
+               :owners_of_second_highest_tags
+             ],
+             authorize?: true
+           )
+
+  second_tag_id = second_tag.id
+
+  assert %{limited_runner_up_tags_alias: [%{id: ^second_tag_id}]} =
+           Ash.load!(low, :limited_runner_up_tags_alias, authorize?: true)
+
+  loaded = Ash.load!(outer, :subgroup_top_tag_owners, authorize?: true)
+
+  assert Enum.sort(Enum.map(loaded.subgroup_top_tag_owners, & &1.id)) ==
+           Enum.sort([owner_id, high_id])
+
+  IO.puts("PostgreSQL retained the sorted, distinct selection for each bounded through path.")
+else
+  assert {:error, error} = Ash.load(low, :owners_of_highest_scoring_tags, authorize?: true)
+
+  assert Exception.message(error) =~
+           "Cannot apply the limit or offset of a nested through relationship"
 end

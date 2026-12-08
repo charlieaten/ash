@@ -7,7 +7,7 @@ defmodule Ash.Resource.Relationships.Through do
 
   defmodule Window do
     @moduledoc false
-    defstruct [:name, :source, :destination, :source_attribute, :destination_attribute]
+    defstruct [:name, :source, :destination, :source_attribute, :destination_attribute, :filter]
 
     @type t :: %__MODULE__{}
   end
