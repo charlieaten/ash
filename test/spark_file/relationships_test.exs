@@ -1331,6 +1331,21 @@ defmodule Ash.SparkFile.RelationshipsTest do
         has_many :tags, SparkExamples.ThroughMnesia.Tag do
           through [:links, :tag]
         end
+        has_many :special_tags, SparkExamples.ThroughMnesia.Tag do
+          through [:links, :tag]
+          filter expr(score < 30)
+        end
+        has_many :nested_special_tags, SparkExamples.ThroughMnesia.Tag, through: [:special_tags]
+        has_many :strict_tags, SparkExamples.ThroughMnesia.Tag do
+          through [:links, :tag]
+          filter expr(score > parent(minimum) * 10)
+        end
+        has_many :nested_strict_tags, SparkExamples.ThroughMnesia.Tag, through: [:strict_tags]
+        has_many :low_rank_links, SparkExamples.ThroughMnesia.Link do
+          through [:links]
+          filter expr(rank < 3)
+        end
+        has_many :low_rank_tags, SparkExamples.ThroughMnesia.Tag, through: [:low_rank_links, :tag]
       end
     end
 
@@ -1424,6 +1439,34 @@ defmodule Ash.SparkFile.RelationshipsTest do
 
     later_tag = Ash.create!(tag, %{score: 25})
     Ash.create!(link, %{group_id: first.id, tag_id: later_tag.id, rank: 2})
+
+    assert [
+             %{
+               special_tags: [_, _],
+               nested_special_tags: [_, _],
+               strict_tags: [%{score: 25}],
+               nested_strict_tags: [%{score: 25}],
+               low_rank_tags: [_, _]
+             },
+             %{
+               special_tags: [],
+               nested_special_tags: [],
+               strict_tags: [],
+               nested_strict_tags: [],
+               low_rank_tags: []
+             }
+           ] =
+             Ash.load!(
+               parents,
+               [
+                 :special_tags,
+                 :nested_special_tags,
+                 :strict_tags,
+                 :nested_strict_tags,
+                 :low_rank_tags
+               ],
+               authorize?: true
+             )
 
     import Ash.Expr, only: [expr: 1]
 

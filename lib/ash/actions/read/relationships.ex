@@ -286,7 +286,7 @@ defmodule Ash.Actions.Read.Relationships do
   @doc false
   def related_query(relationship_name, records, related_query, query) do
     relationship = Ash.Resource.Info.relationship(query.resource, relationship_name)
-    last_through_relationship = last_through_relationship(relationship)
+    {last_through_relationship, wrapper_filters} = through_destination(relationship)
 
     read_action_relationship =
       if last_through_relationship && is_nil(relationship.read_action) do
@@ -402,6 +402,7 @@ defmodule Ash.Actions.Read.Relationships do
           related_query
         end
       end)
+      |> apply_through_wrapper_filters(destination_wrapper_filters(wrapper_filters), parent_stack)
       |> Ash.Query.set_context(relationship.context)
       |> hydrate_refs(query.context[:private][:actor], relationship.source, query.arguments)
       |> with_lateral_join_query(query, relationship, records)
@@ -422,6 +423,7 @@ defmodule Ash.Actions.Read.Relationships do
             {hops, arriving_relationships} =
               relationship.source
               |> expand_through_steps(relationship.through)
+              |> Enum.map(fn {hop, arriving, filters} -> {hop, {arriving, filters}} end)
               |> Enum.unzip()
 
             # Each hop after the first starts from the records the previous hop arrived at,
@@ -436,9 +438,10 @@ defmodule Ash.Actions.Read.Relationships do
 
                 {:cont, {:ok, acc ++ [entry]}}
 
-              {hop, arriving}, {:ok, acc} ->
+              {hop, {arriving, wrapper_filters}}, {:ok, acc} ->
                 arriving
                 |> through_step_query(source_query, related_query)
+                |> apply_through_step_wrapper_filters(wrapper_filters, [arriving.source])
                 |> authorize_through_step(source_query, arriving.name)
                 |> case do
                   {:ok, step_query} ->
@@ -625,10 +628,11 @@ defmodule Ash.Actions.Read.Relationships do
   # itself by primary key. That step is authorized the way the destination is, so that a limit
   # keeps records that can be read.
   defp through_destination_steps(relationship, source_query, related_query) do
-    last = last_through_relationship(relationship)
+    {last, wrapper_filters} = through_destination(relationship)
+    step_filters = wrapper_filters -- destination_wrapper_filters(wrapper_filters)
 
     if Ash.Filter.has_parent_expr?(last.filter) || relationship_limit(last) ||
-         Map.get(last, :offset) do
+         Map.get(last, :offset) || step_filters != [] do
       case Ash.Resource.Info.primary_key(last.destination) do
         [primary_key] ->
           hop = %Ash.Resource.Relationships.BelongsTo{
@@ -644,6 +648,7 @@ defmodule Ash.Actions.Read.Relationships do
           |> through_step_query(source_query, related_query,
             accessing_from: %{source: relationship.source, name: relationship.name}
           )
+          |> apply_through_step_wrapper_filters(step_filters, [last.source])
           |> authorize_through_step(source_query, relationship.name)
           |> case do
             {:ok, step_query} -> {:ok, [{step_query, primary_key, primary_key, hop}]}
@@ -660,6 +665,42 @@ defmodule Ash.Actions.Read.Relationships do
     else
       {:ok, []}
     end
+  end
+
+  # Only the terminal query has the outer relationship's source as its parent.
+  defp destination_wrapper_filters(wrapper_filters) do
+    Enum.filter(wrapper_filters, fn {wrapper, starts_at_root?, _single_hop?} ->
+      starts_at_root? || !Ash.Filter.has_parent_expr?(wrapper.filter)
+    end)
+  end
+
+  defp apply_through_step_wrapper_filters(query, wrapper_filters, parent_stack) do
+    case Enum.find(wrapper_filters, fn {wrapper, _starts_at_root?, single_hop?} ->
+           !single_hop? && Ash.Filter.has_parent_expr?(wrapper.filter)
+         end) do
+      {wrapper, _, _} ->
+        Ash.Query.add_error(
+          query,
+          "Cannot bind parent/1 in nested through filter #{inspect(wrapper.source)}.#{wrapper.name} across multiple hops."
+        )
+
+      nil ->
+        apply_through_wrapper_filters(query, wrapper_filters, parent_stack)
+    end
+  end
+
+  defp apply_through_wrapper_filters(query, wrapper_filters, parent_stack) do
+    Enum.reduce(wrapper_filters, query, fn {wrapper, _, _}, query ->
+      Ash.Query.do_filter(
+        query,
+        RelatedAuthorization.trusted_filter(wrapper.destination, wrapper.filter, parent_stack),
+        parent_stack: parent_stack
+      )
+    end)
+  end
+
+  defp authorize_through_step(%{valid?: false, errors: errors}, _source_query, path) do
+    {:error, Ash.Error.set_path(Ash.Error.to_ash_error(errors), path)}
   end
 
   defp authorize_through_step(step_query, source_query, path) do
@@ -2284,17 +2325,17 @@ defmodule Ash.Actions.Read.Relationships do
     end
   end
 
-  # The relationship whose options apply to a through relationship's destination records.
-  defp last_through_relationship(%{through: through} = relationship) when is_list(through) do
-    {_hop, last} =
+  # The last physical relationship and the filters of wrappers that end there.
+  defp through_destination(%{through: through} = relationship) when is_list(through) do
+    {_hop, last, wrapper_filters} =
       relationship.source
       |> expand_through_steps(through)
       |> List.last()
 
-    last
+    {last, wrapper_filters}
   end
 
-  defp last_through_relationship(_relationship), do: nil
+  defp through_destination(_relationship), do: {nil, []}
 
   defp expand_through_path(resource, path) do
     resource
@@ -2302,17 +2343,15 @@ defmodule Ash.Actions.Read.Relationships do
     |> Enum.map(&elem(&1, 0))
   end
 
-  # Expands a through path into `{hop, relationship}` pairs. Each hop joins one resource to the
-  # next, and `relationship` is the one whose options (read action, filter, domain and
-  # `accessing_from`) apply to the records the hop arrives at. A `many_to_many` becomes two
-  # hops: its join relationship, then a hop from the join resource to its destination.
+  # A step contains a physical join, the arriving relationship's options, and any
+  # filters from through declarations that end at this step.
   defp expand_through_steps(resource, path) do
-    expand_through_steps(resource, path, [])
+    expand_through_steps(resource, path, [], true)
   end
 
-  defp expand_through_steps(_resource, [], acc), do: Enum.reverse(acc)
+  defp expand_through_steps(_resource, [], acc, _starts_at_root?), do: Enum.reverse(acc)
 
-  defp expand_through_steps(resource, [name | rest], acc) do
+  defp expand_through_steps(resource, [name | rest], acc, starts_at_root?) do
     relationship = Ash.Resource.Info.relationship(resource, name)
 
     if is_nil(relationship) do
@@ -2323,9 +2362,23 @@ defmodule Ash.Actions.Read.Relationships do
 
     case relationship do
       %{through: through} when is_list(through) ->
-        nested = expand_through_steps(resource, through, [])
-        {last_hop, _} = List.last(nested)
-        expand_through_steps(last_hop.destination, rest, Enum.reverse(nested) ++ acc)
+        wrapper_at_root? = starts_at_root? && acc == []
+        nested = expand_through_steps(resource, through, [], wrapper_at_root?)
+        [{last_hop, arriving, filters} | preceding] = Enum.reverse(nested)
+
+        filters =
+          if not is_nil(relationship.filter) do
+            [{relationship, wrapper_at_root?, preceding == []} | filters]
+          else
+            filters
+          end
+
+        expand_through_steps(
+          last_hop.destination,
+          rest,
+          [{last_hop, arriving, filters} | preceding] ++ acc,
+          starts_at_root?
+        )
 
       %{type: :many_to_many} ->
         # `parent/1` in a many_to_many's filter refers to its source record, which is two
@@ -2351,13 +2404,17 @@ defmodule Ash.Actions.Read.Relationships do
         expand_through_steps(
           relationship.destination,
           rest,
-          [{join_hop, relationship}, {join_relationship, join_relationship} | acc]
+          [{join_hop, relationship, []}, {join_relationship, join_relationship, []} | acc],
+          starts_at_root?
         )
 
       _ ->
-        expand_through_steps(relationship.destination, rest, [
-          {relationship, relationship} | acc
-        ])
+        expand_through_steps(
+          relationship.destination,
+          rest,
+          [{relationship, relationship, []} | acc],
+          starts_at_root?
+        )
     end
   end
 
