@@ -241,15 +241,33 @@ defmodule Ash.SparkFile.NativeParityTest do
       define :host_top, action: :read, default_options: &__MODULE__.top_options/0
       define :top, action: :read, default_options: [query: [sort: [locale: :desc], limit: 1]]
       define :find, action: :read, get_by: [:slug, :locale]
-      define :set_visible, action: :update, get_by: [:slug, :locale], args: [:visible]
+
+      define :set_visible do
+        action :update
+        get_by [:slug, :locale]
+        args [:visibility]
+
+        custom_input :visibility, :boolean do
+          transform to: :typed_visibility
+        end
+
+        custom_input :typed_visibility, :boolean do
+          transform to: :visible
+        end
+      end
 
       define_calculation :render do
         calculation :label
         args [{:ref, :slug}, :format]
+        exclude_inputs [:suffix]
 
         custom_input :format, :map do
           allow_nil? false
-          transform to: :suffix, using: &__MODULE__.take_suffix/1
+          transform to: :formatted_suffix, using: &__MODULE__.take_suffix/1
+        end
+
+        custom_input :formatted_suffix, :string do
+          transform to: :suffix
         end
       end
     end
@@ -302,14 +320,24 @@ defmodule Ash.SparkFile.NativeParityTest do
         define :set_visible do
           action :update
           get_by [:slug, :locale]
-          args [:visible]
+          args [:visibility]
+          custom_input :visibility, :boolean do
+            transform to: :typed_visibility
+          end
+          custom_input :typed_visibility, :boolean do
+            transform to: :visible
+          end
         end
         define_calculation :render do
           calculation :label
           args [{:ref, :slug}, :format]
+          exclude_inputs [:suffix]
           custom_input :format, :map do
             allow_nil? false
-            transform to: :suffix, using: implementation(take_suffix)
+            transform to: :formatted_suffix, using: implementation(take_suffix)
+          end
+          custom_input :formatted_suffix, :string do
+            transform to: :suffix
           end
         end
       end

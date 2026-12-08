@@ -901,6 +901,34 @@ async function check() {
   assert.deepEqual(await labels(reorderedPreparation, "action_is(:search), present(:"),
     [":floor", ":minimum", ":search_only"]);
 
+  const chainedInput = [
+    "spark 1", "resource SparkExamples.Integration.ChainedInput do", "  storage embedded",
+    "  attributes do attribute :title, :string end",
+    "  actions do defaults [create: [:title]] end",
+    "  code_interface do", "    define :publish do", "      action :create",
+    "      custom_input :body, :string do transform to: :stage end",
+    "      custom_input :stage, :string do transform to: :title end",
+    "      custom_input :unused, :string",
+    "      args [:body]", "    end", "  end", "end", ""
+  ].join("\n");
+  change(chainedInput, 86);
+  assert.deepEqual(await diagnostics(), []);
+  assert.deepEqual(await labels(chainedInput, "custom_input :body, :string do transform to: :"),
+    [":stage", ":title"]);
+
+  const brokenInput = chainedInput.replace("transform to: :stage", "transform to: :stgae");
+  change(brokenInput, 87);
+  const transformWarnings = await diagnostics();
+  assert.deepEqual(transformWarnings.map(item => [item.severity, highlight(brokenInput, item)]),
+    [[2, ":stgae"]]);
+  assert.match(transformWarnings[0].message, /Cannot transform custom input :body to :stgae/);
+
+  const unfinishedInput = chainedInput.replace("transform to: :stage", "transform to: :");
+  change(unfinishedInput, 88);
+  await diagnostics();
+  assert.deepEqual(await labels(unfinishedInput, "custom_input :body, :string do transform to: :"),
+    [":stage", ":title"]);
+
   await ask("shutdown");
   send({method: "exit"});
 }

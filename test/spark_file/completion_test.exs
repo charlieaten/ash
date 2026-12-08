@@ -7215,6 +7215,62 @@ resource Example.Post do
     end
   end
 
+  test "custom input transform completion follows later interface inputs to a native target" do
+    source = """
+    spark 1
+    resource Example.ChainedInput do
+      domain Example.ChainedInputs
+      attributes do attribute :title, :string end
+      actions do
+        create :publish do accept [:title] end
+      end
+      calculations do
+        calculate :label, :string, expr(arg(:direct)) do
+          argument :direct, :string
+        end
+      end
+      LOCAL
+    end
+    DOMAIN
+    """
+
+    for {owner, closing} <- [
+          {"code_interface do", "end"},
+          {"domain Example.ChainedInputs do resources do resource Example.ChainedInput do",
+           "end end end"}
+        ],
+        {declaration, native} <- [
+          {"define :publish", "title"},
+          {"define_calculation :label", "direct"}
+        ],
+        form <- ["transform to: :CURSOR", "transform do to :CURSOR end"] do
+      body = """
+      #{owner}
+        #{declaration} do
+          custom_input :earlier, :string do transform to: :#{native} end
+          custom_input :body, :string do #{form} end
+          custom_input :stage, :string do transform to: :result end
+          custom_input :result, :string do transform to: :#{native} end
+          custom_input :unhandled, :string
+          custom_input :backward, :string do transform to: :earlier end
+        end
+      #{closing}
+      """
+
+      {local, domain} =
+        if owner == "code_interface do", do: {body, ""}, else: {"", body}
+
+      [prefix, suffix] =
+        source
+        |> String.replace("LOCAL", local)
+        |> String.replace("DOMAIN", domain)
+        |> String.split("CURSOR")
+
+      assert Completion.items(prefix, [], %{}, fn -> [] end, prefix <> suffix)
+             |> Enum.map(& &1.label) == Enum.sort([":" <> native, ":result", ":stage"])
+    end
+  end
+
   test "registered extensions provide the descriptions and values in their nested schema" do
     root = "spark 1\nresource Example.Record do\n"
     extensions = [resource: [LocalExtension]]

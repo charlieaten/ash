@@ -1376,9 +1376,13 @@ defmodule Ash.SparkFile.Completion do
     nodes = Parser.project_declarations([document])
 
     if matching_declarations(root, nodes) == [] && String.starts_with?(document, prefix) do
-      # An incomplete reference can keep declarations below it out of
-      # the inventory. Ignore that line for this lookup and keep the cursor context.
-      nodes ++ Parser.project_declarations([without_cursor_line(document, prefix)])
+      # Keep the current declaration when the incomplete value can be repaired.
+      # Other parse failures can still leave declarations below the cursor usable.
+      nodes ++
+        Parser.project_declarations([
+          scope_inventory_document(document, prefix),
+          without_cursor_line(document, prefix)
+        ])
     else
       nodes
     end

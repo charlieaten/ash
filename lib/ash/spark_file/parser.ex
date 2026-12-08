@@ -1061,9 +1061,9 @@ defmodule Ash.SparkFile.Parser do
           if cursors != [],
             do: {{:interface_args, kind, target, definition, :excluded_input, selected}, cursor}
 
-        "transform_target" ->
+        {:transform_target, _input} = role ->
           if cursor_placeholder?(value),
-            do: {{:interface_args, kind, target, definition, :transform_target, []}, cursor}
+            do: {{:interface_args, kind, target, definition, role, []}, cursor}
 
         "default_options" when kind == :actions ->
           case interface_default_query_cursor(value, []) ||
@@ -1137,16 +1137,16 @@ defmodule Ash.SparkFile.Parser do
 
   defp interface_option({:option, "to"}, [
          %Node{name: "transform"},
-         %Node{name: "custom_input"} | path
+         %Node{name: "custom_input", arguments: [input | _]} | path
        ]),
-       do: {"transform_target", path}
+       do: {{:transform_target, input}, path}
 
   defp interface_option({:argument, 0}, [
          %Node{name: "to"},
          %Node{name: "transform"},
-         %Node{name: "custom_input"} | path
+         %Node{name: "custom_input", arguments: [input | _]} | path
        ]),
-       do: {"transform_target", path}
+       do: {{:transform_target, input}, path}
 
   defp interface_option({:option, key}, path), do: {key, path}
   defp interface_option({:argument, 0}, [%Node{name: key} | path]), do: {key, path}

@@ -1945,7 +1945,7 @@ defmodule Ash.SparkFile.Completion.Fields do
     |> interface_modules(modules)
     |> Enum.map(fn module ->
       case {kind, role} do
-        {:actions, role} when role in [:plain, :excluded_input, :transform_target] ->
+        {:actions, role} when role in [:plain, :excluded_input] or is_tuple(role) ->
           fields = fields_for(module, modules, schemas, MapSet.new(), :attributes)
           candidates = interface_action_candidates(module, modules, extensions, bindings)
           interface_action_inputs(candidates, definition, fields, module, modules, role)
@@ -2005,13 +2005,18 @@ defmodule Ash.SparkFile.Completion.Fields do
             do: expand_listener_accept(action, default_accept, fields),
             else: []
 
-        custom = if role == :transform_target, do: [], else: custom_input_names(definition)
-        names = action.arguments ++ attributes ++ custom
+        names = action.arguments ++ attributes
 
-        if role == :plain and action.type in ["read", "update", "destroy"] do
-          names -- interface_filter_keys(definition, module, modules)
-        else
-          names
+        case role do
+          {:transform_target, input} ->
+            interface_transform_targets(definition, input, names)
+
+          :plain when action.type in ["read", "update", "destroy"] ->
+            (names ++ custom_input_names(definition)) --
+              interface_filter_keys(definition, module, modules)
+
+          _ ->
+            names ++ custom_input_names(definition)
         end
     end
   end
@@ -2050,7 +2055,10 @@ defmodule Ash.SparkFile.Completion.Fields do
     case fields[name] do
       %{section: "calculations", arguments: arguments} ->
         case role do
-          role when role in [:arg, :transform_target] ->
+          {:transform_target, input} ->
+            interface_transform_targets(definition, input, arguments)
+
+          :arg ->
             arguments
 
           :excluded_input ->
@@ -2066,6 +2074,30 @@ defmodule Ash.SparkFile.Completion.Fields do
       _ ->
         []
     end
+  end
+
+  defp interface_transform_targets(definition, input, native_inputs) do
+    custom_inputs =
+      for %Node{name: "custom_input", arguments: [name | _], children: children} <-
+            definition.children || [] do
+        transform = Enum.find(List.wrap(children), &(&1.name == "transform"))
+        target = if transform, do: option(transform, "to", name), else: name
+        {field_name(name), field_name(target) || field_name(name)}
+      end
+
+    input = field_name(input)
+
+    custom_inputs
+    |> Enum.drop_while(fn {name, _} -> name != input end)
+    |> Enum.drop(1)
+    |> Enum.reverse()
+    |> Enum.reduce(MapSet.new(native_inputs), fn {name, target}, targets ->
+      # A later input can forward this value through another input to the action or calculation.
+      if MapSet.member?(targets, target),
+        do: MapSet.put(targets, name),
+        else: MapSet.delete(targets, name)
+    end)
+    |> MapSet.to_list()
   end
 
   defp custom_input_names(definition) do

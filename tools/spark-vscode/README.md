@@ -645,8 +645,10 @@ For a code interface on a read, update, or destroy action, `get_by`
 suggests filterable fields on the target resource. Invalid keys get a
 warning on the field name.
 Interface `exclude_inputs` and custom input `transform to:` suggest the
-inputs of the target action or calculation. The editor warns on invalid
-transform targets and positional arguments excluded by the interface.
+inputs of the target action or calculation. For `transform to:`, completion
+also suggests later custom inputs that pass the value to the action or
+calculation. The editor warns on invalid transform targets and positional
+arguments excluded by the interface.
 Interface `default_options` completion follows the selected action. It also
 offers keys inside declarative query, pagination, bulk, and stream options
 when the action supports them. Invalid defaults get a warning on the option
