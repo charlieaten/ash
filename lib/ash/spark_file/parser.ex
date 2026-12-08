@@ -625,7 +625,8 @@ defmodule Ash.SparkFile.Parser do
   defp completion_at(%Node{arguments: [@completion_marker]} = node, :cursor, [_ | _] = parents) do
     path = Enum.reverse([node | parents])
 
-    signal_completion(@completion_marker, {:argument, 0}, path) ||
+    use_extension_completion(@completion_marker, {:argument, 0}, path) ||
+      signal_completion(@completion_marker, {:argument, 0}, path) ||
       signal_payload_completion(@completion_marker, {:argument, 0}, path) ||
       reactor_reference_completion(@completion_marker, {:argument, 0}, path) ||
       reactor_input_completion(@completion_marker, {:argument, 0}, path) ||
@@ -849,7 +850,8 @@ defmodule Ash.SparkFile.Parser do
 
   defp declaration_option_completion(key, path),
     do:
-      reactor_reference_completion(@completion_marker, {:option, key}, path) ||
+      use_extension_completion(@completion_marker, {:option, key}, path) ||
+        reactor_reference_completion(@completion_marker, {:option, key}, path) ||
         signal_payload_completion(@completion_marker, {:option, key}, path) ||
         identity_completion(@completion_marker, {:option, key}, path) ||
         interface_completion(@completion_marker, {:option, key}, path) ||
@@ -874,6 +876,9 @@ defmodule Ash.SparkFile.Parser do
 
       fragments = fragment_completion(value, position, path) ->
         fragments
+
+      extension = use_extension_completion(value, position, path) ->
+        extension
 
       pipelines = pipeline_completion(value, position, path) ->
         pipelines
@@ -1586,6 +1591,38 @@ defmodule Ash.SparkFile.Parser do
   end
 
   defp signal_payload_value(_key, _entry, _action, _path), do: nil
+
+  defp use_extension_completion(value, position, path) do
+    case {position, Enum.reverse(path)} do
+      {{:option, key}, [%Node{name: "use_options"} | _]} ->
+        use_extension_cursor(key, value, path)
+
+      {{:argument, 0}, [%Node{name: key}, %Node{name: "use_options"} | _]} ->
+        use_extension_cursor(key, value, path)
+
+      _ ->
+        nil
+    end
+  end
+
+  defp use_extension_cursor(key, value, path)
+       when key in ~w(extensions data_layer authorizers notifiers) do
+    values =
+      case value do
+        {:list, entries} -> entries
+        other -> List.wrap(other)
+      end
+
+    {cursors, selected} = Enum.split_with(values, &cursor_placeholder?/1)
+
+    case cursors do
+      [{:symbol, @completion_marker} | _] -> {{:use_extension, key, :symbol, selected}, path}
+      [_ | _] -> {{:use_extension, key, :bare, selected}, path}
+      [] -> nil
+    end
+  end
+
+  defp use_extension_cursor(_key, _value, _path), do: nil
 
   defp fragment_completion(value, position, path) when is_list(value) do
     case {position, Enum.reverse(path)} do

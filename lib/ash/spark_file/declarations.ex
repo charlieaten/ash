@@ -139,6 +139,7 @@ defmodule Ash.SparkFile.Declarations do
     {key, value} = use_option!(node, host, bindings)
     updated = put_option!(options, key, value, host, node)
     validate_literal_use_option!(node, location, host, key, updated[key])
+    validate_use_extension_dependencies!(node, location, host, key, value)
 
     if key == :fragments do
       tokens = Map.get(node.fragment_reference_tokens, {node.line, node.column}, [])
@@ -1020,10 +1021,10 @@ defmodule Ash.SparkFile.Declarations do
 
       available =
         for extension <- candidates,
-            extension_module?(extension),
+            [_ | _] = family <- [extension_family(extension)],
             not (not is_nil(data_layer) and extension not in selected and
                    extension_kinds(host, extension) == [:data_layer]),
-            candidate <- [extension | extension.add_extensions()],
+            candidate <- family,
             do: candidate
 
       available = Enum.uniq(Enum.filter(extra ++ inherited ++ available, &extension_module?/1))
@@ -1415,6 +1416,25 @@ defmodule Ash.SparkFile.Declarations do
     end
   end
 
+  defp validate_use_extension_dependencies!(node, location, host, key, value) do
+    if key in [:extensions | host.single_extension_kinds() ++ host.many_extension_kinds()] do
+      for module <- List.wrap(value), extension_module?(module) do
+        missing = Enum.reject(module.add_extensions(), &extension_module?/1)
+
+        if missing != [] do
+          names = Enum.map_join(missing, ", ", &inspect/1)
+          range = location || {node.line, node.column, node.end_column}
+
+          Parser.error!(
+            node.file,
+            range,
+            "Extension #{inspect(module)} requires unavailable Spark extensions: #{names}"
+          )
+        end
+      end
+    end
+  end
+
   defp section_value!(value, %Node{inline_call?: true} = node, bindings),
     do: call_arg!(value, node, bindings)
 
@@ -1513,11 +1533,10 @@ defmodule Ash.SparkFile.Declarations do
   defp section_providers(candidates, extensions, name) do
     matching =
       Enum.filter(candidates, fn {extension, _kind} ->
-        extension_module?(extension) &&
-          section_available?(
-            Enum.uniq([extension | extension.add_extensions()] ++ extensions),
-            name
-          )
+        case extension_family(extension) do
+          [] -> false
+          family -> section_available?(Enum.uniq(family ++ extensions), name)
+        end
       end)
 
     direct =
@@ -1593,8 +1612,7 @@ defmodule Ash.SparkFile.Declarations do
 
   defp registered_patches(available) do
     for extension <- Enum.uniq(available),
-        extension_module?(extension),
-        provider <- [extension | extension.add_extensions()],
+        provider <- extension_family(extension),
         %Spark.Dsl.Patch.AddEntity{section_path: path, entity: entity} <- provider.dsl_patches(),
         reduce: %{} do
       patches ->
@@ -1791,7 +1809,7 @@ defmodule Ash.SparkFile.Declarations do
     |> Enum.flat_map(fn extension ->
       cond do
         extension_module?(extension) ->
-          [extension | extension.add_extensions()]
+          extension_family(extension)
 
         # A configured emitter can name an extension that loads when its
         # generated Elixir source is compiled.
@@ -1810,9 +1828,7 @@ defmodule Ash.SparkFile.Declarations do
     extensions = if scope == :reactor, do: [Ash.Reactor | extensions], else: extensions
 
     extensions
-    |> Enum.flat_map(fn extension ->
-      if extension_module?(extension), do: [extension | extension.add_extensions()], else: []
-    end)
+    |> Enum.flat_map(&extension_family/1)
     |> Enum.uniq()
   end
 
@@ -1828,6 +1844,44 @@ defmodule Ash.SparkFile.Declarations do
       end)
 
     multiple ++ single
+  end
+
+  defp extension_family(module) do
+    if extension_module?(module) do
+      dependencies = module.add_extensions()
+      if Enum.all?(dependencies, &extension_module?/1), do: [module | dependencies], else: []
+    else
+      []
+    end
+  end
+
+  @doc false
+  def use_option_modules(scope, option, registered) do
+    with {:ok, host} <- Map.fetch(@hosts, scope),
+         {_, schema} <-
+           Enum.find(host.opt_schema(), fn {key, _} -> Atom.to_string(key) == option end),
+         behaviour when not is_nil(behaviour) <- extension_behaviour(schema[:type]) do
+      registered = available_extensions(scope, registered)
+
+      if option == "extensions" do
+        defaults = active_extensions(scope, host, [])
+
+        for extension <- Enum.uniq(registered),
+            extension not in defaults,
+            extension_family(extension) != [],
+            extension_kinds(host, extension) == [],
+            do: extension
+      else
+        implicit = Enum.map(Map.get(@implicit_extensions, scope, []), &elem(&1, 0))
+
+        (active_extensions(scope, host, []) ++ implicit ++ registered)
+        |> Enum.flat_map(&extension_family/1)
+        |> Enum.uniq()
+        |> Enum.filter(&Spark.implements_behaviour?(&1, behaviour))
+      end
+    else
+      _ -> []
+    end
   end
 
   defp extension_module?(module) when is_atom(module),

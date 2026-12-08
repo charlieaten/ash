@@ -564,6 +564,26 @@ defmodule Ash.SparkFile.Completion do
           []
         end
 
+      {{:use_extension, key, spelling, selected}, [root | _path]} ->
+        selected = MapSet.new(selected, &fragment_module_name/1)
+
+        modules =
+          if spelling == :bare do
+            for module <- Declarations.use_option_modules(scope(root), key, extensions),
+                name = inspect(module),
+                not MapSet.member?(selected, name),
+                do: item(name, 9, name)
+          else
+            []
+          end
+
+        embedded =
+          if scope(root) == :resource and key == "data_layer",
+            do: [item(":embedded", 12, ":embedded")],
+            else: []
+
+        Enum.sort_by(embedded ++ modules, & &1.label)
+
       {{:fragment_modules, selected}, [root | _path]} ->
         target = scope(root)
         kind = Atom.to_string(target)
@@ -922,6 +942,8 @@ defmodule Ash.SparkFile.Completion do
 
   defp positional_list?(_candidate, {{:expression, [{:publication_topic, _}]}, _}, _path),
     do: true
+
+  defp positional_list?(_candidate, {{:use_extension, _, _, _}, _path}, _current_path), do: true
 
   defp positional_list?(_candidate, _fallback, _path), do: false
 

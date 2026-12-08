@@ -1045,6 +1045,17 @@ async function check() {
   change(badUseOption.replace('primary_read_warning?: "false"', "primary_read_warning?: false"), 104);
   assert.deepEqual(await diagnostics(), []);
 
+  const explicitProviders = source.replace("  storage ets",
+    "  use_options data_layer: Ash.DataLayer.Ets, extensions: [Ash.SparkFile.StateMachine]");
+  change(explicitProviders, 105);
+  assert.deepEqual((await diagnostics()).filter(item => item.severity === 1), []);
+  const providerNames = await labels(explicitProviders, "extensions: [");
+  assert(providerNames.includes("Ash.SparkFile.StateMachine"));
+  assert(!providerNames.includes("Ash.DataLayer.Ets"));
+  const layerNames = await labels(explicitProviders, "data_layer: ");
+  assert(layerNames.includes("Ash.DataLayer.Ets"));
+  assert(!layerNames.includes("Ash.SparkFile.StateMachine"));
+
   await ask("shutdown");
   send({method: "exit"});
 }

@@ -136,6 +136,10 @@ A section or entity supplied by the provider can select it directly in a
 resource. Completion and hover use the section descriptions, options, and
 value types supplied by the active schema. The compiler and the editor read
 the same project configuration.
+Explicit `use_options` entries suggest registered extensions and built-in
+providers for their host role. For example, `data_layer:` offers data layers,
+and `authorizers:` offers authorizers. Selecting an adapter with an unavailable
+dependency reports its name on the option value.
 
 The server runs Mix non-interactively. When Mix cannot find Hex and Hex is
 already installed under `~/.mix/archives`, it retries with that archive path.

@@ -97,6 +97,12 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     end
   end
 
+  defmodule MissingProviderDependency do
+    use Spark.Dsl.Extension,
+      sections: [],
+      add_extensions: [Ash.SparkFile.UninstalledUseOptionDependency]
+  end
+
   defmodule CatalogExtension do
     @queries %Spark.Dsl.Section{name: :queries, schema: [limit: [type: :non_neg_integer]]}
     @catalog %Spark.Dsl.Section{name: :catalog, sections: [@queries]}
@@ -6038,6 +6044,28 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     assert Diagnostics.check([{"private_default_values.spark", corrected}]) == []
     assert {:ok, %{id: _}} = apply(SparkDiagnostics.ValidPrivateDefaultValues.Post, :local, [])
     assert {:ok, %{id: _}} = apply(SparkDiagnostics.ValidPrivateDefaultValues, :via_domain, [])
+  end
+
+  test "an explicit extension with a missing dependency is diagnosed at its selection" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.UnavailableExtension do
+      storage embedded
+      use_options extensions: [#{inspect(MissingProviderDependency)}]
+      attributes do attribute :title, :string end
+    end
+    """
+
+    assert [%{severity: :error, line: 4, column: first, end_column: last, message: message}] =
+             Diagnostics.check([{"unavailable_extension.spark", source}],
+               extensions: [resource: [MissingProviderDependency]]
+             )
+
+    line = source |> String.split("\n") |> Enum.at(3)
+    assert binary_part(line, first, last - first) == "[#{inspect(MissingProviderDependency)}]"
+
+    assert message =~
+             "requires unavailable Spark extensions: Ash.SparkFile.UninstalledUseOptionDependency"
   end
 
   test "native use option errors point to the supplied values in inline and block forms" do

@@ -33,6 +33,12 @@ defmodule Ash.SparkFile.CompletionTest do
     use Spark.Dsl.Extension, sections: [@section], dsl_patches: [@patch]
   end
 
+  defmodule UnavailableExtension do
+    use Spark.Dsl.Extension,
+      sections: [],
+      add_extensions: [Ash.SparkFile.UninstalledCompletionDependency]
+  end
+
   defmodule ReferenceExtension do
     defmodule Reference do
       defstruct [:relationship, :on_delete, __spark_metadata__: nil]
@@ -343,6 +349,28 @@ defmodule Ash.SparkFile.CompletionTest do
 
     assert Enum.any?(items, &(&1.label == "Example.Label"))
     assert Enum.any?(items, &(&1.label == "Example.State"))
+  end
+
+  test "explicit extension options suggest available providers for their host role" do
+    resource = "spark 1\nresource Example.ExtensionOptions do\n    "
+    domain = "spark 1\ndomain Example.ExtensionOptions do\n    "
+    configured = [resource: [LocalExtension, UnavailableExtension, Ash.DataLayer.Ets]]
+
+    names = fn text -> Completion.items(text, configured) |> Enum.map(& &1.label) end
+    local = inspect(LocalExtension)
+
+    assert names.(resource <> "use_options extensions: [") == [local]
+    assert names.(resource <> "use_options do\n  extensions [") == [local]
+    assert names.(resource <> "use_options extensions: [#{local}, ") == []
+    assert names.(domain <> "use_options extensions: [") == []
+    assert names.(resource <> "use_options authorizers: [") == ["Ash.Policy.Authorizer"]
+    assert names.(domain <> "use_options do\n  authorizers [") == ["Ash.Policy.Authorizer"]
+    assert names.(resource <> "use_options notifiers: [") == ["Ash.Notifier.PubSub"]
+
+    assert names.(resource <> "use_options do\n  data_layer ") ==
+             [":embedded", "Ash.DataLayer.Ets", "Ash.DataLayer.Mnesia", "Ash.DataLayer.Simple"]
+
+    assert "attribute" in names.(resource <> "attributes do\n")
   end
 
   test "completes canonical argument options inline and inside a block" do
