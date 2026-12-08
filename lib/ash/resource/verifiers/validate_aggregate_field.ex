@@ -8,6 +8,9 @@ defmodule Ash.Resource.Verifiers.ValidateAggregateField do
   """
   use Spark.Dsl.Verifier
 
+  alias Ash.Error.Invalid.NoSuchAction
+  alias Ash.Error.Query.NoReadAction
+  alias Ash.Query.Aggregate
   alias Ash.Resource.Info
   alias Spark.Dsl.{Entity, Verifier}
   alias Spark.Error.DslError
@@ -31,7 +34,7 @@ defmodule Ash.Resource.Verifiers.ValidateAggregateField do
   end
 
   defp destination_errors(%{related?: false} = aggregate, destination, module) do
-    case Ash.Query.Aggregate.validate_unrelated_target(destination) do
+    case Aggregate.validate_unrelated_target(destination) do
       :ok ->
         destination_field_errors(aggregate, destination, module)
 
@@ -54,7 +57,7 @@ defmodule Ash.Resource.Verifiers.ValidateAggregateField do
   defp destination_field_errors(aggregate, destination, module) do
     if Info.resource?(destination) do
       List.wrap(field_error(aggregate, destination, module)) ++
-        List.wrap(read_action_error(aggregate, destination, module))
+        read_action_errors(aggregate, destination, module)
     else
       []
     end
@@ -75,9 +78,9 @@ defmodule Ash.Resource.Verifiers.ValidateAggregateField do
 
   defp field_error(_aggregate, _destination, _module), do: nil
 
-  defp read_action_error(aggregate, destination, module) do
+  defp read_action_errors(aggregate, destination, module) do
     result =
-      Ash.Query.Aggregate.read_action_for(
+      Aggregate.read_action_for(
         module,
         aggregate.relationship_path,
         destination,
@@ -99,21 +102,54 @@ defmodule Ash.Resource.Verifiers.ValidateAggregateField do
             "Read action #{inspect(action)} on #{inspect(destination)} requires arguments #{inspect(required)}. An aggregate's read action must accept an empty input or receive arguments from its relationship."
           end
 
-        {:error, %Ash.Error.Invalid.NoSuchAction{action: action}} ->
+        {:error, %NoSuchAction{action: action}} ->
           "No read action #{inspect(action)} exists on #{inspect(destination)} for aggregate #{inspect(aggregate.name)}."
 
         {:error, error} ->
           "Aggregate #{inspect(aggregate.name)}: #{Exception.message(error)}"
       end
 
-    if message, do: read_action_location(module, aggregate, destination, message)
+    terminal_errors =
+      if message, do: [read_action_location(module, aggregate, destination, message)], else: []
+
+    terminal_errors ++ path_action_errors(module, aggregate, destination, result)
   end
+
+  defp path_action_errors(
+         module,
+         %{relationship_path: [_ | _] = path} = aggregate,
+         destination,
+         terminal
+       ) do
+    case Aggregate.validate_path(module, path, aggregate.read_action) do
+      {:error, %type{relationship_path: [_ | _] = failing_path, resource: target} = error}
+      when type in [NoReadAction, NoSuchAction] ->
+        if failing_path == path and target == destination and
+             match?({:error, %{__struct__: ^type}}, terminal) do
+          []
+        else
+          message = "Aggregate #{inspect(aggregate.name)}: #{Exception.message(error)}"
+          [read_action_path_location(module, aggregate, failing_path, message)]
+        end
+
+      _ ->
+        []
+    end
+  end
+
+  defp path_action_errors(_module, _aggregate, _destination, _terminal), do: []
 
   defp read_action_location(module, %{read_action: action} = aggregate, _destination, message)
        when not is_nil(action),
        do: invalid_reference(module, aggregate, :read_action, action, message)
 
-  defp read_action_location(module, %{relationship_path: [_ | _] = path} = aggregate, _, message) do
+  defp read_action_location(module, %{relationship_path: [_ | _] = path} = aggregate, _, message),
+    do: read_action_path_location(module, aggregate, path, message)
+
+  defp read_action_location(module, aggregate, destination, message),
+    do: invalid_reference(module, aggregate, :relationship_path, destination, message)
+
+  defp read_action_path_location(module, aggregate, path, message) do
     DslError.exception(
       module: module,
       location: Entity.property_anno(aggregate, :relationship_path) || Entity.anno(aggregate),
@@ -121,9 +157,6 @@ defmodule Ash.Resource.Verifiers.ValidateAggregateField do
       path: [:aggregates, aggregate.name, :relationship_path, List.last(path), length(path) - 1]
     )
   end
-
-  defp read_action_location(module, aggregate, destination, message),
-    do: invalid_reference(module, aggregate, :relationship_path, destination, message)
 
   defp join_filter_errors(aggregate, module) do
     for join <- aggregate.join_filters,

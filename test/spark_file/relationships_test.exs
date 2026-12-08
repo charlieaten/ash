@@ -438,6 +438,9 @@ defmodule Ash.SparkFile.RelationshipsTest do
         read :find_wrong do
           filter expr(count(Child, read_action: :create) > 0)
         end
+        read :find_missing_hop do
+          filter expr(count(rated_children.parent.children.parent) > 0)
+        end
       end
       relationships do
         has_many :children, Child, destination_attribute: :parent_id
@@ -454,6 +457,7 @@ defmodule Ash.SparkFile.RelationshipsTest do
         count :chosen_unrelated, Child, read_action: :selected
         count :inherited, :rated_children
         count :nested, [:rated_children, :parent]
+        count :missing_hop, [:rated_children, :parent, :children, :parent], read_action: :read
       end
     end
 
@@ -517,14 +521,26 @@ defmodule Ash.SparkFile.RelationshipsTest do
            end) == [
              {:missing, :error, "Child"},
              {:wrong, :error, ":create"},
+             {:missing, :error, "children"},
              {:missing, :warning, ":children"},
-             {:missing, :warning, "Child"}
+             {:missing, :warning, "Child"},
+             {:missing, :warning, ":children"}
            ]
 
     for name <- [:missing_related, :missing_unrelated] do
       assert %Ash.Query{valid?: false, errors: [%Ash.Error.Query.NoReadAction{resource: ^child}]} =
                Ash.Query.load(parent, name)
     end
+
+    assert %Ash.Query{
+             valid?: false,
+             errors: [
+               %Ash.Error.Query.NoReadAction{
+                 resource: ^child,
+                 relationship_path: [:rated_children, :parent, :children]
+               }
+             ]
+           } = Ash.Query.load(parent, :missing_hop)
 
     assert {:error, %Ash.Error.Query.NoReadAction{resource: ^child}} =
              Ash.Query.Aggregate.new(parent, :without_read, :count, resource: child)
@@ -559,6 +575,28 @@ defmodule Ash.SparkFile.RelationshipsTest do
              parent
              |> Ash.Query.aggregate(:selected, :count, child, read_action: :selected)
              |> Ash.read!()
+
+    repaired =
+      String.replace(
+        source,
+        "has_many :children, Child, destination_attribute: :parent_id",
+        "has_many :children, Child, destination_attribute: :parent_id, read_action: :selected"
+      )
+
+    {diagnostics, _output} =
+      ExUnit.CaptureIO.with_io(:stderr, fn ->
+        Ash.SparkFile.Diagnostics.check([{file, repaired}])
+      end)
+
+    refute Enum.any?(diagnostics, &String.contains?(&1.message, "Aggregate :missing_hop"))
+
+    refute Enum.any?(diagnostics, fn diagnostic ->
+             diagnostic.severity == :error and
+               diagnostic.message =~ "without a primary read action" and
+               Enum.at(String.split(repaired, "\n"), diagnostic.line - 1) =~ "rated_children"
+           end)
+
+    assert %{missing_hop: 2} = Ash.load!(record, :missing_hop, authorize?: true)
   end
 
   test "manage_relationship runs both native forms with action arguments" do

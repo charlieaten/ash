@@ -2127,13 +2127,13 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
     _error -> :unknown
   end
 
-  defp error_range(source, %NoSuchAction{type: :read, action: action}),
-    do: unique_option_token(source, tokens(source, :expression_reference_tokens), action)
-
-  defp error_range(source, %NoReadAction{relationship_path: [_ | _] = path}) do
-    {prefix, [name]} = Enum.split(path, -1)
-    reference_range(source, name, prefix, :prefix)
+  defp error_range(source, %NoSuchAction{type: :read, action: action, relationship_path: path}) do
+    unique_option_token(source, tokens(source, :expression_reference_tokens), action) ||
+      aggregate_read_path_range(source, path)
   end
+
+  defp error_range(source, %NoReadAction{relationship_path: [_ | _] = path}),
+    do: aggregate_read_path_range(source, path)
 
   defp error_range(source, %type{resource: resource})
        when type in [NoReadAction, NoSuchResource] and is_atom(resource) do
@@ -2184,6 +2184,13 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
          relationship_path: path
        }),
        do: reference_range(source, relationship, path, :prefix)
+
+  defp aggregate_read_path_range(_source, []), do: nil
+
+  defp aggregate_read_path_range(source, path) do
+    {prefix, [name]} = Enum.split(path, -1)
+    reference_range(source, name, prefix, :prefix)
+  end
 
   defp expression_call_range(source, function) do
     name = to_string(function)

@@ -410,6 +410,37 @@ async function run() {
       "    read :alternate",
       "  end", "end", ""
     ].join("\n"));
+    await fs.writeFile(path.join(workspace, "aggregate_read_path.spark"), [
+      "spark 1",
+      "resource EditorSmoke.AggregatePathSource do",
+      "  domain EditorSmoke.AggregatePath", "  storage ets",
+      "  attributes do uuid_primary_key :id end",
+      "  actions do",
+      "    defaults [:read]",
+      "    read :matching do",
+      "      filter expr(count(links.entries) > 0)",
+      "    end", "  end",
+      "  aggregates do",
+      "    count :nested, [:links, :entries]",
+      "  end",
+      "  relationships do",
+      "    has_many :links, EditorSmoke.AggregatePathLink, destination_attribute: :owner_id",
+      "  end", "end",
+      "resource EditorSmoke.AggregatePathLink do",
+      "  domain EditorSmoke.AggregatePath", "  storage ets",
+      "  attributes do", "    uuid_primary_key :id", "    attribute :owner_id, :uuid", "  end",
+      "  actions do",
+      "    read :selected",
+      "    read :alternate",
+      "  end",
+      "  relationships do",
+      "    has_many :entries, EditorSmoke.AggregatePathEntry, destination_attribute: :link_id",
+      "  end", "end",
+      "resource EditorSmoke.AggregatePathEntry do",
+      "  domain EditorSmoke.AggregatePath", "  storage ets",
+      "  attributes do", "    uuid_primary_key :id", "    attribute :link_id, :uuid", "  end",
+      "  actions do defaults [:read] end", "end", ""
+    ].join("\n"));
     await fs.writeFile(path.join(workspace, "highlight.spark"), [
       "spark 1", "resource EditorSmoke.Highlight do", "  storage embedded", "  attributes do",
       '    attribute :title, :string, default: "Spark test string"', "  end", "end", ""

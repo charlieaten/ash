@@ -1029,6 +1029,27 @@ exports.run = async () => {
     await until(() => !aggregateReadWarning(), "aggregate read action warning to clear after selecting an explicit action");
     outcome.aggregateReadActionRange = true;
 
+    const aggregatePath = await open("aggregate_read_path.spark");
+    const aggregatePathEditor = await vscode.window.showTextDocument(aggregatePath);
+    const pathIssues = () => vscode.languages.getDiagnostics(aggregatePath.uri).filter(item =>
+      item.message.includes("aggregating without a primary read action"));
+    const missingHop = await until(() => {
+      const items = pathIssues();
+      return items.length === 2 && items;
+    }, "missing read action on an intermediate aggregate path");
+    assert.deepEqual(missingHop.map(item => [item.severity, aggregatePath.getText(item.range)])
+      .sort((left, right) => left[0] - right[0]), [
+      [vscode.DiagnosticSeverity.Error, "links"],
+      [vscode.DiagnosticSeverity.Warning, ":links"]
+    ]);
+    const relationshipLine = aggregatePath.getText().split("\n")
+      .findIndex(line => line.includes("has_many :links,"));
+    assert(relationshipLine >= 0);
+    assert(await aggregatePathEditor.edit(edit =>
+      edit.insert(aggregatePath.lineAt(relationshipLine).range.end, ", read_action: :selected")));
+    await until(() => pathIssues().length === 0, "intermediate aggregate diagnostics to clear after selecting the read action");
+    outcome.aggregateReadPathRanges = true;
+
     await vscode.window.showTextDocument(await open("highlight.spark"), {preview: false});
     await fs.writeFile(probe.result, JSON.stringify(outcome));
     await until(() => fs.stat(probe.release).catch(() => false), "renderer test");

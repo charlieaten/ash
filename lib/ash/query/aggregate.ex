@@ -517,7 +517,7 @@ defmodule Ash.Query.Aggregate do
     with {:ok, read_action} <- find_read_action(target, selected || action) do
       {:ok, read_action, arguments}
     else
-      {:error, %NoReadAction{} = error} ->
+      {:error, %type{} = error} when type in [NoReadAction, NoSuchAction] ->
         {:error, %{error | relationship_path: path}}
 
       {:error, _} = error ->
@@ -616,20 +616,35 @@ defmodule Ash.Query.Aggregate do
     kind_to_type(kind, attribute_type, attribute_constraints || provided_constraints)
   end
 
-  defp validate_path(_, [], _action), do: :ok
+  @doc false
+  def validate_path(resource, path, action), do: validate_path(resource, path, action, [])
 
-  defp validate_path(resource, [name | rest], action) do
+  defp validate_path(_resource, [], _action, _prefix), do: :ok
+
+  defp validate_path(resource, [name | rest], action, prefix) do
     case Ash.Resource.Info.relationship(resource, name) do
       nil ->
-        {:error, NoSuchRelationship.exception(resource: resource, relationship: name)}
+        {:error,
+         NoSuchRelationship.exception(
+           resource: resource,
+           relationship: name,
+           relationship_path: Enum.reverse(prefix)
+         )}
 
       relationship ->
         action_for_hop = if rest == [], do: action, else: nil
+        prefix = [name | prefix]
 
         with :ok <- validate_aggregate_relationship(resource, relationship),
              {:ok, _action, _arguments} <-
                read_action_for(resource, [name], relationship.destination, action_for_hop) do
-          validate_path(relationship.destination, rest, action)
+          validate_path(relationship.destination, rest, action, prefix)
+        else
+          {:error, %type{} = error} when type in [NoReadAction, NoSuchAction] ->
+            {:error, %{error | relationship_path: Enum.reverse(prefix)}}
+
+          {:error, _} = error ->
+            error
         end
     end
   end
