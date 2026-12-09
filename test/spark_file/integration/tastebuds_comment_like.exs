@@ -8,16 +8,20 @@ import Ash.Signals.Test, only: [assert_emits_signal: 4]
 
 [tastebuds_dir, socket_dir] = System.argv()
 
-tastebuds_build =
-  System.get_env("TASTEBUDS_BUILD_PATH", Path.join(tastebuds_dir, "_build/test"))
+local_adapters? = System.get_env("SPARK_PARITY_LOCAL_ADAPTERS") == "1"
 
-# Ecto SQL uses Ecto's query structs. Load both from the same build before
-# starting either application so the adapter sees the matching struct shape.
-for app <- ~w(ash_postgres ash_sql ecto ecto_sql postgrex db_connection) do
-  path = Path.join([tastebuds_build, "lib", app, "ebin"])
+if !local_adapters? do
+  tastebuds_build =
+    System.get_env("TASTEBUDS_BUILD_PATH", Path.join(tastebuds_dir, "_build/test"))
 
-  if !Code.prepend_path(path) do
-    raise "Missing Tastebuds dependency build at #{path}"
+  # Ecto SQL uses Ecto's query structs. Load both from the same build before
+  # starting either application so the adapter sees the matching struct shape.
+  for app <- ~w(ash_postgres ash_sql ecto ecto_sql postgrex db_connection) do
+    path = Path.join([tastebuds_build, "lib", app, "ebin"])
+
+    if !Code.prepend_path(path) do
+      raise "Missing Tastebuds dependency build at #{path}"
+    end
   end
 end
 
@@ -506,7 +510,15 @@ assert %{widened_links: [%{tag_id: ^shared_tag_id}]} =
 assert %{highest_scoring_tags: [%{id: ^shared_tag_id}]} =
          Ash.load!(low, :highest_scoring_tags, authorize?: true)
 
-if Ash.DataLayer.data_layer_can?(group_resource, :through_relationship_ancestor_filters) do
+through_relationship_ancestor_filters? =
+  Ash.DataLayer.data_layer_can?(group_resource, :through_relationship_ancestor_filters)
+
+if local_adapters? do
+  assert through_relationship_ancestor_filters?,
+         "The local AshPostgres build must support through relationship ancestor filters"
+end
+
+if through_relationship_ancestor_filters? do
   assert %{
            subgroup_strict_tag_owners: [%{id: ^owner_id}],
            subgroup_qualifying_tag_owners: [%{id: ^owner_id}],
@@ -851,7 +863,15 @@ IO.puts(
   "PostgreSQL-to-Mnesia Spark filters preserve each source's bounded selection before pagination."
 )
 
-if Ash.DataLayer.data_layer_can?(cross_parent, :bounded_cross_data_layer_aggregates) do
+bounded_cross_data_layer_aggregates? =
+  Ash.DataLayer.data_layer_can?(cross_parent, :bounded_cross_data_layer_aggregates)
+
+if local_adapters? do
+  assert bounded_cross_data_layer_aggregates?,
+         "The local AshPostgres build must support bounded cross data layer aggregates"
+end
+
+if bounded_cross_data_layer_aggregates? do
   aggregates = [
     :visible_score_count,
     :selected_high_score,

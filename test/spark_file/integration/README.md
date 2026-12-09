@@ -35,6 +35,39 @@ the check verifies that the PostgreSQL join uses the right ancestor, even when
 multiple paths lead to the same row. The test also exercises actor templates
 inside those filters. Older builds exercise the explicit unsupported error.
 
+## Bounded relationship filters and aggregates across data layers
+
+Pass AshSql and AshPostgres source checkouts to compile the current Ash and both
+adapters together in a temporary Mix project. This uses the Tastebuds lockfile
+and recompiles its locked dependencies from source. With a prefetched Tastebuds
+checkout, set `TASTEBUDS_DEPS_PATH` to its dependency directory if it lives outside
+`deps`. Without prefetched sources, Mix fetches the dependencies for the temporary
+project. This invocation requires the adapter to exercise both ancestor-scoped
+SQL filters and bounded aggregates across PostgreSQL and Mnesia. It uses the Ash
+test suite’s policy setting for statically forbidden reads.
+
+The following revisions were verified together. The companion adapter revisions
+are on the local `codex/spark-through-aggregate` (AshSql) and
+`codex/spark-through-ancestor` (AshPostgres) branches.
+
+| Repository | Revision |
+| --- | --- |
+| Ash | `8bf4073c4d8119a8128c0ac4d78c3ae145100bc3` |
+| AshSql | `b770b19160d7d282140fe4375d4aa03a6ddb5d76` |
+| AshPostgres | `6568da725d95a8385c855b01760e5bbe58ecadf8` |
+| Tastebuds | `5c82ac601ee2b94b9836a242e18b0712dabac14b` |
+
+Run from the Ash checkout containing this script.
+
+```sh
+sh test/spark_file/integration/check_tastebuds_comment_like.sh \
+  /path/to/tastebuds /path/to/ash_sql /path/to/ash_postgres
+```
+
+The cross-layer fixture verifies count, sum, first, list, exists, and a custom
+aggregate. It also checks nested join filters, strict authorization, and using
+aggregate results in PostgreSQL filters and sorts.
+
 ## AshStateMachine runtime and packaged language server
 
 Run this check with the Ash test dependencies installed, Node.js and `unzip`
