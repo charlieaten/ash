@@ -2220,7 +2220,19 @@ defmodule Ash.Filter do
          resource,
          tenant
        ) do
-    case shortest_path_to_changed_data_layer(resource, at_path ++ path) do
+    path_from_root = at_path ++ path
+
+    boundary =
+      if Ash.DataLayer.data_layer_can?(resource, :runtime_bounded_exists) &&
+           Ash.Resource.Relationships.Through.bounded_path?(resource, path_from_root) do
+        # Runtime filtering loads the named relationship in the source's scope.
+        # A standalone destination query would lose its per-source selection.
+        :error
+      else
+        shortest_path_to_changed_data_layer(resource, path_from_root)
+      end
+
+    case boundary do
       {:ok, shortest_path} ->
         relationship = Ash.Resource.Info.relationship(resource, shortest_path)
         related = relationship.destination
@@ -4221,7 +4233,7 @@ defmodule Ash.Filter do
   end
 
   defp bounded_input_relationship?(
-         %{cardinality: :many, through: [_ | _]} = relationship,
+         %{through: [_ | _]} = relationship,
          %{input?: true} = context
        ) do
     Ash.DataLayer.data_layer_can?(
@@ -4229,10 +4241,11 @@ defmodule Ash.Filter do
       :authorized_exists_through_relationship_windows
     ) &&
       Ash.Resource.Relationships.Through.bounded_path?(context.resource, [relationship.name]) &&
-      shortest_path_to_changed_data_layer(
-        context.root_resource,
-        context.relationship_path ++ [relationship.name]
-      ) == :error
+      (Ash.DataLayer.data_layer_can?(context.root_resource, :runtime_bounded_exists) ||
+         shortest_path_to_changed_data_layer(
+           context.root_resource,
+           context.relationship_path ++ [relationship.name]
+         ) == :error)
   end
 
   defp bounded_input_relationship?(_relationship, _context), do: false

@@ -245,6 +245,13 @@ defmodule Ash.Test.Actions.ThroughTest do
         limit 2
       end
 
+      has_one :runner_up_entry, Ash.Test.Actions.ThroughTest.Entry do
+        through [:media_sets, :entries]
+        sort position: :asc
+        offset 1
+        public? true
+      end
+
       has_many :selected_entry_items, Ash.Test.Actions.ThroughTest.Item,
         through: [:selected_entries, :item]
 
@@ -687,6 +694,28 @@ defmodule Ash.Test.Actions.ThroughTest do
       assert Product
              |> Ash.Query.filter_input(selected_entry_items_alias: [name: "a3", featured: true])
              |> Ash.read!(authorize?: true, actor: actor) == []
+    end
+
+    test "to-one input filters match the same row as an authorized load" do
+      [first, second] = create_products()
+      Ash.create!(Product, %{name: "empty"}, authorize?: false)
+      actor = %{minimum_position: 2}
+      opts = [authorize?: true, actor: actor]
+
+      assert [%{runner_up_entry: %{position: 3} = selected}, %{runner_up_entry: %{position: 3}}] =
+               Ash.load!([first, second], :runner_up_entry, opts)
+
+      for {input, expected} <- [
+            {[position: 3], ["a", "b"]},
+            {[position: 2], []},
+            {selected.id, ["a"]},
+            {[position: [is_nil: true]], ["empty"]},
+            {[], ["a", "b", "empty"]}
+          ] do
+        query = Ash.Query.filter_input(Product, runner_up_entry: input)
+        assert query.valid?, inspect(query.errors)
+        assert Ash.read!(query, opts) |> Enum.map(& &1.name) |> Enum.sort() == expected
+      end
     end
 
     test "bounded related-field input retains empty and nil filter semantics" do

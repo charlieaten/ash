@@ -1353,6 +1353,12 @@ defmodule Ash.SparkFile.RelationshipsTest do
           limit 1
         end
         has_many :selected_tags_alias, SparkExamples.ThroughMnesia.Tag, through: [:selected_tags], public?: true
+        has_one :runner_up_tag, SparkExamples.ThroughMnesia.Tag do
+          through [:links, :tag]
+          sort score: :desc
+          offset 1
+          public? true
+        end
         has_many :selected_tag_owners, SparkExamples.ThroughMnesia.Group, through: [:selected_tags, :owner]
         has_many :strict_tags, SparkExamples.ThroughMnesia.Tag do
           through [:links, :tag]
@@ -1515,6 +1521,22 @@ defmodule Ash.SparkFile.RelationshipsTest do
            |> Ash.Query.filter_input(selected_tags_alias: [score: 25])
            |> Ash.read!(authorize?: true) == []
 
+    assert %{runner_up_tag: %{score: 20}} = Ash.load!(first, :runner_up_tag, authorize?: true)
+
+    assert [%{id: ^first_id}] =
+             group
+             |> Ash.Query.filter_input(runner_up_tag: [score: 20])
+             |> Ash.read!(authorize?: true)
+
+    assert group
+           |> Ash.Query.filter_input(runner_up_tag: [score: 25])
+           |> Ash.read!(authorize?: true) == []
+
+    assert [%{id: ^second_id}] =
+             group
+             |> Ash.Query.filter_input(runner_up_tag: [score: [is_nil: true]])
+             |> Ash.read!(authorize?: true)
+
     assert [%{id: ^first_id}] =
              group
              |> Ash.Query.filter_input(Ash.Expr.expr(exists(selected_tags_alias, score == 20)))
@@ -1599,6 +1621,104 @@ defmodule Ash.SparkFile.RelationshipsTest do
                actor: %{maximum_score: 24},
                authorize?: true
              )
+  end
+
+  test "bounded Spark input filters preserve authorization across data layers without joins" do
+    source = """
+    spark 1
+    resource SparkExamples.CrossLayerSelection.Parent do
+      domain SparkExamples.CrossLayerSelection
+      storage ets
+      attributes do uuid_primary_key :id end
+      actions do defaults [:read, :create] end
+      relationships do
+        has_many :children, SparkExamples.CrossLayerSelection.Child do
+          destination_attribute :parent_id
+        end
+        has_one :top_child, SparkExamples.CrossLayerSelection.Child do
+          through [:children]
+          sort score: :desc
+          public? true
+        end
+      end
+    end
+
+    resource SparkExamples.CrossLayerSelection.Child do
+      domain SparkExamples.CrossLayerSelection
+      storage mnesia
+      attributes do
+        uuid_primary_key :id
+        attribute :parent_id, :uuid
+        attribute :score, :integer, public?: true
+      end
+      actions do defaults [:read, create: [:parent_id, :score]] end
+      policies do
+        policy action_type(:create) do authorize_if always() end
+        policy action_type(:read) do authorize_if expr(score <= 20) end
+      end
+    end
+    """
+
+    assert [] = Ash.SparkFile.Diagnostics.check([{"cross_layer_selection.spark", source}])
+    domain = SparkExamples.CrossLayerSelection
+    parent_resource = SparkExamples.CrossLayerSelection.Parent
+    child_resource = SparkExamples.CrossLayerSelection.Child
+    Ash.DataLayer.Mnesia.start(domain)
+
+    previous_join_setting = Application.fetch_env(:ash, :mnesia_ets_join?)
+
+    on_exit(fn ->
+      case previous_join_setting do
+        {:ok, value} -> Application.put_env(:ash, :mnesia_ets_join?, value)
+        :error -> Application.delete_env(:ash, :mnesia_ets_join?)
+      end
+
+      :mnesia.delete_table(Ash.DataLayer.Mnesia.Info.table(child_resource))
+
+      for module <- [parent_resource, child_resource, domain] do
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    Application.put_env(:ash, :mnesia_ets_join?, false)
+    refute Ash.DataLayer.data_layer_can?(parent_resource, {:join, child_resource})
+
+    parent = Ash.create!(parent_resource)
+    other = Ash.create!(parent_resource)
+
+    for {source, score} <- [{parent, 10}, {parent, 20}, {parent, 40}, {other, 30}] do
+      Ash.create!(child_resource, %{parent_id: source.id, score: score})
+    end
+
+    assert [%{top_child: %{score: 20}}, %{top_child: nil}] =
+             Ash.load!([parent, other], :top_child, authorize?: true)
+
+    require Ash.Expr
+
+    for {score, authorize?, expected} <- [
+          {20, true, [parent.id]},
+          {10, true, []},
+          {40, true, []},
+          {30, true, []},
+          {40, false, [parent.id]},
+          {20, false, []}
+        ],
+        filter <- [
+          [top_child: [score: score]],
+          Ash.Expr.expr(exists(top_child, score == ^score))
+        ] do
+      query = Ash.Query.filter_input(parent_resource, filter)
+      assert query.valid?, inspect(query.errors)
+      assert Enum.map(Ash.read!(query, authorize?: authorize?), & &1.id) == expected
+    end
+
+    assert [%{id: id}] =
+             parent_resource
+             |> Ash.Query.filter_input(top_child: [score: [is_nil: true]])
+             |> Ash.read!(authorize?: true)
+
+    assert id == other.id
   end
 
   defmodule NativeThroughChild do

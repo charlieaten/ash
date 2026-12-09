@@ -64,6 +64,11 @@ resource SparkExamples.ThroughPostgres.Group do
       sort score: :desc
       limit 1
     end
+    has_one :top_tag, SparkExamples.ThroughPostgres.Tag do
+      through [:links, :tag]
+      sort score: :desc
+      public? true
+    end
     has_many :owners_of_highest_scoring_tags, SparkExamples.ThroughPostgres.Group do
       through [:highest_scoring_tags, :owner]
     end
