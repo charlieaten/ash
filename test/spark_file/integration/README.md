@@ -43,8 +43,9 @@ and recompiles its locked dependencies from source. With a prefetched Tastebuds
 checkout, set `TASTEBUDS_DEPS_PATH` to its dependency directory if it lives outside
 `deps`. Without prefetched sources, Mix fetches the dependencies for the temporary
 project. This invocation requires the adapter to exercise both ancestor-scoped
-SQL filters and bounded aggregates across PostgreSQL and Mnesia. It uses the Ash
-test suite’s policy setting for statically forbidden reads.
+SQL filters and bounded aggregates across PostgreSQL and Mnesia. The isolated
+project uses Ash’s default policy for statically forbidden reads and verifies
+that a bounded input filter matches no rows when its related policy denies access.
 
 The following revisions were verified together. The companion adapter revisions
 are on the local `codex/spark-through-aggregate` (AshSql) and
@@ -52,7 +53,7 @@ are on the local `codex/spark-through-aggregate` (AshSql) and
 
 | Repository | Revision |
 | --- | --- |
-| Ash | `8bf4073c4d8119a8128c0ac4d78c3ae145100bc3` |
+| Ash | This `codex/spark-file-prototype` checkout |
 | AshSql | `b770b19160d7d282140fe4375d4aa03a6ddb5d76` |
 | AshPostgres | `6568da725d95a8385c855b01760e5bbe58ecadf8` |
 | Tastebuds | `5c82ac601ee2b94b9836a242e18b0712dabac14b` |

@@ -779,7 +779,7 @@ defmodule Ash.Actions.Read.Relationships do
   end
 
   defp authorize_through_step(%{valid?: false, errors: errors}, _source_query, path) do
-    {:error, Ash.Error.set_path(Ash.Error.to_ash_error(errors), path)}
+    {:error, through_step_error(errors, path)}
   end
 
   defp authorize_through_step(step_query, source_query, path) do
@@ -796,12 +796,18 @@ defmodule Ash.Actions.Read.Relationships do
            ) do
         {:ok, true} -> {:ok, step_query}
         {:ok, true, authorized_query} -> {:ok, authorized_query}
-        {:ok, false, error} -> {:error, Ash.Error.set_path(error, path)}
-        {:error, error} -> {:error, Ash.Error.set_path(error, path)}
+        {:ok, false, error} -> {:error, through_step_error(error, path)}
+        {:error, error} -> {:error, through_step_error(error, path)}
       end
     else
       {:ok, step_query}
     end
+  end
+
+  defp through_step_error(error, path) do
+    error
+    |> Ash.Error.to_error_class()
+    |> Ash.Error.set_path(path)
   end
 
   # The query for the records `relationship` arrives at, partway along a through path.

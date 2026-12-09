@@ -62,7 +62,6 @@ import Config
 
 config :ash, :default_string_length_count, :codepoints
 config :ash, :no_join_mnesia_ets, :dynamic
-config :ash, :policies, no_filter_static_forbidden_reads?: false
 config :ash, :validate_domain_config_inclusion?, false
 config :ash, :validate_domain_resource_inclusion?, false
 config :logger, level: :warning
