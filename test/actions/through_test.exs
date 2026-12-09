@@ -666,6 +666,45 @@ defmodule Ash.Test.Actions.ThroughTest do
                |> Ash.read!(authorize?: false)
     end
 
+    test "ordinary related-field input must only match the authorized window" do
+      [product | _] = create_products()
+      set = Ash.create!(MediaSet, %{product_id: product.id}, authorize?: false)
+      item = Ash.create!(Item, %{name: "a4", featured: true}, authorize?: false)
+      Ash.create!(Entry, %{set_id: set.id, item_id: item.id, position: 4}, authorize?: false)
+      actor = %{minimum_position: 2}
+
+      for {name, expected} <- [{"a1", []}, {"a2", []}, {"a3", ["a"]}] do
+        query = Ash.Query.filter_input(Product, selected_entry_items_alias: [name: name])
+        assert query.valid?, inspect(query.errors)
+        assert Enum.map(Ash.read!(query, authorize?: true, actor: actor), & &1.name) == expected
+      end
+
+      assert [%{name: "a"}] =
+               Product
+               |> Ash.Query.filter_input(selected_entry_items_alias: [name: "a4", featured: true])
+               |> Ash.read!(authorize?: true, actor: actor)
+
+      assert Product
+             |> Ash.Query.filter_input(selected_entry_items_alias: [name: "a3", featured: true])
+             |> Ash.read!(authorize?: true, actor: actor) == []
+    end
+
+    test "bounded related-field input retains empty and nil filter semantics" do
+      create_products()
+      Ash.create!(Product, %{name: "empty"}, authorize?: false)
+
+      assert [%{name: "empty"}] =
+               Product
+               |> Ash.Query.filter_input(selected_entry_items_alias: [name: [is_nil: true]])
+               |> Ash.read!(authorize?: false)
+
+      assert Product
+             |> Ash.Query.filter_input(selected_entry_items_alias: [])
+             |> Ash.read!(authorize?: false)
+             |> Enum.map(& &1.name)
+             |> Enum.sort() == ["a", "b", "empty"]
+    end
+
     test "the last relationship's sort orders the destination" do
       products = create_products() |> Ash.load!(:sorted_entries, authorize?: false)
 

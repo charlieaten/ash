@@ -621,6 +621,23 @@ if Ash.DataLayer.data_layer_can?(group_resource, :through_relationship_windows) 
       |> Ash.read!(options)
     end
 
+    for {score, expected} <- [{25, [low_id]}, {15, []}, {80, []}] do
+      results =
+        group_resource
+        |> Ash.Query.filter_input(id: low_id, highest_scoring_tags_alias: [score: score])
+        |> Ash.read!(authorize?: true)
+
+      assert Enum.map(results, & &1.id) == expected
+    end
+
+    assert [%{id: ^outer_id}] =
+             group_resource
+             |> Ash.Query.filter_input(
+               id: outer_id,
+               highest_scoring_tags_alias: [score: [is_nil: true]]
+             )
+             |> Ash.read!(authorize?: false)
+
     assert [%{id: ^low_id}] = input_matches.(25, authorize?: true)
     assert [] == input_matches.(15, authorize?: true)
     assert [] == input_matches.(80, authorize?: true)

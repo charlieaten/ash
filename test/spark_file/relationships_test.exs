@@ -1508,6 +1508,15 @@ defmodule Ash.SparkFile.RelationshipsTest do
 
     assert [%{id: ^first_id}] =
              group
+             |> Ash.Query.filter_input(selected_tags_alias: [score: 20])
+             |> Ash.read!(authorize?: true)
+
+    assert group
+           |> Ash.Query.filter_input(selected_tags_alias: [score: 25])
+           |> Ash.read!(authorize?: true) == []
+
+    assert [%{id: ^first_id}] =
+             group
              |> Ash.Query.filter_input(Ash.Expr.expr(exists(selected_tags_alias, score == 20)))
              |> Ash.read!(authorize?: true)
 

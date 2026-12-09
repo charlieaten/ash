@@ -3943,7 +3943,8 @@ defmodule Ash.Filter do
        when is_atom(field) or (is_binary(field) and not is_tuple(nested_statement)) do
     cond do
       rel = relationship(context, field) ->
-        with rel_type when rel_type != :many_to_many <- rel.type,
+        with false <- bounded_input_relationship?(rel, context),
+             rel_type when rel_type != :many_to_many <- rel.type,
              true <- !Map.get(rel, :no_attributes),
              dest <- rel.destination,
              dest_attr <- rel.destination_attribute,
@@ -4219,7 +4220,93 @@ defmodule Ash.Filter do
     end
   end
 
-  defp add_expression_part_relationship(rel, nested_statement, context, expression) do
+  defp bounded_input_relationship?(
+         %{cardinality: :many, through: [_ | _]} = relationship,
+         %{input?: true} = context
+       ) do
+    Ash.DataLayer.data_layer_can?(
+      context.root_resource,
+      :authorized_exists_through_relationship_windows
+    ) &&
+      Ash.Resource.Relationships.Through.bounded_path?(context.resource, [relationship.name]) &&
+      shortest_path_to_changed_data_layer(
+        context.root_resource,
+        context.relationship_path ++ [relationship.name]
+      ) == :error
+  end
+
+  defp bounded_input_relationship?(_relationship, _context), do: false
+
+  defp add_expression_part_relationship(relationship, nested_statement, context, expression) do
+    if bounded_input_relationship?(relationship, context) do
+      destination_context =
+        context
+        |> Map.merge(%{
+          resource: relationship.destination,
+          root_resource: relationship.destination,
+          relationship_path: [],
+          parent_stack: [context.resource | context[:parent_stack] || []]
+        })
+
+      case parse_relationship_statement(nested_statement, destination_context, true) do
+        {:ok, identity} when identity in [true, nil] ->
+          {:ok, expression}
+
+        {:ok, predicate} ->
+          selection = %Ash.Query.Exists{
+            path: [relationship.name],
+            at_path: context.relationship_path,
+            expr: predicate,
+            input?: true
+          }
+
+          {:ok, BooleanExpression.optimized_new(:and, expression, match_bounded_input(selection))}
+
+        {:error, error} ->
+          {:error, error}
+      end
+    else
+      add_flattened_relationship_filter(relationship, nested_statement, context, expression)
+    end
+  end
+
+  # Ordinary field filters can match the nil values of a missing related row.
+  # Only evaluate built-in predicates here. Functions and scoped expressions
+  # belong to the actual read.
+  defp match_bounded_input(selection) do
+    with true <- null_testable?(selection.expr),
+         {:ok, true} <- Ash.Filter.Runtime.do_match(nil, selection.expr) do
+      inner = %{selection | at_path: []}
+
+      matches =
+        BooleanExpression.optimized_new(:or, inner, Not.new(%{inner | expr: true}))
+
+      case selection.at_path do
+        [] ->
+          matches
+
+        path ->
+          outer = %{inner | path: path, expr: matches}
+          BooleanExpression.optimized_new(:or, outer, Not.new(%{outer | expr: true}))
+      end
+    else
+      _ -> selection
+    end
+  end
+
+  defp null_testable?(%BooleanExpression{left: left, right: right}),
+    do: null_testable?(left) && null_testable?(right)
+
+  defp null_testable?(%Not{expression: expression}), do: null_testable?(expression)
+
+  defp null_testable?(%operator{left: left, right: right}) when operator in @operators,
+    do: null_testable?(left) && null_testable?(right)
+
+  defp null_testable?(%Ref{attribute: %Ash.Resource.Attribute{}}), do: true
+  defp null_testable?(values) when is_list(values), do: Enum.all?(values, &null_testable?/1)
+  defp null_testable?(value), do: is_atom(value) || is_number(value) || is_binary(value)
+
+  defp add_flattened_relationship_filter(rel, nested_statement, context, expression) do
     context =
       case Map.get(rel, :through) do
         through when is_list(through) ->
@@ -4233,6 +4320,10 @@ defmodule Ash.Filter do
           |> Map.put(:resource, rel.destination)
       end
 
+    parse_relationship_statement(nested_statement, context, expression)
+  end
+
+  defp parse_relationship_statement(nested_statement, context, expression) do
     if is_list(nested_statement) || is_map(nested_statement) do
       case parse_expression(nested_statement, context) do
         {:ok, nested_expression} ->
