@@ -1,0 +1,54 @@
+spark 1
+resource SparkExamples.CrossLayerSQL.Parent do
+  domain SparkExamples.CrossLayerSQL
+  postgres do
+    table "parity_cross_layer_parent"
+    repo SparkExamples.ParityRepo
+  end
+  attributes do
+    uuid_primary_key :id
+    attribute :rank, :integer, public?: true
+    attribute :parent_id, :uuid
+  end
+  actions do
+    defaults [:read, create: [:rank, :parent_id]]
+    read :with_top_score do
+      argument :score, :integer, allow_nil?: false
+      filter expr(exists(top_child, score == arg(:score)))
+    end
+    read :with_subgroup_top_score do
+      argument :score, :integer, allow_nil?: false
+      filter expr(exists(subgroups, rank > 0 and exists(top_child, score == arg(:score))))
+    end
+  end
+  relationships do
+    has_many :children, SparkExamples.CrossLayerSQL.Child, destination_attribute: :parent_id
+    has_many :subgroups, SparkExamples.CrossLayerSQL.Parent, destination_attribute: :parent_id, public?: true
+    has_one :top_child, SparkExamples.CrossLayerSQL.Child do
+      through [:children]
+      sort score: :desc
+      public? true
+    end
+  end
+  policies do
+    policy action_type(:create) do authorize_if always() end
+    policy action_type(:read) do authorize_if expr(rank >= 0) end
+  end
+end
+
+resource SparkExamples.CrossLayerSQL.Child do
+  domain SparkExamples.CrossLayerSQL
+  storage mnesia
+  attributes do
+    uuid_primary_key :id
+    attribute :parent_id, :uuid
+    attribute :score, :integer, public?: true
+  end
+  actions do defaults [:read, create: [:parent_id, :score]] end
+  policies do
+    policy action_type(:create) do authorize_if always() end
+    policy action_type(:read) do
+      authorize_if expr(score < 40)
+    end
+  end
+end

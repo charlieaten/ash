@@ -5209,12 +5209,7 @@ defmodule Ash.Actions.Read do
              opts
            ),
          {:ok, filter} <-
-           Filter.run_other_data_layer_filters(
-             query.domain,
-             query.resource,
-             filter,
-             query.tenant
-           ),
+           Filter.run_other_data_layer_filters(query, filter, opts[:actor]),
          filter <-
            add_calc_context_to_filter(
              filter,
@@ -5523,8 +5518,11 @@ defmodule Ash.Actions.Read do
   # The data layer authorizes the named relationship while choosing the rows in
   # its window. Expanding this path into policy-filtered hops loses that window.
   defp bounded_input_exists?(resource, exists) do
-    Ash.DataLayer.data_layer_can?(resource, :authorized_exists_through_relationship_windows) &&
-      Ash.Resource.Relationships.Through.bounded_path?(resource, exists.at_path ++ exists.path)
+    Ash.Filter.preserve_bounded_exists?(
+      resource,
+      exists.at_path ++ exists.path,
+      :authorized_exists_through_relationship_windows
+    )
   end
 
   defp last_relationship(resource, list) do

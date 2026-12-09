@@ -762,3 +762,90 @@ else
   assert Exception.message(error) =~
            "Cannot apply the limit or offset of a nested through relationship"
 end
+
+cross_layer_path = Path.join(__DIR__, "cross_layer_selection.spark")
+
+assert [] =
+         Ash.SparkFile.Diagnostics.check([{cross_layer_path, File.read!(cross_layer_path)}],
+           extensions: extensions
+         )
+
+Ecto.Adapters.SQL.query!(
+  ParityRepo,
+  "create table parity_cross_layer_parent (id uuid primary key, rank integer, parent_id uuid)",
+  []
+)
+
+Application.put_env(:mnesia, :dir, String.to_charlist(Path.join(socket_dir, "mnesia")))
+Ash.DataLayer.Mnesia.start(SparkExamples.CrossLayerSQL)
+
+cross_parent = SparkExamples.CrossLayerSQL.Parent
+cross_child = SparkExamples.CrossLayerSQL.Child
+
+outer = Ash.create!(cross_parent, %{rank: 0})
+low = Ash.create!(cross_parent, %{rank: 1, parent_id: outer.id})
+high = Ash.create!(cross_parent, %{rank: 2, parent_id: outer.id})
+invisible = Ash.create!(cross_parent, %{rank: -1, parent_id: outer.id})
+empty = Ash.create!(cross_parent, %{rank: 3})
+
+for {parent, score} <- [{low, 10}, {low, 20}, {low, 40}, {high, 30}, {invisible, 20}] do
+  Ash.create!(cross_child, %{parent_id: parent.id, score: score})
+end
+
+assert [
+         %{top_child: %{score: 20}},
+         %{top_child: %{score: 30}},
+         %{top_child: nil}
+       ] = Ash.load!([low, high, empty], :top_child, authorize?: true)
+
+for {score, authorize?, expected} <- [
+      {20, true, [low.id]},
+      {10, true, []},
+      {40, true, []},
+      {40, false, [low.id]},
+      {10, false, []}
+    ],
+    filter <- [[top_child: [score: score]], Ash.Expr.expr(exists(top_child, score == ^score))] do
+  query = Ash.Query.filter_input(cross_parent, filter)
+  assert query.valid?, inspect(query.errors)
+  assert Enum.map(Ash.read!(query, authorize?: authorize?), & &1.id) == expected
+end
+
+empty_id = empty.id
+
+assert [%{id: ^empty_id}] =
+         cross_parent
+         |> Ash.Query.filter_input(id: empty.id, top_child: [score: [is_nil: true]])
+         |> Ash.read!(authorize?: true)
+
+high_id = high.id
+
+assert [%{id: ^high_id}] =
+         cross_parent
+         |> Ash.Query.filter_input(top_child: [score: 30])
+         |> Ash.Query.sort(:rank)
+         |> Ash.Query.limit(1)
+         |> Ash.read!(authorize?: true)
+
+low_id = low.id
+
+assert [%{id: ^low_id}] =
+         cross_parent
+         |> Ash.Query.for_read(:with_top_score, %{score: 40})
+         |> Ash.read!(authorize?: true)
+
+outer_id = outer.id
+
+assert [%{id: ^outer_id}] =
+         cross_parent
+         |> Ash.Query.for_read(:with_subgroup_top_score, %{score: 30})
+         |> Ash.read!(authorize?: true)
+
+assert [] ==
+         cross_parent
+         |> Ash.Query.for_read(:with_subgroup_top_score, %{score: 10})
+         |> Ash.read!(authorize?: true)
+
+IO.puts(
+  "PostgreSQL-to-Mnesia Spark filters preserve each source's bounded selection before pagination."
+)

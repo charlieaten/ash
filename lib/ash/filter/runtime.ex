@@ -154,7 +154,8 @@ defmodule Ash.Filter.Runtime do
             authorize?: false,
             domain: domain,
             tenant: opts[:tenant],
-            actor: opts[:actor]
+            actor: opts[:actor],
+            as_of: opts[:as_of]
           )
       end
 
@@ -439,7 +440,13 @@ defmodule Ash.Filter.Runtime do
   end
 
   defp resolve_authorized_exists(exists, record, parent, domain, opts) do
-    read_opts = [actor: opts[:actor], tenant: opts[:tenant], domain: domain, authorize?: true]
+    read_opts = [
+      actor: opts[:actor],
+      tenant: opts[:tenant],
+      as_of: opts[:as_of],
+      domain: domain,
+      authorize?: true
+    ]
 
     with {:ok, sources} <- load_authorized_path(record, exists.at_path, read_opts) do
       any_matching_related(sources, fn source ->

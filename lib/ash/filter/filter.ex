@@ -2176,24 +2176,31 @@ defmodule Ash.Filter do
     end
   end
 
-  def run_other_data_layer_filters(domain, resource, %{expression: expression} = filter, tenant) do
-    case do_run_other_data_layer_filters(expression, domain, resource, tenant) do
-      {:ok, new_expression} -> {:ok, %{filter | expression: new_expression}}
-      {:error, error} -> {:error, error}
+  def run_other_data_layer_filters(query, %{expression: expression} = filter, actor) do
+    candidates =
+      if !Ash.DataLayer.data_layer_can?(query.resource, :runtime_bounded_exists) &&
+           bounded_cross_data_layer_filter?(query.resource, expression) do
+        bounded_filter_candidates(query, expression)
+      else
+        {:ok, nil}
+      end
+
+    with {:ok, candidates} <- candidates,
+         scope = %{query: query, candidates: candidates, actor: actor},
+         {:ok, new_expression} <- do_run_other_data_layer_filters(expression, scope) do
+      {:ok, %{filter | expression: new_expression}}
     end
   end
 
-  def run_other_data_layer_filters(_, _, filter, _tenant) when filter in [nil, true, false],
+  def run_other_data_layer_filters(_, filter, _actor) when filter in [nil, true, false],
     do: {:ok, filter}
 
   defp do_run_other_data_layer_filters(
          %BooleanExpression{op: op, left: left, right: right},
-         domain,
-         resource,
-         tenant
+         scope
        ) do
-    left_result = do_run_other_data_layer_filters(left, domain, resource, tenant)
-    right_result = do_run_other_data_layer_filters(right, domain, resource, tenant)
+    left_result = do_run_other_data_layer_filters(left, scope)
+    right_result = do_run_other_data_layer_filters(right, scope)
 
     case {left_result, right_result} do
       {{:ok, left}, {:ok, right}} ->
@@ -2207,32 +2214,71 @@ defmodule Ash.Filter do
     end
   end
 
-  defp do_run_other_data_layer_filters(%Not{expression: expression}, domain, resource, tenant) do
-    case do_run_other_data_layer_filters(expression, domain, resource, tenant) do
+  defp do_run_other_data_layer_filters(%Not{expression: expression}, scope) do
+    case do_run_other_data_layer_filters(expression, scope) do
       {:ok, expr} -> {:ok, Not.new(expr)}
       {:error, error} -> {:error, error}
     end
   end
 
   defp do_run_other_data_layer_filters(
-         %Ash.Query.Exists{path: path, expr: expr, at_path: at_path} = exists,
-         domain,
-         resource,
-         tenant
+         %Ash.Query.Exists{path: path, at_path: at_path} = exists,
+         %{query: %{resource: resource}} = scope
        ) do
-    path_from_root = at_path ++ path
+    cond do
+      scope.candidates && bounded_cross_data_layer_filter?(resource, exists) ->
+        materialize_bounded_filter(exists, scope)
 
-    boundary =
-      if Ash.DataLayer.data_layer_can?(resource, :runtime_bounded_exists) &&
-           Ash.Resource.Relationships.Through.bounded_path?(resource, path_from_root) do
-        # Runtime filtering loads the named relationship in the source's scope.
-        # A standalone destination query would lose its per-source selection.
-        :error
-      else
-        shortest_path_to_changed_data_layer(resource, path_from_root)
+      Ash.Resource.Relationships.Through.bounded_path?(resource, at_path ++ path) ->
+        {:ok, exists}
+
+      true ->
+        move_exists_across_data_layers(exists, scope.query)
+    end
+  end
+
+  defp do_run_other_data_layer_filters(expression, scope) do
+    if scope.candidates && bounded_cross_data_layer_filter?(scope.query.resource, expression) do
+      materialize_bounded_filter(expression, scope)
+    else
+      move_predicate_across_data_layers(expression, scope.query)
+    end
+  end
+
+  defp move_predicate_across_data_layers(
+         %{__predicate__?: _} = predicate,
+         %{domain: domain, resource: resource, tenant: tenant}
+       ) do
+    predicate
+    |> relationship_paths()
+    |> filter_paths_that_change_data_layers(resource)
+    |> Enum.find_value(fn path ->
+      case split_expression_by_relationship_path(predicate, path) do
+        {nil, _} ->
+          nil
+
+        {for_path, nil} ->
+          {path, for_path}
       end
+    end)
+    |> case do
+      nil ->
+        {:ok, predicate}
 
-    case boundary do
+      {path, new_predicate} ->
+        relationship = Ash.Resource.Info.relationship(resource, path)
+
+        fetch_related_data(resource, path, new_predicate, domain, relationship, tenant)
+    end
+  end
+
+  defp move_predicate_across_data_layers(other, _query), do: {:ok, other}
+
+  defp move_exists_across_data_layers(
+         %Ash.Query.Exists{path: path, expr: expr, at_path: at_path} = exists,
+         %{domain: domain, resource: resource, tenant: tenant}
+       ) do
+    case shortest_path_to_changed_data_layer(resource, at_path ++ path) do
       {:ok, shortest_path} ->
         relationship = Ash.Resource.Info.relationship(resource, shortest_path)
         related = relationship.destination
@@ -2266,31 +2312,118 @@ defmodule Ash.Filter do
     end
   end
 
-  defp do_run_other_data_layer_filters(%{__predicate__?: _} = predicate, domain, resource, tenant) do
-    predicate
-    |> relationship_paths()
-    |> filter_paths_that_change_data_layers(resource)
-    |> Enum.find_value(fn path ->
-      case split_expression_by_relationship_path(predicate, path) do
-        {nil, _} ->
-          nil
+  # A query on the destination cannot select the first related row *per
+  # source*. Load the named relationship using Ash and send the keys of the
+  # matching sources back to their data layer before the final read paginates.
+  defp materialize_bounded_filter(filter, %{query: query, candidates: candidates, actor: actor}) do
+    resource = query.resource
 
-        {for_path, nil} ->
-          {path, for_path}
-      end
-    end)
-    |> case do
-      nil ->
-        {:ok, predicate}
+    case Ash.Resource.Info.primary_key(resource) do
+      [] ->
+        {:error, "Bounded cross-data-layer filters require a source primary key"}
 
-      {path, new_predicate} ->
-        relationship = Ash.Resource.Info.relationship(resource, path)
-
-        fetch_related_data(resource, path, new_predicate, domain, relationship, tenant)
+      keys ->
+        with {:ok, matched} <-
+               Ash.Filter.Runtime.filter_matches(query.domain, candidates, filter,
+                 actor: actor,
+                 tenant: query.tenant,
+                 as_of: query.as_of
+               ) do
+          bounded_filter_keys(resource, keys, matched)
+        end
     end
   end
 
-  defp do_run_other_data_layer_filters(other, _domain, _resource, _data), do: {:ok, other}
+  defp bounded_cross_data_layer_filter?(resource, expression) do
+    !!find(expression, fn
+      %Ash.Query.Exists{related?: true, path: path, at_path: at_path, expr: body} ->
+        path = at_path ++ path
+
+        bounded_path_crosses_data_layers?(resource, path) ||
+          bounded_cross_data_layer_filter?(Ash.Resource.Info.related(resource, path), body)
+
+      _ ->
+        false
+    end)
+  end
+
+  defp bounded_path_crosses_data_layers?(resource, path) do
+    Ash.Resource.Relationships.Through.bounded_path?(resource, path) &&
+      path_crosses_data_layers?(resource, path)
+  end
+
+  defp path_crosses_data_layers?(resource, path) do
+    Enum.any?(expand_through_path(resource, path), fn relationship ->
+      !Ash.DataLayer.data_layer_can?(relationship.source, {:join, relationship.destination}) ||
+        (relationship.type == :many_to_many &&
+           !Ash.DataLayer.data_layer_can?(relationship.source, {:join, relationship.through}))
+    end)
+  end
+
+  @doc false
+  def preserve_bounded_exists?(resource, path, feature) do
+    Ash.Resource.Relationships.Through.bounded_path?(resource, path) &&
+      (Ash.DataLayer.data_layer_can?(resource, feature) ||
+         path_crosses_data_layers?(resource, path))
+  end
+
+  defp bounded_filter_candidates(query, filter) do
+    source = Ash.Query.new(query.resource, domain: query.domain)
+
+    source =
+      %{source | action: query.action, context: query.context, as_of: query.as_of}
+      |> Ash.Query.set_tenant(query.tenant)
+      |> Ash.Query.do_filter(bounded_candidate_filter(filter))
+      |> Ash.Query.select(Enum.map(Ash.Resource.Info.attributes(query.resource), & &1.name))
+
+    with {:ok, source} <- Ash.Actions.Read.handle_multitenancy(source),
+         {:ok, data_layer_query} <- Ash.Query.data_layer_query(source, no_modify?: true) do
+      Ash.DataLayer.run_query(data_layer_query, query.resource)
+    end
+  end
+
+  defp bounded_candidate_filter(%BooleanExpression{op: :and, left: left, right: right}) do
+    BooleanExpression.optimized_new(
+      :and,
+      bounded_candidate_filter(left),
+      bounded_candidate_filter(right)
+    )
+  end
+
+  defp bounded_candidate_filter(expression) do
+    scoped =
+      find(expression, fn
+        %Ash.Query.Exists{} -> true
+        %Ash.Query.Parent{} -> true
+        _ -> false
+      end)
+
+    if !scoped &&
+         Enum.all?(list_refs(expression), fn ref ->
+           match?(%Ref{relationship_path: [], attribute: %Ash.Resource.Attribute{}}, ref)
+         end) do
+      expression
+    else
+      true
+    end
+  end
+
+  defp bounded_filter_keys(_resource, _keys, []), do: {:ok, false}
+
+  defp bounded_filter_keys(resource, [key], records) do
+    Ash.Query.Operator.new(
+      In,
+      %Ref{resource: resource, attribute: Ash.Resource.Info.attribute(resource, key)},
+      records |> Enum.map(&Map.fetch!(&1, key)) |> Enum.uniq()
+    )
+  end
+
+  defp bounded_filter_keys(resource, keys, records) do
+    case parse(resource, or: Enum.map(records, &Map.take(&1, keys))) do
+      {:ok, filter} -> {:ok, filter.expression}
+      {:error, error} -> {:error, error}
+    end
+  end
 
   defp split_expression_by_relationship_path(%__MODULE__{expression: expression}, path) do
     split_expression_by_relationship_path(expression, path)
@@ -4236,16 +4369,11 @@ defmodule Ash.Filter do
          %{through: [_ | _]} = relationship,
          %{input?: true} = context
        ) do
-    Ash.DataLayer.data_layer_can?(
+    preserve_bounded_exists?(
       context.root_resource,
+      context.relationship_path ++ [relationship.name],
       :authorized_exists_through_relationship_windows
-    ) &&
-      Ash.Resource.Relationships.Through.bounded_path?(context.resource, [relationship.name]) &&
-      (Ash.DataLayer.data_layer_can?(context.root_resource, :runtime_bounded_exists) ||
-         shortest_path_to_changed_data_layer(
-           context.root_resource,
-           context.relationship_path ++ [relationship.name]
-         ) == :error)
+    )
   end
 
   defp bounded_input_relationship?(_relationship, _context), do: false
@@ -5646,7 +5774,7 @@ defmodule Ash.Filter do
             :exists_through_relationship_windows
           end
 
-        preserve_windows? = Ash.DataLayer.data_layer_can?(resource, feature)
+        preserve_windows? = preserve_bounded_exists?(resource, at_path ++ path, feature)
 
         expanded_at_path = exists_path_names(resource, at_path, preserve_windows?)
 
