@@ -23,6 +23,8 @@ defmodule Ash.SparkFile.Completion.Fields do
 
   alias Ash.SparkFile.Completion.Compiled
 
+  require Literal
+
   @field_sections ["attributes", "relationships", "calculations", "aggregates"]
   @aggregate_kinds Map.new(
                      ~w(count exists first sum max min avg list)a,
@@ -3612,6 +3614,13 @@ defmodule Ash.SparkFile.Completion.Fields do
   defp known_expression_argument({:call, "arg", [{kind, name}]}, _stack, inventory)
        when kind in [:literal, :symbol, :string] and is_binary(name),
        do: known_expression_input(name, inventory)
+
+  defp known_expression_argument({:call, name, values}, _stack, _inventory)
+       when Literal.is_constructor(name),
+       do: Literal.static_constructor_value(name, values)
+
+  defp known_expression_argument({:pin, value}, stack, inventory),
+    do: known_expression_argument(value, stack, inventory)
 
   defp known_expression_argument(_argument, [], _inventory), do: :unknown
 

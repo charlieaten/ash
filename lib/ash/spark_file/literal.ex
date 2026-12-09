@@ -396,6 +396,18 @@ defmodule Ash.SparkFile.Literal do
 
   def argument_value(value), do: value
 
+  @doc false
+  def static_constructor_value(name, arguments)
+      when is_constructor(name) and not is_map_key(@legacy_constructors, name) and
+             name != "regex" do
+    case parse_literal(name, Enum.map(arguments, &argument_value/1)) do
+      {:ok, value} -> {:ok, value}
+      _ -> :unknown
+    end
+  end
+
+  def static_constructor_value(_, _), do: :unknown
+
   def emit!(name, _arguments, node) when is_map_key(@legacy_constructors, name) do
     error!(node, "replace #{name} with #{@legacy_constructors[name]} or a named host value")
   end

@@ -1640,6 +1640,35 @@ defmodule Ash.SparkFile.CompletionTest do
     refute Enum.any?(items.("recorded_at |> datetime_add("), &(&1.label == "title"))
   end
 
+  test "expression completion uses the types of portable literals" do
+    prefix = """
+    spark 1
+    resource Example.TypedLiteralExpressions do
+      storage embedded
+      attributes do
+        attribute :precision, :integer
+        attribute :label, :string
+      end
+      calculations do
+        calculate :result, :float, expr(
+    """
+
+    labels = fn expression ->
+      prefix
+      |> Kernel.<>(expression)
+      |> Completion.items()
+      |> Enum.map(& &1.label)
+    end
+
+    assert labels.(~s|round(decimal("1.2"), ref(:|) == [":precision"]
+    assert labels.(~s/decimal("1.2") |> round(ref(:/) == [":precision"]
+
+    for date <- [~s|date("2026-12-04")|, ~s|^date("2026-12-04")|, "~D[2026-12-04]"] do
+      assert labels.("round(" <> date <> ", ref(:") == []
+      assert labels.(date <> " |> round(ref(:") == []
+    end
+  end
+
   test "expression comparisons complete finite field values and omit selected membership values" do
     resource = """
     spark 1

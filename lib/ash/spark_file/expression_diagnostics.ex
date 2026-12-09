@@ -31,6 +31,8 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
   alias Ash.SparkFile.Parser.Node
   alias Spark.Dsl.Entity
 
+  require Literal
+
   @sort_options [:sort, :sort_input, :default_sort, :distinct_sort, :distinct]
   @selection_options [:select, :deselect, :ensure_selected]
 
@@ -458,6 +460,15 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
   defp static_keyword_value({:literal, value}), do: {:ok, value}
   defp static_keyword_value({:symbol, name}), do: {:ok, String.to_existing_atom(name)}
 
+  defp static_keyword_value({:pin, value}), do: static_keyword_value(value)
+
+  defp static_keyword_value({:call, name, values}) when Literal.is_constructor(name) do
+    case Literal.static_constructor_value(name, values) do
+      {:ok, value} -> {:ok, value}
+      :unknown -> :dynamic
+    end
+  end
+
   defp static_keyword_value({container, entries}) when container in [:list, :tuple, :map] do
     case static_keyword_entries(entries, []) do
       {:ok, values} when container == :tuple -> {:ok, List.to_tuple(values)}
@@ -501,7 +512,7 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
         Enum.find_value(List.wrap(errors), fn error ->
           if editor_error?(error) do
             range =
-              error_range(source, error) ||
+              cast_argument_range(source, error, resource, parents) || error_range(source, error) ||
                 if(fallback?, do: Map.take(source, [:line, :column, :end_column]))
 
             if range do
@@ -530,6 +541,41 @@ defmodule Ash.SparkFile.ExpressionDiagnostics do
         nil
     end
   end
+
+  defp cast_argument_range(
+         source,
+         %InvalidExpression{
+           expression: %Ash.Query.Call{name: name, args: args},
+           message: "Could not cast function arguments for " <> _
+         },
+         resource,
+         parents
+       ) do
+    name = to_string(name)
+    arity = length(args)
+
+    calls =
+      for entry <- [source | List.wrap(Map.get(source, :children))],
+          {scopes, {{path, ^name}, ^arity, slots, operands}} <-
+            Map.get(entry, :expression_argument_calls, []),
+          do: {scopes, path, slots, operands}
+
+    with [{scopes, path, slots, operands}] <- calls,
+         [scope | ancestors] <-
+           Enum.reduce(scopes, [resource | parents], &keyword_resource_scope/2),
+         target when not is_nil(target) <- Info.related(scope, path),
+         [_ | _] = signatures <- call_signatures(name, arity, target),
+         context = {[target | ancestors], Map.get(source, :expression_arguments, [])},
+         keyword_positions = MapSet.new(slots, &elem(&1, 0)),
+         [{{line, column, last}, _}] <-
+           positional_warnings(name, operands, signatures, keyword_positions, context) do
+      %{line: line, column: column, end_column: last}
+    else
+      _ -> nil
+    end
+  end
+
+  defp cast_argument_range(_source, _error, _resource, _parents), do: nil
 
   defp inline_aggregate_expressions(expression, resource, parents) do
     Ash.Filter.flat_map(expression, fn

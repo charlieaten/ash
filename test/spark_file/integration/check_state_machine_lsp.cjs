@@ -1067,6 +1067,24 @@ async function check() {
   change(explicitProviders, 107);
   assert.deepEqual((await diagnostics()).filter(item => item.message.startsWith("Provider ")), []);
 
+  const typedLiteral = [
+    "spark 1", "resource SparkExamples.Integration.TypedLiteral do", "  storage embedded",
+    "  attributes do", "    attribute :precision, :integer", "  end",
+    "  calculations do",
+    '    calculate :rounded, :float, expr(round(date("2026-12-04"), ref(:precision)))',
+    "  end", "end", ""
+  ].join("\n");
+  change(typedLiteral, 108);
+  const literalErrors = await diagnostics();
+  assert.deepEqual(literalErrors.map(item => [item.severity, highlight(typedLiteral, item)]),
+    [[1, 'date("2026-12-04")']]);
+  assert.deepEqual(await labels(typedLiteral, 'round(date("2026-12-04"), ref(:'), []);
+
+  const validLiteral = typedLiteral.replace('date("2026-12-04")', 'decimal("1.2")');
+  change(validLiteral, 109);
+  assert.deepEqual(await diagnostics(), []);
+  assert.deepEqual(await labels(validLiteral, 'round(decimal("1.2"), ref(:'), [":precision"]);
+
   await ask("shutdown");
   send({method: "exit"});
 }

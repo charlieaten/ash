@@ -10796,6 +10796,41 @@ defmodule Ash.SparkFile.DiagnosticsTest do
            ]
   end
 
+  test "invalid typed literals in expression calls underline the supplied argument" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.TypedLiteralArguments do
+      storage embedded
+
+      calculations do
+        calculate :direct, :float, expr(round(date("2026-12-04"), 1))
+        calculate :piped, :float, expr(date("2026-12-04") |> round(1))
+        calculate :pinned, :float, expr(round(^date("2026-12-04"), 1))
+        calculate :sigil, :float, expr(round(~D[2026-12-04], 1))
+        calculate :valid, :float, expr(round(decimal("1.2"), 1))
+      end
+    end
+    """
+
+    lines = String.split(source, "\n")
+
+    assert Enum.map(Diagnostics.check([{"typed_literals.spark", source}]), fn issue ->
+             assert issue.severity == :error
+             assert issue.message =~ "Could not cast function arguments for round/2"
+
+             binary_part(
+               Enum.at(lines, issue.line - 1),
+               issue.column,
+               issue.end_column - issue.column
+             )
+           end) == [
+             ~s|date("2026-12-04")|,
+             ~s|date("2026-12-04")|,
+             ~s|^date("2026-12-04")|,
+             "~D[2026-12-04]"
+           ]
+  end
+
   test "shared behavior expressions check arguments of each reachable action" do
     source = """
     spark 1
