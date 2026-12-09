@@ -2347,7 +2347,8 @@ defmodule Ash.Filter do
     end)
   end
 
-  defp bounded_path_crosses_data_layers?(resource, path) do
+  @doc false
+  def bounded_path_crosses_data_layers?(resource, path) do
     Ash.Resource.Relationships.Through.bounded_path?(resource, path) &&
       path_crosses_data_layers?(resource, path)
   end

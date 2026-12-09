@@ -767,7 +767,8 @@ cross_layer_path = Path.join(__DIR__, "cross_layer_selection.spark")
 
 assert [] =
          Ash.SparkFile.Diagnostics.check([{cross_layer_path, File.read!(cross_layer_path)}],
-           extensions: extensions
+           extensions: extensions,
+           behaviors: behaviors
          )
 
 Ecto.Adapters.SQL.query!(
@@ -789,7 +790,7 @@ invisible = Ash.create!(cross_parent, %{rank: -1, parent_id: outer.id})
 empty = Ash.create!(cross_parent, %{rank: 3})
 
 for {parent, score} <- [{low, 10}, {low, 20}, {low, 40}, {high, 30}, {invisible, 20}] do
-  Ash.create!(cross_child, %{parent_id: parent.id, score: score})
+  Ash.create!(cross_child, %{parent_id: parent.id, score: score, label: "Score #{score}"})
 end
 
 assert [
@@ -849,3 +850,51 @@ assert [] ==
 IO.puts(
   "PostgreSQL-to-Mnesia Spark filters preserve each source's bounded selection before pagination."
 )
+
+if Ash.DataLayer.data_layer_can?(cross_parent, :bounded_cross_data_layer_aggregates) do
+  aggregates = [
+    :visible_score_count,
+    :selected_high_score,
+    :selected_first_score,
+    :selected_scores,
+    :has_selected_score,
+    :selected_below_twenty,
+    :selected_labels
+  ]
+
+  assert [
+           %{
+             visible_score_count: 2,
+             selected_high_score: 20,
+             selected_first_score: 20,
+             selected_scores: [20, 10],
+             has_selected_score: true,
+             selected_below_twenty: 0,
+             selected_labels: "Score 10, Score 20"
+           },
+           %{
+             visible_score_count: 1,
+             selected_high_score: 30,
+             selected_first_score: 30,
+             selected_scores: [30],
+             has_selected_score: true
+           },
+           %{visible_score_count: 0, selected_first_score: nil, has_selected_score: false}
+         ] = Ash.load!([low, high, empty], aggregates, authorize?: true)
+
+  assert %{selected_subgroups: 1} = Ash.load!(outer, :selected_subgroups, authorize?: true)
+
+  assert %{visible_score_count: 0, selected_first_score: nil, has_selected_score: false} =
+           Ash.load!(low, aggregates, authorize?: true, actor: %{deny_cross_scores: true})
+
+  assert [%{id: ^low_id}] =
+           Ash.read!(cross_parent, action: :with_selected_scores, authorize?: true)
+
+  assert [%{id: ^high_id}, %{id: ^low_id}] =
+           cross_parent
+           |> Ash.Query.filter_input(id: [in: [low.id, high.id]])
+           |> Ash.Query.sort(selected_high_score: :desc)
+           |> Ash.read!(authorize?: true)
+
+  IO.puts("PostgreSQL loaded, filtered, and sorted bounded Spark aggregates across Mnesia.")
+end

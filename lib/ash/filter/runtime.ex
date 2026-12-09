@@ -476,6 +476,54 @@ defmodule Ash.Filter.Runtime do
     end
   end
 
+  @doc false
+  def bounded_aggregate_rows(records, source, path, destination, filter, join_filters) do
+    read_opts = [
+      actor: source.context[:private][:actor],
+      authorize?: source.context[:private][:authorize?],
+      tenant: source.tenant,
+      as_of: source.as_of,
+      domain: source.domain
+    ]
+
+    load_query = Ash.Query.load(source, aggregate_load(path, destination))
+
+    case Ash.load(records, load_query, read_opts) do
+      {:ok, loaded} ->
+        keys = Ash.Resource.Info.primary_key(destination.resource)
+
+        Enum.reduce_while(loaded, {:ok, []}, fn record, {:ok, inputs} ->
+          related =
+            record
+            |> get_related(path, false, join_filters, [record], source.domain)
+            |> Enum.uniq_by(&Map.take(&1, keys))
+
+          case filter_matches(source.domain, related, filter,
+                 actor: read_opts[:actor],
+                 tenant: read_opts[:tenant],
+                 as_of: read_opts[:as_of],
+                 parent: record
+               ) do
+            {:ok, rows} -> {:cont, {:ok, [{record, rows} | inputs]}}
+            {:error, error} -> {:halt, {:error, error}}
+          end
+        end)
+        |> case do
+          {:ok, inputs} -> {:ok, Enum.reverse(inputs)}
+          {:error, error} -> {:error, error}
+        end
+
+      {:error, %Ash.Error.Forbidden{}} ->
+        {:ok, []}
+
+      {:error, error} ->
+        {:error, error}
+    end
+  end
+
+  defp aggregate_load([name], query), do: [{name, query}]
+  defp aggregate_load([name | rest], query), do: [{name, aggregate_load(rest, query)}]
+
   defp load_authorized_path(record, [], _read_opts), do: {:ok, [record]}
 
   defp load_authorized_path(%resource{} = record, path, read_opts) do

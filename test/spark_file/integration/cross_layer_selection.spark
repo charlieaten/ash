@@ -20,10 +20,34 @@ resource SparkExamples.CrossLayerSQL.Parent do
       argument :score, :integer, allow_nil?: false
       filter expr(exists(subgroups, rank > 0 and exists(top_child, score == arg(:score))))
     end
+    read :with_selected_scores do
+      filter expr(visible_score_count == 2 and selected_high_score == 20 and has_selected_score)
+    end
+  end
+  aggregates do
+    count :visible_score_count, :top_two_children
+    sum :selected_high_score, :top_child, :score
+    first :selected_first_score, :top_two_children, :score
+    list :selected_scores, :top_two_children, :score
+    exists :has_selected_score, :top_child
+    count :selected_below_twenty, :top_child do
+      filter expr(score < 20)
+    end
+    count :selected_subgroups, [:subgroups, :top_child] do
+      join_filter :subgroups, expr(rank == 1)
+    end
+    custom :selected_labels, :top_two_children, :string do
+      implementation join_membership_labels(", ")
+    end
   end
   relationships do
     has_many :children, SparkExamples.CrossLayerSQL.Child, destination_attribute: :parent_id
     has_many :subgroups, SparkExamples.CrossLayerSQL.Parent, destination_attribute: :parent_id, public?: true
+    has_many :top_two_children, SparkExamples.CrossLayerSQL.Child do
+      through [:children]
+      sort score: :desc
+      limit 2
+    end
     has_one :top_child, SparkExamples.CrossLayerSQL.Child do
       through [:children]
       sort score: :desc
@@ -43,12 +67,17 @@ resource SparkExamples.CrossLayerSQL.Child do
     uuid_primary_key :id
     attribute :parent_id, :uuid
     attribute :score, :integer, public?: true
+    attribute :label, :string
   end
-  actions do defaults [:read, create: [:parent_id, :score]] end
+  actions do defaults [:read, create: [:parent_id, :score, :label]] end
   policies do
     policy action_type(:create) do authorize_if always() end
     policy action_type(:read) do
       authorize_if expr(score < 40)
+    end
+    policy action_type(:read) do
+      authorize_unless actor_present()
+      authorize_if expr(is_nil(actor(:deny_cross_scores)) or actor(:deny_cross_scores) == false)
     end
   end
 end
