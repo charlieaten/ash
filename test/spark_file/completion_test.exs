@@ -4139,6 +4139,21 @@ defmodule Ash.SparkFile.CompletionTest do
              related <> "join_filter [:comments, :author], expr(parent(parent("
            )
 
+    functions = fn text ->
+      Completion.items(text, [], %{}, sources) |> Enum.filter(&(&1.label == "parent"))
+    end
+
+    assert [%{detail: "parent(expression)", documentation: doc}] =
+             functions.(related <> "join_filter [:comments, :author], expr(")
+
+    assert doc =~ "the resource before that relationship hop"
+
+    assert [%{label: "parent"}] =
+             functions.(related <> "join_filter [:comments, :author], expr(parent(")
+
+    assert [] = functions.(related <> "filter expr(parent(")
+    assert [] = functions.(prefix <> "calculations do calculate :caption, :string, expr(")
+
     assert candidates.(unrelated <> "filter expr(") == ["name"]
     assert "title" in candidates.(unrelated <> "filter expr(source(")
   end

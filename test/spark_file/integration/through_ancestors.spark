@@ -42,6 +42,11 @@ resource SparkExamples.ThroughPostgres.Group do
     count :nested_parent_cutoff, [:subgroups, :highest_scoring_tags_alias] do
       join_filter [:subgroups, :highest_scoring_tags_alias], expr(score > parent(minimum) * 10)
     end
+    count :nested_grandparent_cutoff, [:subgroups, :highest_scoring_tags_alias] do
+      join_filter [:subgroups, :highest_scoring_tags_alias], expr(
+        score > parent(minimum) * 10 and score + parent(parent(minimum)) > 120
+      )
+    end
     count :nested_source_cutoff, [:subgroups, :highest_scoring_tags_alias] do
       filter expr(score > parent(minimum) * 10)
     end

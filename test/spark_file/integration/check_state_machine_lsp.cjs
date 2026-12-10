@@ -1112,6 +1112,25 @@ async function check() {
   assert(decimalInfo.contents.some(content =>
     (typeof content === "string" ? content : content.value).includes("An exact decimal number")));
 
+  const parentScopes = [
+    "spark 1",
+    "resource SparkExamples.Integration.ScopePost do", "  storage embedded",
+    "  attributes do", "    attribute :title, :string", "  end",
+    "  relationships do", "    has_many :comments, SparkExamples.Integration.ScopeComment", "  end",
+    "  aggregates do", "    count :comments_count, :comments do",
+    "      join_filter :comments, expr(text != parent(title))",
+    "    end", "  end", "end",
+    "resource SparkExamples.Integration.ScopeComment do", "  storage embedded",
+    "  attributes do", "    attribute :text, :string", "  end", "end", ""
+  ].join("\n");
+  change(parentScopes, 113);
+  await diagnostics();
+  assert((await labels(parentScopes, "text != par")).includes("parent"));
+  const parentInfo = await hover(parentScopes, "text != parent");
+  assert.equal(highlight(parentScopes, parentInfo), "parent");
+  assert(parentInfo.contents.some(content =>
+    (typeof content === "string" ? content : content.value).includes("resource before that relationship hop")));
+
   await ask("shutdown");
   send({method: "exit"});
 }

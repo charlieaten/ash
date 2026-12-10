@@ -764,8 +764,12 @@ if Ash.DataLayer.data_layer_can?(group_resource, :through_relationship_windows) 
              |> Ash.Query.sort(selected_score_sum: :desc)
              |> Ash.read!(authorize?: true)
 
-    assert %{nested_parent_cutoff: 1, nested_source_cutoff: 0} =
-             Ash.load!(outer, [:nested_parent_cutoff, :nested_source_cutoff], authorize?: true)
+    assert %{nested_parent_cutoff: 1, nested_source_cutoff: 0, nested_grandparent_cutoff: 1} =
+             Ash.load!(
+               outer,
+               [:nested_parent_cutoff, :nested_source_cutoff, :nested_grandparent_cutoff],
+               authorize?: true
+             )
 
     IO.puts(
       "PostgreSQL loaded, filtered, and sorted Spark aggregates over authorized bounded selections."
@@ -933,8 +937,16 @@ if bounded_cross_data_layer_aggregates? do
 
   assert {above_parent, above_source} == {2, 3}
 
-  assert %{above_parent_cutoff: ^above_parent, above_source_cutoff: ^above_source} =
-           Ash.load!(outer, [:above_parent_cutoff, :above_source_cutoff], authorize?: true)
+  assert %{
+           above_parent_cutoff: ^above_parent,
+           above_source_cutoff: ^above_source,
+           above_ancestor_cutoff: 1
+         } =
+           Ash.load!(
+             outer,
+             [:above_parent_cutoff, :above_source_cutoff, :above_ancestor_cutoff],
+             authorize?: true
+           )
 
   IO.puts("PostgreSQL loaded, filtered, and sorted bounded Spark aggregates across Mnesia.")
 end

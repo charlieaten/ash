@@ -36,6 +36,11 @@ resource SparkExamples.CrossLayerSQL.Parent do
     count :above_parent_cutoff, [:subgroups, :top_two_children] do
       join_filter [:subgroups, :top_two_children], expr(score > parent(rank) * 10)
     end
+    count :above_ancestor_cutoff, [:subgroups, :top_two_children] do
+      join_filter [:subgroups, :top_two_children], expr(
+        score > parent(rank) * 10 and score + parent(parent(rank)) > 25
+      )
+    end
     count :above_source_cutoff, [:subgroups, :top_two_children] do
       filter expr(score > parent(rank) * 10)
     end

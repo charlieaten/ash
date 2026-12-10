@@ -3041,23 +3041,21 @@ defmodule Ash.SparkFile.Completion.Fields do
          compiled_names
        ) do
     with {:ok, module} <- resource_name(root),
-         {:ok, segments} <- expression_scope(path, segments) do
-      {modules, schemas} = field_inventory(root, sources, registered_extensions, bindings)
-      mode = expression_mode(root, path, sources, registered_extensions, bindings)
-      target = resource_at([module], segments, modules, schemas, mode)
+         {:ok, segments} <- expression_scope(path, segments),
+         {modules, schemas} = field_inventory(root, sources, registered_extensions, bindings),
+         mode = expression_mode(root, path, sources, registered_extensions, bindings),
+         [target | _] = scope <- resource_stack_at([module], segments, modules, schemas, mode) do
+      fields = expression_field_items(fields_for(target, modules, schemas, MapSet.new(), mode))
 
-      if target do
-        fields =
-          expression_field_items(fields_for(target, modules, schemas, MapSet.new(), mode))
+      layer_functions =
+        data_layer_functions(target, modules, registered_extensions, bindings, compiled_names)
 
-        layer_functions =
-          data_layer_functions(target, modules, registered_extensions, bindings, compiled_names)
+      local_call? = Enum.all?(segments, &(&1 == :parent or match?({:enter, _}, &1)))
+      upsert_call? = upsert? and local_call? and :parent not in segments
 
-        local_call? = Enum.all?(segments, &match?({:enter, _}, &1))
-        fields ++ expression_functions(upsert? and local_call?, layer_functions, local_call?)
-      else
-        []
-      end
+      fields ++
+        parent_functions(scope, local_call?) ++
+        expression_functions(upsert_call?, layer_functions, local_call?)
     else
       _ -> []
     end
@@ -3076,7 +3074,7 @@ defmodule Ash.SparkFile.Completion.Fields do
       ) do
     project = Parser.project_declarations(sources.())
 
-    with {:ok, [target | _], modules, _schemas} <-
+    with {:ok, [target | _] = stack, modules, _schemas} <-
            expression_call_scope(
              root,
              path,
@@ -3090,11 +3088,14 @@ defmodule Ash.SparkFile.Completion.Fields do
       layer_functions =
         data_layer_functions(target, modules, extensions, bindings, compiled_names)
 
-      expression_functions(
-        upsert_condition?(path) and relationships == [],
-        layer_functions,
-        relationships == []
-      )
+      local_call? = relationships == []
+
+      (parent_functions(stack, local_call?) ++
+         expression_functions(
+           upsert_condition?(path) and local_call?,
+           layer_functions,
+           local_call?
+         ))
       |> Enum.filter(&(&1.label == name))
     else
       _ -> []
@@ -3237,9 +3238,12 @@ defmodule Ash.SparkFile.Completion.Fields do
                     |> expression_field_items()
 
                   functions =
-                    if field_path == [],
-                      do: expression_functions(upsert_condition?(path), layer_functions, true),
-                      else: []
+                    if field_path == [] do
+                      parent_functions(stack, true) ++
+                        expression_functions(upsert_condition?(path), layer_functions, true)
+                    else
+                      []
+                    end
 
                   # A resource calculation of the same name takes a keyword-list
                   # argument, even when the expression function also exists.
@@ -3796,6 +3800,18 @@ defmodule Ash.SparkFile.Completion.Fields do
         Compiled.expression_functions(target)
     end
   end
+
+  defp parent_functions([_current, _parent | _], true) do
+    [
+      Map.merge(function_item("parent", false), %{
+        detail: "parent(expression)",
+        documentation:
+          "Evaluates the expression in the immediately enclosing query scope. In a join filter, this is the resource before that relationship hop. Nest parent(...) to reach an earlier scope."
+      })
+    ]
+  end
+
+  defp parent_functions(_stack, _local_call?), do: []
 
   defp expression_functions(upsert?, layer_functions, local_call?) do
     literals =
