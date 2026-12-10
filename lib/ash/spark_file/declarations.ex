@@ -2384,7 +2384,7 @@ defmodule Ash.SparkFile.Declarations do
       if !Enum.any?(types, &Behaviors.binding_compatible?(value, &1)) do
         expectation =
           case Behaviors.kind_for_types(types) do
-            nil -> "the expected callback type"
+            nil -> Behaviors.callback_expectation(types)
             kind -> "the expected #{Behaviors.label(kind)} type"
           end
 

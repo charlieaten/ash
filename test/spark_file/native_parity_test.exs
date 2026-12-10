@@ -51,6 +51,26 @@ defmodule Ash.SparkFile.NativeParityTest do
     def allows?(permitted, resource), do: permitted == resource
   end
 
+  defmodule ErrorCallbacks do
+    def run(_input, _context), do: {:error, "operation failed"}
+
+    def handle(_input, error) do
+      Ash.Error.Unknown.UnknownError.exception(error: "handled #{Exception.message(error)}")
+    end
+  end
+
+  defmodule NativeErrorAction do
+    use Ash.Resource, data_layer: :embedded
+
+    actions do
+      action :fail, :string do
+        argument :name, :string, allow_nil?: false
+        run &ErrorCallbacks.run/2
+        error_handler &ErrorCallbacks.handle/2
+      end
+    end
+  end
+
   setup_all do
     resources =
       for path <- @native_files do
@@ -186,8 +206,7 @@ defmodule Ash.SparkFile.NativeParityTest do
 
     for {binding, expected} <- [
           {"unknown_resources", "no implementation bound for 'unknown_resources'"},
-          {"wrong_arity",
-           "implementation 'wrong_arity' does not match the expected callback type"}
+          {"wrong_arity", "implementation 'wrong_arity' does not match an MFA tuple"}
         ] do
       invalid = String.replace(source, "allowed_resources", binding)
 
@@ -197,6 +216,71 @@ defmodule Ash.SparkFile.NativeParityTest do
       assert binary_part(Enum.at(String.split(invalid, "\n"), 3), column, last - column) ==
                binding
     end
+  end
+
+  test "generic action error handlers run for invalid input and failures returned by the action" do
+    source = """
+    spark 1
+    resource SparkExamples.NativeParity.ErrorAction do
+      storage embedded
+      actions do
+        action :fail, :string do
+          argument :name, :string, allow_nil?: false
+          run implementation(runner)
+          error_handler implementation(handler)
+        end
+      end
+    end
+    """
+
+    file = "error_handler.spark"
+    spark = SparkExamples.NativeParity.ErrorAction
+
+    bindings = %{
+      "runner" => &ErrorCallbacks.run/2,
+      "handler" => &ErrorCallbacks.handle/2,
+      "wrong_arity" => &String.trim/1
+    }
+
+    [{file, source}]
+    |> Ash.SparkFile.compile!(bindings: bindings)
+    |> Code.compile_string("generated_error_handler.ex")
+
+    on_exit(fn ->
+      :code.purge(spark)
+      :code.delete(spark)
+    end)
+
+    for {args, expected} <- [{%{}, "name is required"}, {%{name: "a post"}, "operation failed"}] do
+      messages =
+        for resource <- [NativeErrorAction, spark] do
+          assert {:error, %Ash.Error.Unknown{errors: [error]}} =
+                   resource
+                   |> Ash.ActionInput.for_action(:fail, args)
+                   |> Ash.run_action()
+
+          assert error.error =~ "handled"
+          assert error.error =~ expected
+          error.error
+        end
+
+      assert [message, message] = messages
+    end
+
+    [prefix, _] = String.split(source, "implementation(handler)", parts: 2)
+    items = Ash.SparkFile.Completion.items(prefix <> "implementation(", [], bindings)
+    assert Enum.map(items, & &1.label) == ["handler", "runner"]
+
+    invalid = String.replace(source, "implementation(handler)", "implementation(wrong_arity)")
+
+    assert [%{line: line, column: column, end_column: last, message: message}] =
+             Ash.SparkFile.Diagnostics.check([{file, invalid}], bindings: bindings)
+
+    assert binary_part(Enum.at(String.split(invalid, "\n"), line - 1), column, last - column) ==
+             "wrong_arity"
+
+    assert message ==
+             "implementation 'wrong_arity' does not match an MFA tuple or a function of arity 2"
   end
 
   test "composite action keys and expression calculations behave the same", %{names: names} do

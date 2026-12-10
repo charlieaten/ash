@@ -225,6 +225,36 @@ defmodule Ash.SparkFile.Behaviors do
   def host_binding_type?({:custom, Ash.Policy.Authorizer, :validate_condition, []}), do: true
   def host_binding_type?(_type), do: false
 
+  def callback_expectation(types) do
+    descriptions = types |> Enum.flat_map(&callback_descriptions/1) |> Enum.uniq()
+
+    if descriptions == [] or :unknown in descriptions do
+      "the expected callback type"
+    else
+      Enum.join(descriptions, " or ")
+    end
+  end
+
+  defp callback_descriptions({:or, types}),
+    do: Enum.flat_map(types, &callback_descriptions/1)
+
+  defp callback_descriptions({:wrap_list, type}), do: callback_descriptions(type)
+
+  defp callback_descriptions({:fun, arity}) when is_integer(arity),
+    do: ["a function of arity #{arity}"]
+
+  defp callback_descriptions({:fun, args}) when is_list(args),
+    do: callback_descriptions({:fun, length(args)})
+
+  defp callback_descriptions({:fun, args, _return}) when is_list(args),
+    do: callback_descriptions({:fun, args})
+
+  defp callback_descriptions({:mfa_or_fun, arity}),
+    do: callback_descriptions(:mfa) ++ callback_descriptions({:fun, arity})
+
+  defp callback_descriptions(:mfa), do: ["an MFA tuple"]
+  defp callback_descriptions(_type), do: [:unknown]
+
   def binding_compatible?(value, {:or, types}),
     do: Enum.any?(types, &binding_compatible?(value, &1))
 
