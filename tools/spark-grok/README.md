@@ -6,9 +6,9 @@ a Grok source build with the syntax patch in this directory to enable highlighti
 The released binary can use the checkout's language server through
 `.grok/lsp.json` when Grok's LSP tools are enabled.
 
-The patches target [Grok Build's open source checkout](https://github.com/xai-org/grok-build).
-They were checked against the snapshot whose `SOURCE_REV` is
-`559751fdcec02d413e4c57c8832ab275e4f44980`.
+The patches target the public Grok Build commit `2bdd1d6`, which records
+`559751fdcec02d413e4c57c8832ab275e4f44980` in `SOURCE_REV`.
+[Source snapshot](https://github.com/xai-org/grok-build/commit/2bdd1d6)
 
 Set `ash_checkout` and `grok_checkout` to the absolute paths of those
 checkouts, then run:

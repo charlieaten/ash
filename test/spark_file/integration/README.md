@@ -1,4 +1,28 @@
-# Tastebuds Comment Like parity on PostgreSQL
+# Spark parity checks
+
+The schema audit reads the DSL extensions in the compiled Ash application.
+It checks that each section, entity, entity argument, and option can lower
+through the Spark generator. It also checks the core expression function
+registry and the checked-in editor grammars. The runtime comparisons compile
+representative resources through the normal Ash pipeline and exercise their
+declarations over actual records.
+
+| Behavior | Evidence |
+| --- | --- |
+| Core DSL syntax and active schema inventory | [Schema coverage](../schema_coverage_test.exs) |
+| Policies, actions, calculations, identities, and resource metadata | [Native resource comparisons](../native_parity_test.exs) |
+| Relationships, read actions, and aggregates | [Relationship tests](../relationships_test.exs) and the PostgreSQL integration below |
+| Signal authorization and rollback | [Native signal comparisons](../signal_parity_test.exs) and the Tastebuds Comment Like integration below |
+| Named helpers, schema validation, extension activation, and host bindings | [Behavior tests](../behaviors_test.exs) and the packaged extension integration below |
+| Expressions, portable literals, and references to host code | [Operator comparisons](../operator_parity_test.exs) and [expression tests](../expression_test.exs) |
+| Editor completion, hover, errors, and warnings after an unsaved edit | [Packaged LSP checks](check_state_machine_lsp.cjs), [Cursor and VS Code smoke tests](../../../tools/spark-vscode/README.md#check-an-installed-vsix), and [Grok Build verification](../../../tools/spark-grok/README.md#verify-the-local-build) |
+
+Run `mix test` from the Ash checkout for the full suite. The database and
+extension integrations below use compiled application dependencies and run
+separately. The editor checks use isolated editor profiles or the local
+Grok terminal harness.
+
+## Tastebuds Comment Like parity on PostgreSQL
 
 Run this check from an Ash checkout with Mix dependencies installed, PostgreSQL
 16 or later on `PATH` through `pg_config`, and a Tastebuds checkout with its test
