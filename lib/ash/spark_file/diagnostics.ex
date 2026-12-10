@@ -99,16 +99,21 @@ defmodule Ash.SparkFile.Diagnostics do
   defp compile(source, locations, catalog?) do
     generated = Path.expand("ash_spark_diagnostics.ex")
 
+    # Spark builds nested entities using process-local state. A failed
+    # expansion can leave that state behind, so retries need a fresh process.
     {{result, messages}, constraint_errors} =
-      Ash.Type.ConstraintDiagnostics.collect(fn ->
-        Code.with_diagnostics(fn ->
-          try do
-            {:ok, compile_with_annotations(source, generated)}
-          rescue
-            error -> {:error, error, __STACKTRACE__}
-          end
+      Task.async(fn ->
+        Ash.Type.ConstraintDiagnostics.collect(fn ->
+          Code.with_diagnostics(fn ->
+            try do
+              {:ok, compile_with_annotations(source, generated)}
+            rescue
+              error -> {:error, error, __STACKTRACE__}
+            end
+          end)
         end)
       end)
+      |> Task.await(:infinity)
 
     diagnostics =
       messages
@@ -2050,6 +2055,20 @@ defmodule Ash.SparkFile.Diagnostics do
       _ ->
         nil
     end)
+  end
+
+  defp exception_range(
+         %Spark.Error.DslError{path: [:actions, :pagination], message: message},
+         %{name: "pagination", pagination_option_ranges: ranges} = location
+       )
+       when is_binary(message) do
+    with [key] <-
+           Regex.run(~r/invalid value for :([\w!?]+) option:/, message, capture: :all_but_first),
+         {:ok, range} <- Map.fetch(ranges, key) do
+      token_range(location, range)
+    else
+      _ -> location
+    end
   end
 
   defp exception_range(

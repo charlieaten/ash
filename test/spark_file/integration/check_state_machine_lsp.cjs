@@ -1085,6 +1085,25 @@ async function check() {
   assert.deepEqual(await diagnostics(), []);
   assert.deepEqual(await labels(validLiteral, 'round(decimal("1.2"), ref(:'), [":precision"]);
 
+  const paginationRecovery = [
+    "spark 1", "resource SparkExamples.Integration.PaginationBad do", "  storage embedded",
+    "  actions do", "    read :list do",
+    "      pagination offset?: true, default_limit: 0",
+    "    end", "  end", "end",
+    "resource SparkExamples.Integration.PaginationReady do", "  storage embedded",
+    "  actions do", "    read :list do",
+    "      pagination offset?: true, default_limit: 2",
+    "    end", "  end", "end", ""
+  ].join("\n");
+  change(paginationRecovery, 110);
+  const recoveryErrors = await diagnostics();
+  assert.deepEqual(recoveryErrors.map(item => [item.severity, highlight(paginationRecovery, item)]),
+    [[1, "0"]]);
+  assert.match(recoveryErrors[0].message, /expected positive integer/);
+
+  change(paginationRecovery.replace("default_limit: 0", "default_limit: 1"), 111);
+  assert.deepEqual(await diagnostics(), []);
+
   await ask("shutdown");
   send({method: "exit"});
 }

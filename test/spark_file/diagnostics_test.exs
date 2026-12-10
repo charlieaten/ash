@@ -354,6 +354,77 @@ defmodule Ash.SparkFile.DiagnosticsTest do
     refute :code.is_loaded(SparkDiagnostics.SharedDomain.Dependent)
   end
 
+  test "nested native errors leave independent pagination actions and corrected buffers intact" do
+    source = """
+    spark 1
+    resource SparkDiagnostics.PaginationRecovery.BadBlock do
+      storage embedded
+      actions do
+        read :list do
+          pagination do
+            offset? true
+            default_limit 0
+          end
+        end
+      end
+    end
+
+    resource SparkDiagnostics.PaginationRecovery.BadInline do
+      storage embedded
+      actions do
+        read :list do
+          pagination keyset?: true, required?: :maybe
+        end
+      end
+    end
+
+    resource SparkDiagnostics.PaginationRecovery.Ready do
+      storage embedded
+      actions do
+        read :list do
+          pagination offset?: true, default_limit: 3
+        end
+      end
+    end
+    """
+
+    prefix = "SparkDiagnostics.PaginationRecovery."
+    file = "pagination_recovery.spark"
+    modules = Enum.map(~w(BadBlock BadInline Ready), &(prefix <> &1))
+
+    on_exit(fn ->
+      for name <- modules do
+        module = Module.concat([name])
+        :code.purge(module)
+        :code.delete(module)
+      end
+    end)
+
+    assert {[limit, required] = errors, catalog} =
+             Diagnostics.check_with_expression_catalog([{file, source}], [])
+
+    assert Map.keys(catalog) == [prefix <> "Ready"]
+    lines = String.split(source, "\n")
+
+    assert Enum.map(errors, fn issue ->
+             assert issue.severity == :error
+             assert issue.file == file
+             line = Enum.at(lines, issue.line - 1)
+             binary_part(line, issue.column, issue.end_column - issue.column)
+           end) == ["0", ":maybe"]
+
+    assert limit.message =~ "expected positive integer"
+    assert required.message =~ "expected boolean"
+
+    fixed =
+      source
+      |> String.replace("default_limit 0", "default_limit 2")
+      |> String.replace(":maybe", "true")
+
+    assert {[], catalog} = Diagnostics.check_with_expression_catalog([{file, fixed}], [])
+    assert Enum.sort(Map.keys(catalog)) == modules
+  end
+
   test "native compile errors preserve feedback for independent modules in the same file" do
     source = """
     spark 1

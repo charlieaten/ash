@@ -56,6 +56,7 @@ defmodule Ash.SparkFile.Parser do
       behavior_registry: %{},
       collect_diagnostics?: false,
       option_locations: [],
+      pagination_option_ranges: %{},
       constraint_locations: [],
       constraint_value_ranges: %{},
       use_option_locations: %{},
@@ -4203,6 +4204,8 @@ defmodule Ash.SparkFile.Parser do
       reactor_reference_tokens:
         reactor_reference_tokens(name, located_arguments, expression_calls, tokens, file),
       option_locations: option_locations(located_arguments),
+      pagination_option_ranges:
+        pagination_option_ranges(name, located_arguments, children, tokens, file),
       constraint_locations: constraint_locations,
       constraint_value_ranges: constraint_value_ranges(tokens, constraint_locations),
       use_option_locations: use_option_locations(name, located_arguments, children, tokens, file),
@@ -4483,17 +4486,37 @@ defmodule Ash.SparkFile.Parser do
     end
   end
 
+  defp pagination_option_ranges("pagination", arguments, children, tokens, file) do
+    inline =
+      for {{:option, key, _}, _, position} <- arguments,
+          [_, {":", _} | value] <- [at_position(tokens, position)] do
+        key = option_key(key)
+        {range, _} = option_value_location(skip_lines(value), key, file)
+        {key, range}
+      end
+
+    block =
+      for %Node{name: key, argument_tokens: [{_, start}], arguments: [_]} <- children || [] do
+        {range, _} = option_value_location(at_position(tokens, start), key, file)
+        {key, range}
+      end
+
+    Map.new(inline ++ block)
+  end
+
+  defp pagination_option_ranges(_name, _arguments, _children, _tokens, _file), do: %{}
+
   defp use_option_locations("use_options", arguments, children, tokens, file) do
     inline =
       for {{:option, key, _}, _, position} <- arguments,
           [_, {":", _} | value] <- [at_position(tokens, position)] do
-        {position, use_option_location(skip_lines(value), option_key(key), file)}
+        {position, option_value_location(skip_lines(value), option_key(key), file)}
       end
 
     block =
       for %Node{argument_tokens: [{_, start}], arguments: [_]} = option <- children || [] do
         {{option.line, option.column},
-         use_option_location(at_position(tokens, start), option.name, file)}
+         option_value_location(at_position(tokens, start), option.name, file)}
       end
 
     Map.new(inline ++ block)
@@ -4501,7 +4524,7 @@ defmodule Ash.SparkFile.Parser do
 
   defp use_option_locations(_name, _arguments, _children, _tokens, _file), do: %{}
 
-  defp use_option_location([first | _] = tokens, name, file) do
+  defp option_value_location([first | _] = tokens, name, file) do
     {_, rest} = declaration_value(tokens, file, name, [])
 
     last =
