@@ -14,6 +14,29 @@ defmodule Ash.SparkFile.Literal do
     "naive_datetime" => {NaiveDateTime, :from_iso8601},
     "utc_datetime" => {DateTime, :from_iso8601}
   }
+  @portable_literals %{
+    "bytes" => {"bytes(integer, …)", "A binary literal from integer bytes between 0 and 255."},
+    "ci_string" =>
+      {"ci_string(string)\nci_string(string, :lower | :upper)",
+       "A case-insensitive string with optional preferred casing."},
+    "date" => {"date(iso8601)", "A calendar date written as an ISO 8601 string."},
+    "decimal" =>
+      {"decimal(string_or_integer)\ndecimal(string, max_digits: integer, max_exponent: integer)",
+       "An exact decimal number. Use a string for fractional values. Parse limits are optional."},
+    "duration" =>
+      {"duration(unit: integer, …)",
+       "A duration literal with named units such as day, hour, minute, and second."},
+    "naive_datetime" =>
+      {"naive_datetime(iso8601)", "An ISO 8601 date and time without a time zone."},
+    "range" =>
+      {"range(lower, upper, bounds: string)\nrange(:empty)",
+       "A range literal with optional bounds. The default is an inclusive lower bound and an exclusive upper bound."},
+    "regex" =>
+      {"regex(pattern)\nregex(pattern, flags)", "A regular expression with optional flags."},
+    "time" => {"time(iso8601)", "A time of day written as an ISO 8601 string."},
+    "utc_datetime" => {"utc_datetime(iso8601)", "An ISO 8601 date and time converted to UTC."}
+  }
+
   @legacy_constructors %{
     "Date.new!" => "a date literal such as ~D[2026-12-04]",
     "Date.from_iso8601!" => "date(...)",
@@ -45,9 +68,10 @@ defmodule Ash.SparkFile.Literal do
                        end)
 
   # Recognize retired spellings so the compiler can point to their replacements.
-  @constructors Map.keys(@formats) ++
-                  Map.keys(@legacy_constructors) ++
-                  ~w(decimal ci_string duration regex bytes range)
+  @constructors Map.keys(@portable_literals) ++ Map.keys(@legacy_constructors)
+
+  @doc false
+  def portable_literals, do: @portable_literals
 
   @temporal_sigils %{?D => "date", ?T => "time", ?N => "naive_datetime", ?U => "utc_datetime"}
 

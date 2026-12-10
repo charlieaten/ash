@@ -22,6 +22,58 @@ defmodule Ash.SparkFile.SchemaCoverageTest do
     {"reactor", Ash.Reactor}
   ]
 
+  test "the audit includes every Ash extension that contributes DSL declarations" do
+    assert {:ok, modules} = :application.get_key(:ash, :modules)
+
+    declared =
+      for module <- modules,
+          {:ok, {_, [attributes: attributes]}} <- [
+            :beam_lib.chunks(:code.which(module), [:attributes])
+          ],
+          Spark.Dsl.Extension in List.flatten(Keyword.get_values(attributes, :behaviour)),
+          module.sections() != [] or module.dsl_patches() != [],
+          into: MapSet.new(),
+          do: module
+
+    audited = @schemas |> Enum.map(&elem(&1, 1)) |> MapSet.new() |> MapSet.delete(Reactor.Dsl)
+    assert declared == audited
+  end
+
+  test "the editor offers every built-in expression function with its native signature" do
+    source = """
+    spark 1
+    resource SchemaExpressionProbe do
+      storage embedded
+      relationships do
+        belongs_to :owner, SchemaExpressionProbe
+      end
+      calculations do
+        calculate :result, :term, expr(
+    """
+
+    items =
+      source
+      |> Ash.SparkFile.Completion.items()
+      |> Map.new(&{&1.label, &1})
+
+    for module <- Ash.Filter.builtin_functions() do
+      name = Atom.to_string(module.name())
+      assert %{kind: 3, detail: signature} = Map.fetch!(items, name)
+      assert String.starts_with?(signature, name <> "(")
+    end
+
+    for {name, {signature, documentation}} <- Ash.SparkFile.Literal.portable_literals() do
+      assert %{kind: 3, detail: ^signature, documentation: ^documentation} =
+               Map.fetch!(items, name)
+    end
+
+    refute Map.has_key?(items, "Decimal.new")
+
+    qualified = Ash.SparkFile.Completion.items(source <> "owner.")
+    assert Enum.any?(qualified, &(&1.label == "string_length"))
+    refute Enum.any?(qualified, &(&1.label == "decimal"))
+  end
+
   for {scope, extension} <- @schemas,
       form <- [:block, :inline] do
     test "#{inspect(extension)} lowers at #{scope} scope with #{form} options" do

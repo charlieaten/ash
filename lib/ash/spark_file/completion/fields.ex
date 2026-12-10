@@ -3054,7 +3054,7 @@ defmodule Ash.SparkFile.Completion.Fields do
           data_layer_functions(target, modules, registered_extensions, bindings, compiled_names)
 
         local_call? = Enum.all?(segments, &match?({:enter, _}, &1))
-        fields ++ expression_functions(upsert? and local_call?, layer_functions)
+        fields ++ expression_functions(upsert? and local_call?, layer_functions, local_call?)
       else
         []
       end
@@ -3090,7 +3090,11 @@ defmodule Ash.SparkFile.Completion.Fields do
       layer_functions =
         data_layer_functions(target, modules, extensions, bindings, compiled_names)
 
-      expression_functions(upsert_condition?(path) and relationships == [], layer_functions)
+      expression_functions(
+        upsert_condition?(path) and relationships == [],
+        layer_functions,
+        relationships == []
+      )
       |> Enum.filter(&(&1.label == name))
     else
       _ -> []
@@ -3234,7 +3238,7 @@ defmodule Ash.SparkFile.Completion.Fields do
 
                   functions =
                     if field_path == [],
-                      do: expression_functions(upsert_condition?(path), layer_functions),
+                      do: expression_functions(upsert_condition?(path), layer_functions, true),
                       else: []
 
                   # A resource calculation of the same name takes a keyword-list
@@ -3793,7 +3797,12 @@ defmodule Ash.SparkFile.Completion.Fields do
     end
   end
 
-  defp expression_functions(upsert?, layer_functions) do
+  defp expression_functions(upsert?, layer_functions, local_call?) do
+    literals =
+      for {name, {signature, documentation}} <- Literal.portable_literals(), local_call? do
+        Map.merge(function_item(name, false), %{detail: signature, documentation: documentation})
+      end
+
     builtin =
       for module <- Ash.Filter.builtin_functions() do
         name = Atom.to_string(module.name())
@@ -3833,7 +3842,7 @@ defmodule Ash.SparkFile.Completion.Fields do
         end
       end
 
-    (custom ++ builtin ++ layer ++ special)
+    (literals ++ custom ++ builtin ++ layer ++ special)
     |> Enum.uniq_by(& &1.label)
     |> Enum.sort_by(& &1.label)
   end

@@ -1104,6 +1104,14 @@ async function check() {
   change(paginationRecovery.replace("default_limit: 0", "default_limit: 1"), 111);
   assert.deepEqual(await diagnostics(), []);
 
+  change(validLiteral, 112);
+  assert.deepEqual(await diagnostics(), []);
+  assert((await labels(validLiteral, "round(dec")).includes("decimal"));
+  const decimalInfo = await hover(validLiteral, "round(decimal");
+  assert.equal(highlight(validLiteral, decimalInfo), "decimal");
+  assert(decimalInfo.contents.some(content =>
+    (typeof content === "string" ? content : content.value).includes("An exact decimal number")));
+
   await ask("shutdown");
   send({method: "exit"});
 }
