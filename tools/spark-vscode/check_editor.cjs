@@ -50,7 +50,9 @@ async function checkRenderer(port) {
         }}));
       });
       return result?.some(row => row.text.includes("resource EditorSmoke.Highlight do") &&
-        row.tokens.some(token => token.value === "do")) && result;
+        row.tokens.some(token => token.value === "do")) &&
+        result.some(row => row.tokens.some(token => token.value.includes("Spark test string"))) &&
+        result;
     }, "rendered Spark tokens");
 
     const outer = rows.find(row => row.text.includes("resource EditorSmoke.Highlight do"));
@@ -122,7 +124,7 @@ async function run() {
       "update.mode": "none",
       "telemetry.telemetryLevel": "off",
       "editor.semanticHighlighting.enabled": false,
-      "workbench.colorTheme": "Default Dark Modern",
+      "workbench.colorTheme": "Dark Modern",
       "editor.colorDecorators": false,
       "ashSpark.mixPath": path.join(root, "missing-mix"),
       "window.restoreWindows": "none"

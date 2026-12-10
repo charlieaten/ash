@@ -1135,7 +1135,9 @@ exports.run = async () => {
     await until(() => terminalIssues().length === 0, "inline aggregate terminal error to clear after changing the action");
     outcome.aggregateTerminalArguments = true;
 
-    await vscode.window.showTextDocument(await open("highlight.spark"), {preview: false});
+    const highlight = await vscode.window.showTextDocument(await open("highlight.spark"), {preview: false});
+    highlight.revealRange(new vscode.Range(0, 0, 0, 0));
+    await vscode.commands.executeCommand("workbench.action.focusActiveEditorGroup");
     await fs.writeFile(probe.result, JSON.stringify(outcome));
     await until(() => fs.stat(probe.release).catch(() => false), "renderer test");
   } catch (error) {
