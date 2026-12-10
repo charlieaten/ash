@@ -55,7 +55,7 @@ are on the local `codex/spark-through-aggregate` (AshSql) and
 | --- | --- |
 | Ash | This `codex/spark-file-prototype` checkout |
 | AshSql | `b770b19160d7d282140fe4375d4aa03a6ddb5d76` |
-| AshPostgres | `6568da725d95a8385c855b01760e5bbe58ecadf8` |
+| AshPostgres | `0562a80ea2d4dd2c4ee631d2426948e2b6b7ceea` |
 | Tastebuds | `5c82ac601ee2b94b9836a242e18b0712dabac14b` |
 
 Run from the Ash checkout containing this script.
@@ -67,7 +67,9 @@ sh test/spark_file/integration/check_tastebuds_comment_like.sh \
 
 The cross-layer fixture verifies count, sum, first, list, exists, and a custom
 aggregate. It also checks nested join filters, strict authorization, and using
-aggregate results in PostgreSQL filters and sorts.
+aggregate results in PostgreSQL filters and sorts. Both PostgreSQL-only and
+cross-layer checks distinguish the immediate parent in a terminal join filter
+from the aggregate source in its query filter.
 
 ## AshStateMachine runtime and packaged language server
 

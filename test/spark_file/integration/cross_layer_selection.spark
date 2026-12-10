@@ -33,6 +33,12 @@ resource SparkExamples.CrossLayerSQL.Parent do
     count :selected_below_twenty, :top_child do
       filter expr(score < 20)
     end
+    count :above_parent_cutoff, [:subgroups, :top_two_children] do
+      join_filter [:subgroups, :top_two_children], expr(score > parent(rank) * 10)
+    end
+    count :above_source_cutoff, [:subgroups, :top_two_children] do
+      filter expr(score > parent(rank) * 10)
+    end
     count :selected_subgroups, [:subgroups, :top_child] do
       join_filter :subgroups, expr(rank == 1)
     end

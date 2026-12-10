@@ -39,6 +39,12 @@ resource SparkExamples.ThroughPostgres.Group do
     count :runner_up_owner_count, [:second_highest_scoring_tags, :owner] do
       join_filter :second_highest_scoring_tags, expr(score < 20 and score > parent(minimum))
     end
+    count :nested_parent_cutoff, [:subgroups, :highest_scoring_tags_alias] do
+      join_filter [:subgroups, :highest_scoring_tags_alias], expr(score > parent(minimum) * 10)
+    end
+    count :nested_source_cutoff, [:subgroups, :highest_scoring_tags_alias] do
+      filter expr(score > parent(minimum) * 10)
+    end
     first :selected_first_score, :highest_scoring_tags_alias, :score
     list :selected_scores, :highest_scoring_tags_alias, :score
   end

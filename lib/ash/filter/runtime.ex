@@ -493,18 +493,18 @@ defmodule Ash.Filter.Runtime do
         keys = Ash.Resource.Info.primary_key(destination.resource)
 
         Enum.reduce_while(loaded, {:ok, []}, fn record, {:ok, inputs} ->
-          related =
-            record
-            |> get_related(path, false, join_filters, [record], source.domain)
-            |> Enum.uniq_by(&Map.take(&1, keys))
-
-          case filter_matches(source.domain, related, filter,
-                 actor: read_opts[:actor],
-                 tenant: read_opts[:tenant],
-                 as_of: read_opts[:as_of],
-                 parent: record
-               ) do
-            {:ok, rows} -> {:cont, {:ok, [{record, rows} | inputs]}}
+          with {:ok, related} <-
+                 aggregate_related_rows(record, path, [], join_filters, read_opts),
+               related = Enum.uniq_by(related, &Map.take(&1, keys)),
+               {:ok, rows} <-
+                 filter_matches(
+                   source.domain,
+                   related,
+                   filter,
+                   Keyword.put(read_opts, :parent, record)
+                 ) do
+            {:cont, {:ok, [{record, rows} | inputs]}}
+          else
             {:error, error} -> {:halt, {:error, error}}
           end
         end)
@@ -518,6 +518,30 @@ defmodule Ash.Filter.Runtime do
 
       {:error, error} ->
         {:error, error}
+    end
+  end
+
+  # Join filters use the parent of each hop. The aggregate query's own filter
+  # is evaluated separately with the original source as its parent.
+  defp aggregate_related_rows(record, [], _prefix, _filters, _opts), do: {:ok, [record]}
+
+  defp aggregate_related_rows(record, [hop | rest], prefix, filters, opts) do
+    path = prefix ++ [hop]
+    related = get_related(record, [hop], false)
+    opts = Keyword.update(opts, :parent, [record], &[record | &1])
+
+    with {:ok, related} <- filter_matches(opts[:domain], related, filters[path], opts) do
+      related
+      |> Enum.reduce_while({:ok, []}, fn child, {:ok, groups} ->
+        case aggregate_related_rows(child, rest, path, filters, opts) do
+          {:ok, rows} -> {:cont, {:ok, [rows | groups]}}
+          {:error, error} -> {:halt, {:error, error}}
+        end
+      end)
+      |> case do
+        {:ok, groups} -> {:ok, groups |> Enum.reverse() |> Enum.concat()}
+        {:error, error} -> {:error, error}
+      end
     end
   end
 
