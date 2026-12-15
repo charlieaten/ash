@@ -382,6 +382,36 @@ defmodule Ash.Resource.Change.Builtins do
   end
 
   @doc """
+  Destroys one related record per source through a direct `has_one` or `has_many`
+  relationship. The relationship's destination attribute and the fields in
+  `by` must cover the destination primary key or an unconditional identity.
+  This relies on the data layer enforcing the declared uniqueness.
+
+      change destroy_related(:likes_join_assoc, by: [user_id: actor(:id)])
+      change destroy_related(:images, by: [id: arg(:image_id)])
+      change destroy_related(:profile, on_no_match: :ignore)
+
+  Omit `by` only if the relationship key alone is unique. Every supplied
+  field is matched in addition to the relationship constraints. Missing or
+  nil values are errors even with `on_no_match: :ignore`. Use a change's
+  `where` condition to skip it when an optional argument is absent.
+
+  By default, a missing record returns `Ash.Error.Query.NotFound`. The destroy
+  action must accept empty input. For many-to-many relationships target the
+  join relationship explicitly. Manual, through, attribute-less, limited
+  and offset relationships are unsupported. With parent-dependent filters,
+  strict batches require distinct source relationship keys.
+
+  ## Options
+
+  #{Ash.Resource.Change.DestroyRelated.opt_schema() |> Keyword.delete(:relationship) |> Spark.Options.docs()}
+  """
+  @spec destroy_related(atom(), keyword()) :: Ash.Resource.Change.ref()
+  def destroy_related(relationship, opts \\ []) do
+    {Ash.Resource.Change.DestroyRelated, Keyword.put(opts, :relationship, relationship)}
+  end
+
+  @doc """
   Cascade this resource's destroy action to a related resource's destroy action.
 
   Adds an after-action hook that explicitly calls destroy on any records related
