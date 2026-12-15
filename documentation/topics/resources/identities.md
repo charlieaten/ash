@@ -44,6 +44,48 @@ Create actions support the `upsert?: true` option, if the data layer supports it
 
 Tools like `AshPostgres` will create unique constraints in the database automatically for each identity. These unique constraints will honor other configuration on your resource, like the `base_filter` and [attribute multitenancy](/documentation/topics/multitenancy.md#attribute-multitenancy)
 
+## Checking an identity on one action
+
+Use `unique_identity/1` to give early feedback only on actions that need it.
+Pass the identity name, which can refer to one attribute or several.
+
+**This check alone is unsafe for enforcing uniqueness.** Two concurrent requests
+can both find the value available before either writes it. Keep a unique constraint
+in the data layer and handle conflicts at write time. Running the check inside a
+transaction with `before_action? true` still leaves this race.
+
+```elixir
+identities do
+  identity :unique_handle, [:site_id, :username]
+end
+
+actions do
+  defaults [:read]
+
+  create :register do
+    accept [:site_id]
+    argument :handle, :string, allow_nil?: false
+    change set_attribute(:username, arg(:handle))
+
+    validate unique_identity(:unique_handle) do
+      message "This username is already taken on this site"
+    end
+  end
+end
+```
+
+Place the validation after changes that populate the keys. It runs while building
+the changeset unless you defer it with `before_action? true`. Like other
+non-atomic validations, it requires `require_atomic? false` on updates.
+The check skips the upsert target and respects `nils_distinct?` and `field_names`.
+A single-key conflict with one error field produces an `InvalidAttribute` error.
+Composite identities and multiple error fields produce `InvalidChanges`.
+
+The lookup uses the primary read action without authorization. Only enable it on
+actions where revealing that a value is taken is appropriate. Each check can add
+a read. Avoid also enabling `eager_check?` on the same identity if you only need
+the check on selected actions.
+
 ## Eager Checking
 
 Setting `eager_check?: true` on an identity will allow that identity to be checked when building a create changeset over the resource. This allows for showing quick up-front validations about whether some value is taken, for example. If the resource does not have the domain configured, you can specify the domain to use with `eager_check_with: DomainName`.

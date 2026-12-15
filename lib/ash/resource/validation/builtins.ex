@@ -12,6 +12,32 @@ defmodule Ash.Resource.Validation.Builtins do
   alias Ash.Resource.Validation
 
   @doc """
+  Checks a named identity for conflicts on this action. This check is unsafe as a
+  uniqueness guarantee: another write can claim the same value between the check
+  and the write, even with `before_action? true`. Enforce uniqueness in the data layer.
+
+  Declare this after changes that set the identity attributes. The check uses the
+  primary read action without authorization, so it can reveal that a value exists.
+  It skips the target identity of an upsert. Updates require a non-atomic action.
+
+  A conflict returns `Ash.Error.Changes.InvalidAttribute` for a single key and
+  `Ash.Error.Changes.InvalidChanges` for composite identities or multiple error fields.
+  The validation message takes precedence over the identity's message.
+
+  ## Examples
+
+      validate unique_identity(:unique_email)
+
+      validate unique_identity(:unique_membership) do
+        message "You are already a member of this group"
+      end
+  """
+  @spec unique_identity(atom()) :: Validation.ref()
+  def unique_identity(name) when is_atom(name) do
+    {Validation.UniqueIdentity, identity: name}
+  end
+
+  @doc """
   Validates that an attribute's value is in a given list
 
   ## Examples

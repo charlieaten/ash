@@ -9,6 +9,21 @@ defmodule Ash.Test.Resource.ValidateAttributeArgumentValidationsTest do
   import Ash.Test.Helpers
   import Spark.Test
 
+  test "unique_identity requires a declared identity" do
+    error =
+      assert_dsl_error %Spark.Error.DslError{path: [:actions, :create]} do
+        defposts do
+          actions do
+            create :create do
+              validate unique_identity(:missing)
+            end
+          end
+        end
+      end
+
+    assert error.message =~ "`unique_identity` refers to `:missing`"
+  end
+
   test "attribute_equals with a missing attribute is a compile-time error" do
     error =
       assert_dsl_error %Spark.Error.DslError{path: [:validations]} do

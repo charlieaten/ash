@@ -5,7 +5,7 @@
 defmodule Ash.Resource.Verifiers.ValidateAttributeArgumentValidations do
   @moduledoc """
   Ensures builtin validations like `attribute_equals` and `argument_equals`
-  refer to an actual attribute or argument.
+  refer to an actual attribute or argument. Also verifies identities used by `unique_identity`.
 
   When the name exists as the other kind of input, the error suggests the
   matching builtin (for example `argument_equals` instead of `attribute_equals`).
@@ -45,6 +45,7 @@ defmodule Ash.Resource.Verifiers.ValidateAttributeArgumentValidations do
     context = %{
       module: Verifier.get_persisted(dsl_state, :module),
       attributes: attribute_names(dsl_state),
+      identities: Ash.Resource.Info.identities(dsl_state),
       actions: Ash.Resource.Info.actions(dsl_state)
     }
 
@@ -174,6 +175,35 @@ defmodule Ash.Resource.Verifiers.ValidateAttributeArgumentValidations do
   end
 
   defp nested_refs(_), do: []
+
+  defp check_ref({Ash.Resource.Validation.UniqueIdentity, opts}, _, path, location, context) do
+    name = opts[:identity]
+    identity = Enum.find(context.identities, &(&1.name == name))
+
+    problem =
+      cond do
+        is_nil(identity) ->
+          "is not defined on this resource"
+
+        not Enum.all?(identity.keys, &MapSet.member?(context.attributes, &1)) ->
+          "must use only attributes as keys"
+
+        not Enum.any?(context.actions, &(&1.type == :read and &1.primary?)) ->
+          "requires a primary read action"
+
+        true ->
+          nil
+      end
+
+    if problem do
+      DslError.exception(
+        module: context.module,
+        path: path,
+        location: location,
+        message: "`unique_identity` refers to `#{inspect(name)}`, which #{problem}."
+      )
+    end
+  end
 
   defp check_ref({module, opts}, argument_names, path, location, context) do
     cond do
